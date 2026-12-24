@@ -32,6 +32,13 @@ class VoiceModelTest {
         return folder
     }
 
+    private fun kokoroFolder(): File {
+        val folder = File(System.getProperty("sm.voiceModels").orEmpty(), "kokoro-82m-onnx")
+        assumeTrue("set SM_VOICE_MODELS to run Kokoro", File(folder, "onnx/model.onnx").isFile)
+        runBlocking { SpeechRules.prepareKokoro(folder.path) }
+        return folder
+    }
+
     private fun assertSoundsLike(name: String, speech: Speech) {
         val expected: JsonObject = reference.getValue(name).jsonObject
         val levels = expected.getValue("envelope").jsonArray.map { it.jsonPrimitive.float }
@@ -86,4 +93,19 @@ class VoiceModelTest {
             assertEquals(44_100, speech.sampleRate)
         }
     }
+
+    @Test fun kokoroReadsASentenceAndKeepsUp() = runBlocking {
+        KokoroModel(kokoroFolder(), kittenFolder).use { model ->
+            val start = System.nanoTime()
+            val speech = model.speak(sentence)
+            val seconds = speech.samples.size.toDouble() / speech.sampleRate
+            val took = (System.nanoTime() - start) / 1e9
+            println("Kokoro made ${"%.1f".format(seconds)} s in ${"%.1f".format(took)} s on this computer")
+            assertEquals(24_000, speech.sampleRate)
+            // A sentence, not a click or a runaway.
+            assertTrue("$seconds s", seconds > sentence.length / 30.0 && seconds < sentence.length / 7.0)
+        }
+    }
+
+    @Test fun kokoroIsLevelled() = runBlocking { assertLevelled(VoiceIds.KOKORO, kokoroFolder()) }
 }

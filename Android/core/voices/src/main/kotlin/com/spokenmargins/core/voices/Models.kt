@@ -27,9 +27,9 @@ interface SpeechModel : AutoCloseable {
 internal val environment: OrtEnvironment by lazy { OrtEnvironment.getEnvironment() }
 
 /** Two threads, as on iPhone: nearly as fast as every core, and the rest of the phone stays free. */
-internal fun session(model: File): OrtSession = OrtSession.SessionOptions().use { options ->
+internal fun session(model: File, optimize: OrtSession.SessionOptions.OptLevel = OrtSession.SessionOptions.OptLevel.ALL_OPT): OrtSession = OrtSession.SessionOptions().use { options ->
     options.setIntraOpNumThreads(2)
-    options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+    options.setOptimizationLevel(optimize)
     // Idle threads that spin keep the CPU warm between chunks.
     options.addConfigEntry("session.intra_op.allow_spinning", "0")
     environment.createSession(model.path, options)
@@ -219,7 +219,8 @@ class SupertonicModel(
 
 /** Kokoro-82M, "Heart": the ONNX build, where the iPhone runs the Core ML one. Words are said by the same front end. */
 class KokoroModel(private val folder: File, private val kitten: File, voice: String = "af_heart") : SpeechModel {
-    private val model = session(File(folder, "onnx/model.onnx"))
+    // ONNX Runtime 1.28.0 crashes (SIGSEGV) opening this model with its last, layout optimizations on.
+    private val model = session(File(folder, "onnx/model.onnx"), OrtSession.SessionOptions.OptLevel.EXTENDED_OPT)
     private val styles = littleEndianFloats(File(folder, "voices/$voice.bin"))
 
     override suspend fun speak(text: String): Speech {

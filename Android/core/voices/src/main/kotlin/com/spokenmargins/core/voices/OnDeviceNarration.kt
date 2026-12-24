@@ -90,11 +90,11 @@ internal object VoiceIds {
     /**
      * Each voice is brought to about the same loudness, -20 LUFS: as loud as the quietest of them can be made without
      * clipping. One gain per voice, so a voice never pumps from chunk to chunk. VoiceModelTest holds the gains to it.
-     * Kokoro's is unmeasured: its model has not been run yet.
      */
     fun gain(voiceId: String): Float = when (voiceId) {
         JAMES -> 1.55f
         LILY -> 1.72f
+        KOKORO -> 1.3f
         else -> 1f
     }
 }
