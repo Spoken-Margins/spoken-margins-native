@@ -2355,7 +2355,7 @@ public final class SessionEngine {
             throw SessionKitError.invalidCommandForState("saveWrittenInterjection")
         }
         let interjection = Interjection(
-            id: "ij-written-\(capture.id)",
+            id: capture.marginId,
             itemId: capture.itemId,
             sessionId: capture.sessionId,
             targetType: capture.targetType,

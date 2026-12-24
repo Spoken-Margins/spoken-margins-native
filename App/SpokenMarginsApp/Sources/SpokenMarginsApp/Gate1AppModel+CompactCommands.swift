@@ -95,6 +95,7 @@ extension Gate1AppModel {
             return
         }
         if command == .beginInterjection {
+            MarginWayTipController.shared.used(MarginWayTip.used(byCompactStartFrom: origin)) // #6809
             guard !recordingNavigationIsLocked else { return }
             let request = marginCapture.beginCompactRequest()
             holdPendingCardForCapture() // a card up waits for this Margin, as for the on-screen tap (#6350)

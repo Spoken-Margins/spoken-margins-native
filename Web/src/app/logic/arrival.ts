@@ -10,7 +10,7 @@ import { isSubstackPostUrl } from '../../sources/substack.ts';
 import { findEpisode } from './import.ts';
 import { listenState } from './library.ts';
 import { senderNameOrNone } from './reply-words.ts';
-import { firesByItself } from './margin-autoplay.ts';
+import { firesByItself, playsAfterOthers } from './margin-autoplay.ts';
 import { copyLengthNote } from './copy-length.ts';
 import { isPlaced } from './landmark-place.ts';
 
@@ -172,6 +172,8 @@ export const playHint = (who: string, resumeAt?: number): string =>
 /** Every way a link can fail to open, in the words a friend reads. Expired, removed and unknown all read the same. */
 export const ARRIVAL_WORDS = Object.freeze({
   expired: 'This link has expired. Ask your friend to share it again.',
+  /** The sender withdrew it (#6274): the one ending a friend is told the cause of, because it is the sender's own act. */
+  withdrawn: 'Your friend withdrew this link. It no longer opens. If you’d still like it, ask them to send it again.',
   cutOff: 'This link is cut off. Copy the whole link from the message and open it again.',
   off: 'Links are switched off for now. Ask your friend to send the Margins as a file.',
   offline: 'You’re offline. Reconnect, then open the link again.',
@@ -249,6 +251,8 @@ export interface EpisodeState {
   heardWithoutEpisode: boolean;
   /** The first length the audio reported for this load, in seconds; undefined until it reports one (`PlayerApi.measuredLengthSeconds`). */
   measuredLengthSeconds?: number;
+  /** The copy's length as the rows read it (`copyLength`): a Margin past it plays after the others. */
+  copyLengthSeconds?: number;
 }
 
 /** Margins closer than this to the playhead are "now", not upcoming: the one just crossed has fired already. */
@@ -271,7 +275,10 @@ export function cueFor(margins: readonly Margin[], time: number, sender: string 
       : { kind: 'unplayable', who, sentence: ARRIVAL_WORDS.episodeCantPlay(who), button: ARRIVAL_WORDS.hearMargins(who) };
   }
   const index = friends.findIndex((m) => m.atSeconds > time + PAST_SECONDS);
-  if (index === -1) {
+  // A Margin that plays after the others stays "ahead" by its number; once every one was heard, none is (#6556).
+  const nothingAhead =
+    index === -1 || (playsAfterOthers(friends[index], episode?.copyLengthSeconds) && friends.every((m) => m.heard === true));
+  if (nothingAhead) {
     // "That was X's last Margin" only once every one of the sender's Margins sounded on this copy (#5857): after a quiet
     // listen, tones ignored or a scrub past the end, the Margins wait unheard and the pill offers them instead.
     if (friends.some((m) => m.heard !== true)) return undefined;

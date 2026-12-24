@@ -39,7 +39,10 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-          sparse-checkout: scripts/merge_queue_dequeued.py
+          sparse-checkout: |
+            scripts/merge_queue_dequeued.py
+            scripts/lane_merge_rules.py
+            scripts/owner_tap_paths.py
           sparse-checkout-cone-mode: false
       - name: Act as the spoken-margins-agent App
         id: app-token

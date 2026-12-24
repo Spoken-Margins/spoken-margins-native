@@ -17,6 +17,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 from unittest.mock import patch
 from pathlib import Path
 
@@ -1442,6 +1443,29 @@ class MergePolicyHeldPrAudit(unittest.TestCase):
         self.assertGreater(len(held), 50)  # the tree has audio, persistence and packet files; fewer means the walk broke
         for p in held:
             self.assertTrue(A.risky_areas([p]), f"{p} is held for an audit by the merge policy but not risky here")
+
+    def test_the_policy_waits_for_exactly_the_files_this_script_audits(self):
+        # Both ways (#6834): a file audited here but not waited for merged past a blocking finding; a file waited for
+        # but not audited holds its PR for ever.
+        rules = A.lane_merge_rules
+        scope = self.scope()
+        tracked = subprocess.run(["git", "ls-files", "-z"], cwd=self.ROOT, capture_output=True, text=True,
+                                 check=True).stdout.split("\0")
+        nowhere = Path("/nonexistent-tree-for-scope-categories")
+        differ = []
+        for p in filter(None, tracked):
+            one = {"files": [{"path": p, "category": scope.classify_path(nowhere, p).category}],
+                   "lane_paths": [p] if scope.is_lane_path(p) else []}
+            picked = bool(A.risky_areas([p])) or A.touches_owner_tap([{"filename": p}])
+            if bool(rules.merge_blockers(one, [], "a" * 40)) != picked:
+                differ.append(p)
+        self.assertEqual(differ, [])
+
+    def test_a_blocking_audit_asks_the_bridge_to_dequeue(self):
+        sent = []
+        with mock.patch.object(A, "dispatch_workflow", lambda *args: sent.append(args) or ""):
+            self.assertEqual(A.request_dequeue(6790), "dequeue requested")
+        self.assertEqual(sent, [("merge-queue-label-bridge.yml", "pr=6790")])
 
 
 class OwnerTapPrAudit(unittest.TestCase):

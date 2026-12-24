@@ -607,6 +607,15 @@ def comment_body(number, reason, head, check, armed=True, cancelled=None, retry=
     return '\n\n'.join(lines)
 
 
+def audit_holds(comments, head):
+    """Whether the newest audit of the PR's head has blocking findings (#6834): the label bridge took it out for that."""
+    try:  # both workflows that run this check lane_merge_rules.py out beside it
+        import lane_merge_rules as rules
+    except ImportError:  # pragma: no cover
+        return False
+    return bool(head) and bool(rules.blocking_audit([c for c in comments if rules.trusted_comment(c)], head))
+
+
 def notify(github, event, out=sys.stdout):
     """Post the one comment and label. Returns what it did, for the tests and the log; never raises on a read."""
     pr = event.get('pull_request') or {}
@@ -648,6 +657,17 @@ def notify(github, event, out=sys.stdout):
     if any(marker in (comment.get('body') or '') for comment in comments):
         print(f'#{number}: already told about group {head[:7]}.', file=out)
         return 'skipped: already told'
+    if reason.upper() in MANUAL_REASONS and carries_arm_label(pr) \
+            and audit_holds(comments, (pr.get('head') or {}).get('sha')):
+        # Not a "stop": `automerge` stays, so a clean audit of this head (an accepted finding) queues it again.
+        try:
+            github.post(f'issues/{number}/comments', {'body': f'{marker}\n**Left the merge queue**: the audit of its head '
+                                                             'has blocking findings. `automerge` stays; a clean audit of '
+                                                             'the head queues it again.'})
+        except (subprocess.SubprocessError, OSError) as error:
+            warn(f'#{number}: could not post ({error!r})', out)
+            return 'skipped: post failed'
+        return 'told: audit hold'
     # A group nothing failed in (a cancelled check, or a queue timeout with no check reported) gets one retry.
     # MANUAL removals are not retried: they mean "stop".
     retry = nothing_failed(reason, check) and reason.upper() not in MANUAL_REASONS \

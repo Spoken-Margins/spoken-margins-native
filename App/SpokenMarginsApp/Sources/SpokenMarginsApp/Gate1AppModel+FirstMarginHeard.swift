@@ -57,12 +57,17 @@ extension Gate1AppModel {
     func configureMarginMomentCallbacks(_ conductor: MarginMomentConductor, itemId: String) {
         conductor.prepareAudioSession = { [weak self] in try self?.prepareMarginMomentVoice() }
         conductor.onVoiceStarted = { [weak self] in self?.openMomentReplyWindow(marginId: $0, itemId: itemId) } // #5238
+        conductor.onVoiceHeard = { [weak self] in self?.hearItLandVoiceHeard($0) } // #6812; a later wrapper calls this first
         conductor.onVoiceEnded = { [weak self] margin, reachedEnd in
             self?.closeMomentReplyWindow()
             self?.marginMomentVoiceEnded(margin, itemId: itemId, reachedEnd: reachedEnd)
         }
         conductor.onVoiceUnavailable = { [weak self] (marginId: String, reason: String) in
             self?.diagnostics["marginMoment.voiceUnavailable"] = "\(marginId):\(reason)"
+            if let warning = self?.hearItLandVoiceUnavailableWarning(marginId) {
+                self?.reportWarning(warning) // not savesMargin: a transcription Retry about this Margin stays (#3793)
+                return
+            }
             // A catch-up run ends paused, so it never says listening continues (#4785).
             self?.reportWarning(self?.catchUp?.run.isRunning == true
                 ? "That Margin's recording couldn't play." : "That Margin's recording couldn't play, so listening continues.")

@@ -1712,7 +1712,7 @@ struct CatalogFollowCircle: View {
 
     var body: some View {
         Image(systemName: isFollowed ? "checkmark" : "plus")
-            .font(.subheadline.weight(.bold))
+            .font(.system(size: 15, weight: .bold)) // fixed, to stay inside the circle at large sizes (#6886)
             .foregroundStyle(isFollowed ? AppColors.onEvergreen : AppColors.evergreen)
             .frame(width: 34, height: 34)
             .background(Circle().fill(isFollowed ? AppColors.evergreen : AppColors.softGreen))

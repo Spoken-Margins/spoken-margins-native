@@ -68,7 +68,7 @@ function storedVoiceMargins(page: Page) {
   );
 }
 
-test('Stop saves the voice Margin, Undo takes it away, and later words are kept', async ({ page: first, browserName, playwright, baseURL }, info) => {
+test('Stop saves the voice Margin, Undo takes it away, and later words are kept', { tag: '@mac' }, async ({ page: first, browserName, playwright, baseURL }, info) => {
   const { page, done } = await phonePage(first, browserName, playwright, baseURL);
   const nowPlaying = await openEpisode(page);
 
@@ -97,7 +97,7 @@ test('Stop saves the voice Margin, Undo takes it away, and later words are kept'
 
 test.describe('a browser that refuses to store a Blob', () => {
   test.use({ permissions: ['microphone'] });
-  test('a voice Margin saves in a browser that refuses to store a Blob, such as Safari private browsing (#3043)', async ({ page }, info) => {
+  test('a voice Margin saves in a browser that refuses to store a Blob, such as Safari private browsing (#3043)', { tag: '@mac' }, async ({ page }, info) => {
     // The default page: ephemeral in WebKit, so IndexedDB refuses a Blob there.
     const nowPlaying = await openEpisode(page);
     await record(page, nowPlaying);

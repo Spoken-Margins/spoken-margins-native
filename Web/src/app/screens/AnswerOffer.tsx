@@ -13,6 +13,8 @@ import { browserStorage } from '../logic/position-mirror.ts';
 import { sentLine } from '../logic/reply-send.ts';
 import { copyLength, inlineMarginClock } from '../logic/margin-autoplay.ts';
 import { usePlayer } from '../player.tsx';
+import { closingOnEscape } from '../frame-escape.ts';
+import { Layer } from '../Layer.tsx';
 
 function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -285,25 +287,18 @@ export function Pitch({ who, canGetApp, onClose }: { who: string; canGetApp: boo
     void import('../../../../Design/ink-journeys/index.html?raw').then((m: { default: string }) => {
       if (live) setPage(m.default);
     });
-    closeRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
     return () => {
       live = false;
-      window.removeEventListener('keydown', onKey, true);
     };
-  }, [onClose]);
+  }, []);
+  // Its opener, the app card, hides in the same tap, so focus comes back to the episode's Play on Now Playing (either
+  // tab) or the friend's arrival (#6582).
   return (
-    <div className="pitch" role="dialog" aria-modal="true" aria-label={words.pitchLabel} data-testid="pitch">
+    <Layer className="pitch" label={words.pitchLabel} testId="pitch" onClose={onClose} initialFocus={closeRef} returnTo=".play-button, .mc-dock-play, .arrival-starts .arrival-play">
       <button ref={closeRef} type="button" className="icon-button pitch-close" aria-label={words.close} onClick={onClose}>
         <CloseIcon />
       </button>
-      {page !== undefined ? <iframe className="pitch-frame" title={words.pitchFrame} sandbox="allow-scripts" srcDoc={page} /> : <div className="pitch-frame" />}
+      {page !== undefined ? <iframe className="pitch-frame" title={words.pitchFrame} sandbox="allow-scripts" srcDoc={closingOnEscape(page)} /> : <div className="pitch-frame" />}
       <div className="pitch-foot">
         {canGetApp ? (
           <>
@@ -316,6 +311,6 @@ export function Pitch({ who, canGetApp, onClose }: { who: string; canGetApp: boo
           <p className="muted">{words.noApp}</p>
         )}
       </div>
-    </div>
+    </Layer>
   );
 }

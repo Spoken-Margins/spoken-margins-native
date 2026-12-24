@@ -164,7 +164,7 @@ function MarginRowView({ row, parent, props }: { row: Row; parent: Row | undefin
       <p className="mc-head">
         {state === 'unheard' && <span className="mc-dot" aria-hidden="true" />}
         <span className="mc-who">{who}</span>
-        {row.depth > 1 && parent && <span>to {displaySender(parent.sender)}</span>}
+        {row.depth > 1 && parent && <span className="mc-to">to {displaySender(parent.sender)}</span>}
         {/* No time in this copy: it plays when the episode ends, after the others (as the app says it). */}
         <span>{row.timeMs === null ? AFTER_OTHERS_WORDS : clock(row.timeMs)}</span>
         {state === 'playing' && <span className="mc-playtag">Playing</span>}

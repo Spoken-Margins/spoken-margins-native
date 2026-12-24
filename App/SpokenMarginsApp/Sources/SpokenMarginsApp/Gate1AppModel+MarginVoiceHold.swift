@@ -61,7 +61,9 @@ extension Gate1AppModel {
             } else {
                 place = .notInLibrary
             }
-            return .friendsMargin(isStop: playing.layer.isStopLayer, place: place)
+            // An assistant's question on a stop is answered like a friend's Margin (#6345): only a stop with no question
+            // answers no one (#5475).
+            return .friendsMargin(isStop: playing.layer.isStopLayer && playing.interjection.decision == nil, place: place)
         }
         if snapshot.skimBridgeState != nil { return .skimSummary }
         if marginMomentConductor?.isPlayingVoice == true { return .marginMoment }

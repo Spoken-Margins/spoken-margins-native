@@ -37,6 +37,7 @@ NO_PILL = {
     ("HelpScreen.swift", "*"): "a sheet",
     ("DraftsSheet.swift", "*"): "the Drafts and Make it a draft of… sheets from the item screen (#5523)",
     ("FriendHelpScreen.swift", "*"): "a sheet",
+    ("SentLinksSheet.swift", "*"): "Links you sent, a sheet from Margins (#6274)",
     ("SenderCollectionOfferViews.swift", "SenderCollectionSheet"): "a sheet from the item screen",
     ("FindInTextSheet.swift", "*"): "a sheet over Now Playing, which hides the mini player (#5035)",
     ("MarginDestinationSheet.swift", "*"): "Where should this go?, a sheet from the root and from Settings (#4672)",
