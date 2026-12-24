@@ -51,3 +51,15 @@ dependencies {
 tasks.withType<Test>().configureEach {
     systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
 }
+
+// TEST ONLY, never merged: the emulator workflow installs app-debug.apk, so put the release bundle's own app there.
+extensions.configure<ApplicationExtension> { buildTypes.getByName("release").signingConfig = signingConfigs.getByName("debug") }
+val built = layout.buildDirectory.dir("outputs").get().asFile
+tasks.matching { it.name == "assembleDebug" }.configureEach {
+    dependsOn("packageReleaseUniversalApk")
+    val from = built; doLast {
+        val release = from.resolve("apk_from_bundle").walk().single { it.extension == "apk" }
+        release.copyTo(from.resolve("apk/debug/app-debug.apk"), overwrite = true)
+        println("Release app from the bundle: ${release.name}, ${release.length()} bytes")
+    }
+}
