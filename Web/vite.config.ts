@@ -60,7 +60,8 @@ function serviceWorker(): Plugin {
       // listener who turned transcription on has loaded it, so it still works offline after that.
       const optIn = files.filter((name) => name.startsWith(OPT_IN_DIR));
       const shellFiles = files.filter((name) => !name.startsWith(OPT_IN_DIR) && !name.startsWith(ONLINE_DIR));
-      const shell = ['./', ...shellFiles.map((name) => `./${name}`), './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];
+      // icon-512 (5 KB) is fetched when online: offline, the player's lock-screen artwork uses icon-192 instead (#6873).
+      const shell = ['./', ...shellFiles.map((name) => `./${name}`), './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png'];
       const version = createHash('sha256').update(files.sort().join('\n')).digest('hex').slice(0, 12);
       const code = readFileSync(source, 'utf8')
         .replace('__SM_SHELL__', JSON.stringify(shell))

@@ -107,7 +107,8 @@ test('the offline precache leaves out the transcription worker, which is kept on
   // new rules (#6555) run at the moment of sending, so they stay in the shell: 0.632 MB, later work about 0.648 MB. The tasters at
   // a friend's item's end (#6490) load on demand with their own styles, outside the shell, adding about 0.0007 MB: 0.6485 MB.
   // Then what only an online screen runs moved out (#6873: feed and page reading, and from the share-link page the listen
-  // card's answer panel and its own helpers): about 0.629 MB. 0.65 MB still fails long before a worker gets in.
+  // card's answer panel and its own helpers), and the 512px icon left the shell (offline, the lock screen uses the 192px one):
+  // 623,982 bytes after merging main. 0.65 MB still fails long before a worker gets in.
   expect(bytes).toBeLessThan(650_000);
   expect(optIn).toHaveLength(1);
   expect(optIn[0]).toMatch(/^\.\/assets\/opt-in\/worker-[\w-]+\.js$/);

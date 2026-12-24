@@ -1228,7 +1228,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       title: episode.title,
       artist: show?.author ?? show?.title ?? '',
       album: show?.title ?? '',
-      artwork: show?.artworkUrl ? [{ src: show.artworkUrl, sizes: '600x600' }] : [{ src: './icons/icon-512.png', sizes: '512x512', type: 'image/png' }],
+      artwork: show?.artworkUrl ? [{ src: show.artworkUrl, sizes: '600x600' }] : [navigator.onLine ? { src: './icons/icon-512.png', sizes: '512x512', type: 'image/png' } : { src: './icons/icon-192.png', sizes: '192x192', type: 'image/png' }], // the shell keeps only the small one (#6873)
     });
     const handlers: Array<[MediaSessionAction, MediaSessionActionHandler]> = [
       // The lock screen's Play and Pause act on whatever is sounding, as the main button does (#4473).
