@@ -138,22 +138,30 @@ class SwiftSharing(
 
     /** [record] marks the Margins as shared; [shrink] sends smaller copies of the voices. A backup does neither. */
     private suspend fun export(request: ShareRequest, record: Boolean, shrink: Boolean = record): SharedFile {
+        val file: SharedFile = withExport(request, record, shrink) { core { SwiftCore.call("sharing.export", it) } }
+        // Sending marks the Margins as shared.
+        if (record) StoreChanges.changed()
+        return file
+    }
+
+    /** What the core needs to write a packet. The smaller voice copies last until [use] returns. */
+    private suspend fun <T> withExport(request: ShareRequest, record: Boolean, shrink: Boolean, use: suspend (Export) -> T): T {
         val paths = shareInfo(request.itemId).margins.associate { it.id to it.audioPath }
         // Packets and backups already handed to another app.
         prune(File(context.filesDir, "SpokenMargins/SharedPackages"))
         val work = File(context.cacheDir, "sharing-voices/${UUID.randomUUID()}")
-        val choices = request.margins.map { choice ->
-            // A recording that has gone is left behind, and its words still go.
-            val recording = paths[choice.id]?.takeIf { choice.sendVoice }?.let(::File)?.takeIf { it.isFile }
-            val smaller = recording?.takeIf { shrink }?.let { shrunkCopy(it, File(work, "${UUID.randomUUID()}.m4a"), shrinker, durationOf) }
-            val duration = withContext(Dispatchers.IO) { (smaller ?: recording)?.let { durationOf(it.path) } }
-            Choice(choice.id, choice.text, recording != null, duration, smaller?.path)
+        try {
+            val choices = request.margins.map { choice ->
+                // A recording that has gone is left behind, and its words still go.
+                val recording = paths[choice.id]?.takeIf { choice.sendVoice }?.let(::File)?.takeIf { it.isFile }
+                val smaller = recording?.takeIf { shrink }?.let { shrunkCopy(it, File(work, "${UUID.randomUUID()}.m4a"), shrinker, durationOf) }
+                val duration = withContext(Dispatchers.IO) { (smaller ?: recording)?.let { durationOf(it.path) } }
+                Choice(choice.id, choice.text, recording != null, duration, smaller?.path)
+            }
+            return use(Export(request.itemId, choices, request.senderName, request.includeText, record))
+        } finally {
+            work.deleteRecursively()
         }
-        val file: SharedFile = core { SwiftCore.call("sharing.export", Export(request.itemId, choices, request.senderName, request.includeText, record)) }
-        work.deleteRecursively()
-        // Sending marks the Margins as shared.
-        if (record) StoreChanges.changed()
-        return file
     }
 
     /**
@@ -269,11 +277,12 @@ class SwiftSharing(
         val standing: Standing = core { SwiftCore.call("links.standing", Answer(answer.status, answer.body)) }
         val permit = standing.permit
             ?: throw SharingException("links", listOfNotNull(standing.notice, standing.message).joinToString(". "))
-        val packet = export(request)
-        val made: Made = core { SwiftCore.call("links.make", Make(packet.path, request.itemId, permit)) }
+        val made: Made = withExport(request, record = false, shrink = true) {
+            core { SwiftCore.call("links.make", Make(it, permit)) }
+        }
         StoreChanges.changed()
         val url = made.url ?: throw SharingException("links", made.message ?: "Links aren't available right now.")
-        return MadeLink(url, packet.path.takeIf { made.attachFile }, standing.notice)
+        return MadeLink(url, made.packetPath.takeIf { made.attachFile }, standing.notice)
     }
 
     override suspend fun sentLinks(itemId: String, ask: Boolean): List<SentLink> =
@@ -323,8 +332,8 @@ class SwiftSharing(
 
     @Serializable private data class Answer(val status: Int, val body: String)
     @Serializable private data class Standing(val permit: String? = null, val message: String? = null, val notice: String? = null)
-    @Serializable private data class Make(val packetPath: String, val itemId: String, val permit: String)
-    @Serializable private data class Made(val url: String? = null, val message: String? = null, val attachFile: Boolean)
+    @Serializable private data class Make(val export: Export, val permit: String)
+    @Serializable private data class Made(val url: String? = null, val message: String? = null, val attachFile: Boolean, val packetPath: String? = null)
     @Serializable private data class Sent(val itemId: String, val timeZone: String, val ask: Boolean)
     @Serializable private data class LinkId(val id: String)
     @Serializable private data class Stopped(val stopped: Boolean, val message: String)

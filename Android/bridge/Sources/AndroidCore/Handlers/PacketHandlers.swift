@@ -543,6 +543,14 @@ enum PacketHandlers {
     }
 
     private static func export(_ input: Export) throws -> Exported {
+        let written = try write(input)
+        if input.record { try written.record() }
+        return written.exported
+    }
+
+    /// Writes the packet and marks nothing. `record` remembers each Margin as shared, for once it has really gone:
+    /// a link calls it only after the server took the packet.
+    static func write(_ input: Export) throws -> (exported: Exported, record: () throws -> Void) {
         let context = try CoreContext.current()
         let store = context.store
         let source = try store.sharedPacketSource(itemId: input.itemId, includesFingerprintSpine: false)
@@ -614,13 +622,14 @@ enum PacketHandlers {
             "\(SharedMarginExport.fileName(item.title))-\(packageID.suffix(8)).spokenmargins")
         let manifest = try SpokenMarginsPackageArchive.write(package, to: destination)
         // Saved only once the file is written, then remembered on each Margin so replies can find their parent.
-        if input.record {
+        let written = (revisions, selections)
+        let record = {
             try store.withSessionTransaction {
-                for revision in revisions { try store.saveInterjectionShareRevision(revision) }
+                for revision in written.0 { try store.saveInterjectionShareRevision(revision) }
             }
-            try? SpokenMarginsPackageExportRecord.recordExport(manifest: manifest, selections: selections, repository: store)
+            try? SpokenMarginsPackageExportRecord.recordExport(manifest: manifest, selections: written.1, repository: store)
         }
         let embedded: Bool = { if case .embeddedText = transport { return true }; return false }()
-        return Exported(path: destination.path, marginCount: sendable.count, omission: omission, includesText: embedded)
+        return (Exported(path: destination.path, marginCount: sendable.count, omission: omission, includesText: embedded), record)
     }
 }

@@ -1,6 +1,8 @@
 package com.spokenmargins.sharing
 
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToNode
@@ -16,6 +18,7 @@ import com.spokenmargins.contracts.SharingRepository
 import com.spokenmargins.contracts.fakes.FakeNavigator
 import com.spokenmargins.contracts.fakes.FakeServices
 import com.spokenmargins.design.SpokenMarginsTheme
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -87,8 +90,36 @@ class SharingScreensTest {
         shoot("share-sent-link-large")
         compose.onNodeWithText("Stop link").performClick()
         compose.waitForIdle()
+        compose.onNodeWithText("Keep it").performClick()
+        compose.waitForIdle()
+        assertEquals(1, fakes.sharing.sent.size)
+        compose.onNodeWithText("Stop link").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasText("Stop link") and hasAnyAncestor(isDialog())).performClick()
+        compose.waitForIdle()
         assertEquals(emptyList<SentLink>(), fakes.sharing.sent)
         compose.onNodeWithText("Stop link").assertDoesNotExist()
+    }
+
+    /** Sent links arrive after the screen does, so nothing may move when they come (AGENTS.md, #6478). */
+    @Test fun sentLinksArrivingLaterMoveNoButton() {
+        fakes.sharing.canCreateLinks = true
+        val arrival = CompletableDeferred<Unit>()
+        val late = object : Services by services {
+            override val sharing = object : SharingRepository by services.sharing {
+                override suspend fun sentLinks(itemId: String, ask: Boolean): List<SentLink> {
+                    arrival.await()
+                    return listOf(SentLink("link-1", "Today, 4:00 PM", "ends 23 Jan", canStop = true))
+                }
+            }
+        }
+        show { ShareScreen(late, FakeNavigator(), "item-episode", emptyList()) }
+        fun places() = listOf("Friends, backup and hidden senders", "Send 1 Margin", "Share as a link")
+            .map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
+        val before = places()
+        arrival.complete(Unit)
+        compose.waitForIdle()
+        assertEquals(before, places())
     }
 
     @Test fun onlyTickedMarginsAreSent() {

@@ -12,11 +12,11 @@ enum LinkMakingHandlers {
     struct Consent: Encodable { let agreed: Bool; let title: String; let message: String; let accept: String; let decline: String }
     struct Answer: Decodable { let status: Int; let body: String }
     struct Standing: Encodable { let permit: String?; let message: String?; let notice: String? }
-    struct Make: Decodable { let packetPath: String; let itemId: String; let permit: String }
+    struct Make: Decodable { let export: PacketHandlers.Export; let permit: String }
     /// `url` when a link was made; `message` says why not. `attachFile`: the friend also needs the file.
-    struct Made: Encodable { let url: String?; let message: String?; let attachFile: Bool }
+    struct Made: Encodable { let url: String?; let message: String?; let attachFile: Bool; let packetPath: String? }
     struct Sent: Decodable { let itemId: String; let timeZone: String; let ask: Bool }
-    struct Row: Encodable { let id: String; let headline: String; let detail: String; let canStop: Bool }
+    struct Row: Encodable { let id: String; let headline: String; let detail: String; let canStop: Bool; let confirm: String }
     struct LinkID: Decodable { let id: String }
     struct Stopped: Encodable { let stopped: Bool; let message: String }
     struct Collected: Encodable { let message: String?; let itemId: String? }
@@ -109,14 +109,19 @@ enum LinkMakingHandlers {
     // MARK: Making
 
     private static func make(_ input: Make) async throws -> Made {
-        func no(_ message: String) -> Made { Made(url: nil, message: message, attachFile: false) }
+        func no(_ message: String) -> Made { Made(url: nil, message: message, attachFile: false, packetPath: nil) }
         guard try agreed() else { return no("Agree to how share links work first.") }
         let context = try CoreContext.current()
         let scratch = context.cache.appendingPathComponent("share-link/\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: scratch) }
-        let packet = try Data(contentsOf: URL(fileURLWithPath: input.packetPath))
-        let package = try SpokenMarginsPackageArchive.read(
-            from: URL(fileURLWithPath: input.packetPath), extractingAssetsTo: scratch)
+        // Nothing is marked shared until the server has the packet.
+        let written = try PacketHandlers.write(input.export)
+        let packetURL = URL(fileURLWithPath: written.exported.path)
+        var sent = false
+        defer { if !sent { try? FileManager.default.removeItem(at: packetURL) } }
+        let itemId = input.export.itemId
+        let packet = try Data(contentsOf: packetURL)
+        let package = try SpokenMarginsPackageArchive.read(from: packetURL, extractingAssetsTo: scratch)
         guard let digest = package.manifest.contentDigest else { return no(notNow) }
         let preview: ShareLinkPreview
         do { preview = try ShareLinkPacketPreview.preview(of: package) } catch {
@@ -138,11 +143,13 @@ enum LinkMakingHandlers {
         case .needsConsent: return no("Agree to how share links work first.")
         case .useFile(let fallback): return no(words(fallback))
         case .link(let url, let expiresAt):
+            sent = true
+            try? written.record()
             // The box's key lives only in its record, so a link that promises answers is offered only once it's kept.
-            if let record = made.replyBoxRecord(itemId: input.itemId, sharedPackageDigest: digest) {
+            if let record = made.replyBoxRecord(itemId: itemId, sharedPackageDigest: digest) {
                 do { try context.store.saveReplyBox(record) } catch { return no(notNow) }
             }
-            if let record = SentShareLink(link: url, serverExpiresAt: expiresAt, itemID: input.itemId, createdAt: Date()) {
+            if let record = SentShareLink(link: url, serverExpiresAt: expiresAt, itemID: itemId, createdAt: Date()) {
                 let file = try records()
                 try? file.save(file.load(now: Date()) + [record])
                 if let secret = made.manageSecret {
@@ -153,7 +160,8 @@ enum LinkMakingHandlers {
                 }
             }
             return Made(url: url.absoluteString, message: nil,
-                        attachFile: ShareLinkPacketPreview.needsCompanionFile(of: package, preview: preview))
+                        attachFile: ShareLinkPacketPreview.needsCompanionFile(of: package, preview: preview),
+                        packetPath: written.exported.path)
         }
     }
 
@@ -189,7 +197,8 @@ enum LinkMakingHandlers {
         return SentLinksSheetRow.rows(
             records: all, itemID: input.itemId, withdrawable: Set(secrets.keys), steps: [:], receiptsOn: true,
             now: Date(), calendar: calendar
-        ).map { Row(id: $0.id, headline: $0.headline, detail: $0.detail, canStop: $0.offersWithdraw) }
+        ).map { Row(id: $0.id, headline: $0.headline, detail: $0.detail, canStop: $0.offersWithdraw,
+                      confirm: SentLinksSheetRow.confirmMessage) }
     }
 
     private static let transport: @Sendable (URLRequest) async throws -> (status: Int, body: Data) = { request in

@@ -84,6 +84,7 @@ fun ShareScreen(services: Services, navigator: Navigator, itemId: String, margin
     val voice = rememberSaveable(itemId, saver = mapSaver<Boolean>()) { mutableStateMapOf() }
     var consent by remember { mutableStateOf<LinkConsent?>(null) }
     var links by remember(itemId) { mutableStateOf(emptyList<SentLink>()) }
+    var stopping by remember(itemId) { mutableStateOf<SentLink?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -179,6 +180,28 @@ fun ShareScreen(services: Services, navigator: Navigator, itemId: String, margin
         )
     }
 
+    stopping?.let { link ->
+        AlertDialog(
+            onDismissRequest = { stopping = null },
+            title = { Text("Stop this link?") },
+            text = { Text(link.confirm) },
+            confirmButton = {
+                TextButton(onClick = {
+                    stopping = null
+                    scope.launch {
+                        try {
+                            message = services.sharing.stopLink(link.id)
+                            links = services.sharing.sentLinks(itemId, ask = false)
+                        } catch (error: SharingException) {
+                            message = error.message
+                        }
+                    }
+                }) { Text("Stop link") }
+            },
+            dismissButton = { TextButton(onClick = { stopping = null }) { Text("Keep it") } },
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(title = { Text("Share Margins") }, navigationIcon = {
@@ -236,6 +259,10 @@ fun ShareScreen(services: Services, navigator: Navigator, itemId: String, margin
                     onIncluded = { included[margin.id] = it }, onWords = { words[margin.id] = it }, onVoice = { voice[margin.id] = it },
                 )
             }
+            item {
+                TextButton(onClick = { friends = true }, Modifier.heightIn(min = 48.dp)) { Text("Friends, backup and hidden senders") }
+            }
+            // Last on the page: these rows arrive on their own, so they must push no control.
             if (links.isNotEmpty()) item { Text("Links you sent", style = MaterialTheme.typography.titleMedium) }
             items(links, key = { "link-" + it.id }) { link ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -244,22 +271,10 @@ fun ShareScreen(services: Services, navigator: Navigator, itemId: String, margin
                         Text(link.detail, color = MarginTheme.colors.secondaryText)
                     }
                     if (link.canStop) TextButton(
-                        onClick = {
-                            scope.launch {
-                                try {
-                                    message = services.sharing.stopLink(link.id)
-                                    links = services.sharing.sentLinks(itemId, ask = false)
-                                } catch (error: SharingException) {
-                                    message = error.message
-                                }
-                            }
-                        },
+                        onClick = { stopping = link },
                         Modifier.heightIn(min = 48.dp),
                     ) { Text("Stop link") }
                 }
-            }
-            item {
-                TextButton(onClick = { friends = true }, Modifier.heightIn(min = 48.dp)) { Text("Friends, backup and hidden senders") }
             }
         }
     }

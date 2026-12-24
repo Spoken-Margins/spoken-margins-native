@@ -125,7 +125,7 @@ data class MadeLink(val url: String, val file: String? = null, val notice: Strin
 
 /** A live link sent for an item: when, and what is known about it ("Opened", when it ends). */
 @Serializable
-data class SentLink(val id: String, val headline: String, val detail: String, val canStop: Boolean)
+data class SentLink(val id: String, val headline: String, val detail: String, val canStop: Boolean, val confirm: String = "")
 
 /** Answers that came back through a link, in a sentence. */
 @Serializable
