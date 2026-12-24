@@ -709,10 +709,36 @@ export function extractReadableMarkdown(documentRef) {
   return { markdown, result };
 }
 
+// What surrounds an article on a page that marks none: menus, sidebars and footers.
+const PAGE_CHROME_SELECTOR = [
+  "nav", "aside", "footer", '[role="navigation"]', '[role="complementary"]',
+  '[role="contentinfo"]', "#sidebar", ".sidebar"
+].join(", ");
+// Fewer words than this outside the chrome and it was not chrome: keep the whole page.
+const WORDS_OUTSIDE_CHROME_MIN = 150;
+
+function withoutPageChrome(blocks, root, documentRef) {
+  const outside = blocks.filter(element => {
+    for (let node = element; node && node !== root; node = node.parentElement) {
+      if (node.matches?.(PAGE_CHROME_SELECTOR)) {
+        return false;
+      }
+    }
+    return true;
+  });
+  const words = list => list.reduce((sum, element) => sum + readableText(element).split(" ").length, 0);
+  const kept = words(outside);
+  // A theme can name the article's own wrapper "sidebar". So what is left must hold the page's title heading,
+  // or be at least half the page's words.
+  const pageTitle = metaContent(documentRef, ["meta[property='og:title']"]) || normalizeWhitespace(documentRef.title);
+  const holdsTitle = outside.some(element => /^h[12]$/i.test(element.tagName)
+    && readableText(element) && pageTitle.includes(readableText(element)));
+  return kept >= WORDS_OUTSIDE_CHROME_MIN && (holdsTitle || kept * 2 >= words(blocks)) ? outside : blocks;
+}
+
 export function fallbackReadableMarkdown(documentRef) {
-  const root = documentRef.querySelector("article")
-    || documentRef.querySelector("main")
-    || documentRef.body;
+  const marked = documentRef.querySelector("article") || documentRef.querySelector("main");
+  const root = marked || documentRef.body;
   if (!root) {
     throw new Error("No article, main content, or page body was available.");
   }
@@ -741,7 +767,8 @@ export function fallbackReadableMarkdown(documentRef) {
   };
   const blocks = Array.from(root.querySelectorAll(selector))
     .filter(element => isBlock(element) && !insideBlock(element));
-  const rendered = blocks.map(renderFallbackBlock).filter(Boolean);
+  const kept = marked ? blocks : withoutPageChrome(blocks, root, documentRef);
+  const rendered = kept.map(renderFallbackBlock).filter(Boolean);
   const markdown = rendered.join("\n\n").trim();
   const fallbackText = readableText(root);
   const text = markdown || fallbackText;

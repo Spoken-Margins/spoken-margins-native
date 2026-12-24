@@ -1970,3 +1970,51 @@ test("the share fallback on an unshown page keeps block breaks and never reads a
   Object.defineProperty(blob.body, "innerText", { value: "", configurable: true });
   assert.equal(readableParagraphs(blob.body), "");
 });
+
+// The shape of a themarginalian.org essay (#6901): no <article> or <main>, the menu and a sidebar whose first
+// heading is "Archives" come before the essay, and donation asides follow it.
+function sidebarFirstPage({ essayWords = 80, wrapper = "" } = {}) {
+  const essay = "<p>" + "The essay goes on. ".repeat(essayWords / 4) + "</p>";
+  const appeal = "<p>" + "Please consider a donation. ".repeat(60) + "</p>";
+  const { document } = parseHTML(`<html><head><title>The Essay Title</title></head><body ${wrapper}>
+    <header><nav><ul><li>Home</li><li>About</li></ul></nav></header>
+    <div id="sidebar"><aside><h3>donating = loving</h3>${appeal}</aside>
+      <aside><h1>Archives</h1></aside></div>
+    <div id="main_body"><h1>The Essay Title</h1><h2>By A. Writer</h2><div class="entry_content">${essay}</div>
+      <aside><h1>sunday newsletter</h1>${appeal}</aside></div>
+  </body></html>`);
+  Object.defineProperty(document, "location", { value: { href: "https://example.com/essay" } });
+  return document;
+}
+
+function bothFallbacks(document) {
+  const swift = fs.readFileSync("App/SpokenMarginsApp/Sources/SpokenMarginsApp/AppOwnedReadablePageExtractor.swift", "utf8");
+  const script = swift.split('private static let semanticFallbackJavaScript = #"""')[1].split('"""#')[0];
+  return [["native", new Function("document", script)(document).text], ["bundled", fallbackReadableMarkdown(document)]];
+}
+
+test("fallbacks on a page with no article element start with the essay, not its menu or sidebar", () => {
+  for (const wrapper of ["", 'class="sidebar"']) {
+    for (const [name, text] of bothFallbacks(sidebarFirstPage({ essayWords: 400, wrapper }))) {
+      assert.ok(text.startsWith("# The Essay Title\n\n## By A. Writer\n\nThe essay goes on."), `${name}: ${text.slice(0, 80)}`);
+      assert.doesNotMatch(text, /Home|Archives|donat|newsletter/, name);
+    }
+  }
+});
+
+test("fallbacks keep the whole page when too little is left outside its menus and sidebars", () => {
+  for (const [name, text] of bothFallbacks(sidebarFirstPage({ essayWords: 40 }))) {
+    assert.match(text, /Home[\s\S]*Archives[\s\S]*The essay goes on/, name);
+  }
+});
+
+test("fallbacks keep an essay whose own wrapper is named sidebar, though other text lies outside it", () => {
+  const essay = "<p>" + "The essay goes on. ".repeat(150) + "</p>";
+  const comments = "<p>" + "A reader writes back. ".repeat(50) + "</p>";
+  const { document } = parseHTML(`<html><head><title>The Essay Title - A Site</title></head><body>
+    <div class="sidebar"><h1>The Essay Title</h1>${essay}</div><div>${comments}</div></body></html>`);
+  Object.defineProperty(document, "location", { value: { href: "https://example.com/essay" } });
+  for (const [name, text] of bothFallbacks(document)) {
+    assert.match(text, /The essay goes on/, name);
+  }
+});
