@@ -16,7 +16,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             SpokenMarginsTheme {
                 val opened by produceState<Result<Unit>?>(null) { value = runCatching { services.open() } }
-                opened?.let { AppRoot(services, openFailure = it.exceptionOrNull()?.message) }
+                opened?.let { AppRoot(services, openFailure = it.exceptionOrNull()?.let { error -> error.message ?: error.toString() }) }
             }
         }
     }
