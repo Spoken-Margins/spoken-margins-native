@@ -15,6 +15,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
 /**
@@ -77,11 +79,7 @@ class SwiftFollowingRepository(private val context: Context, private val importe
 
     override suspend fun noMore(sourceId: String): Undoable {
         val hidden = changing<Unfollowed>("following.noMore", "sourceId" to sourceId)
-        val rules = hearLessRules()
-        return Undoable(hidden.message) {
-            restorable(hidden).undo?.invoke()
-            rules.hidden.firstOrNull { hidden.feedURL.contains(it.feedKey) }?.let { showAgain(it) }
-        }
+        return restorable(hidden)
     }
 
     private fun restorable(unfollowed: Unfollowed) = Undoable(unfollowed.message) {
@@ -247,7 +245,10 @@ class SwiftFollowingRepository(private val context: Context, private val importe
         // The open-access PDF when there is one, and the abstract when it can't be had.
         if (pdf != null) {
             val result = importer.import(ImportRequest.Link(pdf))
-            if (result is ImportResult.Added) return PaperAdded(result.itemId).also { reload() }
+            // Only an item that is really in the Library counts.
+            if (result is ImportResult.Added && call<JsonObject>("following.hasItem", "itemId" to result.itemId)["saved"]
+                    ?.jsonPrimitive?.boolean == true
+            ) return PaperAdded(result.itemId).also { reload() }
         }
         val added = changing<Added>("following.papers.add", "sourceId" to sourceId, "paperId" to paperId)
         return PaperAdded(added.itemId, added.needsPage)

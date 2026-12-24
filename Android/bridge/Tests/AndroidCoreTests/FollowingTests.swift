@@ -38,7 +38,7 @@ extension CoreDispatchTests {
             publishedAt: now.addingTimeInterval(-90 * 86_400), firstSeenAt: now.addingTimeInterval(-86_400)))
         try store.saveFeedEntry(FeedEntry(
             id: "new", subscriptionId: "subscription-salt", canonicalURL: "https://example.com/new", title: "Crypto and salt",
-            publishedAt: now.addingTimeInterval(-3_600), fullBody: "Salt was once money. It is not now.",
+            publishedAt: now.addingTimeInterval(-3_600), fullBody: "Salt was once money. It is not now.", publisherPlatform: "substack",
             firstSeenAt: now.addingTimeInterval(-3_600)))
         return store
     }
@@ -60,7 +60,11 @@ extension CoreDispatchTests {
 
     @Test func addingAPostPutsItInTheLibraryOnceAndTheShowKnowsIt() async throws {
         let store = try await openFollowing()
-        let first = try #require(try await object("following.add", ["entryId": "new", "listenerStarted": true])["itemId"] as? String)
+        // A feed's text is often a preview: the listener's own add reads the page, as on iPhone.
+        let asked = try await object("following.add", ["entryId": "new", "listenerStarted": true])
+        #expect(asked["needsPage"] as? String == "https://example.com/new" && asked["itemId"] == nil)
+        // A Substack post added by "Add every new item" is read from the feed, never its page (#2368).
+        let first = try #require(try await object("following.add", ["entryId": "new", "listenerStarted": false])["itemId"] as? String)
         let again = try await object("following.add", ["entryId": "new", "listenerStarted": true])["itemId"] as? String
         #expect(again == first)
         let item = try store.loadItem(id: first)
@@ -97,6 +101,34 @@ extension CoreDispatchTests {
         #expect(rows(try await object("following.rules")["passed"]).isEmpty)
     }
 
+    @Test func bringingBackAnEpisodeLeavesAnotherShowsAlone() async throws {
+        let store = try await openFollowing()
+        try store.saveFeedSubscription(FeedSubscription(
+            id: "subscription-pepper",
+            source: SourceIdentity(id: "pepper", kind: .articleFeed, canonicalURL: "https://pepper.example/feed.xml",
+                                   host: "pepper.example", title: "Pepper Letters"),
+            createdAt: Date()))
+        for (id, show) in [("salt-12", "subscription-salt"), ("pepper-12", "subscription-pepper")] {
+            try store.saveFeedEntry(FeedEntry(
+                id: id, subscriptionId: show, canonicalURL: "https://example.com/\(id)", title: id, episodeGUID: "ep-12"))
+            _ = try await ok("following.dismiss", ["entryId": id])
+        }
+        let passed = rows(try await object("following.rules")["passed"])
+        let salt = try #require(passed.first { $0["title"] as? String == "salt-12" })
+        _ = try await ok("following.rules.bringBack", ["feedKey": salt["feedKey"]!, "entryKey": salt["entryKey"]!])
+        let states = Dictionary(uniqueKeysWithValues: try store.loadFeedEntries(subscriptionId: nil).map { ($0.id, $0.state) })
+        #expect(states["salt-12"] == .unseen && states["pepper-12"] == .dismissed)
+    }
+
+    @Test func undoingNoMoreUnhidesTheShowEvenWhenItCannotBeFollowedAgain() async throws {
+        _ = try await openFollowing()
+        let undo = try await object("following.noMore", ["sourceId": "subscription-salt"])
+        #expect(rows(try await object("following.rules")["hidden"]).count == 1)
+        // example.com/feed.xml answers no feed (or nothing, offline), so the follow fails.
+        await #expect(throws: CoreFailure.self) { _ = try await object("following.restore", undo) }
+        #expect(rows(try await object("following.rules")["hidden"]).isEmpty)
+    }
+
     @Test func aWordChipSkipsThatShowsEpisodesAndASecondTapStops() async throws {
         _ = try await openFollowing()
         let choices = try await object("following.hearLess.choices", ["sourceId": "subscription-salt", "entryId": "new"])
@@ -113,7 +145,7 @@ extension CoreDispatchTests {
 
     @Test func quietShowsHaveNoNewCountAndUnfollowKeepsLibraryItems() async throws {
         let store = try await openFollowing()
-        _ = try await ok("following.add", ["entryId": "new", "listenerStarted": true])
+        _ = try await ok("following.add", ["entryId": "new", "listenerStarted": false])
         _ = try await ok("following.setQuiet", ["sourceId": "subscription-salt", "quiet": true])
         #expect(try await source()["quiet"] as? Bool == true)
         let list = try await object("following.lists.create", ["name": "Sea", "sourceId": "subscription-salt"])

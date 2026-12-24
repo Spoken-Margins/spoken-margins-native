@@ -68,6 +68,7 @@ enum FeedHandlers {
         "following.papers.refresh": method { (input: Refresh) in try await core().refreshPapers(pulled: input.force) },
         "following.papers.show": method { (input: SourceID) in try await core().paperList(input.sourceId) },
         "following.papers.setQuiet": method { (input: Quiet) in try await core().setPaperQuiet(input.sourceId, input.quiet) },
+        "following.hasItem": method { (input: ItemID) in try await core().hasItem(input.itemId) },
         "following.papers.unfollow": method { (input: SourceID) in try await core().unfollowPapers(input.sourceId) },
         "following.papers.restore": method { (input: SourceID) in try await core().restorePapers(input.sourceId) },
         "following.papers.add": method { (input: PaperID) in try await core().addPaper(input) },
@@ -76,6 +77,7 @@ enum FeedHandlers {
     // MARK: - Inputs
 
     struct SourceID: Codable { let sourceId: String }
+    struct ItemID: Decodable { let itemId: String }
     struct EntryID: Codable { let entryId: String }
     struct AddedElsewhere: Decodable { let entryId: String; let itemId: String }
     struct ListID: Decodable { let listId: String }
@@ -326,7 +328,12 @@ actor FollowingCore {
         if let existing = try store.loadFeedSubscriptions().first(where: { $0.source.id == candidate.source.id }) {
             return result(existing, already: true)
         }
-        return result(try await coordinator.follow(candidate: candidate), already: false)
+        let subscription = try await coordinator.follow(candidate: candidate)
+        // As on iPhone, a followed source is never hidden.
+        let followed = NotForMeHideReconcile.followed(
+            subscriptions: try store.loadFeedSubscriptions(), catalog: nil, recordedSourceIds: [:])
+        _ = try await notForMe.removeHides(followedFeedKeys: followed.feedKeys, followedEntryIds: followed.entryIds)
+        return result(subscription, already: false)
     }
 
     private func listenerFacing<T>(_ work: () async throws -> T) async throws -> T {
@@ -344,7 +351,7 @@ actor FollowingCore {
         return try await listenerFacing {
             let candidates = try await coordinator.discover(urlString: address)
             guard let first = candidates.first else { throw FollowedSourceError.noFeedCandidates }
-            if candidates.count > 1, candidates.contains(where: \.needsConfirmation) {
+            if candidates.count != 1 || first.needsConfirmation {
                 return .init(sourceId: nil, title: nil, alreadyFollowed: false,
                              choices: candidates.map { .init(title: $0.displayName, url: $0.source.canonicalURL) })
             }
@@ -372,6 +379,8 @@ actor FollowingCore {
     }
 
     func restore(_ undo: FeedHandlers.Unfollowed) async throws -> FollowingWire.Followed {
+        // Undo of "No more X" unhides the show even when following it again fails, offline say.
+        try await notForMe.showAgain(feedURL: undo.feedURL)
         let followed = try await followFeed(undo.feedURL)
         if let id = followed.sourceId, !undo.listIds.isEmpty {
             _ = try await lists.restore(member: FollowListEditing.member(for: try subscription(id)), toLists: undo.listIds)
@@ -480,7 +489,11 @@ actor FollowingCore {
                 itemId = try await importEpisode(
                     audioURL: audioURL, declaredAudio: declaredAudio, entry: entry, subscription: subscription, listenerAdded: listenerStarted)
             case .article:
-                guard let handoff = PublisherAudioDetector.articleHandoff(for: entry) ?? PublisherAudioDetector.feedBodyHandoff(for: entry) else {
+                // The iPhone's `FollowedArticleImport`: feed text stands in for the page only for a post with publisher
+                // audio, or a Substack post the listener didn't add. A feed's text is often only a preview.
+                let heldToFeed = !listenerStarted && entry.publisherPlatform == "substack" && (entry.audioURL ?? "").isEmpty
+                guard let handoff = PublisherAudioDetector.articleHandoff(for: entry)
+                        ?? (heldToFeed ? PublisherAudioDetector.feedBodyHandoff(for: entry) : nil) else {
                     return .init(itemId: nil, needsPage: listenerStarted ? entry.canonicalURL : nil)
                 }
                 itemId = try importer().importBrowserTextInBackground(handoff, listenerAdded: listenerStarted).id
@@ -715,7 +728,11 @@ actor FollowingCore {
     /// Bring back: the mark goes, and the dismissed entry waits again.
     func bringBack(_ mark: FeedHandlers.Mark) async throws -> Nothing {
         try await notForMe.unmarkItem(feedKey: mark.feedKey, entryKey: mark.entryKey)
-        for var entry in try store.loadFeedEntries(subscriptionId: nil) where entry.state == .dismissed {
+        // Only that show's entry: GUIDs like "ep-12" repeat across feeds.
+        let shows = Set(try store.loadFeedSubscriptions()
+            .filter { FollowListEditing.member(for: $0).feedKey == mark.feedKey }.map(\.id))
+        for var entry in try store.loadFeedEntries(subscriptionId: nil)
+        where entry.state == .dismissed && shows.contains(entry.subscriptionId) {
             guard NotForMeStore.entryKeys(guid: entry.episodeGUID, canonicalURL: entry.canonicalURL, audioURL: entry.audioURL)
                 .contains(mark.entryKey) else { continue }
             entry.state = .unseen
@@ -865,6 +882,10 @@ actor FollowingCore {
         if let record = unfollowedPapers.removeValue(forKey: id) { try papers().restore(record) }
         return Nothing()
     }
+
+    func hasItem(_ id: String) -> Saved { Saved(saved: (try? store.loadItem(id: id)) != nil) }
+
+    struct Saved: Encodable { let saved: Bool }
 
     /// The abstract as a Library item. A paper with a PDF is downloaded by Android's importer first; this is the fallback.
     func addPaper(_ input: FeedHandlers.PaperID) throws -> FollowingWire.Added {

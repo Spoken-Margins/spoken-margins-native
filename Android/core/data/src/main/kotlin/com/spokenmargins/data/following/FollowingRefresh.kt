@@ -21,7 +21,6 @@ class FollowingRefresh(context: Context, parameters: WorkerParameters) : Corouti
         SwiftCore.open(applicationContext.filesDir, applicationContext.cacheDir)
         val input = JsonObject(mapOf("force" to JsonPrimitive(false), "firstScreenOnly" to JsonPrimitive(false)))
         SwiftCore.call<JsonObject, JsonObject>("following.refresh", input)
-        SwiftCore.call<JsonObject, JsonObject>("following.papers.refresh", input)
         StoreChanges.changed()
         Result.success()
     } catch (error: SwiftCoreException) {
