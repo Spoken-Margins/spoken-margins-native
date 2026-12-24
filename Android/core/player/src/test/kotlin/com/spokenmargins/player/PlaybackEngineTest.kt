@@ -197,6 +197,28 @@ class PlaybackEngineTest {
         assertFalse(transport.playing)
     }
 
+    @Test fun skippingOneOfTwoMarginsAtASpotGoesToTheOther() = rigTest {
+        margins.all.value = listOf(own(1_000, "one"), own(1_000, "two"))
+        engine.play(episode)
+        pass(1_300)
+        val first = state.playingMarginId
+        engine.stopMargin()
+        pass(100)
+        assertNotNull(state.playingMarginId)
+        assertNotEquals(first, state.playingMarginId)
+        assertFalse(transport.playing)
+    }
+
+    @Test fun seekingPastAMarginTheListenerPausedStaysPaused() = rigTest {
+        margins.all.value = listOf(own(1_000))
+        engine.play(episode)
+        pass(1_300)
+        engine.pause()
+        engine.seekTo(50_000)
+        assertNull(state.playingMarginId)
+        assertFalse(transport.playing)
+    }
+
     @Test fun refusedFocusPlaysNothingAndSaysSo() = rigTest {
         focus.allow = false
         engine.play(episode)
