@@ -32,8 +32,9 @@ public enum SourceAnchorContextResolver {
     public static let windowAfterMs = 120_000
 
     /// Short timed transcript segments are the smallest honest alignment unit. Longer
-    /// segments (including a whole episode attached as one text/plain segment) are split
-    /// proportionally so that the passage still corresponds to the requested media time.
+    /// segments are split proportionally so that the passage still corresponds to the
+    /// requested media time. A whole episode attached as one untimed block is left out
+    /// entirely: a guess by length can be minutes off, and no words beat wrong ones (#6800).
     private static let indivisibleSegmentDurationMs = 30_000
 
     public static func sourceContextWindow(
@@ -46,6 +47,7 @@ public enum SourceAnchorContextResolver {
         let endMs = min(timeline.durationMs ?? Int.max, anchorMediaTimeMs + windowAfterMs)
         let segments = timeline.segments.filter { segment in
             segment.endMs >= startMs && segment.startMs <= endMs
+                && !SourceTranscriptParsing.isUntimedBlock(segmentId: segment.id)
         }
         guard !segments.isEmpty else { return nil }
         return TranscriptTimeline(
@@ -67,6 +69,7 @@ public enum SourceAnchorContextResolver {
         let windowEndMs = min(durationBoundary, mediaTimeMs + max(0, windowAfterMs))
         let segments = timeline.segments
             .filter { $0.endMs >= windowStartMs && $0.startMs <= windowEndMs }
+            .filter { !SourceTranscriptParsing.isUntimedBlock(segmentId: $0.id) }
             .sorted { lhs, rhs in
                 lhs.startMs == rhs.startMs ? lhs.endMs < rhs.endMs : lhs.startMs < rhs.startMs
             }
@@ -177,5 +180,20 @@ public enum SourceAnchorContextResolver {
 
     private static func joined(_ parts: [String]) -> String {
         normalizedWhitespace(parts.joined(separator: " "))
+    }
+}
+
+extension Interjection {
+    /// This Margin as it reads, without words saved from an untimed published transcript (#6800). Builds before the
+    /// line-up saved the whole transcript as the context of a Margin on such an episode. The saved row is left as it is;
+    /// readers get no words, and a Margin placed by time gets its words again from the lined-up timeline.
+    public func withoutUntimedBlockContext() -> Interjection {
+        guard SourceTranscriptParsing.isUntimedBlock(segmentId: anchor.transcriptSegmentId),
+              !anchor.anchorBefore.isEmpty || !anchor.anchorAfter.isEmpty else { return self }
+        var readable = self
+        readable.anchor.anchorBefore = ""
+        readable.anchor.anchorAfter = ""
+        readable.anchorContextStatus = .unavailable
+        return readable
     }
 }

@@ -50,8 +50,9 @@ final class MarginDestinationPresenter: ObservableObject {
     }
 
     /// A grown-notes folder connected in Settings before the first Margin: the sheet still rises once, on the note (#6004).
+    /// A project doesn't count: it takes only filed Margins, so the first Margin is not in it (#6061, audit on 6b28604).
     private static func grownNotesConnected(_ model: Gate1AppModel) -> Bool {
-        model.marginOutput.grownDestinations.contains { $0.isEnabled }
+        model.marginOutput.everyMarginFolders.contains { $0.isEnabled }
     }
 
     /// Whether the sheet is still owed at all. Cheap: a few UserDefaults reads and the model's stored progress.
@@ -315,7 +316,7 @@ struct MarginDestinationSheet: View {
         self.marginOutput = marginOutput
         self.open = open
         // Connected first, then the first Margin heard: the sheet rises once with no question (#6004).
-        let landed = !context.fromSettings && marginOutput.grownDestinations.contains { $0.isEnabled }
+        let landed = !context.fromSettings && marginOutput.everyMarginFolders.contains { $0.isEnabled }
         opensOnNotes = startAt == .note || landed
         _path = State(initialValue: opensOnNotes ? [.notes] : [])
         _detent = State(initialValue: opensOnNotes ? .large : .fraction(0.62))

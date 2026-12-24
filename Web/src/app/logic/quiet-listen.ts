@@ -82,6 +82,8 @@ export interface SecondListen {
   readonly seekToMs: number;
   readonly atMs: number;
   readonly queue: readonly string[];
+  /** Margins with no time in this copy: they play where the listener is, and nothing moves. */
+  readonly here?: true;
 }
 
 /**
@@ -112,6 +114,18 @@ export function secondListen(rows: readonly Row[], margins: readonly Margin[], a
     }
   }
   if (!reachedEnd) return null;
+  // At the end, unheard Margins with no time in this copy (they play after the others) are still to be heard (#6556).
+  const left = rows.filter((r) => {
+    const margin = byId.get(r.id);
+    return r.hearing === 'unheard' && r.timeMs === null && margin !== undefined && stopsPlayback(margin);
+  });
+  if (left.length > 0) {
+    const senders = new Set(left.map((r) => senderNameOrNone(r.sender)));
+    const named = senders.size === 1 ? [...senders][0] : undefined;
+    const minutes = Math.max(1, Math.round(marginsSeconds(left.flatMap((r) => byId.get(r.id) ?? [])) / 60));
+    const whose = named !== undefined ? `${named}’s` : 'the';
+    return { whose, minutes, label: `Skip to ${whose} Margins · ${minutes} min`, seekToMs: 0, atMs: 0, queue: left.map((r) => r.id), here: true };
+  }
   for (const set of [rows.filter((r) => r.hearing === 'yours' && startable(r)), rows.filter((r) => r.hearing === 'heard' && startable(r))]) {
     if (set.length === 0) continue;
     const whose = set[0].hearing === 'yours' ? 'your' : 'the';

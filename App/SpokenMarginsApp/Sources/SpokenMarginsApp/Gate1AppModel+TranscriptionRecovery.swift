@@ -78,9 +78,11 @@ extension Gate1AppModel {
     func finishDiscoveredSourceTranscript(_ timeline: TranscriptTimeline, itemId: String, linkType: String) async {
         diagnostics["sourceTranscriptDiscovery:\(itemId)"] = "attached:\(linkType)"
         await attachSourceTranscriptTimelineOffMain(timeline, itemId: itemId)
+        if SourceTranscriptParsing.untimedPublishedText(timeline) != nil { lineUpArrivedUntimedTranscript(itemId: itemId) }
     }
 
     func markSourceTranscriptUnavailable(itemId: String, lastFailure: String) {
+        SubstackTranscriptLookups.asked.remove(itemId) // the next open may try the download again (#6856)
         hangTelemetry.labels.scoped("sourceTranscriptUnavailable") {
             diagnostics["sourceTranscriptDiscovery:\(itemId)"] = "unavailable:\(lastFailure)"
             diagnostics["sourceTranscriptionStatus"] = "unavailable"

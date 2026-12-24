@@ -72,7 +72,8 @@ def is_apple_url(url: str) -> bool:
 # query checks; its opaque-path check is left out because it flags public
 # Amperwave feeds, whose paths end in 32 hex digits.
 PRIVATE_HOST_SUFFIXES = ("patreon.com", "patreonusercontent.com", "supercast.com", "supercast.tech",
-                         "supportingcast.fm", "memberful.com", "memberfulcontent.com")
+                         "supportingcast.fm", "memberful.com", "memberfulcontent.com",
+                         "subscribers.transistor.fm", "subscribe.transistor.fm")
 CREDENTIAL_QUERY_FRAGMENTS = ("token", "auth", "key", "secret", "sig", "hash", "pass", "pwd",
                               "session", "credential", "jwt", "expire", "policy", "hmac", "access")
 

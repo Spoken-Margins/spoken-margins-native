@@ -39,7 +39,7 @@ function countRelay(page: Page): Request[] {
   return calls;
 }
 
-test('follow, play, write and record Margins, export them, and open the file in a fresh profile at the Margin’s moment', async ({ page, browser, baseURL }, info) => {
+test('follow, play, write and record Margins, export them, and open the file in a fresh profile at the Margin’s moment', { tag: '@mac' }, async ({ page, browser, baseURL }, info) => {
   const relayCalls = countRelay(page);
   await follow(page, FEED);
   await page.getByRole('button', { name: /Play the newest episode/ }).click();

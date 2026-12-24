@@ -438,3 +438,11 @@ test('#5857 past the last Margin: "after-last" only once every Margin that stops
   // Before the last Margin nothing changes: unheard or heard, the countdown counts.
   assert.equal(cueFor([margin('a', 100), margin('b', 400)], 200, 'Cole')?.kind, 'countdown');
 });
+
+test('#6556 "after-last" is reached once a Margin past the end of the copy was heard', () => {
+  const past = (heard: boolean) => [margin('a', 100, { heard: true }), margin('b', 700, { heard })];
+  const episode = { failed: false, heardWithoutEpisode: false, copyLengthSeconds: 600 };
+  assert.equal(cueFor(past(true), 600, 'Cole', episode)?.kind, 'after-last');
+  assert.notEqual(cueFor(past(false), 600, 'Cole', episode)?.kind, 'after-last');
+  assert.equal(cueFor(past(true), 50, 'Cole', episode)?.kind, 'countdown', 'one still comes before it');
+});

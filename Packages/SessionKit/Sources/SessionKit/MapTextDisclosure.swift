@@ -16,7 +16,7 @@ public enum MapTextDisclosure {
     public static func checkableAddress(of item: Item) -> String? {
         guard AutomaticSourceAccess.restriction(of: item) == nil,
               item.externalReferenceType == "url",
-              let link = ShareableLinkPolicy.shareableLink(item.externalReference),
+              let link = AutomaticSourceAccess.sendableLink(item.externalReference, of: item),
               let components = URLComponents(string: link),
               components.scheme?.lowercased() == "https",
               components.user == nil, components.password == nil,

@@ -243,6 +243,10 @@ final class Gate1AppModel: ObservableObject {
                 storedSourceFollowSuggestionCandidates = []
                 sourceFollowSuggestionItemId = nil
             }
+            // Every way to an item lines up its untimed transcript, not only an open from its row (#6800 desk: Continue).
+            if oldValue.id != selectedItem.id || oldValue.transcriptKind != selectedItem.transcriptKind {
+                lineUpUntimedTranscriptIfNeeded(itemId: selectedItem.id, kind: selectedItem.transcriptKind)
+            }
             // Every way to an item (Library, Safari import, Continue listening) looks for its feed (#280).
             if oldValue.id != selectedItem.id, let store {
                 discoverFollowOfferIfEligible(itemId: selectedItem.id, store: store)
@@ -2170,6 +2174,9 @@ final class Gate1AppModel: ObservableObject {
             }
             if command == .finishInterjection { refreshSelectedItemInBackground() } else { refreshSelectedItemAfterTransport() } // a saved Margin shows a moment later, when the reload lands
             if command == .finishInterjection {
+                // A finish from the Lock Screen or headphones earns a tip too (#6809); read before this save marks it.
+                MarginWayTipController.shared.marginSaved(
+                    hadSavedBefore: isOnboardingStepComplete(.firstInterjection) && !snapshot.isRecording)
                 recordSavedInterjectionForOnboarding()
             }
             if command == .finishInterjection, result.delegatedToCanonicalRuntime { transcribeAndRecordSavedSpokenMargin() }

@@ -48,7 +48,9 @@ PRESENT = re.compile(
 # Calls whose closures build a new screen, not part of the row.
 NEW_SCREEN = re.compile(
     r"(?<![\w])(trackedSheet|trackedFullScreenCover|sheet|fullScreenCover|popover|navigationDestination|NavigationLink)"
-    r"\s*(?=[({])")
+    r"\s*(?=[({])"
+    # A row's `presenter.present(id:) { Sheet() }` is shown by the list's host, outside the row (#6061).
+    r"|(?<=\.)(present)\s*(?=[({])")
 TYPE_REF = re.compile(r"(?<![\w.])([A-Z]\w*)\s*(?=[({])")
 IDENT = re.compile(r"(?<![\w.])(?:self\.)?([a-z_]\w*)\b(?!\s*:)")
 DOTTED = re.compile(r"\.([a-z]\w*)\s*\(")
@@ -440,6 +442,35 @@ private struct RowFlows: ViewModifier {
 """}
         found, _ = Tree(sources).scan()
         self.assertEqual([call for (_, _, call) in found], ["fileImporter"], report(found))
+
+    def test_a_sheet_a_row_asks_the_presenter_for_is_a_new_screen(self):
+        sources = {"App/X/A.swift": """
+struct A: View {
+    var body: some View {
+        Form {
+            Row()
+        }
+        .listRowPresenterHost()
+    }
+}
+struct Row: View {
+    @Environment(\\.listRowPresenter) private var presenter
+    var body: some View {
+        Button("New") { presenter?.present(id: "new") { NewSheet() } }
+    }
+}
+struct NewSheet: View {
+    @StateObject private var presenter = ListRowPresenter()
+    var body: some View {
+        Form { Text("n") }
+            .alert("Can't", isPresented: $x) {}
+            .listRowPresenterHost(presenter)
+    }
+}
+"""}
+        found, unhosted = Tree(sources).scan()
+        self.assertEqual(found, {}, report(found))
+        self.assertEqual(unhosted, [])
 
     def test_a_row_that_asks_with_no_host_on_its_list_is_reported(self):
         row = """
