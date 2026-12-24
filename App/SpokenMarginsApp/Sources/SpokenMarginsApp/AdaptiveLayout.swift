@@ -99,3 +99,42 @@ extension View {
         modifier(SegmentedUnlessLargeText())
     }
 }
+
+/// A button's icon and title that never ends in "…" at the accessibility text sizes (#6404).
+///
+/// A system `Label` keeps its title on one line in some containers even with `.fixedSize(horizontal: false,
+/// vertical: true)` on it: the Desk saw "Paste your AI's r…" (#6367) and the collection screen's "Add to Que…" (#6404)
+/// at AX5. Below the accessibility sizes this is that same system `Label`, so ordinary sizes look as they did. At the
+/// accessibility sizes the title is a plain `Text` with no line limit and its full height, under its icon so it has
+/// the button's whole width (beside the icon, "Continue" at AX5 headline left almost no room on an iPhone SE), and it
+/// wraps between words instead of being cut. `scripts/tests/test_whole_title_labels.py` fails when a system `Label`
+/// outside this type is given that vertical `fixedSize` as its way to wrap.
+struct WholeTitleLabel: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let title: String
+    let systemImage: String
+
+    init(_ title: String, systemImage: String) {
+        self.title = title
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                Image(systemName: systemImage)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .lineLimit(nil)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            // Exactly the label these buttons had before, so the ordinary sizes don't change.
+            Label(title, systemImage: systemImage)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}

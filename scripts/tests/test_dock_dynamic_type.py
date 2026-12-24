@@ -162,7 +162,13 @@ class DockDynamicTypeTests(unittest.TestCase):
         # #5458 follow-up: in landscape at large text a fixed floor left play/pause above the scroll's visible top.
         playback = _strip((APP / "PlaybackScreen.swift").read_text())
         controls = playback[playback.index("private var playbackControls"):playback.index("private var marginRow")]
-        self.assertIn("playbackTransport(skim: activeSplit != nil).dockKeepsInView(activeSplit == nil)", controls)
+        self.assertIn("playbackTransport(skim: activeSplit != nil, flanks: activeSplit == nil)"
+                      ".dockKeepsInView(activeSplit == nil && !keepsMarginRowInView)", controls)
+        # #6157 (Test Desk on 6592e6e, AX5 on Now): while a friend's Margin plays the dock gives way to her card down to
+        # one row, and that row is Record and the pencil, so she can be answered; the transport keeps it otherwise.
+        self.assertIn("private var keepsMarginRowInView: Bool { activeSplit == nil && model.playingImportedCommentary != nil }",
+                      controls)
+        self.assertIn("{ dockMarginRows(compact: false) }.dockKeepsInView()", controls)
         dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())
         self.assertIn("BoundedDockHeight.keepInViewFloor(", dock)
         # #5483: on an iPhone SE in landscape at accessibility3 and 5 those rows don't fit under the pinned switch. The
@@ -199,8 +205,10 @@ class DockDynamicTypeTests(unittest.TestCase):
         self.assertIn("splitTitleHeights.measure(", split)
         self.assertIn("PlaybackPaneSwitchView(", split[split.index("private func splitSwitchRow"):])
         # The stacked dock is drawn only when the screen does not split, and the pane is the same view either way.
+        # The dock may carry its own height reader (#5707: the friend's card is capped at the room above it).
         self.assertRegex(playback, r"if let split = activeSplit \{\s*AnyView\(splitSwitchRow\(split\)\)\s*\} else if "
-                                   r"!timelineDock\.hidesDock \{\s*AnyView\(playbackControls\)\s*\}")
+                                   r"!timelineDock\.hidesDock \{\s*AnyView\(playbackControls\)"
+                                   r"(?:\s*\.onGeometryChange\([^\n]*\)[^\n]*)?\s*\}")
         self.assertEqual(playback.count("paneStack(proxy: proxy)"), 1)
 
     def test_the_split_keeps_timelines_find_beside_the_switch_and_the_player_has_one_export(self):
@@ -236,7 +244,7 @@ class DockDynamicTypeTests(unittest.TestCase):
         line = split[split.index("struct PlaybackScrubberStatusLine"):]
         self.assertIn(".fixedSize(horizontal: false, vertical: true)", line)
         self.assertNotIn("lineLimit", line[:line.index("\n}\n")])
-        self.assertIn("playbackTransport(skim: activeSplit != nil)", rows)
+        self.assertIn("playbackTransport(skim: activeSplit != nil, flanks: activeSplit == nil)", rows)
         row = playback[playback.index("PlaybackChapterRowView("):playback.index("playbackPosition", playback.index("PlaybackChapterRowView("))]
         self.assertIn("waitingText: model.playbackStartSlotText", row)
         transport = playback[playback.index("private func playbackTransport("):playback.index("private var playbackRateControl")]

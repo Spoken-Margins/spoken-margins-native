@@ -27,7 +27,7 @@ final class SpokenMarginQuickFilingTests: XCTestCase {
     }
 
     func testWithNothingRunningASpokenMarginStartsAQuickSessionAtTheMomentItBegan() async throws {
-        let worker = LiveSessionFileWorker(root: root, makeId: { "x" })
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root, makeId: { "x" })
         let filed = await file(worker, at: 90)
         let session = try XCTUnwrap(filed)
         XCTAssertEqual(session.isQuick, true)
@@ -47,7 +47,7 @@ final class SpokenMarginQuickFilingTests: XCTestCase {
     }
 
     func testASecondSpokenMarginSoonAfterReusesTheSameQuickSession() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let first = await file(worker, id: "phone-1", at: 0)
         let second = await file(worker, id: "phone-2", at: 20 * 60, audio: "/audio/two.m4a")
         XCTAssertEqual(first?.id, second?.id)
@@ -58,7 +58,7 @@ final class SpokenMarginQuickFilingTests: XCTestCase {
     }
 
     func testAMarginMoreThanHalfAnHourLaterStartsANewQuickSession() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let first = await file(worker, id: "phone-1", at: 0)
         let later = await file(worker, id: "phone-2", at: 2 * 60 * 60, audio: "/audio/two.m4a")
         XCTAssertNotEqual(first?.id, later?.id)
@@ -67,7 +67,7 @@ final class SpokenMarginQuickFilingTests: XCTestCase {
     }
 
     func testASpokenMarginJoinsTheQuickSessionAWrittenOneStarted() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let written = await worker.fileWrittenMarginAsQuick(text: "written", markedAt: t0, now: t0)
         let spoken = await file(worker, id: "phone-1", at: 20)
         XCTAssertEqual(written?.id, spoken?.id)
@@ -77,7 +77,7 @@ final class SpokenMarginQuickFilingTests: XCTestCase {
     }
 
     func testTheSameMarginFiledTwiceIsKeptOnce() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let first = await file(worker)
         let again = await file(worker)
         XCTAssertNotNil(first)
@@ -87,7 +87,7 @@ final class SpokenMarginQuickFilingTests: XCTestCase {
     }
 
     func testAMarginLongAfterANamedSessionEndedStartsAQuickSessionAndLeavesTheNamedOneAlone() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         var ended = LiveSession(id: "live", kind: .audiobook, title: "", startedAt: t0)
         ended.endedAt = t0.addingTimeInterval(60)
         try await worker.save(ended, generation: 1)
@@ -101,7 +101,7 @@ final class SpokenMarginQuickFilingTests: XCTestCase {
     /// The rule is the written Margin's: a session that holds the moment takes it, so a Margin recorded while a live
     /// session runs is never split off into a quick session.
     func testARunningSessionThatHoldsTheMomentTakesItLikeAWrittenMargin() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await worker.save(LiveSession(id: "live", kind: .audiobook, title: "", startedAt: t0), generation: 1)
         let spoken = await file(worker, id: "phone-1", at: 30)
         XCTAssertEqual(spoken?.id, "live")
@@ -112,7 +112,7 @@ final class SpokenMarginQuickFilingTests: XCTestCase {
     }
 
     func testAScreenSaveThatHasNotSeenItKeepsTheMargin() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let filed = await file(worker, id: "phone-1", at: 0)
         let first = try XCTUnwrap(filed)
         try await worker.save(first, generation: 1) // the Live row opened the session with its first Margin

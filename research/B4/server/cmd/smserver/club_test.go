@@ -37,7 +37,8 @@ func clubFixture(t *testing.T, dir string, now time.Time) (st *clubs.Store, ids 
 			t.Fatal(err)
 		}
 		for n := 0; n < 2; n++ {
-			post := append([]byte{'S', 'M', 'L', 'I', 'N', 'K', 1, links.PartPacket}, bytes.Repeat([]byte("p"), 56)...)
+			// Each post its own bytes: the same bytes again would be a retry of the first (#6538).
+			post := append([]byte{'S', 'M', 'L', 'I', 'N', 'K', 1, links.PartPacket}, bytes.Repeat([]byte{byte('p' + n)}, 56)...)
 			if _, err := st.Post(ids[i], postProof, post, now); err != nil {
 				t.Fatal(err)
 			}

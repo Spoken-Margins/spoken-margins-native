@@ -7,8 +7,9 @@ import type { AudioOrigin, Episode, Margin, PageMargin, PercentMargin, Show } fr
  * Thrown when a feed can't be read straight from the browser and the listener hasn't allowed the relay. It is the
  * sources module's own class, so `instanceof` works on what the real module throws.
  */
-export { NeedsRelayConsent } from '../sources/read.ts';
+export { NeedsRelayConsent } from '../sources/errors.ts';
 import type { ShowsAndEpisodes } from '../sources/search.ts';
+import type { RecheckLook, RecheckSource } from './logic/episode-recheck.ts';
 export type { EpisodeHit, ShowsAndEpisodes } from '../sources/search.ts';
 
 export interface FeedRead {
@@ -20,6 +21,8 @@ export interface PostVoice {
   audioUrl: string;
   audioOrigin: AudioOrigin;
   durationSeconds?: number;
+  /** The episode's own title, when the lookup names it (Apple's does; a quote link's episode needs it, #6376). */
+  title?: string;
 }
 
 export interface SourcesPort {
@@ -27,8 +30,11 @@ export interface SourcesPort {
   searchPodcasts(term: string): Promise<Show[]>;
   /** Shows and episodes matching a name (#5510); one search failing leaves the other's results. */
   searchShowsAndEpisodes(term: string): Promise<ShowsAndEpisodes>;
-  /** Reads a feed. Throws `NeedsRelayConsent` when the browser can't and `relayAllowed` is false. */
-  readFeed(feedUrl: string, options: { relayAllowed: boolean }): Promise<FeedRead>;
+  /**
+   * Reads a feed. Throws `NeedsRelayConsent` when the browser can't and `relayAllowed` is false. `fresh` is for a
+   * refresh the listener tapped: through the server it asks for a copy no more than a minute old (#6544).
+   */
+  readFeed(feedUrl: string, options: { relayAllowed: boolean; fresh?: boolean }): Promise<FeedRead>;
   /**
    * Finds a Substack post's own voice. Called only when the listener taps the post (owner, 2026-10-21),
    * which is why the reason is part of the call.
@@ -42,6 +48,12 @@ export interface SourcesPort {
    * the browser and `relayAllowed` is false, and another error when the lookup or the feed couldn't be asked or answered.
    */
   findAppleEpisodeAudio(pageUrl: string, options: { relayAllowed: boolean; title: string }): Promise<PostVoice | null>;
+  /**
+   * Looks an episode whose audio stopped loading up once more (#6545), in `source` (logic/episode-recheck.ts picks it), and
+   * says where it stands. Only after the listener's own Play failed. Throws `NeedsRelayConsent` when the feed can't be read
+   * by the browser and `relayAllowed` is false; every other trouble is `failed`, never thrown.
+   */
+  recheckEpisodeAudio(source: RecheckSource, episode: Pick<Episode, 'title' | 'guid' | 'publishedAt'>, options: { relayAllowed: boolean }): Promise<RecheckLook>;
 }
 
 export interface RecordedVoice {
@@ -104,9 +116,10 @@ export interface PacketPort {
   readPacket(bytes: Uint8Array, fileName?: string): Promise<PacketRead>;
   /**
    * Writes one episode's Margins as a `.spokenmargins` file the iPhone app imports. `sender` is the name the friend
-   * sees on it; none leaves the file unsigned.
+   * sees on it; none leaves the file unsigned. `purpose` is `'backup'` only for the listener's own backup, which keeps
+   * the episode's audio link when its show's feed is private; anything sent is `'send'`, the default (#6555).
    */
-  writePacket(episode: Episode, margins: readonly Margin[], show?: Show, sender?: string): Promise<PacketWritten>;
+  writePacket(episode: Episode, margins: readonly Margin[], show?: Show, sender?: string, purpose?: 'send' | 'backup'): Promise<PacketWritten>;
 }
 
 /**

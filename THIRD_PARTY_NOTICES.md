@@ -192,6 +192,16 @@ Audio only, no model file: scripts/render-welcome-piece.sh speaks our own script
 
 Runs the downloadable Kokoro voice's Core ML stages on the Neural Engine and CPU (#2705). Only the KokoroPipeline product is linked; the text front end reads misaki's gold and silver dictionaries first (hexgrad, Apache-2.0, downloaded with the voice) and falls back to the bundled Kitten voice's, respelled with misaki's espeak table.
 
+### Sample paper: "Ten simple rules for reading a scientific paper"
+
+- Licence: CC-BY-4.0
+- From: Maureen A. Carey, Kevin L. Steiner and William A. Petri Jr, PLOS Computational Biology 16(7): e1008032, 2020
+- Source: <https://doi.org/10.1371/journal.pcbi.1008032>
+- Where: `App/SpokenMarginsApp/Resources/SamplePaper`
+- Licence text: [SAMPLE_PAPER_LICENSE.txt](App/SpokenMarginsApp/Resources/SamplePaper/SAMPLE_PAPER_LICENSE.txt), <https://creativecommons.org/licenses/by/4.0/>
+
+The publisher's PDF, unchanged, offered as "Try a sample paper" on the first-run document sheet (#5603).
+
 ## Downloaded, not distributed here
 
 Fetched on request. They are not in this repository or in the app. Where the voice catalog (#1818) publishes the current address and licence text, it is the reference.
@@ -280,11 +290,11 @@ Stands in for a browser page in the page-reading tests. Not shipped.
 
 ### Web app build and test tools (npm)
 
-- Licence: MIT (Vite, @vitejs/plugin-react, @types/node, @types/react, @types/react-dom); Apache-2.0 (TypeScript, Playwright)
+- Licence: MIT (Vite, @vitejs/plugin-react, @types/node, @types/react, @types/react-dom); Apache-2.0 (TypeScript, Playwright); MPL-2.0 (axe-core)
 - From: Their authors
 - Where: `Web`
 
-Web/package.json's devDependencies, installed by npm from Web/package-lock.json and never copied into this repository: Vite 8.3.5 (MIT, VoidZero Inc. and Vite contributors) and @vitejs/plugin-react 6.1.2 (MIT) build the page; TypeScript 5.9.3 (Apache-2.0, Microsoft) and the @types/node 24.19.2, @types/react 19.3.0 and @types/react-dom 19.3.0 type packages (MIT, DefinitelyTyped) check it; @playwright/test 1.64.1 (Apache-2.0, Microsoft) runs its journey tests. What the page itself ships is in the React, React DOM and scheduler entries.
+Web/package.json's devDependencies, installed by npm from Web/package-lock.json and never copied into this repository: Vite 8.3.5 (MIT, VoidZero Inc. and Vite contributors) and @vitejs/plugin-react 6.1.2 (MIT) build the page; TypeScript 5.9.3 (Apache-2.0, Microsoft) and the @types/node 24.19.2, @types/react 19.3.0 and @types/react-dom 19.3.0 type packages (MIT, DefinitelyTyped) check it; @playwright/test 1.64.1 (Apache-2.0, Microsoft) runs its journey tests. axe-core 4.14.1 (MPL-2.0, Deque Systems) runs the on-demand accessibility scan (Web/e2e/a11y/). What the page itself ships is in the React, React DOM and scheduler entries.
 
 ### jsonschema (Python) 4.26.0
 

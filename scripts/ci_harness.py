@@ -136,8 +136,12 @@ DURATIONS = {
     ('hosted-portable.yml', 'portable'): 25,
     ('hosted-portable.yml', 'mac-rest'): 30,
     ('hosted-portable.yml', 'app-compile'): 15,
+    # #6486: a merge group's one Mac job, both parts in turn (medians 9.4 and 9.0 minutes, plus set-up). In a merge
+    # group the two jobs above are Linux readers of it and take DEFAULT_LINUX.
+    ('hosted-portable.yml', 'mac-group'): 30,
     ('hosted-web.yml', 'changes'): 0.3,
-    ('hosted-web.yml', 'web'): 12,
+    ('hosted-web.yml', 'web-shard'): 16,
+    ('hosted-web.yml', 'web'): 0.2,
     ('merge-policy.yml', 'policy'): 0.4,
     ('merge-queue-label-bridge.yml', 'bridge'): 0.2,
     ('merge-queue-dequeued.yml', 'dequeued'): 0.3,
@@ -157,13 +161,15 @@ SLOW_EXTRA = 150  # 'slow' runs this much longer: past the queue's 120-minute ch
 EXTERNAL_DOWNLOADS = {
     ('hosted-portable.yml', 'mac-rest'): 'download.onnxruntime.ai (SwiftPM binary targets), Homebrew casks, Git LFS',
     ('hosted-portable.yml', 'app-compile'): 'download.onnxruntime.ai (SwiftPM binary targets), Git LFS',
+    ('hosted-portable.yml', 'mac-group'): 'download.onnxruntime.ai (SwiftPM binary targets), Git LFS',
     ('hosted-portable.yml', 'portable'): 'PyPI, github.com (Caddy), Docker Hub (swift image)',
-    ('hosted-web.yml', 'web'): 'Playwright CDN, Hugging Face (speech model)',
+    ('hosted-web.yml', 'web-shard'): 'Playwright CDN, Hugging Face (speech model)',
     ('main-t3.yml', 't3'): 'download.onnxruntime.ai, Homebrew (xcodegen), Git LFS',
     ('hosted-app-macos.yml', 'app'): 'download.onnxruntime.ai, Homebrew casks, Git LFS',
 }
 
 SLOW_MINUTES = 240
+OUTSIDE_FIRST, OUTSIDE_EVERY = 20, 60   # the hourly dispatch, at 20 past each hour (.claude/skills/dispatch/SKILL.md)
 HORIZON = 24 * 60
 
 
@@ -177,6 +183,7 @@ class Case(M.Scenario):
     token_401: frozenset = frozenset()  # secret names that are expired or revoked: every call answers 401
     admission: str = 'created'        # 'created' | 'reversed': the order same-instant runs enter a group
     backstop: bool = True             # the VPS dispatch backstop (ops/dispatch-backstop) runs every 15 minutes
+    outside: bool = True              # the hourly dispatch's merge_outside_watch.py (#6509), at 20 past each hour
     owner_tap_at: int | None = None   # when the owner adds `owner-tap` (an owner-tap PR)
     expect: str = 'merge'             # 'merge' | 'told': what a correct pipeline does with this case
     transient: bool = False           # the fault clears by itself, so a person should not be needed
@@ -198,6 +205,8 @@ class TimedWorld(M.World):
         self.group_pending: dict[str, dict] = {}
         self.attempts: dict[tuple, int] = {}
         self.mac_jobs = 0
+        self.alarmed = False                # the outside watch's issue is open (#6509)
+        self.ever_alarmed = False
         self.behaviours = {**M.BEHAVIOURS, ('rerun-cancelled.yml', 'rerun'): b_rerun_cancelled}
         if case.schedule_mode == 'dropped':
             self.s.schedule_mode = 'dropped'
@@ -230,6 +239,9 @@ class TimedWorld(M.World):
         if self.c.backstop:
             for at in range(7, self.s.horizon + 1, 15):
                 self.post(at, 'backstop', None)
+        if self.c.outside:
+            for at in range(OUTSIDE_FIRST, self.s.horizon + 1, OUTSIDE_EVERY):
+                self.post(at, 'outside', None)
 
     def simulate(self) -> dict:
         self.seed_schedules()
@@ -244,7 +256,7 @@ class TimedWorld(M.World):
             at, _, _, event = heapq.heappop(self.queue)
             if at > self.s.horizon:
                 break
-            if self.merged_at is not None and event['kind'] in ('schedule', 'backstop') \
+            if self.merged_at is not None and event['kind'] in ('schedule', 'backstop', 'outside') \
                     and event.get('workflow') != 'main-t3.yml':
                 continue
             self.step(event)
@@ -437,21 +449,29 @@ class TimedWorld(M.World):
             cache[file] = self.tree.raw(file).get('jobs', {}) or {}
         return cache[file].get(job_id) or {}
 
-    def is_mac(self, file, job_id):
+    def is_mac(self, file, job_id, ctx=None):
         runs_on = str(self.raw_job(file, job_id).get('runs-on', ''))
+        if 'matrix.' in runs_on:   # one job, several runners (#6840: hosted web): a Mac job if any leg is
+            legs = ((self.raw_job(file, job_id).get('strategy') or {}).get('matrix') or {}).get('include') or []
+            runs_on = ' '.join(str(leg.get('runner', '')) for leg in legs)
+        elif ctx is not None and '${{' in runs_on:   # a runner chosen per event (#6486: Linux in a merge group)
+            runs_on = M.render(runs_on, ctx)
         return 'xcode' in runs_on or 'macos' in runs_on
 
     def timeout(self, file, job_id):
         return float(self.raw_job(file, job_id).get('timeout-minutes', 360))
 
-    def outcome_for(self, file, job_id):
+    def outcome_for(self, file, job_id, ctx=None):
         key = (file, job_id)
         n = self.attempts.get(key, 0)
         self.attempts[key] = n + 1
-        plan = self.c.jobs.get(key) or (self.c.mac if self.is_mac(file, job_id) else ())
+        mac = self.is_mac(file, job_id, ctx)
+        plan = self.c.jobs.get(key) or (self.c.mac if mac else ())
         outcome = plan[n] if n < len(plan) else (plan[-1] if plan and plan[-1] in ('never',) else 'pass')
         self.outage_hit = False
-        if self.c.outage and key in EXTERNAL_DOWNLOADS and self.c.outage[0] <= self.now < self.c.outage[1]:
+        # A job whose runner depends on the event downloads only when it is on a Mac (#6486).
+        downloads = key in EXTERNAL_DOWNLOADS and (mac or '${{' not in str(self.raw_job(file, job_id).get('runs-on', '')))
+        if self.c.outage and downloads and self.c.outage[0] <= self.now < self.c.outage[1]:
             outcome, self.outage_hit = 'fail', True
         return outcome
 
@@ -479,11 +499,13 @@ class TimedWorld(M.World):
         row = run['rows'][job_id]
         row['status'] = 'in_progress'
         run['state'][job_id] = 'running'
-        mac = self.is_mac(file, job_id)
+        mac = self.is_mac(file, job_id, run['ctx'])
         if mac:
             self.mac_jobs += 1
         base = DURATIONS.get((file, job_id), DEFAULT_MAC if mac else DEFAULT_LINUX)
-        outcome = self.outcome_for(file, job_id)
+        if not mac and '${{' in str(self.raw_job(file, job_id).get('runs-on', '')):
+            base = DEFAULT_LINUX   # #6486: the app build's and Mac rest's Linux readers in a merge group
+        outcome = self.outcome_for(file, job_id, run['ctx'])
         if outcome == 'never':
             self.note(None, f'{file} {job_id}: no runner picks it up')
             return
@@ -638,26 +660,14 @@ class TimedWorld(M.World):
         if not path.is_file():
             return
         backstop = self.tree.module('backstop', 'ops/dispatch-backstop/sm_dispatch_backstop.py')
-        minute = self.now
-
-        def stamp(at):
-            whole = int(at)
-            return f'2026-11-20T{10 + whole // 60 % 14:02d}:{whole % 60:02d}:00Z' if at < 14 * 60 else \
-                f'2026-11-21T{(10 + whole // 60) % 24:02d}:{whole % 60:02d}:00Z'
 
         def fake_get(method, path, token, body=None):
             workflow = path.split('/workflows/')[1].split('/')[0]
             if method == 'POST':
                 self.post(self.now, 'workflow_dispatch', event['id'], workflow=workflow, inputs={}, token='user')
                 return None
-            runs = [r for r in reversed(self.runs) if r['workflow'] == workflow]
-            done = ('completed', 'cancelled')
-            return {'workflow_runs': [{'created_at': stamp(r.get('created_at', 0)), 'event': r['event'],
-                                       'status': 'completed' if r.get('status') in done else 'in_progress',
-                                       'conclusion': r.get('conclusion') if r.get('status') in done else None}
-                                      for r in runs[:30]]}
-        import datetime as dt
-        now = dt.datetime.strptime(stamp(minute), '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=dt.timezone.utc)
+            return {'workflow_runs': self.api_runs(workflow)}
+        now = self.api_now()
         out = io.StringIO()
         if 'backstop' in self.c.token_403:
             self.note(event, 'backstop: every dispatch refused, HTTP 403')
@@ -673,6 +683,45 @@ class TimedWorld(M.World):
         if fired:
             self.note(event, 'backstop: ' + ' | '.join(fired))
 
+    # The Actions API's view of the runs, for the decision code that reads it: model minutes as UTC times
+    @staticmethod
+    def stamp(at):
+        whole = int(at)
+        return f'2026-11-20T{10 + whole // 60 % 14:02d}:{whole % 60:02d}:00Z' if at < 14 * 60 else \
+            f'2026-11-21T{(10 + whole // 60) % 24:02d}:{whole % 60:02d}:00Z'
+
+    def api_now(self):
+        import datetime as dt
+        return dt.datetime.strptime(self.stamp(self.now), '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=dt.timezone.utc)
+
+    def api_runs(self, workflow):
+        runs = [r for r in reversed(self.runs) if r['workflow'] == workflow]
+        done = ('completed', 'cancelled')
+        return [{'created_at': self.stamp(r.get('created_at', 0)), 'event': r['event'],
+                 'status': 'completed' if r.get('status') in done else 'in_progress',
+                 'conclusion': r.get('conclusion') if r.get('status') in done else None}
+                for r in runs[:30]]
+
+    # the hourly dispatch's outside watch (#6509), with the tree's own decision code. It runs in a Claude scheduled
+    # task with the session's own token, so a refused backstop token does not reach it. Armed means the PR carries
+    # `automerge`. The alarm is recorded as result['outside_alarm'] but told() does not count it: the backstop-down
+    # cases pass because the sweep it starts merges the PR, not because an issue was opened.
+    def outside_tick(self, event):
+        if not (self.tree.root / 'scripts/merge_outside_watch.py').is_file():
+            return
+        watch = self.tree.module('outside', 'scripts/merge_outside_watch.py')
+        runs = {workflow: self.api_runs(workflow) for workflow in watch.WATCHED}
+        plan = watch.decide(self.api_now(), runs, int('automerge' in self.labels), self.alarmed)
+        for workflow in plan.fire:
+            self.post(self.now, 'workflow_dispatch', event['id'], workflow=workflow, inputs={}, token='user')
+        if plan.open_alarm:
+            self.alarmed = self.ever_alarmed = True
+        if plan.close_alarm:
+            self.alarmed = False
+        if plan.fire or plan.open_alarm:
+            self.note(event, 'outside watch: dispatched ' + ', '.join(plan.fire)
+                      + ('; opened its issue' if plan.open_alarm else ''))
+
     def step(self, event):
         self.now = event['at']
         kind = event['kind']
@@ -682,6 +731,8 @@ class TimedWorld(M.World):
             self.job_end(event)
         elif kind == 'backstop':
             self.backstop_tick(event)
+        elif kind == 'outside':
+            self.outside_tick(event)
         elif kind == 'later':   # the second read of a script that waited (b_rerun_cancelled)
             event['call']()
         elif kind == 'action' and event['action'][0] == 'unlabel':
@@ -713,6 +764,8 @@ class FakeRerunGitHub:
 
     def get(self, path):
         w = self.w
+        if path.startswith('actions/runs/') and '/jobs' in path:
+            return self.jobs.get(path)
         if path.startswith('actions/runs/'):
             r = w.runs[int(path.split('/')[2]) - 1]
             attempt = max([r.get('attempt', 1)] + [o.get('attempt', 1) for o in w.runs if o.get('rerun_of') == r['id']])
@@ -800,6 +853,7 @@ def simulate(case: Case, tree) -> dict:
     result['mac_jobs'] = world.mac_jobs
     result['red_on_head'] = world.red_on_head()
     result['comments'] = [c['body'] for c in world.comments]
+    result['outside_alarm'] = world.ever_alarmed
     return result
 
 
@@ -807,7 +861,7 @@ def simulate(case: Case, tree) -> dict:
 
 KINDS = {
     'docs': ['docs/contributing/example.md'],
-    'lane-script': ['scripts/lane_conflicts.py'],
+    'lane-script': ['scripts/merge_policy.py'],
     'sessionkit': ['Packages/SessionKit/Sources/SessionKit/Example.swift'],
     'app-audio': ['App/SpokenMarginsApp/Sources/SpokenMarginsApp/PlaybackExample.swift'],
     'web': ['Web/src/example.ts'],
@@ -917,12 +971,9 @@ KNOWN = {
     # A hosted Mac job that never gets a runner leaves its check queued; GitHub cancels it after 24 hours and the
     # merge-stall watch (not modelled) opens its issue after an hour. The pool is GitHub's.
     'web/*/mac-no-runner/*: silent-stuck': 'GitHub-hosted runner pool; merge-stall watch',
-    # A PR armed by a token-made label is queued only by the bridge's sweep, which only the VPS backstop starts in
-    # time. With the backstop down or every token it has refused, the PR waits for GitHub's daily tick. Nothing on the
-    # PR says so; the coordinator's wake sweep (scripts/sm_sweep.py rule 15) reports the missing bridge runs instead.
-    '*/token/schedules-dropped/*: silent-stuck': '#4866',
-    '*/token/schedules-dropped-backstop-403/*: silent-stuck': '#4866',
-    '*/token/backstop-off/*: slow': '#4866',
+    # (A PR armed by a token-made label is queued only by the bridge's sweep. With the VPS backstop down or its token
+    # refused, it was silent-stuck or slow here (#4866) until the hourly dispatch's outside watch started the sweep
+    # itself and opened its issue, scripts/merge_outside_watch.py, #6509.)
     # A Mac job that waits more than two hours for a runner on a PR merges late; capacity, not orchestration.
     'web/*/mac-slow-once/*: slow': 'GitHub-hosted runner pool',
 }

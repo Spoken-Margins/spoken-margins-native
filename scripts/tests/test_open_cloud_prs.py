@@ -25,8 +25,12 @@ def work(oid, message):
     return {'oid': oid, 'message': message, 'additions': 5, 'deletions': 1, 'changedFilesIfAvailable': 1}
 
 
-def ref(name, when=FRESH, prs=0):
-    return {'name': name, 'associatedPullRequests': {'totalCount': prs}, 'target': {'committedDate': when}}
+def ref(name, when=FRESH, prs=0, tip=None):
+    """A ref node. `prs` is a count (no PR list: unreadable unless 0) or a list of (state, head oid) pairs."""
+    pulls = ({'totalCount': prs} if isinstance(prs, int)
+             else {'totalCount': len(prs),
+                   'nodes': [{'state': st, 'headRefOid': head, 'title': f'Earlier PR {head}'} for st, head in prs]})
+    return {'name': name, 'associatedPullRequests': pulls, 'target': {'committedDate': when, 'oid': tip}}
 
 
 class ParseRequestTests(unittest.TestCase):
@@ -95,16 +99,16 @@ class ParseRequestTests(unittest.TestCase):
 
 
 class SelectionTests(unittest.TestCase):
-    def test_recent_branches_with_no_pr_ever(self):
+    def test_recent_branches_with_no_readable_open_pr(self):
         refs = [ref('fresh'), ref('old', when=STALE), ref('merged', prs=1), ref('closed-or-open', prs=2),
                 ref('bad name;rm'), {'name': 'no-commit', 'associatedPullRequests': {'totalCount': 0}, 'target': {}},
                 {'name': 'missing-count', 'target': {'committedDate': FRESH}}]
-        self.assertEqual(ocp.recent_without_pr(refs, NOW), ['claude/fresh'])
+        self.assertEqual(ocp.recent_candidates(refs, NOW), ['claude/fresh'])
 
     def test_age_limit_is_inclusive_of_the_edge(self):
         edge = (NOW - dt.timedelta(days=ocp.MAX_AGE_DAYS)).strftime('%Y-%m-%dT%H:%M:%SZ')
         just_over = (NOW - dt.timedelta(days=ocp.MAX_AGE_DAYS, seconds=1)).strftime('%Y-%m-%dT%H:%M:%SZ')
-        self.assertEqual(ocp.recent_without_pr([ref('edge', when=edge), ref('over', when=just_over)], NOW),
+        self.assertEqual(ocp.recent_candidates([ref('edge', when=edge), ref('over', when=just_over)], NOW),
                          ['claude/edge'])
 
     def test_only_branches_with_a_request_commit_are_picked(self):
@@ -116,6 +120,59 @@ class SelectionTests(unittest.TestCase):
             'claude/has-pr': [empty('d1', REQUEST)],
         }
         self.assertEqual(ocp.pick(refs, histories, NOW), ['claude/asks', 'claude/asks-older'])
+
+    def test_branches_whose_earlier_prs_are_merged_or_closed(self):
+        # #5745: a cloud session may push only its own branch, so a follow-up after a merge comes on the same branch.
+        refs = [ref('merged-nothing-new', prs=[('MERGED', 'm1')], tip='m1'),
+                ref('merged-new-request', prs=[('MERGED', 'n1')], tip='n3'),
+                ref('merged-new-work-only', prs=[('MERGED', 'w1')], tip='w2'),
+                ref('open', prs=[('OPEN', 'o1')], tip='o2'),
+                ref('merged-then-open', prs=[('MERGED', 'p1'), ('OPEN', 'p2')], tip='p3'),
+                ref('closed-new-request', prs=[('CLOSED', 'c1')], tip='c2'),
+                ref('two-merged-new-request', prs=[('MERGED', 't1'), ('MERGED', 't3')], tip='t4'),
+                ref('restarted-from-main', prs=[('MERGED', 'gone')], tip='r2'),
+                ref('page-short', prs=[('MERGED', 'x1')], tip='x2')]
+        refs[-1]['associatedPullRequests']['totalCount'] = 2  # more PRs than the page shows
+        histories = {
+            'claude/merged-nothing-new': [empty('m1', REQUEST), work('m0', 'Fix')],
+            'claude/merged-new-request': [empty('n3', 'PR: Follow-up\n\nCloses #7'), work('n2', 'More'),
+                                          empty('n1', REQUEST), work('n0', 'Fix')],
+            'claude/merged-new-work-only': [work('w2', 'More'), empty('w1', REQUEST), work('w0', 'Fix')],
+            'claude/open': [empty('o2', REQUEST), empty('o1', REQUEST)],
+            'claude/merged-then-open': [empty('p3', REQUEST), empty('p2', REQUEST), empty('p1', REQUEST)],
+            'claude/closed-new-request': [empty('c2', REQUEST), empty('c1', REQUEST)],
+            'claude/two-merged-new-request': [empty('t4', REQUEST), empty('t3', REQUEST), work('t2', 'x'),
+                                              empty('t1', REQUEST)],
+            'claude/restarted-from-main': [empty('r2', REQUEST), work('r1', 'New start')],
+            'claude/page-short': [empty('x2', REQUEST), empty('x1', REQUEST)],
+        }
+        self.assertEqual(ocp.recent_candidates(refs, NOW),
+                         ['claude/closed-new-request', 'claude/merged-new-request', 'claude/merged-new-work-only',
+                          'claude/restarted-from-main', 'claude/two-merged-new-request'])
+        self.assertEqual(ocp.pick(refs, histories, NOW),
+                         ['claude/closed-new-request', 'claude/merged-new-request', 'claude/restarted-from-main',
+                          'claude/two-merged-new-request'])
+        oid, request = ocp.find_request(ocp.newer_than_earlier_prs(histories['claude/merged-new-request'], {'n1'}))
+        self.assertEqual((oid, request.title), ('n3', 'Follow-up'))
+
+    def test_an_old_request_below_a_merged_head_never_counts_again(self):
+        # Squash merges leave the branch's own commits ahead of main; the merged PR's request must not reopen it.
+        refs = [ref('b', prs=[('MERGED', 'h')], tip='new')]
+        histories = {'claude/b': [work('new', 'Next change'), empty('h', REQUEST), work('h0', 'Fix')]}
+        self.assertEqual(ocp.pick(refs, histories, NOW), [])
+
+    def test_a_rebased_or_amended_request_with_an_earlier_pr_title_never_counts(self):
+        # A rebase onto main after a squash merge rewrites the merged head (h -> h') and its request (r -> r'), so the
+        # head cut finds nothing; the earlier PR's title still marks r' as the request it already opened.
+        merged = ref('b', prs=[('MERGED', 'h')], tip="r'")
+        merged['associatedPullRequests']['nodes'][0]['title'] = 'Fix the stuck timeline'
+        rebased = {'claude/b': [empty("r'", REQUEST), work("w'", 'Fix')]}
+        self.assertEqual(ocp.pick([merged], rebased, NOW), [])
+        followed = {'claude/b': [empty('n', 'PR: Second part\n\nCloses #5'), work('w2', 'More'),
+                                 empty("r'", REQUEST), work("w'", 'Fix')]}
+        self.assertEqual(ocp.pick([merged], followed, NOW), ['claude/b'])
+        same_title = {'claude/b': [empty('n', REQUEST), work('w2', 'More'), empty("r'", REQUEST)]}
+        self.assertEqual(ocp.pick([merged], same_title, NOW), [])
 
     def test_newest_request_wins(self):
         oid, request = ocp.find_request([empty('n', 'PR: new\n\nbody'), empty('o', 'PR: old\n\nbody')])
@@ -135,9 +192,11 @@ class SelectionTests(unittest.TestCase):
                 self.assertEqual(bool(ocp.BRANCH_RE.match(name)), ok)
 
 
-def fake_github(branches, ahead=None, fail_open=False, fail_label=False, fail_open_other=False):
+def fake_github(branches, ahead=None, fail_open=False, fail_label=False, fail_open_other=False, open_after=None,
+                fail_close=False):
     """A GitHub whose `gh api` answers from `branches` ({name: (ref node, history newest first)}); `ahead` names, per
-    branch, the oids not on main (default: all of them). Returns (gh, calls)."""
+    branch, the oids not on main (default: all of them). `open_after` is the open PR numbers the head lists after the
+    PR is opened (default: none listed). Returns (gh, calls)."""
     calls = []
 
     def run(cmd, input=None, **kwargs):
@@ -183,6 +242,12 @@ def fake_github(branches, ahead=None, fail_open=False, fail_label=False, fail_op
                 return subprocess.CompletedProcess(cmd, 1, json.dumps(body),
                                                    'gh: Resource not accessible by integration (HTTP 403)\n')
             answer = {'number': 900}
+        elif '/pulls?head=' in args[0]:
+            answer = [{'number': n} for n in reversed(open_after or [])]
+        elif '/pulls/' in args[0] and 'PATCH' in args:
+            if fail_close:
+                return subprocess.CompletedProcess(cmd, 1, '{"message": "Not Found"}', 'gh: Not Found (HTTP 404)\n')
+            answer = {'state': 'closed'}
         elif args[0].endswith('/labels'):
             if fail_label:
                 body = {'message': 'Resource not accessible by integration', 'status': '403'}
@@ -225,6 +290,27 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(ocp.open_prs(gh, ['claude/b'], NOW, log=lambda _: None), ([('claude/b', 900)], 0))
         post = [p for a, p in calls if a[0].endswith('/pulls')][0]
         self.assertEqual(post['title'], 'Fix the stuck timeline')
+
+    def test_a_follow_up_after_a_merge_opens_a_new_pr_end_to_end(self):
+        branches = {
+            'claude/follow': (ref('follow', prs=[('MERGED', 'h1')], tip='h2'),
+                              [empty('h2', 'PR: Second part\n\nCloses #5\n\nPR-Labels: automerge'),
+                               work('w', 'Feature'), empty('h1', REQUEST), work('w0', 'Schema')]),
+            'claude/done': (ref('done', prs=[('MERGED', 'd1')], tip='d1'), [empty('d1', REQUEST)]),
+            'claude/busy': (ref('busy', prs=[('OPEN', 'b1')], tip='b2'), [empty('b2', REQUEST), empty('b1', REQUEST)]),
+        }
+        gh, calls = fake_github(branches)
+        self.assertEqual(ocp.find(gh, NOW), ['claude/follow'])
+        opened = ocp.open_prs(gh, ['claude/follow', 'claude/done', 'claude/busy'], NOW, log=lambda _: None)
+        self.assertEqual(opened, ([('claude/follow', 900)], 0))
+        post = [p for a, p in calls if a[0].endswith('/pulls')]
+        self.assertEqual([p['title'] for p in post], ['Second part'])
+        self.assertIn('from request commit h2 ', post[0]['body'])
+
+    def test_queries_ask_for_each_pr_state_and_head(self):
+        for query in (ocp.REFS_QUERY, ocp.branches_query(['claude/x'])):
+            self.assertIn('nodes { state headRefOid title }', query)
+            self.assertIn('oid committedDate', query)
 
     def test_open_creates_the_pr_with_body_footer_and_allowed_labels(self):
         gh, calls = fake_github(self.BRANCHES)
@@ -269,6 +355,51 @@ class EndToEndTests(unittest.TestCase):
         gh, _ = fake_github(branches)
         self.assertEqual(ocp.find(gh, NOW, ['claude/asks']), ['claude/asks', 'claude/other'])
 
+    def test_two_runs_racing_on_one_branch_leave_the_first_pr_open(self):
+        # #6691: #6688 and #6689 opened in the same second from one head. The run that opened the later PR sees both,
+        # closes its own and adds no label to it.
+        gh, calls = fake_github(self.BRANCHES, open_after=[899, 900])
+        lines = []
+        self.assertEqual(ocp.open_prs(gh, ['claude/asks'], NOW, log=lines.append), ([], 0))
+        writes = [(a[0], p) for a, p in calls if '-X' in a]
+        self.assertEqual(writes[1:], [('repos/o/r/pulls/900', {'state': 'closed'})])
+        self.assertIn('duplicate of #899', lines[0])
+
+    def test_the_run_that_opened_first_closes_a_later_duplicate_and_keeps_its_labels(self):
+        gh, calls = fake_github(self.BRANCHES, open_after=[900, 901])
+        self.assertEqual(ocp.open_prs(gh, ['claude/asks'], NOW, log=lambda _: None), ([('claude/asks', 900)], 0))
+        writes = [(a[0], p) for a, p in calls if '-X' in a]
+        self.assertEqual(writes[1:], [('repos/o/r/pulls/901', {'state': 'closed'}),
+                                      ('repos/o/r/issues/900/labels', {'labels': ['automerge']})])
+
+    def test_the_duplicate_check_reads_only_this_branch_open_prs_into_main(self):
+        gh, calls = fake_github(self.BRANCHES, open_after=[900])
+        ocp.open_prs(gh, ['claude/asks'], NOW, log=lambda _: None)
+        reads = [a[0] for a, _ in calls if '/pulls?' in a[0]]
+        self.assertEqual(reads, ['repos/o/r/pulls?head=o:claude/asks&base=main&state=open&per_page=100'])
+
+    def test_a_duplicate_that_cannot_be_closed_is_a_failure(self):
+        gh, _ = fake_github(self.BRANCHES, open_after=[899, 900], fail_close=True)
+        lines = []
+        self.assertEqual(ocp.open_prs(gh, ['claude/asks'], NOW, log=lines.append), ([], 1))
+        self.assertIn('NOT closed', lines[0])
+
+    def test_a_dispatch_for_branch_a_never_picks_a_branch_b_pushed_at_the_same_moment(self):
+        # #6691: two sessions pushed and dispatched two seconds apart; each run picked both branches.
+        just_now = '2026-11-23T17:59:00Z'
+        branches = {'claude/a': (ref('a', when=just_now), [empty('a1', REQUEST)]),
+                    'claude/b': (ref('b', when=just_now), [empty('b1', REQUEST)])}
+        gh, _ = fake_github(branches)
+        self.assertEqual(ocp.find(gh, NOW, ['claude/a']), ['claude/a'])
+        self.assertEqual(ocp.find(gh, NOW, ['claude/b']), ['claude/b'])
+        self.assertEqual(ocp.find(gh, NOW), ['claude/a', 'claude/b'])  # the scheduled sweep takes both
+
+    def test_a_dispatch_rescues_a_branch_once_its_own_dispatch_had_time_to_run(self):
+        branches = {'claude/a': (ref('a', when='2026-11-23T17:59:00Z'), [empty('a1', REQUEST)]),
+                    'claude/b': (ref('b', when='2026-11-23T17:50:00Z'), [empty('b1', REQUEST)])}
+        gh, _ = fake_github(branches)
+        self.assertEqual(ocp.find(gh, NOW, ['claude/a']), ['claude/a', 'claude/b'])
+
     def test_a_refused_label_is_a_failure_and_the_pr_still_counts_as_opened(self):
         gh, _ = fake_github(self.BRANCHES, fail_label=True)
         lines = []
@@ -306,6 +437,14 @@ class WorkflowTests(unittest.TestCase):
                 if 'actions/checkout' in step.get('uses', ''):
                     self.assertNotIn('ref', step.get('with') or {})
                     self.assertFalse((step.get('with') or {}).get('persist-credentials', True))
+
+    def test_every_run_shares_one_concurrency_group(self):
+        # #6691: per-branch groups let two full sweeps run side by side and open one branch's PR twice.
+        group = self.workflow['concurrency']['group']
+        self.assertEqual(group, 'open-cloud-prs')
+        self.assertFalse(self.workflow['concurrency']['cancel-in-progress'])
+        for job in self.workflow['jobs'].values():
+            self.assertNotIn('concurrency', job)
 
     def test_dispatch_input_reaches_the_shell_through_env_only(self):
         self.assertNotIn('${{ inputs.branch }}', '\n'.join(

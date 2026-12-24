@@ -31,7 +31,7 @@ Then tell the owner, in a few lines: the tracking issue link, which sessions you
 - **Answer managed threads at your next turn.** Search `docs/decisions.md` before you take a question to the owner. Pass him only the questions that are his to answer.
 - **Archive a managed session once its final status is on the tracking issue** and its rollup has merged or been handed back. Don't ask first (2026-11-04 in `docs/decisions.md`). Armed isn't enough: on 2026-11-06 the audit held two armed rollups after their leads were archived, and nobody was left to fix them. A standing Test Desk is an exception; it keeps running.
 - **Never hand directing to a card or a child session.** Anything you start is managed, not a director. If you have to stop, write the hand-off on the tracking issue and tell the owner to type `/director` in a new top-level session, followed by the issue number.
-- **Before you say something is on the owner's phone, check the phone build.** Look at `~/SpokenMargins-phone/source` (`hosted` or `mac`), the commit that build was made from, and its build flags. A feature behind a flag isn't on his phone just because its code is on `main`.
+- **Before you say something is on the owner's phone, check the phone build.** His phone gets builds from TestFlight since 2026-12-12 (#6203): read the newest `owner-testflight/` tag (the commit it was archived from) and whether he installed it. Only for a by-hand side-load, look at `~/SpokenMargins-phone/source` (`hosted` or `mac`), the commit that build was made from, and its build flags. A feature behind a flag isn't on his phone just because its code is on `main`.
 
 ## Before each reply to the owner
 

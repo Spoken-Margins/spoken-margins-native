@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import SessionKit
 
@@ -10,10 +11,18 @@ struct PlaybackMarginsView: View {
     @EnvironmentObject private var model: Gate1AppModel
     @State private var filter: PlaybackMarginsList.Filter = .all
     @State private var playbackTick = 0 // the jump icons follow the playhead (#2074)
+    /// A quote link's card (#6505): its notes list here as "Link note" rows before Keep.
+    @State private var quoteLinkCard: QuoteLinkArrival.Card?
+    /// The item the filing holds (#6061) were made for, so they are cleared for that item, not whatever is selected now.
+    @State private var drawnItemID: String?
 
     var body: some View {
         let _ = playbackTick
-        let source = MarginsTabSource(model: model)
+        // The week's Listen Back (#5630): the Margins list of the source now playing, as on that source. Its rows start
+        // that source at a Margin (as on arrival), since the week's own clock means nothing to them.
+        let weekRow = ListenBackWeek.shared.actingRow(model: model)
+        let paneTitle = weekRow?.itemTitle ?? model.selectedItem.title
+        let source = weekRow.map { MarginsTabSource(model: model, itemId: $0.interjection.itemId) } ?? MarginsTabSource(model: model)
         let threads = MarginsTabList.threads(source.rows)
         let shown = MarginsTabList.filter(threads, filter)
         let header = MarginsPaneHeader.decide(
@@ -22,12 +31,17 @@ struct PlaybackMarginsView: View {
         // At accessibility sizes the gaps tighten: with the capped count still under the filter, the first Margin's row
         // ended 10 pt past an iPhone SE's 240 pt list upright (branch-t3 on 77cb2cd).
         let large = dynamicTypeSize.isAccessibilitySize
+        // A quote link's notes before Keep (#6505), for the open item only: kept ones are rows among the threads.
+        let arrivingNotes = weekRow == nil
+            ? QuoteLinkArrival.notes(quoteLinkCard, itemId: model.selectedItem.id).filter(\.isListed) : []
+        let linkNotesTarget = QuoteLinkNotesScroll.target(arriving: arrivingNotes, threads: shown)
+        ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: large ? 4 : 8) {
                 // Not at accessibility sizes, where it took three lines and pushed the first Margin off the screen, and
                 // not on its side, where the controls column already names the item (#5803, #5775, #5623).
                 if header.showsTitle {
-                    Text(model.selectedItem.title)
+                    Text(paneTitle)
                         .font(.subheadline)
                         .foregroundStyle(AppColors.watchSecondary)
                         .lineLimit(1)
@@ -35,14 +49,22 @@ struct PlaybackMarginsView: View {
                 }
                 MarginsFilterControls(filter: $filter, count: header.count, from: header.from,
                                       showsAutoplay: header.autoplay == .countLine)
+                // File all (#6061), under the count line, on the item's own Margins; not in Listen Back's week.
+                if weekRow == nil {
+                    MarginFilingBarView(screen: Self.filingScreen(source.itemId), marginIDs: Self.ownMarginIDs(shown), surface: .listening)
+                }
                 if header.showsFilterEmptyLine {
                     Text(MarginsPaneHeader.filterEmptyLine)
                         .foregroundStyle(AppColors.watchSecondary)
                 }
-                if header.showsEmptyOutline { MarginsEmptyOutline() }
+                ItemMarksSection(center: model.markCenter, itemId: source.itemId,
+                                 showsEmptyOutline: header.showsEmptyOutline && arrivingNotes.isEmpty)
+                ForEach(arrivingNotes) { note in
+                    QuoteLinkNoteRow(note: note, identifier: "margins.linkNote.\(note.number)")
+                }
                 MarginsThreadListView(
-                    source: source, threads: shown, mode: .playback,
-                    playheadMs: model.snapshot.currentMediaTimeMs ?? 0)
+                    source: source, threads: shown, mode: weekRow == nil ? .playback : .arrival,
+                    playheadMs: weekRow.map { $0.interjection.anchor.mediaTimeMs ?? 0 } ?? model.snapshot.currentMediaTimeMs ?? 0)
                 // At accessibility sizes Autoplay under the count pushed the first Margin out of a landscape pane and an
                 // iPhone SE's list, so it comes after the rows.
                 MarginsCountLine(count: nil, showsAutoplay: header.autoplay == .listEnd)
@@ -57,10 +79,65 @@ struct PlaybackMarginsView: View {
             .padding(.bottom, 18)
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
+            // The filing chips show for the whole visit or not at all (#6061, #6478).
+            .environment(\.marginFilingScreen, Self.filingScreen(source.itemId))
         }
+        .closesMarkStripOnScroll()
+        // The card's "More" line (#6505): the tab opens at the first link note. The request is taken once, here, so a tab
+        // the tap opened scrolls when it appears and one already showing scrolls when the request comes.
+        // A request that came before the rows (the Margins list still loading) is kept until a target appears.
+        .onReceive(model.quoteLink.linkNotesRequestUpdates) { _ in scrollToLinkNotes(linkNotesTarget, proxy: proxy) }
+        .onChange(of: linkNotesTarget) { _, target in scrollToLinkNotes(target, proxy: proxy) }
+        // A request no row answered (a filter hiding the link notes) ends with the tab, so a later change never scrolls
+        // the list without a tap.
+        .onDisappear { _ = model.quoteLink.takeLinkNotesRequest() }
+        }
+        .onReceive(model.quoteLink.cardUpdates) { quoteLinkCard = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("margins.screen")
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
+        // Another item on the same screen is a new visit: the old item's holds go, and they go for the item drawn.
+        .task(id: source.itemId) {
+            if let old = drawnItemID, old != source.itemId {
+                MarginFilingCenter.shared.screenLeft(Self.filingScreen(old))
+                MarginTagCenter.shared.screenLeft(Self.filingScreen(old))
+            }
+            drawnItemID = source.itemId
+        }
+        .onDisappear {
+            MarginFilingCenter.shared.screenLeft(Self.filingScreen(drawnItemID ?? source.itemId))
+            MarginTagCenter.shared.screenLeft(Self.filingScreen(drawnItemID ?? source.itemId))
+        }
+    }
+
+    /// The File all bar's hold (#6061) is per item: a newly loaded item decides again.
+    static func filingScreen(_ itemId: String) -> String { "player|\(itemId)" }
+
+    /// The session-scoped ids of your own Margins among the shown threads: what File all may file (#6061).
+    static func ownMarginIDs(_ threads: [MarginsTabList.Thread]) -> [String] {
+        threads.flatMap(\.entries).compactMap { entry in
+            guard entry.row.isYours, !entry.row.isStop, case .local(let id) = entry.row.reference else { return nil }
+            return id
+        }
+    }
+}
+
+extension PlaybackMarginsView {
+    private func scrollToLinkNotes(_ target: String?, proxy: ScrollViewProxy) {
+        guard let target, model.quoteLink.takeLinkNotesRequest() else { return }
+        Task { @MainActor in
+            await Task.yield() // the rows are laid out first
+            withMotion { proxy.scrollTo(target, anchor: .top) }
+        }
+    }
+}
+
+/// Where the Margins tab scrolls for the card's "More" line (#6505): the first of the card's notes after the cue (the
+/// "2 more link notes"), else its first note, else the first kept link note's thread.
+enum QuoteLinkNotesScroll {
+    static func target(arriving: [QuoteLinkNotes.Note], threads: [MarginsTabList.Thread]) -> String? {
+        if let note = arriving.first(where: { !$0.isCue }) ?? arriving.first { return note.id }
+        return threads.first { $0.root.row.isLinkNote }?.id
     }
 }
 

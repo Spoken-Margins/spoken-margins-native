@@ -133,6 +133,9 @@ public enum AppSemanticColorRGB {
     public static let captureBackground = fixed(1, 0.941, 0.745)
     public static let listeningAccent = fixed(0.859, 0.929, 0.553)
     public static let listeningSecondary = fixed(0.69, 0.75, 0.70)
+    /// `evergreen` on the player: its dark-appearance value in both, since the player's background stays dark green while
+    /// `evergreen` itself turns dark green in light mode, where a quote link's marks could barely be seen (#6505).
+    public static let listeningEvergreen = fixed(0.48, 0.84, 0.62)
     public static let captureText = fixed(0.08, 0.10, 0.08)
     public static let white = fixed(1, 1, 1)
     public static let bone = AppDynamicRGB(
@@ -264,13 +267,19 @@ public enum AppSemanticColorRGB {
     /// (Help, 2.2:1 in dark mode), fixed in both appearances like the swipe tints.
     public static let tileGreen = fixed(0.13, 0.43, 0.30)
     public static let tileCoral = fixed(0.70, 0.27, 0.20)
+    /// Text and icons on a `captureBackground` card (#6739). The card is pale yellow in both appearances, but `ochreText`,
+    /// `secondaryText` and `evergreen` turn light in dark mode, which left the Your week card's top line at 1.6:1. These
+    /// are their light-mode values, fixed in both appearances, so a capture card reads the same in light and dark.
+    public static let captureOchreText = fixed(0.55, 0.33, 0.0)
+    public static let captureSecondaryText = fixed(0.37, 0.43, 0.40)
+    public static let captureEvergreen = fixed(0.08, 0.30, 0.21)
 
     /// Every token above, by name. `AppColors` in the app builds its colours from these and nowhere else, so
     /// the audit sees every colour the app draws with. A test fails when a token is missing from this list or
     /// from the pairs below (#1921).
     public static let all: [(name: String, color: AppDynamicRGB)] = [
         ("listeningBackground", listeningBackground), ("captureBackground", captureBackground),
-        ("listeningAccent", listeningAccent), ("listeningSecondary", listeningSecondary),
+        ("listeningAccent", listeningAccent), ("listeningSecondary", listeningSecondary), ("listeningEvergreen", listeningEvergreen),
         ("captureText", captureText), ("white", white), ("bone", bone), ("background", background),
         ("panel", panel), ("text", text), ("secondaryText", secondaryText), ("primaryAction", primaryAction),
         ("plum", plum), ("evergreen", evergreen), ("onEvergreen", onEvergreen), ("softGreen", softGreen),
@@ -280,7 +289,8 @@ public enum AppSemanticColorRGB {
         ("warningText", warningText), ("coral", coral),
         ("star", star), ("watchStar", watchStar), ("watchDanger", watchDanger), ("unheard", unheard),
         ("swipeEvergreen", swipeEvergreen), ("swipeOchre", swipeOchre), ("swipePlum", swipePlum), ("swipeSlate", swipeSlate),
-        ("tileGreen", tileGreen), ("tileCoral", tileCoral)
+        ("tileGreen", tileGreen), ("tileCoral", tileCoral),
+        ("captureOchreText", captureOchreText), ("captureSecondaryText", captureSecondaryText), ("captureEvergreen", captureEvergreen)
     ]
 }
 
@@ -308,12 +318,16 @@ public enum AppColorContrastAudit {
         .init(name: "bone on secondaryText", foreground: AppSemanticColorRGB.bone, background: AppSemanticColorRGB.secondaryText, minimumRatio: 4.5),
         .init(name: "listening body", foreground: AppSemanticColorRGB.white, background: AppSemanticColorRGB.listeningBackground, minimumRatio: 4.5),
         .init(name: "listening secondary", foreground: AppSemanticColorRGB.listeningSecondary, background: AppSemanticColorRGB.listeningBackground, minimumRatio: 4.5),
+        .init(name: "link note on listening background", foreground: AppSemanticColorRGB.listeningEvergreen, background: AppSemanticColorRGB.listeningBackground, minimumRatio: 4.5),
         .init(name: "recording status", foreground: AppSemanticColorRGB.listeningAccent, background: AppSemanticColorRGB.listeningBackground, minimumRatio: 4.5),
         .init(name: "playback primary action", foreground: AppSemanticColorRGB.captureText, background: AppSemanticColorRGB.listeningAccent, minimumRatio: 4.5),
-        // Play over music: the Show me sheet's "Play over music" button (#4677): the words in listeningBackground on a listeningAccent fill.
-        .init(name: "listening background on listening accent", foreground: AppSemanticColorRGB.listeningBackground, background: AppSemanticColorRGB.listeningAccent, minimumRatio: 4.5),
         .init(name: "capture action", foreground: AppSemanticColorRGB.captureText, background: AppSemanticColorRGB.captureBackground, minimumRatio: 4.5),
         .init(name: "locked capture context", foreground: AppSemanticColorRGB.listeningBackground, background: AppSemanticColorRGB.captureBackground, minimumRatio: 4.5),
+        // The line over a Margin on a capture card (Your week, kept and saved thoughts, a live session's rows) and its
+        // quieter or saved lines (#6739): fixed colours, since the card is pale yellow in both appearances.
+        .init(name: "capture ochre text", foreground: AppSemanticColorRGB.captureOchreText, background: AppSemanticColorRGB.captureBackground, minimumRatio: 4.5),
+        .init(name: "capture secondary text", foreground: AppSemanticColorRGB.captureSecondaryText, background: AppSemanticColorRGB.captureBackground, minimumRatio: 4.5),
+        .init(name: "capture evergreen text", foreground: AppSemanticColorRGB.captureEvergreen, background: AppSemanticColorRGB.captureBackground, minimumRatio: 4.5),
         .init(name: "body on app background", foreground: AppSemanticColorRGB.text, background: AppSemanticColorRGB.background, minimumRatio: 4.5),
         .init(name: "body on panel", foreground: AppSemanticColorRGB.text, background: AppSemanticColorRGB.panel, minimumRatio: 4.5),
         .init(name: "secondary on app background", foreground: AppSemanticColorRGB.secondaryText, background: AppSemanticColorRGB.background, minimumRatio: 4.5),
@@ -355,6 +369,8 @@ public enum AppColorContrastAudit {
         // The follow-a-source card's two quiet buttons and its caption sit on a panel (#3732).
         .init(name: "evergreen text on panel", foreground: AppSemanticColorRGB.evergreen, background: AppSemanticColorRGB.panel, minimumRatio: 4.5),
         .init(name: "danger text on panel", foreground: AppSemanticColorRGB.dangerText, background: AppSemanticColorRGB.panel, minimumRatio: 4.5),
+        // A sheet's error line on its bone body (the Line Up sheet, the Margin writing sheet), seen by the card scan (#6739).
+        .init(name: "danger text on bone", foreground: AppSemanticColorRGB.dangerText, background: AppSemanticColorRGB.bone, minimumRatio: 4.5),
         .init(name: "NOW badge label", foreground: AppSemanticColorRGB.text, background: AppSemanticColorRGB.accentSoft, minimumRatio: 4.5),
         // iOS draws a swipe button's icon and words in white; the tints are fixed so they hold in dark mode too (#4045).
         .init(name: "swipe label on swipeEvergreen", foreground: AppSemanticColorRGB.white, background: AppSemanticColorRGB.swipeEvergreen, minimumRatio: 4.5),
@@ -496,6 +512,12 @@ public enum AppColorContrastAudit {
                 name: "watch \(plate.rawValue) header text", foreground: color(WatchPlatePalette.headerText(plate)),
                 background: black, minimumRatio: 4.5))
         }
+        // The recording screen's secondary words and the Waiting row's icons (#6527, #6525).
+        let circle = color(WatchPlatePalette.iconCircle).composited(over: black, alpha: WatchPlatePalette.iconCircleAlpha)
+        pairs.append(.init(name: "watch secondary text on black", foreground: color(WatchPlatePalette.secondaryText), background: black, minimumRatio: 4.5))
+        pairs.append(.init(name: "watch retry icon on its circle", foreground: color(WatchPlatePalette.focusRing), background: circle, minimumRatio: 3))
+        pairs.append(.init(name: "watch delete icon on its circle", foreground: color(WatchPlatePalette.danger), background: circle, minimumRatio: 3))
+        pairs.append(.init(name: "watch focus ring on black", foreground: color(WatchPlatePalette.focusRing), background: black, minimumRatio: 3))
         return pairs
     }()
 
@@ -507,6 +529,8 @@ public enum AppColorContrastAudit {
         onTint("library row icon", foreground: AppSemanticColorRGB.evergreen, tint: "softGreen", tintColor: AppSemanticColorRGB.softGreen, alpha: 0.85, over: AppSemanticColorRGB.bone, baseName: "bone", minimumRatio: 3),
         onTint("library row icon", foreground: AppSemanticColorRGB.evergreen, tint: "softGreen", tintColor: AppSemanticColorRGB.softGreen, alpha: 0.55, over: AppSemanticColorRGB.bone, baseName: "bone", minimumRatio: 3),
         onTint("selected chip label", foreground: AppSemanticColorRGB.text, tint: "evergreen", tintColor: AppSemanticColorRGB.evergreen, alpha: 0.16, over: AppSemanticColorRGB.bone, baseName: "bone"),
+        // The quote link card: white at 10% over the player's background (#6505).
+        onTint("link note card label", foreground: AppSemanticColorRGB.listeningEvergreen, tint: "white", tintColor: AppSemanticColorRGB.white, alpha: 0.10, over: AppSemanticColorRGB.listeningBackground, baseName: "listening background"),
         onTint("current sentence text", foreground: AppSemanticColorRGB.white, tint: "listeningAccent", tintColor: AppSemanticColorRGB.listeningAccent, alpha: 0.18, over: AppSemanticColorRGB.listeningBackground, baseName: "listening background"),
         // #4678: the ended card's line-up picture, whose middle transcript line is tinted where the listener's Margin lands.
         // Its time and speaker letter are white there: the secondary colour of the other lines measured 4.1:1 on the tint.
@@ -518,9 +542,17 @@ public enum AppColorContrastAudit {
         onTint("link run pressed row words", foreground: AppSemanticColorRGB.text, tint: "evergreen", tintColor: AppSemanticColorRGB.evergreen, alpha: 0.1, over: AppSemanticColorRGB.panel, baseName: "panel"),
         onTint("link run pressed row destination", foreground: AppSemanticColorRGB.secondaryText, tint: "evergreen", tintColor: AppSemanticColorRGB.evergreen, alpha: 0.1, over: AppSemanticColorRGB.panel, baseName: "panel"),
         onTint("line-up picture landed line", foreground: AppSemanticColorRGB.white, tint: "listeningAccent", tintColor: AppSemanticColorRGB.listeningAccent, alpha: 0.14, over: AppSemanticColorRGB.watchControl, baseName: "watch control"),
+        // #6061: the filing chip and the file-all bar on the listening surface. A filed chip is white on listeningAccent at 0.16;
+        // the bar is listeningAccent at 0.12, with its title white and its counts line in the listening secondary.
+        onTint("filed chip label", foreground: AppSemanticColorRGB.white, tint: "listeningAccent", tintColor: AppSemanticColorRGB.listeningAccent, alpha: 0.16, over: AppSemanticColorRGB.listeningBackground, baseName: "listening background"),
+        onTint("file-all bar title", foreground: AppSemanticColorRGB.white, tint: "listeningAccent", tintColor: AppSemanticColorRGB.listeningAccent, alpha: 0.12, over: AppSemanticColorRGB.listeningBackground, baseName: "listening background"),
+        onTint("file-all bar counts", foreground: AppSemanticColorRGB.listeningSecondary, tint: "listeningAccent", tintColor: AppSemanticColorRGB.listeningAccent, alpha: 0.12, over: AppSemanticColorRGB.listeningBackground, baseName: "listening background"),
         // #5475: Find the good parts' refused Paste, its message in text on ochre at 0.14, on the sheet's bone or a panel.
         onTint("good parts refusal message", foreground: AppSemanticColorRGB.text, tint: "ochre", tintColor: AppSemanticColorRGB.ochre, alpha: 0.14, over: AppSemanticColorRGB.bone, baseName: "bone"),
-        onTint("good parts refusal message", foreground: AppSemanticColorRGB.text, tint: "ochre", tintColor: AppSemanticColorRGB.ochre, alpha: 0.14, over: AppSemanticColorRGB.panel, baseName: "panel")
+        onTint("good parts refusal message", foreground: AppSemanticColorRGB.text, tint: "ochre", tintColor: AppSemanticColorRGB.ochre, alpha: 0.14, over: AppSemanticColorRGB.panel, baseName: "panel"),
+        // #5641: a notes folder's Paused label on Grow your notes, its glyph and word on secondaryText at 0.14, on the
+        // screen's bone. In text: secondaryText measured 4.1:1 on it in light mode.
+        onTint("notes folder paused label", foreground: AppSemanticColorRGB.text, tint: "secondaryText", tintColor: AppSemanticColorRGB.secondaryText, alpha: 0.14, over: AppSemanticColorRGB.bone, baseName: "bone")
     ]
 
     /// The playback plate's two segmented controls (#3735): the tray over the listening plate, the selected pill over

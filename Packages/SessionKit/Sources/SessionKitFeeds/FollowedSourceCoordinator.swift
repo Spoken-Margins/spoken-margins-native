@@ -316,7 +316,8 @@ public actor FollowedSourceCoordinator {
         let parsed = try await fetch(url: url, subscription: nil)
         let host = url.host?.lowercased() ?? candidate.source.host
         let canonical = URL(string: parsed.feedURL ?? url.absoluteString) ?? url
-        let sourceId = "source-\(Self.digest(canonical.absoluteString.lowercased()))"
+        let identity = sourceIdentity(for: canonical)
+        let sourceId = identity.id
         // Following a feed again keeps its new-item choice (#466) and its follow moment (#1589):
         // a feed already followed has no new back catalogue, and its waiting entries stay New.
         let previous = try repository.loadFeedSubscriptions().first { $0.id == "subscription-\(sourceId)" }
@@ -326,7 +327,7 @@ public actor FollowedSourceCoordinator {
             source: SourceIdentity(
                 id: sourceId,
                 kind: parsed.items.contains(where: { $0.audioURL != nil }) ? .podcastFeed : .articleFeed,
-                canonicalURL: canonical.absoluteString,
+                canonicalURL: identity.canonicalURL,
                 host: canonical.host?.lowercased() ?? host,
                 title: parsed.title
             ),
@@ -345,13 +346,14 @@ public actor FollowedSourceCoordinator {
 
     private func candidate(url: URL, parsed: ParsedFeed, relation: String, confidence: Double) -> SourceCandidateEvidence {
         let canonical = URL(string: parsed.feedURL ?? url.absoluteString) ?? url
-        let sourceId = "source-\(Self.digest(canonical.absoluteString.lowercased()))"
+        let identity = sourceIdentity(for: canonical)
+        let sourceId = identity.id
         return SourceCandidateEvidence(
             id: "candidate-\(sourceId)",
             source: SourceIdentity(
                 id: sourceId,
                 kind: parsed.items.contains(where: { $0.audioURL != nil }) ? .podcastFeed : .articleFeed,
-                canonicalURL: canonical.absoluteString,
+                canonicalURL: identity.canonicalURL,
                 host: canonical.host?.lowercased() ?? url.host?.lowercased() ?? "unknown",
                 title: parsed.title
             ),
@@ -359,6 +361,19 @@ public actor FollowedSourceCoordinator {
             relation: relation,
             confidence: confidence
         )
+    }
+
+    /// The source a feed address names. A show followed before #6442 may be stored under the http form of an address
+    /// that is now upgraded to https; it keeps its id and stored address, so following it again finds it rather than
+    /// making a second show with no New entries. Its refreshes still fetch over https (`fetch`).
+    private func sourceIdentity(for canonical: URL) -> (id: String, canonicalURL: String) {
+        let id = "source-\(Self.digest(canonical.absoluteString.lowercased()))"
+        guard let twin = FeedHTTPSUpgrade.httpTwin(canonical.absoluteString),
+              let subscriptions = try? repository.loadFeedSubscriptions(),
+              !subscriptions.contains(where: { $0.source.id == id }) else { return (id, canonical.absoluteString) }
+        let twinID = "source-\(Self.digest(twin.lowercased()))"
+        guard let legacy = subscriptions.first(where: { $0.source.id == twinID }) else { return (id, canonical.absoluteString) }
+        return (twinID, legacy.source.canonicalURL)
     }
 
     /// How many feeds `refreshStale` fetches at once (#4388). The default session also allows two connections per host.
@@ -567,12 +582,23 @@ public actor FollowedSourceCoordinator {
     ///
     /// `pageImages` are article pages' own pictures (`og:image`), by page address, read when the listener added them;
     /// each becomes the own image of the item at that address (#5651).
-    public func itemArtwork(catalog: SourceCatalog? = nil, pageImages: [String: String] = [:]) -> ItemArtworkStore {
+    ///
+    /// `importedItems` are podcast imports' pictures by new item id, from the resolved link (#6025): recorded for the item
+    /// itself, so an episode added from Apple Podcasts or a feed link shows its picture without its show being followed.
+    public func itemArtwork(catalog: SourceCatalog? = nil, pageImages: [String: String] = [:],
+                            importedItems: [String: ItemArtworkStore.ImportedArt] = [:]) -> ItemArtworkStore {
         _ = followingArtwork(catalog: catalog)
         itemArtworkRecord.loadIfNeeded()
         if !pageImages.isEmpty {
             itemArtworkRecord.update { store in
                 for (page, image) in pageImages { store.recordPageImage(pageURL: page, imageURL: image) }
+            }
+        }
+        if !importedItems.isEmpty {
+            itemArtworkRecord.update { store in
+                for (id, art) in importedItems {
+                    store.recordItem(id: id, itemImageURL: art.itemImageURL, sourceImageURL: art.showImageURL)
+                }
             }
         }
         recordStoredEntries()
@@ -653,6 +679,24 @@ public actor FollowedSourceCoordinator {
                 new: saved.entries, existing: saved.previous,
                 policy: subscription.state == .muted ? nil : subscription.newItemPolicy
             )
+            // Old episodes that only moved into the kept window because the feed's dates became readable are not new
+            // (#6441), nor are the old episodes of a feed listed oldest first that the parser kept over its first 200
+            // (#6464): the first refresh after that fix shows up to 25 episodes the listener never saw. Only those
+            // episodes, and every episode of that one date-change refresh, are held to the cutoff; every other unknown
+            // episode is added whatever its date.
+            if !toAdd.isEmpty {
+                var parsedDates: [String: Date] = [:]
+                for item in parsed.items {
+                    if let date = item.publishedAt { parsedDates[Self.entryID(subscriptionID: subscription.id, itemID: item.id)] = date }
+                }
+                let datesChanged = FeedAutoAddWindow.datesBecameReadable(previous: saved.previous, parsedPublishedAt: parsedDates)
+                let keptOverFileOrder = Set(parsed.itemIDsKeptOverFileOrder.map {
+                    Self.entryID(subscriptionID: subscription.id, itemID: $0)
+                })
+                toAdd = FeedAutoAddWindow.entriesToAdd(
+                    toAdd, subscription: subscription, datesBecameReadable: datesChanged, keptOverFileOrder: keptOverFileOrder
+                )
+            }
             // An episode a rule skips, or the listener marked Show less, stays in Following but is not added on its own.
             // The stored episodes are what `save` just wrote plus the ones it kept from before (imported and dismissed
             // tombstones), so there is no second read that could fail and drop an episode for good.
@@ -696,7 +740,9 @@ public actor FollowedSourceCoordinator {
         status == 401 || status == 403 ? .refused : .invalidResponse
     }
 
-    private func fetch(url: URL, subscription: FeedSubscription?) async throws -> ParsedFeed {
+    private func fetch(url requested: URL, subscription: FeedSubscription?) async throws -> ParsedFeed {
+        // A show stored under an http address before #6442 is fetched over https, like every other follow request.
+        let url = FeedHTTPSUpgrade.url(requested)
         if let host = url.host?.lowercased() { contactedHosts.insert(host) }
         var request = URLRequest(url: url)
         request.setValue("application/rss+xml, application/atom+xml, application/feed+json, application/json, application/xml, text/xml", forHTTPHeaderField: "Accept")
@@ -711,9 +757,11 @@ public actor FollowedSourceCoordinator {
         // RSS often omits a self link. Redirect aliases must use the final
         // response URL, otherwise /feed and /rss become separate sources.
         let responseURL = http.url ?? url
-        parsed.feedURL = parsed.feedURL.flatMap {
+        // A plain http self link (FeedBurner's copy of a Blogger feed names `http://www.blogger.com/feeds/...`)
+        // becomes https, or the follow would fetch it again over http and store it so (#6442).
+        parsed.feedURL = FeedHTTPSUpgrade.string(parsed.feedURL.flatMap {
             URL(string: $0, relativeTo: responseURL)?.absoluteURL.absoluteString
-        } ?? responseURL.absoluteString
+        } ?? responseURL.absoluteString)
         return parsed
     }
 
@@ -791,8 +839,10 @@ public actor FollowedSourceCoordinator {
                   let lastQuote = attribute.lastIndex(where: { $0 == "\"" || $0 == "'" }),
                   firstQuote < lastQuote else { continue }
             let value = String(attribute[attribute.index(after: firstQuote)..<lastQuote])
-            guard let url = URL(string: value, relativeTo: baseURL)?.absoluteURL,
-                  url.scheme?.lowercased() == "https" else { continue }
+            // A page that links its feed over http is offered the https address (#6442).
+            guard let linked = URL(string: value, relativeTo: baseURL)?.absoluteURL else { continue }
+            let url = FeedHTTPSUpgrade.url(linked)
+            guard url.scheme?.lowercased() == "https" else { continue }
             if !results.contains(url) { results.append(url) }
         }
         return results
@@ -844,8 +894,11 @@ public actor FollowedSourceCoordinator {
                 firstSeenAt: FollowBaseline.firstSeenAt(existing: existing[id], followMoment: followMoment, now: seenAt)
             )
             // Where the episode came from, carried to the item it is added as (#5340).
-            if item.publisherBlocked { entry.publisherBlocked = true }
+            // false is an answer too: this read found no block, which lifts one the item carries (#6109).
+            entry.publisherBlocked = item.publisherBlocked
             if feedIsPrivate { entry.fromPrivateFeed = true }
+            if !item.transcriptLinks.isEmpty { entry.transcriptLinks = item.transcriptLinks } // #6159
+            if let chapters = item.descriptionChapters { entry.descriptionChapters = chapters } // #6304
             // Before anything reads the state (Add every new item takes `.unseen` entries only). An episode the
             // listener already added stays imported.
             if entry.state != .imported, entry.state != .dismissed, isMarkedNotForMe(entry, feedKey: feedKey) {
@@ -893,7 +946,9 @@ private struct HTTPNotModified: Error, LocalizedError {
     var errorDescription: String? { "not_modified" }
 }
 
-/// Follows at most `maximumRedirects` redirects per task, each to an https address (#3817). Internal so tests can
+/// Follows at most `maximumRedirects` redirects per task, each to an https address (#3817). A redirect to an http
+/// address is followed to its https form instead (#6442: Blogger sends its feeds to `http://feeds.feedburner.com`),
+/// so nothing is ever loaded over http. Internal so tests can
 /// call `urlSession(_:task:willPerformHTTPRedirection:...)` directly: a stub `URLProtocol` can't test it, because
 /// what a session does after the protocol reports a redirect differs between OS versions (#4681).
 final class BoundedRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
@@ -904,11 +959,13 @@ final class BoundedRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecke
     init(maximumRedirects: Int) { self.maximumRedirects = maximumRedirects }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        var upgraded = request
+        if let target = request.url { upgraded.url = FeedHTTPSUpgrade.url(target) }
         let allowed = lock.withLock { () -> Bool in
             let count = counts[task.taskIdentifier, default: 0] + 1
             counts[task.taskIdentifier] = count
-            return count <= maximumRedirects && request.url?.scheme?.lowercased() == "https"
+            return count <= maximumRedirects && upgraded.url?.scheme?.lowercased() == "https"
         }
-        completionHandler(allowed ? request : nil)
+        completionHandler(allowed ? upgraded : nil)
     }
 }

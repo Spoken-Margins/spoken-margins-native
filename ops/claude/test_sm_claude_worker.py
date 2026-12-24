@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import textwrap
 import unittest
 import unittest.mock
@@ -241,9 +242,9 @@ class Harness:
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
 
     def ops(self, **kw):
-        def claude(wt, prompt, transcript, out_dir):
+        def claude(wt, prompt, transcript, out_dir, model=None):
             index = len(os.listdir(self.state))
-            res = w.default_claude(wt, prompt, transcript, out_dir, lambda: 'secret-token')
+            res = w.default_claude(wt, prompt, transcript, out_dir, lambda: 'secret-token', model)
             if index in self.arm_after:
                 branch = subprocess.run(['git', 'rev-parse', '--abbrev-ref', 'HEAD'], cwd=wt, capture_output=True,
                                         text=True).stdout.strip()
@@ -365,7 +366,7 @@ class TickOps(w.Ops):
     def __init__(self, tmp, dial=DIAL, usage_pct=50, comments=(), issues=(), prs=(), halted=False, design=(), **kw):
         super().__init__(home=Path(tmp) / 'home', repo_root=w.REPO_ROOT, now=lambda: NOW, alive=lambda pid: True,
                          free_bytes=kw.pop('free_bytes', lambda: 500 * 2**30), memory_ok=kw.pop('memory_ok', lambda: True),
-                         echo=False, ledger_dir=Path(tmp) / 'ledger', **kw)
+                         echo=False, ledger_dir=Path(tmp) / 'ledger', window=kw.pop('window', lambda local: None), **kw)
         self.dial, self.thread_comments = dial, list(comments)
         self.issue_list, self.pr_list = list(issues), list(prs)
         self.design_list = list(design)
@@ -399,6 +400,39 @@ class TickOps(w.Ops):
     def issue(self, number): return next(i for i in self.issue_list if i['number'] == number)
     def open_prs(self): return self.pr_list
     def pull(self, number): return next(p for p in self.pr_list if p['number'] == number)
+
+
+class WindowHoldTests(unittest.TestCase):
+    """The owner's rule, 2026-12-11: unattended runs on his Mac only from 22:00 to 07:00 local time."""
+
+    def at(self, hour, minute=0):
+        return dt.datetime(2026, 12, 11, hour, minute)
+
+    def test_overnight_is_open_across_midnight(self):
+        for hour in (22, 23, 0, 3, 6):
+            self.assertIsNone(w.window_hold(self.at(hour, 59 if hour == 6 else 0)), hour)
+
+    def test_daytime_holds_with_the_reason(self):
+        for hour, minute in ((7, 0), (12, 40), (18, 0), (21, 59)):
+            reason = w.window_hold(self.at(hour, minute))
+            self.assertIn('daytime', reason, (hour, minute))
+            self.assertIn('22:00 to 7:00', reason)
+
+    def test_one_run_by_hand_can_lift_it(self):
+        with unittest.mock.patch.dict(os.environ, {'SM_UNATTENDED_ANYTIME': '1'}):
+            self.assertIsNone(w.window_hold(self.at(12)))
+
+    def test_a_tick_in_the_daytime_starts_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ops = TickOps(tmp, issues=[issue(7)], window=w.window_hold)
+            ops.now = lambda: dt.datetime(2026, 12, 11, 17, 40, tzinfo=dt.timezone.utc)
+            with unittest.mock.patch.dict(os.environ, {'TZ': 'America/Chicago'}):
+                time.tzset()
+                started = []
+                decision = w.tick(ops, spawn=lambda o, slot, number, kind: started.append(number) or 1)
+            time.tzset()
+        self.assertEqual(started, [])
+        self.assertIn('daytime', decision['why'])
 
 
 class TickTests(unittest.TestCase):
@@ -1250,10 +1284,10 @@ class DesignRunTests(unittest.TestCase):
                                      for i in self.h.gh.items.values() if 'needs-design' in self.h.gh.names(i['number'])]
         run = ops.claude
 
-        def claude(wt, prompt, transcript, out_dir):
+        def claude(wt, prompt, transcript, out_dir, model=None):
             self.seen = {'captures': sorted(p.name for p in (out_dir / 'captures').iterdir())
                          if (out_dir / 'captures').exists() else None}
-            result = run(wt, prompt, transcript, out_dir)
+            result = run(wt, prompt, transcript, out_dir, model=model)
             for n in posts:   # what the session does with gh while it runs
                 item = self.h.gh.items[n]
                 item['comments'].append(dict({'body': '**Design**\n\n1. Flow', 'createdAt': iso(self.h.clock_now)},
@@ -1312,7 +1346,8 @@ class DesignRunTests(unittest.TestCase):
 
     def test_the_prompt_is_the_brief_filled_in(self):
         self.h.plan({'handoff': 'x'})
-        w.run_design(self.ops(), 1, [41, 42, 43])
+        with unittest.mock.patch.object(w, 'DESIGN_MODEL', 'design-model-marker'):
+            w.run_design(self.ops(), 1, [41, 42, 43])
         [call] = self.h.calls()
         prompt = call['prompt']
         for text in ('This run\'s batch: Finding a friend', '- #41 Flow step 41', '- #43 Flow step 43',
@@ -1324,7 +1359,7 @@ class DesignRunTests(unittest.TestCase):
         self.assertNotIn('xcodebuild-lane', prompt)       # the build rules are not this job's
         self.assertNotIn("A cloud thread's pass", prompt)   # the cloud tail of the brief is not the worker's
         self.assertNotIn('REST only', prompt)
-        self.assertEqual(call['argv'][call['argv'].index('--model') + 1], w.MODEL)
+        self.assertEqual(call['argv'][call['argv'].index('--model') + 1], 'design-model-marker')   # the design pass's own setting
         self.assertEqual(call['argv'][call['argv'].index('--permission-mode') + 1], 'dontAsk')
 
     def test_the_prompt_carries_the_ask_family(self):
@@ -1417,7 +1452,7 @@ class PrRunTests(unittest.TestCase):
         seen = {}
         real = ops.claude
 
-        def claude(wt, prompt, transcript, out_dir):
+        def claude(wt, prompt, transcript, out_dir, model=None):
             seen['labels_during'] = self.h.gh.names(50)
             subprocess.run(['git', 'checkout', '-q', '-b', 'tmp'], cwd=wt)
             res = real(wt, prompt, transcript, out_dir)
@@ -1462,7 +1497,7 @@ class PrRunTests(unittest.TestCase):
         ops = self.h.ops()
         real = ops.claude
 
-        def claude(wt, prompt, transcript, out_dir):
+        def claude(wt, prompt, transcript, out_dir, model=None):
             res = real(wt, prompt, transcript, out_dir)
             self.h.gh.items[50]['labels'].append({'name': 'automerge'})
             return res
@@ -1477,7 +1512,7 @@ class PrRunTests(unittest.TestCase):
         ops = self.h.ops()
         real = ops.claude
 
-        def claude(wt, prompt, transcript, out_dir):
+        def claude(wt, prompt, transcript, out_dir, model=None):
             res = real(wt, prompt, transcript, out_dir)
             self.h.gh.items[50]['labels'].append({'name': 'automerge'})
             return res

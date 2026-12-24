@@ -17,7 +17,7 @@ final class LiveSessionPracticeAppTests: XCTestCase {
     }
 
     func testASecondStartWhileASessionExistsStartsNothing() throws {
-        let screen = LiveSessionController(files: LiveSessionFileWorker(root: root))
+        let screen = LiveSessionController(files: LiveSessionFileWorker(clock: { .distantPast }, root: root))
         screen.start(kind: .meeting, title: LiveSessionPractice.title, startPositionMs: nil, startWhere: nil)
         let first = try XCTUnwrap(screen.session)
 

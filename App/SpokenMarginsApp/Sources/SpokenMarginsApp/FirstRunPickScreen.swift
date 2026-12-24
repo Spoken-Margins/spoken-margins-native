@@ -1,5 +1,6 @@
 import SwiftUI
 import SessionKit
+import UIKit
 import UniformTypeIdentifiers
 
 /// #5602: the pick screen a fresh install opens on, "What do you want to hear first?". It is an overlay at the top of the
@@ -78,6 +79,8 @@ struct FirstRunPickScreen: View {
     /// An item a tile's sheet added, played once that sheet has closed, so the Terms sheet the play may need has
     /// nothing to collide with.
     @State private var itemToPlay: String?
+    /// The taster the article sheet added (#6005): its item starts at its passage once the sheet has closed.
+    @State private var tasterToPlay: CatalogTasterListing?
     @State private var tileFrames: [FirstRunGuide.Tile: CGRect] = [:]
     /// A document that didn't import, in the import's own words.
     @State private var documentProblem: String?
@@ -106,19 +109,22 @@ struct FirstRunPickScreen: View {
         .trackedSheet(item: $guide.openSheet, onDismiss: playAddedItem) { tile in
             switch tile {
             case .article:
-                FirstRunArticleSheet(itemToPlay: $itemToPlay)
+                FirstRunArticleSheet(itemToPlay: $itemToPlay, tasterToPlay: $tasterToPlay, connectivity: model.connectivity)
                     .environmentObject(model)
                     .environmentObject(guide)
+                    .environmentObject(drawer)
             default:
                 FirstRunDocumentSheet(itemToPlay: $itemToPlay)
                     .environmentObject(model)
                     .environmentObject(guide)
             }
         }
-        .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: ExperienceAddSourceFlow.documentContentTypes) { result in
-            guard case .success(let url) = result else { return }
+        .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: ExperienceAddSourceFlow.documentContentTypes,
+                      allowsMultipleSelection: true) { result in
+            // Several files may be an assignment and its readings (#6007).
+            guard case .success(let urls) = result, !urls.isEmpty else { return }
             documentProblem = nil
-            FirstRunDocumentImport.start(url, model: model, failed: { documentProblem = $0 }) { itemId in
+            FirstRunDocumentImport.start(urls, model: model, failed: { documentProblem = $0 }) { itemId in
                 _ = model.startItem(id: itemId)
             }
         }
@@ -243,9 +249,15 @@ struct FirstRunPickScreen: View {
     }
 
     private func playAddedItem() {
+        let taster = tasterToPlay
+        tasterToPlay = nil
         guard let itemId = itemToPlay else { return }
         itemToPlay = nil
-        _ = model.startItem(id: itemId)
+        if let taster {
+            model.startTaster(itemId: itemId, listing: taster) // opens at its passage once it plays (#6005)
+        } else {
+            _ = model.startItem(id: itemId)
+        }
     }
 }
 
@@ -356,7 +368,7 @@ struct FirstRunTile: View {
 
     private func badge(systemName: String, tint: Color) -> some View {
         Image(systemName: systemName)
-            .font(.caption.weight(.semibold))
+            .slotGlyphFont(12, weight: .semibold)
             .foregroundStyle(tint)
             .frame(width: 28, height: 28)
             .background(AppColors.panel, in: Circle())
@@ -382,20 +394,69 @@ struct FirstRunTilePressStyle: ButtonStyle {
 }
 
 /// The article tile's sheet (#5602): one way in, the system Paste button. A link is added and plays once the sheet
-/// has closed; anything that isn't a link says so and leaves Paste under it.
+/// has closed; anything that isn't a link says so and leaves Paste under it. Under Save pages from Safari, "Or hear a
+/// good part" lists the eight pack tasters in pack order (#6005); offline the section hides, as Paste already says.
 struct FirstRunArticleSheet: View {
     @EnvironmentObject private var model: Gate1AppModel
     @EnvironmentObject private var guide: FirstRunGuideModel
+    @EnvironmentObject private var drawer: CatalogDrawerModel
     @Environment(\.dismiss) private var dismiss
     @Binding var itemToPlay: String?
+    @Binding var tasterToPlay: CatalogTasterListing?
+    /// Watched here: the model doesn't redraw for a change of network.
+    @ObservedObject var connectivity: ConnectivityMonitor
+    /// The taster being added, by pack id, and the ones that failed with their words.
+    @State private var startingTaster: String?
+    @State private var tasterFailures: [String: String] = [:]
     @State private var isAdding = false
     @State private var host: String?
     @State private var problem: (title: String, detail: String)?
     @State private var showsSaveFromSafari = false
     /// Play it on the coach: the article sheet closes once the coach has gone, and the pick plays it (#5837).
     @State private var playAfterCoach: String?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The sheet's heights. At the accessibility sizes its content is taller than 376 pt, and the fixed height squeezed
+    /// it: the title was cut at the top and "Save pages from Safari" read "Save pa…" (#6145). There it opens full
+    /// height, as the music-mix and destination sheets do, and its content scrolls if it is taller still.
+    /// With the tasters showing (#6005) it opens at half height, full height at the accessibility sizes.
+    static func detents(for size: DynamicTypeSize, showsTasters: Bool = false) -> Set<PresentationDetent> {
+        if size.isAccessibilitySize { return [.large] }
+        return showsTasters ? [.medium, .large] : [.height(376), .large]
+    }
+
+    /// The tasters to offer: none offline, none from a catalog without them (an older cached copy).
+    private var tasters: [CatalogTasterListing] {
+        connectivity.isOffline ? [] : drawer.tasterListings
+    }
 
     var body: some View {
+        // A scroll view offers the content all the height it asks for, so nothing in it is squeezed (#6145).
+        ScrollView {
+            content
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(AppColors.bone.ignoresSafeArea())
+        .presentationDetents(Self.detents(for: dynamicTypeSize, showsTasters: !tasters.isEmpty))
+        .task { await drawer.loadSnapshot() } // the bundled catalog, read without a refresh, if the drawer hasn't yet
+        .presentationDragIndicator(.visible)
+        // A link shared from Safari while the sheet is up arrives the usual way; the sheet makes room for it. The share
+        // drain doesn't set `sourceLinkImportState`, so the coach's practice share leaves this sheet up under it (#5837).
+        .onChange(of: model.sourceLinkImportState) { _, state in if state == "success" { dismiss() } }
+        .trackedSheet(isPresented: $showsSaveFromSafari, onDismiss: {
+            guard let itemId = playAfterCoach else { return }
+            playAfterCoach = nil
+            itemToPlay = itemId
+            dismiss()
+        }) {
+            SaveFromSafariSheet { playAfterCoach = $0 }
+                .environmentObject(model)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("firstRun.article.sheet")
+    }
+
+    private var content: some View {
         VStack(spacing: 16) {
             HStack {
                 Color.clear.frame(width: TapTarget.minimum, height: TapTarget.minimum)
@@ -403,6 +464,8 @@ struct FirstRunArticleSheet: View {
                 Text("An article")
                     .font(.headline)
                     .foregroundStyle(AppColors.text)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 Button { dismiss() } label: { TapTargetIcon(systemName: "xmark") }
@@ -441,40 +504,78 @@ struct FirstRunArticleSheet: View {
                 .tint(AppColors.evergreen)
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("firstRun.article.paste")
+                .feedbackBannerKeepClear() // a banner never sits on Paste (#6208)
             }
             // The grey line became a button to the coach (#5837); once a share from Safari has arrived it is not needed.
             if !model.isOnboardingStepComplete(.savedFromShareSheet) {
-                Button(SaveFromSafariCoach.title, systemImage: "safari") { showsSaveFromSafari = true }
-                    .font(.body.weight(.semibold))
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.large)
-                    .tint(AppColors.evergreen)
-                    .frame(maxWidth: .infinity)
+                FirstRunSaveFromSafariButton { showsSaveFromSafari = true }
                     .padding(.top, -6) // 10 pt under Paste
-                    .accessibilityIdentifier("firstRun.article.safari")
             }
-            Spacer(minLength: 0)
+            if !tasters.isEmpty { tasterSection }
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
-        .background(AppColors.bone.ignoresSafeArea())
-        .presentationDetents([.height(376), .large])
-        .presentationDragIndicator(.visible)
-        // A link shared from Safari while the sheet is up arrives the usual way; the sheet makes room for it. The share
-        // drain doesn't set `sourceLinkImportState`, so the coach's practice share leaves this sheet up under it (#5837).
-        .onChange(of: model.sourceLinkImportState) { _, state in if state == "success" { dismiss() } }
-        .trackedSheet(isPresented: $showsSaveFromSafari, onDismiss: {
-            guard let itemId = playAfterCoach else { return }
-            playAfterCoach = nil
-            itemToPlay = itemId
-            dismiss()
-        }) {
-            SaveFromSafariSheet { playAfterCoach = $0 }
-                .environmentObject(model)
+        .padding(.bottom, 16)
+    }
+
+    private var tasterSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(CatalogTasterWords.sectionTitle.uppercased())
+                .font(.caption.weight(.semibold))
+                .tracking(0.6)
+                .foregroundStyle(AppColors.secondaryText)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityLabel(CatalogTasterWords.sectionTitle)
+            VStack(spacing: 0) {
+                ForEach(Array(tasters.enumerated()), id: \.element.id) { index, listing in
+                    if index > 0 { Divider().padding(.leading, 80) }
+                    CatalogTasterRow(
+                        listing: listing,
+                        state: tasterState(for: listing),
+                        isOffline: false,
+                        isWaiting: startingTaster != nil || isAdding,
+                        identifier: "firstRun.article.taster.\(listing.id)"
+                    ) { playTaster(listing) }
+                    .padding(.horizontal, 12)
+                }
+            }
+            .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(AppColors.border, lineWidth: 0.75) }
         }
+        .padding(.top, 8)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("firstRun.article.sheet")
+        .accessibilityIdentifier("firstRun.article.tasters")
+    }
+
+    private func tasterState(for listing: CatalogTasterListing) -> CatalogGuidedListenState? {
+        if startingTaster == listing.id { return .starting }
+        if let message = tasterFailures[listing.id] { return .failed(message) }
+        return nil
+    }
+
+    /// A taster: its article is added with its one stop, the sheet closes, and the pick starts it at its passage, as a
+    /// pasted article plays once the sheet has closed.
+    private func playTaster(_ listing: CatalogTasterListing) {
+        guard startingTaster == nil, !isAdding else { return }
+        problem = nil
+        tasterFailures[listing.id] = nil
+        startingTaster = listing.id
+        Task { @MainActor in
+            do {
+                let itemId = try await model.addTaster(listing)
+                model.hangTelemetry.labels.scoped("firstRun.taster") {
+                    startingTaster = nil
+                    tasterToPlay = listing
+                    itemToPlay = itemId
+                    dismiss()
+                }
+            } catch {
+                model.hangTelemetry.labels.scoped("firstRun.taster") {
+                    startingTaster = nil
+                    tasterFailures[listing.id] = (error as? SourceLinkNotPlayableError)?.message ?? ListenerErrorText.message(for: error)
+                }
+            }
+        }
     }
 
     private func paste(_ content: String?) {
@@ -517,6 +618,33 @@ struct FirstRunArticleSheet: View {
     }
 }
 
+/// The article sheet's door to the Save from Safari coach (#5837). Its title wraps rather than shortening: at the
+/// largest text sizes "Save pages from Safari" is wider than the sheet, and a one-line label read "Save pa…" (#6145).
+struct FirstRunSaveFromSafariButton: View {
+    let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        Button(action: action) {
+            Label {
+                Text(SaveFromSafariCoach.title)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "safari")
+            }
+        }
+        .font(.body.weight(.semibold))
+        .buttonStyle(.bordered)
+        // A capsule round two or three lines of text bulges at the ends; a rounded rectangle holds them (#6145).
+        .buttonBorderShape(dynamicTypeSize.isAccessibilitySize ? .roundedRectangle(radius: 14) : .capsule)
+        .controlSize(.large)
+        .tint(AppColors.evergreen)
+        .frame(maxWidth: .infinity)
+        .accessibilityIdentifier("firstRun.article.safari")
+    }
+}
+
 /// A page, a dashed arrow whose dashes move, and a playing item: what pasting a link does.
 private struct FirstRunArticlePicture: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -554,78 +682,202 @@ private struct FirstRunArticlePicture: View {
     }
 }
 
-/// The document tile's sheet once #5603's sample exists: choose a file, or try the short paper.
+/// The document tile's sheet (#5603): "Your reading" and "Their paper" open Files; "Their paper" marks the item as
+/// someone else's paper (kept out of notes, Readwise and Zotero, with "Send the paper back" when the listener stops).
+/// "Try a sample paper" opens the bundled paper as the listener's own reading.
 struct FirstRunDocumentSheet: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Binding var itemToPlay: String?
     @State private var showsFileImporter = false
     @State private var problem: String?
+    /// Which tile opened Files: the import marks the item only for "Their paper".
+    @State private var picksTheirPaper = false
+    /// One import at a time: a second tap while one opens does nothing.
+    @State private var opening = false
+    @State private var samplePicture: UIImage?
 
     var body: some View {
         NavigationStack {
-            List {
-                if let problem {
-                    FirstRunProblemBox(title: "Couldn't open that file", detail: problem)
-                        .listRowInsets(EdgeInsets())
-                        .accessibilityIdentifier("firstRun.document.problem")
-                }
-                Button { showsFileImporter = true } label: {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Choose a file").font(.headline).foregroundStyle(AppColors.text)
-                            Text("PDF or Word, from Files").font(.footnote).foregroundStyle(AppColors.secondaryText)
-                        }
-                    } icon: {
-                        Image(systemName: "folder.fill")
-                            .foregroundStyle(AppColors.onEvergreen)
-                            .frame(width: 30, height: 30)
-                            .background(AppColors.evergreen, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let problem {
+                        FirstRunProblemBox(title: "Couldn't open that file", detail: problem)
+                            .accessibilityIdentifier("firstRun.document.problem")
                     }
-                    .frame(minHeight: 44)
+                    tiles
+                    if FirstRunSamplePaper.bundledURL != nil { sampleRow }
                 }
-                .accessibilityIdentifier("firstRun.document.choose")
-                if let sample = FirstRunSamplePaper.bundledURL {
-                    Button { importAndClose(sample) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Try a short paper").font(.headline).foregroundStyle(AppColors.text)
-                            if let detail = FirstRunSamplePaper.detail {
-                                Text(detail).font(.footnote).foregroundStyle(AppColors.secondaryText)
-                            }
-                        }
-                        .frame(minHeight: 44)
-                    }
-                    .accessibilityIdentifier("firstRun.document.sample")
-                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
             }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
             .background(AppColors.bone)
+            .disabled(opening)
+            .navigationTitle("A PDF or doc")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
                         .accessibilityLabel("Close")
                 }
             }
-            .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: ExperienceAddSourceFlow.documentContentTypes) { result in
-                guard case .success(let url) = result else { return }
-                importAndClose(url)
+            .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: ExperienceAddSourceFlow.documentContentTypes,
+                          allowsMultipleSelection: !picksTheirPaper) { result in
+                // Several files may be an assignment and its readings (#6007). "Their paper" is one paper: it picks one
+                // file, so its feedback mark (`importAndClose`) is never skipped by the several-file path.
+                guard case .success(let urls) = result, !urls.isEmpty else { return }
+                if urls.count == 1 || picksTheirPaper { importAndClose(urls[0]) } else { importManyAndClose(urls) }
             }
         }
-        .presentationDetents([.height(300)])
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(400), .large])
         .accessibilityIdentifier("firstRun.document.sheet")
+        .task {
+            guard samplePicture == nil,
+                  let data = await FirstRunSamplePaper.firstPagePicture(size: CGSize(width: 68, height: 88)) else { return }
+            samplePicture = UIImage(data: data)
+        }
+    }
+
+    @ViewBuilder private var tiles: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+        layout {
+            FirstRunDocumentTile(title: "Your reading", detail: "PDF or Word") {
+                Image(systemName: "folder.fill")
+                    .font(.system(size: 48))
+                    .foregroundStyle(AppColors.evergreen)
+            } action: { chooseFile(theirPaper: false) }
+                .accessibilityIdentifier("firstRun.document.choose")
+                .accessibilityHint("Opens Files. A PDF or Word document you're reading for yourself.")
+            FirstRunDocumentTile(title: PaperBack.markTitle, detail: "To give feedback") {
+                FirstRunTheirPaperArt()
+            } action: { chooseFile(theirPaper: true) }
+                .accessibilityIdentifier("firstRun.document.theirPaper")
+                .accessibilityHint("Opens Files. Someone else's paper: your Margins go back to them as comments, and stay out of your notes.")
+        }
+    }
+
+    private var sampleRow: some View {
+        Button {
+            guard let sample = FirstRunSamplePaper.bundledURL else { return }
+            picksTheirPaper = false
+            importAndClose(sample)
+        } label: {
+            HStack(spacing: 12) {
+                Group {
+                    if let samplePicture {
+                        Image(uiImage: samplePicture).resizable().scaledToFit()
+                    } else {
+                        Color.white
+                    }
+                }
+                .frame(width: 34, height: 44)
+                .overlay(Rectangle().stroke(AppColors.border, lineWidth: 0.75))
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Try a sample paper").font(.headline).foregroundStyle(AppColors.evergreen)
+                    if let detail = FirstRunSamplePaper.detail {
+                        Text(detail).font(.footnote).foregroundStyle(AppColors.secondaryText)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("firstRun.document.sample")
+    }
+
+    private func chooseFile(theirPaper: Bool) {
+        picksTheirPaper = theirPaper
+        showsFileImporter = true
+    }
+
+    /// Several files: the sheet closes as the import starts, so "Keep these together?" can show over the app (#6007).
+    private func importManyAndClose(_ urls: [URL]) {
+        problem = nil
+        let play: @MainActor (String) -> Void = { [weak model] itemId in _ = model?.startItem(id: itemId) }
+        FirstRunDocumentImport.start(urls, model: model, failed: { [weak model] line in model?.reportFailure(line) }, play: play)
+        dismiss()
     }
 
     private func importAndClose(_ url: URL) {
+        guard !opening else { return }
         problem = nil
-        FirstRunDocumentImport.start(url, model: model, failed: { problem = $0 }) { itemId in
+        opening = true
+        let marks = picksTheirPaper
+        FirstRunDocumentImport.start(url, model: model, failed: {
+            problem = $0
+            opening = false
+        }) { itemId in
+            if marks { model.setFeedbackPaper(itemId: itemId, true) }
+            opening = false
             itemToPlay = itemId
             dismiss()
         }
     }
 }
 
-/// A picked PDF or Word file goes through the Files import (`importFilesWithTranscriptRule`, which `AddFromFilesPlan`
+/// One of the document sheet's two doors: a picture band over a serif title and a short line.
+private struct FirstRunDocumentTile<Art: View>: View {
+    let title: String
+    let detail: String
+    @ViewBuilder let art: () -> Art
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 0) {
+                art()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 120)
+                    .background(AppColors.softGreen)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(.title3, design: .serif).bold()).foregroundStyle(AppColors.text)
+                    Text(detail).font(.footnote).foregroundStyle(AppColors.secondaryText)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+            }
+            .background(AppColors.panel)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(AppColors.border, lineWidth: 0.75))
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// "Their paper"'s picture: a small white page with a Margin mark on it.
+private struct FirstRunTheirPaperArt: View {
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach([0.9, 0.7, 0.85, 0.6], id: \.self) { width in
+                    Capsule().fill(AppColors.secondaryText.opacity(0.4)).frame(width: 44 * width, height: 3)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(8)
+            .frame(width: 60, height: 78, alignment: .topLeading)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .shadow(color: AppColors.listeningBackground.opacity(0.09), radius: 2, y: 1)
+            HStack(spacing: 0) {
+                AppColors.ochre.frame(width: 3)
+                AppColors.captureBackground.frame(width: 30)
+            }
+            .frame(height: 22)
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .offset(x: 16, y: -8)
+        }
+    }
+}
+
+/// Picked PDF or Word files go through the Files import (`importFilesWithTranscriptRule`, which `AddFromFilesPlan`
 /// sends documents to); the first item it saved is handed back to play.
 enum FirstRunDocumentImport {
     @MainActor
@@ -645,6 +897,32 @@ enum FirstRunDocumentImport {
                     return
                 }
                 play(itemId)
+            }
+        ))
+    }
+
+    /// Several files picked at once (#6007): one file goes the single way; two or more saved documents offer "Keep these
+    /// together?", whose answer plays the first (the assignment when kept together, the rest queued).
+    @MainActor
+    static func start(
+        _ urls: [URL],
+        model: Gate1AppModel,
+        failed: @escaping @MainActor (String) -> Void,
+        play: @escaping @MainActor (String) -> Void
+    ) {
+        guard urls.count > 1 else {
+            if let url = urls.first { start(url, model: model, failed: failed, play: play) }
+            return
+        }
+        model.importFilesWithTranscriptRule(urls: urls, route: .init(
+            securityScopedURLs: urls,
+            navigatesWhenFinished: false,
+            onFinished: { [weak model] outcome in
+                guard let model, !outcome.itemIds.isEmpty else {
+                    failed(model?.lastError ?? "Spoken Margins couldn't open those files. Try others.")
+                    return
+                }
+                AssignmentKeepTogetherState.shared.offer(itemIds: outcome.itemIds, urls: urls, model: model, play: play)
             }
         ))
     }
@@ -682,6 +960,9 @@ private struct FirstRunPickHost: ViewModifier {
             // tree still listed the Library with it (#5602's proof). The root's sheets (Terms, the podcast drawer)
             // hang off the view this returns, not off `content`, and a sheet is its own tree either way.
             .accessibilityHidden(guide.showsPick)
+            // The flag above stops at the tab view, which UIKit hosts: the Library and the tab bar stayed in the tree
+            // (the Test Desk's proof, 2026-12-18). The curtain hides the tab controller itself.
+            .background { TabsAccessibilityCurtain(hidesTabs: guide.showsPick).frame(width: 0, height: 0) }
             .overlay { FirstRunPickOverlay() }
             .onChange(of: model.screen == .playback && model.hasActiveSession) { _, playing in
                 if playing { guide.soundStarted() }

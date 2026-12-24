@@ -21,6 +21,14 @@ final class WatchLink: NSObject, ObservableObject {
     @Published private(set) var isReachable = false
     /// The Margin recorded last, whose state shows under Record.
     @Published private(set) var lastMarginId: String?
+    /// The Mark tapped last, whose state trails the Mark row while it is news (#6527). Never `lastMarginId`, so the line
+    /// above the buttons and the status slot keep speaking of spoken Margins.
+    @Published private(set) var lastMarkId: String?
+    /// The last "Your place" set on this Watch, for the row's trailing value, while that session runs (#6527).
+    @Published private(set) var lastPlace: (sessionId: String, value: WatchPlaceValue)?
+    /// The free bytes on the Watch's volume, last read (#6527 item 1). Nil until read, or when it can't be read.
+    @Published private(set) var freeBytes: Int64?
+    private var freeBytesReadAt: Date?
 
     private var seq = 0
     /// Messages made before WatchConnectivity finished activating, sent as soon as it has.
@@ -39,15 +47,31 @@ final class WatchLink: NSObject, ObservableObject {
     private var activationApplied = false
     /// When the phone last answered a hello with a fresh board, by the Watch's clock.
     private var lastHelloReplyAt: Date?
+    /// When the Watch last asked a reachable phone whether its old "playing" board still holds (#6523), by the Watch's clock.
+    private var lastBoardAskAt: Date?
+    /// True for a debug launch on sample data (`WatchDebugScreen`): nothing is read from or written to disk, and nothing
+    /// is sent. Always false in a release build.
+    private var isDebugSample = false
 
     private override init() {
         super.init()
+        #if DEBUG
+        // A debug launch with sample data (`WatchDebugScreen`) never reads, writes or sends the real state.
+        if WatchDebugScreen.requested != nil {
+            isDebugSample = true
+            isLoaded = true
+            return
+        }
+        #endif
         Task { [files] in
-            let saved = await files.loadState()
-            if let saved {
+            let read = await files.loadState()
+            if let saved = read?.state {
                 ledger = saved.ledger
                 model = saved.model
                 seq = saved.seq
+            }
+            if let read, !read.lost.isEmpty {
+                WatchDiagnostics.failed(read.keptAside == nil ? "stateUnreadable" : "stateUnreadableKeptAside")
             }
             isLoaded = true
             let waiting = waitingForLoad
@@ -68,12 +92,14 @@ final class WatchLink: NSObject, ObservableObject {
     }
 
     private func activateNow() {
-        guard !activated, WCSession.isSupported() else { return }
+        guard !activated, !isDebugSample, WCSession.isSupported() else { return }
         activated = true
         let session = WCSession.default
         session.delegate = self
         session.activate()
-        contentPendingObservation = session.observe(\.hasContentPending, options: [.new]) { [weak self] _, _ in
+        // KVO calls this on whatever queue changed the value, which for WatchConnectivity is its own. Without @Sendable the
+        // closure takes on this class's main-actor isolation and Swift's check at its top stops the app (#2964, #6524).
+        contentPendingObservation = session.observe(\.hasContentPending, options: [.new]) { @Sendable [weak self] _, _ in
             Task { @MainActor in self?.completeRefreshTasksIfDone() }
         }
         Task { await adoptOrphans() }
@@ -86,6 +112,8 @@ final class WatchLink: NSObject, ObservableObject {
     }
 
     private func becameActiveNow() {
+        readFreeSpace(force: true)
+        guard !isDebugSample else { return }
         sayHello()
         sendDiagnosticsIfDue()
         sendDue()
@@ -94,6 +122,8 @@ final class WatchLink: NSObject, ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(10))
                 self?.sendDue()
+                self?.recheckPlayingBoardIfDue()
+                self?.readFreeSpace() // at most every `WatchStorage.rereadAfter` (#6527)
             }
         }
     }
@@ -131,10 +161,23 @@ final class WatchLink: NSObject, ObservableObject {
         model.nowPlaying(now: now, phoneReachable: isReachable)
     }
 
-    /// The item the phone has loaded, for the complication's one tap: with the phone out of reach, a board older than a
-    /// minute by when the phone made it counts as nothing loaded (#5621).
-    func nowPlayingForOneTap(now: Date) -> WatchNowPlaying? {
-        model.nowPlayingForOneTap(now: now, phoneReachable: isReachable)
+    /// The item Record aims a Margin at and pauses (#6523). With the phone in reach and a "playing" board too old to
+    /// trust, asks the phone first and waits up to `WatchContract.playingBoardRecheckWait` for its answer; a phone app
+    /// that crashed or was ended is woken by the question and answers with what it has now. No answer in time leaves the
+    /// old board as unknown, so the Margin is not aimed by a clock that may have run on from a dead phone.
+    func nowPlayingForRecord() async -> WatchNowPlaying? {
+        if model.playingBoardNeedsRecheck(now: Date(), phoneReachable: isReachable) {
+            let asked = Date()
+            // No question went out (WatchConnectivity not ready, or the phone just left reach): nothing to wait for.
+            if askForBoard(now: asked) {
+                let deadline = asked.addingTimeInterval(WatchContract.playingBoardRecheckWait)
+                // The phone's answer brings a board made just now, or one that names no playing item: either ends the wait.
+                while Date() < deadline, !Task.isCancelled, model.playingBoardNeedsRecheck(now: Date(), phoneReachable: isReachable) {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+            }
+        }
+        return model.nowPlayingForRecord(now: Date(), phoneReachable: isReachable)
     }
 
     /// Returns once the Watch knows what the phone is doing, so a cold launch from the watch face never picks a target
@@ -212,21 +255,89 @@ final class WatchLink: NSObject, ObservableObject {
     // MARK: Margins
 
     /// A finished recording, closed on disk: it is held until the phone files it.
-    func record(_ finished: WatchMarginCapture.Finished, id: String, wallStart: Date, itemTarget: WatchItemTarget? = nil) {
-        whenLoaded { self.recordNow(finished, id: id, wallStart: wallStart, itemTarget: itemTarget) }
+    /// `resumesItemId` asks the phone to play that item again (#6695): set on Done when this recording paused it.
+    func record(
+        _ finished: WatchMarginCapture.Finished, id: String, wallStart: Date, itemTarget: WatchItemTarget? = nil, resumesItemId: String? = nil
+    ) {
+        whenLoaded { self.recordNow(finished, id: id, wallStart: wallStart, itemTarget: itemTarget, resumesItemId: resumesItemId) }
     }
 
-    private func recordNow(_ finished: WatchMarginCapture.Finished, id: String, wallStart: Date, itemTarget: WatchItemTarget?) {
+    private func recordNow(
+        _ finished: WatchMarginCapture.Finished, id: String, wallStart: Date, itemTarget: WatchItemTarget?, resumesItemId: String?
+    ) {
         let transfer = WatchMarginTransfer(
             id: id, wallStart: wallStart, durationMs: WatchContract.milliseconds(seconds: finished.duration),
             sessionId: model.sessionIdForMargin(now: wallStart),
             clock: model.clock.flatMap { $0.isFresh(at: wallStart) ? $0 : nil },
-            sha256: finished.sha256, itemTarget: itemTarget
+            sha256: finished.sha256, itemTarget: itemTarget, resumesItemId: resumesItemId
         )
         ledger.record(transfer, fileName: finished.url.lastPathComponent, now: Date())
         lastMarginId = id
         saveState()
         sendDue()
+    }
+
+    /// A Mark: this moment, with no words, in the running session (#6527 item 3). Held and sent like a Margin, as a
+    /// message rather than a file. The wrist tap is the screen's.
+    func mark() {
+        whenLoaded { self.markNow() }
+    }
+
+    private func markNow() {
+        let now = Date()
+        guard let sessionId = model.sessionIdForMargin(now: now) else { return } // the row shows only while a session runs
+        let transfer = WatchMarginTransfer(
+            id: "mark-\(UUID().uuidString.lowercased())", wallStart: now, durationMs: 0, sessionId: sessionId,
+            clock: model.clock.flatMap { $0.isFresh(at: now) ? $0 : nil }
+        )
+        ledger.recordMark(transfer, now: now)
+        lastMarkId = transfer.id
+        saveState()
+        sendDue()
+    }
+
+    /// "Your place" (#6527 item 4): the running session's source was at `clockMs` at `at`, the first crown turn (or when
+    /// the screen opened). The Watch's own copy changes at once; the phone sets the session's clock as its Set does.
+    func setClock(clockMs: Int, at: Date) {
+        whenLoaded { self.setClockNow(clockMs: clockMs, at: at) }
+    }
+
+    private func setClockNow(clockMs: Int, at: Date) {
+        guard let id = model.setClock(clockMs: clockMs, at: at, now: Date()) else { return }
+        lastPlace = (id, WatchPlaceValue(ms: clockMs))
+        saveState()
+        send(.sessionClock(id: id, at: at, clockMs: clockMs))
+    }
+
+    /// The last place set for the session running now, for the row's trailing value.
+    func lastPlaceValue(sessionId: String) -> WatchPlaceValue? {
+        lastPlace?.sessionId == sessionId ? lastPlace?.value : nil
+    }
+
+    /// Reads the free space on the Watch's volume (#6527 item 1): at activation and after each Stop (`force`), and from
+    /// Home's once-a-second redraw at most every `WatchStorage.rereadAfter`. Read off the main thread.
+    func readFreeSpace(force: Bool = false) {
+        let now = Date()
+        if !force, let last = freeBytesReadAt, now.timeIntervalSince(last) < WatchStorage.rereadAfter { return }
+        freeBytesReadAt = now
+        #if DEBUG
+        if isDebugSample { return } // the sample's own value stays
+        #endif
+        Task { [files] in
+            let free = await files.freeBytes()
+            self.freeBytes = free
+        }
+    }
+
+    /// The free space read now, for Record's check before it starts.
+    func freeBytesNow() async -> Int64? {
+        #if DEBUG
+        if isDebugSample { return freeBytes }
+        #endif
+        let free = await files.freeBytes()
+        freeBytes = free
+        freeBytesReadAt = Date()
+        return free
     }
 
     func retry(_ id: String) {
@@ -241,9 +352,10 @@ final class WatchLink: NSObject, ObservableObject {
         for transfer in WCSession.default.outstandingFileTransfers where transfer.file.metadata?[WatchMarginTransfer.Key.id] as? String == id {
             transfer.cancel()
         }
-        guard let fileName = ledger.delete(id) else { return }
+        guard let removed = ledger.remove(id) else { return }
         saveState()
-        files.removeRecording(named: fileName)
+        // A Mark has no recording: never a removal by its name (#6527).
+        if let fileName = removed.recordingFileName { files.removeRecording(named: fileName) }
         send(.withdraw(id: id))
     }
 
@@ -253,13 +365,19 @@ final class WatchLink: NSObject, ObservableObject {
         let session = WCSession.default
         let inFlight = Set(session.outstandingFileTransfers.compactMap { $0.file.metadata?[WatchMarginTransfer.Key.id] as? String })
         let now = Date()
+        guard let directory = WatchLinkFiles.recordingsDirectory() else { return }
         var sent = false
-        for id in ledger.due(now: now, inFlight: inFlight) {
-            guard let item = ledger.held(id), let url = WatchLinkFiles.recordingURL(named: item.fileName),
-                  FileManager.default.fileExists(atPath: url.path) else { continue }
+        // Which due Margins still have their recording on disk is decided in SessionKit, where a host test runs it (#6526).
+        for (id, url) in WatchRecordingFolder.sendable(ledger.due(now: now, inFlight: inFlight), in: ledger, directory: directory) {
             guard let transfer = ledger.markSent(id, now: now) else { continue }
             session.transferFile(url, metadata: transfer.metadata)
             sendFast(.marginDetails(transfer))
+            sent = true
+        }
+        // A Mark goes as a message on both lanes, never as a file (#6527).
+        for id in ledger.dueMarks(now: now) {
+            guard let transfer = ledger.markSent(id, now: now) else { continue }
+            send(.mark(transfer))
             sent = true
         }
         if sent { saveState() }
@@ -321,6 +439,29 @@ final class WatchLink: NSObject, ObservableObject {
         WatchDiagnostics.didSend(report)
     }
 
+    /// While the Watch app is in front, asks a reachable phone about an old "playing" board at most once per
+    /// `WatchContract.playingBoardRecheckAfter`, so Home stops offering "On this episode" from a phone app that has since
+    /// ended (#6523). The question wakes such an app, and its answer is the board it has now.
+    private func recheckPlayingBoardIfDue() {
+        let now = Date()
+        guard model.playingBoardNeedsRecheck(now: now, phoneReachable: isReachable, lastAskedAt: lastBoardAskAt) else { return }
+        askForBoard(now: now)
+    }
+
+    /// A hello holding nothing, on the fast lane only: the phone answers it with its board and nothing else. It names no
+    /// held Margins and its reply skips the after-hello ledger step, so asking every 30 s never sends a Margin again; and it
+    /// stays off the sure lane, which would queue a copy for every question asked while the phone stays silent. False
+    /// when nothing was sent.
+    @discardableResult
+    private func askForBoard(now: Date) -> Bool {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated, WCSession.default.isReachable else {
+            return false
+        }
+        lastBoardAskAt = now
+        sendFast(envelope(.hello(holding: [])))
+        return true
+    }
+
     private func sayHello() {
         guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
         let holding = ledger.holdingIds
@@ -348,14 +489,20 @@ final class WatchLink: NSObject, ObservableObject {
     }
 
     fileprivate func apply(_ answer: WatchMarginAnswer) {
-        switch ledger.apply(answer, now: Date()) {
-        case .filed(let fileName):
-            files.removeRecording(named: fileName)
-            if WKApplication.shared().applicationState == .active { WKInterfaceDevice.current().play(.click) }
-        case .willResend, .rejected, .ignored:
-            break
-        }
+        let refused = ledger.refusedIds
+        let effect = ledger.apply(answer, now: Date())
+        tapIfNewlyRefused(since: refused)
+        // The ledger that no longer holds it is written before its recording goes, on the same serial queue: an app
+        // ended between the two leaves a spare file, never a held Margin with no recording, which no send and no
+        // hello could clear (#6521).
         saveState()
+        switch effect {
+        case .filed(let fileName):
+            // No haptic: the listener is looking at the Watch after Stop, and the line above the buttons says it (#6552).
+            files.removeRecording(named: fileName)
+        case .filedMark, .willResend, .rejected, .ignored:
+            break // a Mark has no recording to remove (#6527)
+        }
     }
 
     fileprivate func apply(board: WatchBoard) {
@@ -363,9 +510,17 @@ final class WatchLink: NSObject, ObservableObject {
         saveState()
     }
 
-    fileprivate func transferFailed(id: String, error: String, code: String) {
+    /// One wrist tap when a Margin has just been refused and the app is in front; none for good news (#6551).
+    private func tapIfNewlyRefused(since before: Set<String>) {
+        guard !ledger.refusedIds.subtracting(before).isEmpty, WKApplication.shared().applicationState == .active else { return }
+        WKInterfaceDevice.current().play(.failure)
+    }
+
+    fileprivate func transferFailed(id: String, error: String, code: String, phoneFull: Bool) {
         WatchDiagnostics.recorder.update { $0.failed("transferFailed", detail: code, at: Date()) }
-        ledger.transferFailed(id, error: error)
+        let refused = ledger.refusedIds
+        ledger.transferFailed(id, error: error, phoneFull: phoneFull)
+        tapIfNewlyRefused(since: refused)
         saveState()
     }
 
@@ -377,26 +532,44 @@ final class WatchLink: NSObject, ObservableObject {
         }
     }
 
+    #if DEBUG
+    /// True on a debug launch with sample data: the recorder records nothing real then.
+    var isSampleLaunch: Bool { isDebugSample }
+
+    /// A debug launch's sample state (`WatchDebugScreen`): shown, never saved or sent.
+    func installSample(
+        ledger: WatchMarginLedger, model: WatchSessionModel, lastMarginId: String?, lastMarkId: String?,
+        lastPlace: (sessionId: String, value: WatchPlaceValue)?, freeBytes: Int64?
+    ) {
+        guard isDebugSample else { return }
+        self.ledger = ledger
+        self.model = model
+        self.lastMarginId = lastMarginId
+        self.lastMarkId = lastMarkId
+        self.lastPlace = lastPlace
+        self.freeBytes = freeBytes
+        freeBytesReadAt = Date()
+    }
+    #endif
+
     // MARK: Disk
 
     private func saveState() {
+        if isDebugSample { return }
         files.save(WatchLinkState(ledger: ledger, model: model, seq: seq))
     }
 
     /// Recordings the first Watch build left behind after a failed transfer: it kept them but never sent them again.
     private func adoptOrphans() async {
-        let known = Set(ledger.held.map(\.fileName))
+        let known = ledger.recordingFileNames // a Mark names no recording (#6527)
         let orphans = await files.orphanRecordings(excluding: known)
         guard !orphans.isEmpty else { return }
-        for orphan in orphans {
-            let id = orphan.url.deletingPathExtension().lastPathComponent
-            guard ledger.held(id) == nil else { continue }
-            let transfer = WatchMarginTransfer(
-                id: id, wallStart: orphan.createdAt, durationMs: WatchContract.milliseconds(seconds: orphan.duration), sha256: orphan.sha256
-            )
-            ledger.record(transfer, fileName: orphan.url.lastPathComponent, now: Date())
-        }
+        // Filed or deleted, and the app ended before its recording went (#6521): a spare file, not a Margin to send again.
+        let spare = WatchRecordingFolder.spare(orphans, in: ledger)
+        // Host-tested in SessionKit (#6526).
+        WatchRecordingFolder.adopt(orphans, into: &ledger, now: Date())
         saveState()
+        for name in spare { files.removeRecording(named: name) }
         sendDue()
     }
 }
@@ -447,26 +620,15 @@ extension WatchLink: WCSessionDelegate {
         guard let error, let id = fileTransfer.file.metadata?[WatchMarginTransfer.Key.id] as? String else { return }
         let words = ListenerErrorText.message(for: error)
         let code = WatchDiagnosticsLog.errorCode(error)
-        Task { @MainActor in self.transferFailed(id: id, error: words, code: code) }
+        let phoneFull = (error as? WCError)?.code == .insufficientSpace
+        Task { @MainActor in self.transferFailed(id: id, error: words, code: code, phoneFull: phoneFull) }
     }
-}
-
-/// What the Watch keeps across launches.
-struct WatchLinkState: Codable, Sendable {
-    var ledger: WatchMarginLedger
-    var model: WatchSessionModel
-    var seq: Int
 }
 
 /// The Watch's files: recordings, and the state file, written off the main thread on one serial queue, so writes land
 /// in the order they were made.
 final class WatchLinkFiles: @unchecked Sendable {
-    struct Orphan: Sendable {
-        var url: URL
-        var createdAt: Date
-        var duration: TimeInterval
-        var sha256: String
-    }
+    typealias Orphan = WatchRecordingFolder.Orphan
 
     private let queue = DispatchQueue(label: "com.spokenmargins.watch.files", qos: .utility)
 
@@ -486,15 +648,16 @@ final class WatchLinkFiles: @unchecked Sendable {
         return support.appending(path: "WatchLinkState.json")
     }
 
-    /// Read once at launch, on the files queue: a few kilobytes.
-    func loadState() async -> WatchLinkState? {
-        await withCheckedContinuation { (done: CheckedContinuation<WatchLinkState?, Never>) in
+    /// Read once at launch, on the files queue: a few kilobytes. What doesn't read is left out part by part, and the
+    /// file is kept aside first, so the next save never writes over a ledger this build couldn't read (#6549).
+    func loadState() async -> WatchLinkStateFile.Read? {
+        await withCheckedContinuation { (done: CheckedContinuation<WatchLinkStateFile.Read?, Never>) in
             queue.async {
-                guard let url = Self.stateURL(), let data = try? Data(contentsOf: url) else {
+                guard let url = Self.stateURL() else {
                     done.resume(returning: nil)
                     return
                 }
-                done.resume(returning: try? WatchContractCoding.decoder.decode(WatchLinkState.self, from: data))
+                done.resume(returning: WatchLinkStateFile.read(url))
             }
         }
     }
@@ -512,22 +675,37 @@ final class WatchLinkFiles: @unchecked Sendable {
     }
 
     func removeRecording(named name: String) {
+        // Never an empty name or a folder: "" resolves to the recordings folder itself (#6527).
+        guard WatchRecordingFolder.isRecordingName(name) else { return }
         queue.async {
             guard let url = Self.recordingURL(named: name) else { return }
             try? FileManager.default.removeItem(at: url)
         }
     }
 
+    /// The volume's available capacity, in bytes (#6527). `volumeAvailableCapacityForImportantUsage` is not available on
+    /// watchOS, so this reads the plain available capacity; the thresholds are the same. Nil when it can't be read.
+    func freeBytes() async -> Int64? {
+        await withCheckedContinuation { (done: CheckedContinuation<Int64?, Never>) in
+            queue.async {
+                guard let directory = Self.recordingsDirectory(),
+                      let capacity = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity else {
+                    done.resume(returning: nil)
+                    return
+                }
+                done.resume(returning: Int64(capacity))
+            }
+        }
+    }
+
     func orphanRecordings(excluding known: Set<String>) async -> [Orphan] {
         await withCheckedContinuation { (done: CheckedContinuation<[Orphan], Never>) in
             queue.async {
-                guard let directory = Self.recordingsDirectory(),
-                      let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.creationDateKey]) else {
+                guard let directory = Self.recordingsDirectory() else {
                     done.resume(returning: [])
                     return
                 }
-                let orphans = urls
-                    .filter { $0.pathExtension == "m4a" && !known.contains($0.lastPathComponent) }
+                let orphans = WatchRecordingFolder.orphanCandidates(in: directory, excluding: known)
                     .compactMap { url -> Orphan? in
                         guard let digest = WatchMarginCapture.digest(of: url) else { return nil }
                         let created = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()

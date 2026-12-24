@@ -6,14 +6,14 @@
 import { formatClock } from '../../shared/clock.ts';
 import type { Episode, Margin, PercentMargin, Show } from '../../shared/model.ts';
 import { sharedWords } from '../../packet/write.ts';
-import { appleEpisodeRef } from '../../sources/apple.ts';
-import { samePage } from '../../sources/substack.ts';
+import { appleEpisodeRef, samePage } from '../../sources/page-address.ts';
 import type { PacketRead } from '../ports.ts';
+import { voiceKey } from './voice-key.ts';
 
 export interface PlacedImport {
   /** The episode the Margins belong to: the listener's own, or a new one from the packet. */
   episode: Episode;
-  /** True when `episode` must be stored: it is new, or the listener's copy gained the audio address the packet carries (#4783). */
+  /** True when `episode` must be stored: it is new, or the listener's copy gained the audio address (#4783) or the show's feed (#6545) the packet carries. */
   newEpisode: boolean;
   /** A new "shared with you" show to store, when the episode is new and that show doesn't exist yet. */
   show?: Show;
@@ -27,7 +27,7 @@ export interface PlacedImport {
   landAt: number | undefined;
   /**
    * Margins on an article's text that carry no rough place, so the web app can't place them. Those that do are in
-   * `pending`, to be placed once the audio that plays the article has a length (`placeByPercent`, #4421).
+   * `pending`, to be placed once the audio that plays the article has a length (`placeByPercent`, place-percent.ts, #4421).
    */
   skipped: number;
   /** The article-text Margins with a rough place, aimed at `episode`, with the packet's unnamed sender named. */
@@ -37,12 +37,33 @@ export interface PlacedImport {
 }
 
 /**
- * The same Margin: same episode, the same moment to the half second, and the same words. With the episode's title,
- * a voice Margin here without words matches its own copy from a packet, which carries placeholder words (#3025).
+ * The same Margin (#6184). By identity first: the packet's own id for it, which a re-import of the same packet carries,
+ * or one the listener's Margin went out under (`sharedAs`). Otherwise the same episode, the same moment to the half
+ * second, the same words, no two different senders, and for two voice Margins the same clip. With the episode's title,
+ * a voice Margin here without words matches its own copy from a packet, which carries placeholder words (#3025), so
+ * those words say nothing about who spoke: the clip does. A Margin with no author on either side may match a signed one,
+ * since the listener's own Margin comes back in a friend's packet under the friend's name, and an older backup kept a
+ * friend's Margins unsigned. Two clips are compared by `voiceKey`, learned ahead with `learnVoiceKeys`; a clip not yet
+ * learned is not a match, so a Margin that can't be told apart is kept rather than dropped as "already here".
  */
 export function sameMargin(a: Margin, b: Margin, episodeTitle?: string): boolean {
+  if (a.episodeId !== b.episodeId) return false;
+  if (a.id === b.id || a.sharedAs?.includes(b.id) || b.sharedAs?.includes(a.id)) return true;
   const words = (m: Margin): string => (episodeTitle === undefined ? (m.text ?? '').trim() : sharedWords(m, episodeTitle));
-  return a.episodeId === b.episodeId && Math.abs(a.atSeconds - b.atSeconds) < 0.5 && words(a) === words(b);
+  return Math.abs(a.atSeconds - b.atSeconds) < 0.5 && words(a) === words(b) && sameSender(a, b) && sameClip(a, b);
+}
+
+function sameSender(a: Margin, b: Margin): boolean {
+  const left = a.author?.trim();
+  const right = b.author?.trim();
+  return !left || !right || left === right;
+}
+
+function sameClip(a: Margin, b: Margin): boolean {
+  if (!a.voice || !b.voice) return true;
+  if (a.voice.blob === b.voice.blob) return true;
+  const left = voiceKey(a.voice.blob);
+  return left !== undefined && left === voiceKey(b.voice.blob);
 }
 
 /** The author stored on a packet's Margins when the sender gave no name. */
@@ -90,6 +111,16 @@ export function packetShowFor(show: Show | undefined, episode: Episode): Show | 
   if (!show?.id.startsWith(SHARED_SHOW_PREFIX)) return show;
   const title = episode.showTitle?.trim();
   return title ? { ...show, title } : undefined;
+}
+
+/**
+ * The Margins whose voice clips an import of this packet compares (#6184): the packet's own, and the ones stored on the
+ * listener's copy of its episode. `learnVoiceKeys` them before `placeImport`, so `sameMargin` can tell two clips apart.
+ */
+export function clipsToCompare(read: PacketRead, episodes: readonly Episode[], margins: readonly Margin[]): Margin[] {
+  const own = findEpisode(read, episodes);
+  const stored = own ? margins.filter((m) => m.episodeId === own.id) : [];
+  return [...read.margins, ...read.percentMargins.map((p) => p.margin), ...stored];
 }
 
 /** The listener's own copy of the packet's episode: by guid, then audio address, then page. */
@@ -151,6 +182,9 @@ export function placeImport(
   // proof of the same episode where the address names its item in a query (a YouTube `watch?v=`, a `/?p=7`), and audio
   // saved on the wrong item stays there.
   const filled = own !== undefined && !own.audioUrl && read.episode.audioUrl !== undefined && sameEpisodeIdentity(own, read.episode);
+  // A copy kept before packets' feeds were kept (or from a packet that named none) learns the feed the packet names, so a
+  // moved audio address can be looked up there (#6545). Never replaces one it has.
+  const feedLearned = own !== undefined && !own.sourceFeedUrl && read.episode.sourceFeedUrl !== undefined;
   if (own) {
     episode = filled
       ? {
@@ -160,6 +194,7 @@ export function placeImport(
           ...(own.durationSeconds === undefined && read.episode.durationSeconds !== undefined && { durationSeconds: read.episode.durationSeconds }),
         }
       : own;
+    if (feedLearned) episode = { ...episode, sourceFeedUrl: read.episode.sourceFeedUrl as string };
   } else {
     const shared = sharedShowFor(read.sender, now);
     // A holder the listener unfollowed counts as missing (#4426): the fresh one is followed through `follow()`, which
@@ -197,14 +232,16 @@ export function placeImport(
   // What is stored is what the preview showed: a new reply to a Margin already here hangs under the stored copy, whose id
   // the packet's own id for it would never find (audit 2 on #4505).
   const margins = held.filter((_, i) => !stored.get(placed[i].id));
-  const landAt = placed.length ? Math.min(...placed.map((m) => m.atSeconds)) : undefined;
+  // A time before 0 is no place in this copy (the Margin plays after the others), so it is never where the file lands.
+  const times = placed.map((m) => m.atSeconds).filter((at) => at >= 0);
+  const landAt = times.length ? Math.min(...times) : placed.length ? 0 : undefined;
   const pending = read.percentMargins.map(({ margin, percent }) => ({
     percent,
     margin: { ...margin, episodeId: episode.id, ...(unnamedAuthor && !margin.author?.trim() && { author: unnamedAuthor }) },
   }));
   return {
     episode,
-    newEpisode: !own || filled,
+    newEpisode: !own || filled || feedLearned,
     ...(show && { show }),
     margins,
     held,
@@ -213,47 +250,6 @@ export function placeImport(
     pending,
     duplicates: placed.length - margins.length,
   };
-}
-
-/**
- * The packet's Margins as the arrival preview shows them (part of #3216): as this browser will hold them once placed.
- * A packet's Margin ids come from its digest, so a Margin the listener already has from an earlier packet has another
- * id here; the preview shows the stored copy (heard, the listener's own), and its starts queue the id the player finds.
- */
-export function previewMargins(
-  read: PacketRead,
-  shows: readonly Show[],
-  episodes: readonly Episode[],
-  existing: readonly Margin[],
-  unnamedAuthor: string | undefined,
-): Margin[] {
-  return placeImport(read, shows, episodes, undefined, existing, { unnamedAuthor }).held;
-}
-
-/** How near the end a Margin placed by percent may sit: a Margin on the very last moment would never be reached. */
-const END_ROOM_SECONDS = 1;
-
-/**
- * Places a friend's article-text Margins on the audio that plays the article. The app's own Timeline puts a shared
- * Margin it can't match at the sender's rough percent of its copy; this does the same on the audio's length, since the
- * browser has no map from the article's words to the voice (#4421). `episode` is the one the audio belongs to, with its
- * own `durationSeconds`: the length of the audio itself, never the sender's narration. A Margin already here (the same
- * words at the same moment) is left out. With no usable length nothing can be placed.
- */
-export function placeByPercent(
-  pending: readonly PercentMargin[],
-  episode: Pick<Episode, 'id' | 'title' | 'durationSeconds'>,
-  existing: readonly Margin[] = [],
-): Margin[] {
-  const length = episode.durationSeconds;
-  if (length === undefined || !Number.isFinite(length) || length <= 0) return [];
-  const last = Math.max(0, length - END_ROOM_SECONDS);
-  const placed = pending.map(({ margin, percent }) => ({
-    ...margin,
-    episodeId: episode.id,
-    atSeconds: Math.min(last, Math.max(0, (Math.min(100, Math.max(0, percent)) / 100) * length)),
-  }));
-  return placed.filter((m) => !existing.some((e) => sameMargin(e, m, episode.title))).sort((a, b) => a.atSeconds - b.atSeconds);
 }
 
 /** What the listener is told once the Margins are in. `noun` names what the unplaced Margins sit on ("article", "PDF"; #5265). */
@@ -291,8 +287,10 @@ export interface Landing {
  */
 export function landingOffer(
   landing: Landing | undefined,
-  now: { episodeId: string | undefined; playing: boolean; played: boolean; marginArrived: boolean; loading: boolean },
+  now: { episodeId: string | undefined; playing: boolean; played: boolean; marginArrived: boolean; loading: boolean; length?: number },
 ): string | undefined {
   if (!landing || now.playing || now.played || now.marginArrived || now.loading || now.episodeId !== landing.episodeId) return undefined;
+  // Past the end of this copy there is no such time here: the tap plays the ending, then the Margin (#6556).
+  if (now.length !== undefined && landing.at > now.length) return 'Play to the first Margin';
   return `Play from the first Margin, at ${formatClock(landing.at)}`;
 }

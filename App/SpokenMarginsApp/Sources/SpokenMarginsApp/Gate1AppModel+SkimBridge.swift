@@ -42,11 +42,14 @@ extension Gate1AppModel {
 
     func skimForward() {
         noteCatchUp(.scrub) // Skim puts the caught-up card away (#4785)
+        // A press during a summary completes it, and it plays on as it would have; a sleep timer's hold ends (#6391).
+        sleepTimerFade.sourceHold.note(.listener(.command(.skimForward, pausesPlayback: false)))
         skimBridge.perform(direction: .forward)
     }
 
     func skimBackward() {
         noteCatchUp(.scrub)
+        sleepTimerFade.sourceHold.note(.listener(.command(.skimBackward, pausesPlayback: false)))
         skimBridge.perform(direction: .backward)
     }
 
@@ -59,6 +62,7 @@ extension Gate1AppModel {
     }
 
     func setSkimBridgePaused(_ paused: Bool) {
+        if !paused { sleepTimerFade.sourceHold.note(.listener(.resumedVoice)) } // a paused summary played on is the listener's (#6391)
         skimBridge.setPaused(paused)
     }
 
@@ -94,6 +98,8 @@ extension Gate1AppModel: SkimBridgeHost {
     }
 
     var skimSourceIsPlaying: Bool { snapshot.status.isPlaybackActive }
+
+    var skimSourceMayReturnOnItsOwn: Bool { sourceMayReturnAfterSleepTimer }
 
     var skimCurrentMediaTimeMs: Int? { isTextReadingSnapshot ? snapshot.currentTextStart : snapshot.currentMediaTimeMs }
 

@@ -7,8 +7,14 @@
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
-/** How long the player waits for the publisher's answer before it plays the original address as before. */
-export const PIN_TIMEOUT_MS = 2500;
+/**
+ * How long the player waits for the publisher's answer before it gives up and keeps the original address. The original
+ * is already playing (the tap started it), so a late answer only moves the element later; giving up means nothing is
+ * recorded or placed on this load. Planet Money's four tracking hops and the length request took 0.8 to 1.9 s from a
+ * quiet page and more than 2.5 s about half the time while the element loaded the same chain (2026-12-16), so the old
+ * 2.5 s left half the listens unplaced. The app waits 10 s too (`StreamedPodcastLandmarks.resolve`).
+ */
+export const PIN_TIMEOUT_MS = 10_000;
 
 export interface PinnedCopy {
   /** The address the player plays: the final one after redirects, or the original when pinning failed. */
@@ -17,6 +23,11 @@ export interface PinnedCopy {
   pinned: boolean;
   /** The file's length in bytes, when the publisher said it (Content-Range, or Content-Length of a plain request). */
   totalBytes?: number;
+  /**
+   * The browser wasn't allowed to follow the publisher's answer (a tracker hop with no CORS, or no network): `fetch`
+   * itself failed. A quote link's placement then needs the relay's consent (#6376). Unset on every other outcome.
+   */
+  blocked?: true;
 }
 
 /** The total from a `Content-Range: bytes a-b/total` header, or undefined for `*` or anything unreadable. */
@@ -66,8 +77,9 @@ export async function pinCopy(url: string, fetchImpl: FetchLike, timeoutMs = PIN
       if (whole.status === 200 && (whole.url || finalUrl) === finalUrl) totalBytes = totalFromContentLength(whole.headers.get('content-length'));
     }
     return { playUrl: finalUrl, pinned: finalUrl !== url, ...(totalBytes !== undefined && { totalBytes }) };
-  } catch {
-    return original;
+  } catch (error) {
+    // A browser reports a CORS refusal (and no network) only as a TypeError from fetch; a timeout is our own abort.
+    return error instanceof TypeError && !controller.signal.aborted ? { ...original, blocked: true } : original;
   } finally {
     clearTimeout(timer);
     controller.abort();

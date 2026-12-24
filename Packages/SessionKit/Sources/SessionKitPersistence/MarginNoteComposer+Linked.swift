@@ -34,12 +34,15 @@ extension MarginNoteComposer {
         sessions: [Session], fullPass: Bool, shape: MarginNotesShape, completedSince: Date?,
         content: MarginNoteContent, link: LinkInput, store: SQLiteSessionStore, engine: SessionEngine
     ) throws -> Composed {
+        // Someone else's paper (#5603) never reaches the notes folder: not its Margins, its source hub, or its names.
+        let libraryItems = try store.listItems()
+        let keptOut = Set(libraryItems.filter(\.isKeptOutOfNotes).map(\.id))
         // 1. People across the whole Library: on a full pass, or when nothing was kept from one.
         var people = link.people
         var foundPeople: VaultPeople?
         if fullPass || people == nil {
             var mentions: [[VaultName]] = []
-            for session in try store.loadSessions() {
+            for session in try store.loadSessions() where !keptOut.contains(session.itemId) {
                 try Task.checkCancellation()
                 // Only Margins this destination writes count toward a person note.
                 for margin in try store.loadInterjections(sessionId: session.id) where margin.status == "active" {
@@ -59,7 +62,9 @@ extension MarginNoteComposer {
 
         // 2. Names for every source that has a Margin, decided Library-wide.
         let itemIdsWithMargins = Set(try store.loadActiveMarginCountsByItem().filter { $0.value > 0 }.keys)
-        let items = try store.listItems().filter { itemIdsWithMargins.contains($0.id) && $0.deletedAt == nil }
+        let items = libraryItems.filter {
+            itemIdsWithMargins.contains($0.id) && $0.deletedAt == nil && !keptOut.contains($0.id)
+        }
         let itemsById = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         func publisher(_ item: Item) -> String? {
             VaultNoteNames.publisher(showTitle: item.showTitle, sourceTitle: item.sourceTitle, externalReference: item.externalReference)
@@ -117,6 +122,7 @@ extension MarginNoteComposer {
                     ($0.createdAt ?? .distantPast, $0.id) < ($1.createdAt ?? .distantPast, $1.id)
                 }
                 var margins: [(margin: ExportInterjection, person: String?)] = []
+                var stanceLines: [String: String] = [:]
                 var exportItem: ExportItem?
                 for itemSession in itemSessions {
                     let export = ItemMarginNote.inListeningOrder(try engine.buildExport(options: itemNoteOptions(sessionId: itemSession.id)))
@@ -130,6 +136,10 @@ extension MarginNoteComposer {
                         let person = personStem(for: margin.transcript ?? "")
                         if let person { touchedPeople.insert(person) }
                         margins.append((margin, person))
+                        // The listener's own stance on a mark they answered (#6854): their notes only, never a packet.
+                        if let stance = try store.loadInterjection(id: id, sessionId: itemSession.id)?.mark?.stance {
+                            stanceLines[id] = "Stance: \(stance.title)"
+                        }
                     }
                 }
                 guard let exportItem, !margins.isEmpty else { continue }
@@ -140,7 +150,7 @@ extension MarginNoteComposer {
                         itemID: item.id, title: exportItem.title, externalReference: exportItem.externalReference,
                         author: exportItem.author, noteID: hub.noteID, stem: hub.stem,
                         publisherStem: publisher(item).flatMap { hubs.publishers[VaultNoteNames.matchKey($0)]?.stem },
-                        margins: margins, completedAt: completedAt
+                        margins: margins, completedAt: completedAt, stanceLines: stanceLines
                     ),
                     fileName: hub.stem + ".md", nameStyle: AutomaticMarginWriter.linkedStyle, clash: .skip
                 ))
@@ -159,7 +169,8 @@ extension MarginNoteComposer {
                 hubNotes.append(Note(
                     id: hub.noteID,
                     markdown: LinkedMarginNote.source(
-                        itemID: item.id, title: item.title, externalReference: item.externalReference, author: author,
+                        itemID: item.id, title: item.title,
+                        externalReference: AutomaticSourceAccess.sendableLink(item.externalReference, of: item), author: author,
                         noteID: hub.noteID, stem: hub.stem, publisherStem: publisherHub?.stem
                     ),
                     fileName: hub.stem + ".md", nameStyle: AutomaticMarginWriter.linkedStyle, clash: .skip, counts: false

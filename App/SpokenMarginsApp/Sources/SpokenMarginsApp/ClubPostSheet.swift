@@ -20,6 +20,7 @@ struct ClubPostSheet: View {
     @State private var failureMessage: String?
     /// The written words' size, growing with the listener's text size.
     @ScaledMetric(relativeTo: .body) private var wordsSize: CGFloat = 19
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(model: Gate1AppModel, clubId: String) {
         self.model = model
@@ -235,15 +236,13 @@ struct ClubPostSheet: View {
 
     private func footer(record: ClubRecord, count: Int, items: [ItemGroup]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 10) {
+            // The faces grow with the text (#5782); at accessibility sizes they sit above the warning, not beside it.
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .center, spacing: 10))
+            layout {
                 let faces = model.clubPresentation(record).faces
                 if !faces.isEmpty {
-                    HStack(spacing: -8) {
-                        ForEach(Array(faces.enumerated()), id: \.offset) { _, face in
-                            ClubFaceView(face: face, size: 26)
-                        }
-                    }
-                    .accessibilityHidden(true)
+                    ClubFacesLine(faces: faces, overlap: 8)
                 }
                 Text(ClubWords.postWarning)
                     .font(.subheadline)

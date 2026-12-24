@@ -2,9 +2,8 @@
 
 scripts/merge_policy.py (the merge queue's required check) and scripts/ci_model.py import them from here, so there is
 one copy. Moved out of scripts/lane-runner.py (#4769) when the per-PR lane was retired. Like lane-runner.py before it,
-this file is on the owner-tap list (OWNER_TAP_FILES): a PR changing it merges only with the owner's tap, because a bad
-rule here could wave later PRs through. owner_tap_alert.py, sm_status.py, ops/codex/sm_codex_audit.py and
-ops/away/away_check.py keep copies of that list, and tests keep them equal.
+this file is on the owner-tap list (scripts/owner_tap_paths.py): a PR changing it merges only with the owner's tap,
+because a bad rule here could wave later PRs through. Every script that decides or shows the tap reads that one list.
 
 Stdlib only, Python 3.9-compatible: it runs under /usr/bin/python3.
 """
@@ -22,6 +21,10 @@ AUDITS = ('**Codex audit (Astra)', '## Codex audit', '**Claude audit on `')
 
 
 AUDITED = {'audio': 'the audio session', 'persistence': 'persistence', 'packet': 'packets'}
+
+
+# The same kinds as lane_audit_policy.path_areas names them; the lane is added last.
+PATH_AREAS = {'audio': 'the audio session', 'persistence': 'persistence', 'sharing': 'packets'}
 
 
 BOT = ('github-actions[bot]', '41898282+github-actions[bot]@users.noreply.github.com')
@@ -104,13 +107,35 @@ def audit_blocker(comments: list[dict], head: str) -> str | None:
     return None
 
 
-# Owner rule 2026-10-09 (#1203, #1210): arming and merging a PR that touches the runner itself or anything under
-# .github/ is the owner's tap. The runner can't test itself, and a bad runner or workflow change could wave later
-# PRs through, so a clean audit doesn't let the runner merge these. Other lane paths still merge on an audit.
-OWNER_TAP_FILES = {'scripts/lane_merge_rules.py'}
+def blocking_audit(comments: list[dict], head: str) -> str | None:
+    """audit_blocker's reason when an audit of the head has blocking findings, else None (no audit yet is not that)."""
+    why = audit_blocker(comments, head)
+    return why if why and AUDIT_MISSING not in why else None
 
 
-OWNER_TAP_PREFIXES = ('.github/',)
+# Owner rule 2026-10-09 (#1203, #1210), widened 2026-12-10 (#6113): arming and merging a PR that touches .github/,
+# these rules or a script the CI runs is the owner's tap. A bad workflow, rule or gate script could wave later PRs
+# through, so a clean audit doesn't merge these. The list is scripts/owner_tap_paths.py, one copy for every reader.
+# Imported when first used, like lane_audit_policy, so a copy of this file loaded from outside scripts/ still loads
+# (#1659); the caller puts scripts/ on sys.path. OWNER_TAP_FILES and OWNER_TAP_PREFIXES resolve through __getattr__.
+def _owner_tap_list():
+    try:
+        import owner_tap_paths
+    except ImportError:  # loaded by path from scripts/ with scripts/ not on sys.path (a test, ci_model)
+        import importlib.util
+        import sys
+        here = Path(__file__).resolve().with_name('owner_tap_paths.py')
+        spec = importlib.util.spec_from_file_location('owner_tap_paths', here)
+        owner_tap_paths = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(owner_tap_paths)
+        sys.modules['owner_tap_paths'] = owner_tap_paths
+    return owner_tap_paths
+
+
+def __getattr__(name: str):
+    if name in ('OWNER_TAP_FILES', 'OWNER_TAP_PREFIXES'):
+        return getattr(_owner_tap_list(), name)
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
 
 
 def scope_paths(scope: dict) -> list[str]:
@@ -120,7 +145,7 @@ def scope_paths(scope: dict) -> list[str]:
 
 def owner_tap_paths(scope: dict) -> list[str]:
     """The PR's changed paths only the owner merges, whatever an audit says (OWNER_TAP_FILES, OWNER_TAP_PREFIXES)."""
-    return [p for p in scope_paths(scope) if p in OWNER_TAP_FILES or p.startswith(OWNER_TAP_PREFIXES)]
+    return [p for p in scope_paths(scope) if _owner_tap_list().is_owner_tap(p)]
 
 
 INHERITED_HOLD = 'it inherits a blocking audit finding'  # lane_inherited_holds.INHERITED: a test keeps them equal
@@ -165,26 +190,28 @@ def inherited_check(github, tree: Path, base: str, head: str, api=None):
 
 
 def merge_blockers(scope: dict, comments: list[dict], head: str, inherited=None) -> list[str]:
-    """Why the runner won't merge this PR yet even on PASS: an audited kind of change without a clean Codex or Claude
-    audit of its head. Lane changes are one of those kinds; they no longer wait for a person (owner rule
-    2026-10-01). The audit script re-arms automerge after a clean audit, and that run merges.
+    """Why the runner won't merge this PR yet even on PASS: a change the auditor audits without a clean Codex or Claude
+    audit of its head, or a blocking audit of the head on any change (#6834). Lane changes are one of those kinds; they
+    no longer wait for a person (owner rule 2026-10-01).
 
     inherited (inherited_check's answer) adds a hold per blocking audit on another PR's commits this PR brings in
     (#712): a clean audit of this head doesn't clear it, a resolution of that finding plus a clean audit after does."""
     reasons = []
     # Imported here, like lane_slots: the workflow runs this file from $RUNNER_TEMP, where ROOT/scripts is
     # not the workspace, so a top-level import fails before main() puts the tree on sys.path.
-    from lane_audit_policy import requires_persistence_audit
+    from lane_audit_policy import path_areas
+    # test-scope's categories and the auditor's own path list: the auditor takes either (#4843, #6834).
+    areas = path_areas(scope_paths(scope))
     risky = {AUDITED[f['category']] for f in scope['files'] if f['category'] in AUDITED}
-    # #1658: test-scope's sessionkit category does not describe persistence risk.
-    # Use the auditor's existing eligibility rules as well, without changing tiers.
-    if requires_persistence_audit([f.get('path', '') for f in scope['files']]):
-        risky.add('persistence')
-    risky = sorted(risky)
-    if scope.get('lane_paths'):  # owner rule 2026-10-01: lane changes need the audit too (test-scope.py)
+    risky = sorted(risky | {PATH_AREAS[a] for a in areas if a in PATH_AREAS})
+    if scope.get('lane_paths') or 'lane' in areas:  # owner rule 2026-10-01: lane changes need the audit too
         risky.append('the lane')
-    audit = audit_blocker(comments, head) if risky else None
-    if audit:
+    if not risky and owner_tap_paths(scope):  # the auditor takes every owner-tap PR too
+        risky.append('a path only the owner merges')
+    audit = audit_blocker(comments, head) if risky else blocking_audit(comments, head)
+    if audit and not risky:
+        reasons.append(audit)
+    elif audit:
         reasons.append(f'it touches {" and ".join(risky)}, and {audit}' if audit.startswith('the ')
                        else f'it touches {" and ".join(risky)} and {audit}')
     return reasons + (inherited(comments) if inherited else [])

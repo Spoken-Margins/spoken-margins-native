@@ -30,10 +30,12 @@ class VoiceOverLabelNitTests(unittest.TestCase):
         self.assertIn('.accessibilityLabel("Next Margin")', text)
 
     def test_catalog_retry_and_spinner_name_the_show(self):
-        text = _read("CatalogDrawer.swift")
-        for subject in ("entry", "show"):
-            self.assertIn(f'.accessibilityLabel("Retry following \\({subject}.title)")', text)
-            self.assertIn(f'.accessibilityLabel("Following \\({subject}.title)")', text)
+        # The drawer's one show row (catalog rows and search's Shows, #6005) names the show by its `title`; the Pack
+        # screen's rows by `entry.title`.
+        for name, subject in (("CatalogDrawer.swift", "title"), ("CatalogPackScreen.swift", "entry.title")):
+            text = _read(name)
+            self.assertIn(f'.accessibilityLabel("Retry following \\({subject})")', text, name)
+            self.assertIn(f'.accessibilityLabel("Following \\({subject})")', text, name)
 
     def test_decorative_symbols_in_combined_buttons_are_hidden(self):
         for name in ("ExperienceAddSourceFlow.swift", "ExperienceCanonicalNavigationTree.swift",
@@ -71,13 +73,14 @@ class VoiceOverLabelNitTests(unittest.TestCase):
         self.assertIn('.accessibilityLabel("Paste and add from clipboard")', action)
 
     def test_playback_has_one_button_called_library(self):
+        # Since #6166 the top-left button is the player's only way to the Library: it wears the Library's glyph and is
+        # called "Library" (#5036 called it "Back to Library" while the row under play had a second Library button).
         text = _read("PlaybackScreen.swift")
         exit_button = text[text.index("private func libraryExitButton("):]
         exit_button = exit_button[:exit_button.index(".accessibilityIdentifier(PlaybackLeadingControl.libraryExitIdentifier)")]
-        self.assertIn('.accessibilityLabel("Back to Library")', exit_button)
-        home = text[:text.index('accessibilityIdentifier("playback.home.button")')]
-        self.assertIn('.accessibilityLabel("Library")', home[-200:])
-
+        self.assertIn('.accessibilityLabel("Library")', exit_button)
+        self.assertIn('"books.vertical"', exit_button)
+        self.assertNotIn('"playback.home.button"', text)
 
 if __name__ == "__main__":
     unittest.main()

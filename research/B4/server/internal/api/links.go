@@ -48,6 +48,11 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusTooManyRequests, "rate_limited")
 		return
 	}
+	// Full is answered before the body is read when its stated size, less the multipart framing, can't fit.
+	if !s.Links.HasRoom(r.ContentLength - (64 << 10)) {
+		fail(w, http.StatusServiceUnavailable, "full")
+		return
+	}
 	// A permit (sender.go) ties the new link to its sender for the strike ladder (#2239). A bad one is
 	// refused before the packet is read; it is spent only once the packet has passed its checks.
 	permit := r.Header.Get(HeaderLinkPermit)
@@ -65,23 +70,26 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// One buffered packet at a time leaves room under the service's 128 MB
-	// limit for map uploads, runtime overhead and growing read buffers.
-	select {
-	case s.linkSlots <- struct{}{}:
-		defer func() { <-s.linkSlots }()
-	default:
-		fail(w, http.StatusServiceUnavailable, "busy")
-		return
-	}
-	// Bound multipart headers and framing too; ParseMultipartForm would spill
-	// oversized uploads to disk before enforcing the individual part limits.
-	r.Body = http.MaxBytesReader(w, r.Body, links.MaxPacketBytes+links.MaxPreviewBytes+(64<<10))
 	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || media != "multipart/form-data" || params["boundary"] == "" {
 		fail(w, http.StatusBadRequest, "bad_request")
 		return
 	}
+	// Bound multipart headers and framing too; ParseMultipartForm would spill
+	// oversized uploads to disk before enforcing the individual part limits.
+	// The body is received to disk at the sender's pace (upload_spool.go, #6537); then one
+	// buffered packet at a time leaves room under the service's 128 MB limit for map uploads,
+	// runtime overhead and growing read buffers.
+	spooled, ok := s.spoolUpload(w, r, links.MaxPacketBytes+links.MaxPreviewBytes+(64<<10))
+	if !ok {
+		return
+	}
+	defer spooled()
+	slot, ok := s.takeLinkSlot(w, r)
+	if !ok {
+		return
+	}
+	defer slot()
 	mr := multipart.NewReader(r.Body, params["boundary"])
 	var packet, preview []byte
 	seen := map[string]bool{}
@@ -132,6 +140,12 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.Now()
+	// An owner's audience link (#6012, audience_upload.go): checked before anything is stored, and refused
+	// whole (no link made) when it cannot be one, so the owner's script never prints a link that is not.
+	opts, isAudience, ok := s.audienceUpload(w, r, permit, packet, preview, now)
+	if !ok {
+		return
+	}
 	handle := ""
 	if permit != "" {
 		var ok bool
@@ -148,7 +162,21 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	id, expires, err := s.Links.Put(packet, preview, now)
+	// The sender's manage hash (#6274) comes as a header, never a multipart part: a server from before
+	// refuses unknown parts but ignores a header, so a new app keeps making links against it. A header that
+	// is not a hash is refused, so the app never believes a link can be withdrawn when it can't.
+	if h := r.Header.Get(HeaderManageHash); h != "" {
+		if !links.ValidManageHash(h) {
+			fail(w, http.StatusBadRequest, "bad_manage_hash")
+			return
+		}
+		opts.ManageHash = h
+	}
+	id, expires, err := s.Links.PutWith(packet, preview, now, opts)
+	if errors.Is(err, links.ErrFull) {
+		fail(w, http.StatusServiceUnavailable, "full")
+		return
+	}
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "internal")
 		return
@@ -164,12 +192,65 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out := map[string]any{"id": id, "path": "/l/" + id, "expiresAt": expires}
+	// Said only when this link's manage hash is stored (#6274): the app offers Withdraw for a link only on this
+	// word, so a server from before (which ignores the header and answers without it) never gets a Withdraw
+	// button that could only fail.
+	if opts.ManageHash != "" {
+		out["withdrawable"] = true
+	}
 	// A reply box, if the phone sent one (#4675, reply_box.go). Made only after the link stands and is bound
 	// to its sender; if it cannot be made the link still stands, answered without "replyBox".
 	if s.makeReplyBox(r, id, expires, now) {
 		out["replyBox"] = true
+	} else if isAudience {
+		// An audience link exists for its answers: without its box it is not made at all.
+		log.Print("audience: reply box not made, link removed")
+		s.Links.Takedown(id)
+		fail(w, http.StatusServiceUnavailable, "replies_off")
+		return
+	}
+	if isAudience {
+		out["audience"] = map[string]int{"reports": opts.AudienceReports, "days": opts.Days}
 	}
 	writeJSON(w, http.StatusCreated, out)
+}
+
+// HeaderManageHash carries the SHA-256 (lowercase hex) of the sender's manage secret when a link is made
+// (#6274). The secret itself is sent only to withdraw the link, as a Bearer token.
+const HeaderManageHash = "Sm-Manage-Hash"
+
+// pathLinkWithdraw is the route name the request log records for a withdrawal, never the link's id.
+const pathLinkWithdraw = PathLinks + "/{id}/withdraw"
+
+// withdrawLink is POST /api/v1/links/{id}/withdraw with the manage secret as a Bearer token (#6274). A wrong
+// or missing secret, a link made without one and an unknown id all answer the same 404 bytes. The right
+// secret answers 200 {"withdrawn":true} whatever the link's state, and only a live link changes (its content
+// is deleted in the same call); a held or taken-down link is never changed and its sender is not told.
+// Counted with link creation in the per-network hour.
+func (s *Server) withdrawLink(w http.ResponseWriter, r *http.Request) {
+	linkHeaders(w)
+	if !s.linksOn(w) {
+		return
+	}
+	now := s.Now()
+	if !s.linkWindow.hit(s.clientKey(r), now, 30) {
+		fail(w, http.StatusTooManyRequests, "rate_limited")
+		return
+	}
+	changed, err := s.Links.Withdraw(r.PathValue("id"), clubProof(r), now)
+	if errors.Is(err, links.ErrNotFound) {
+		fail(w, http.StatusNotFound, "not_found")
+		return
+	}
+	if err != nil && !changed {
+		fail(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	if err != nil {
+		// Withdrawn and refused everywhere; some content is left for the daily sweep.
+		log.Print("links: withdrawn link's content not fully deleted; the sweep will")
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"withdrawn": true})
 }
 
 func linkReadFailure(w http.ResponseWriter, err error) {
@@ -185,6 +266,10 @@ func linkFailure(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, links.ErrNotFound):
 		fail(w, http.StatusNotFound, "not_found")
+	case errors.Is(err, links.ErrWithdrawn):
+		// Its own word, so the friend's app and web page can say the sender withdrew it (#6274). Older clients
+		// read any 410 as an ended link.
+		fail(w, http.StatusGone, "withdrawn")
 	case errors.Is(err, links.ErrGone):
 		fail(w, http.StatusGone, "expired_or_removed")
 	default:
@@ -204,6 +289,20 @@ func linkHeaders(w http.ResponseWriter) {
 // The page a friend opens in a browser. Every way it can fail answers a page in plain words, never the
 // API's JSON, which the apps keep on /preview and /packet (#3251). The status code still tells a caller
 // not found, gone and off apart; the words do not, so a taken-down link reads like an expired one.
+// liveLinkInfo answers as Store.Live, then reads what the landing page says about the link (#6012). A link
+// that ended between the two reads answers ErrGone, like any ended link.
+func (s *Server) liveLinkInfo(id string) (links.LinkInfo, error) {
+	now := s.Now()
+	if err := s.Links.Live(id, now); err != nil {
+		return links.LinkInfo{}, err
+	}
+	info, err := s.Links.Info(id, now)
+	if err != nil {
+		return links.LinkInfo{}, links.ErrGone
+	}
+	return info, nil
+}
+
 func (s *Server) getLink(w http.ResponseWriter, r *http.Request) {
 	linkHeaders(w)
 	if !s.linksUp() {
@@ -211,10 +310,13 @@ func (s *Server) getLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	if err := s.Links.Live(id, s.Now()); err != nil {
+	info, err := s.liveLinkInfo(id)
+	if err != nil {
 		switch {
 		case errors.Is(err, links.ErrNotFound):
 			s.linkUnavailablePage(w, r, http.StatusNotFound, links.UnavailableGone)
+		case errors.Is(err, links.ErrWithdrawn):
+			s.linkUnavailablePage(w, r, http.StatusGone, links.UnavailableWithdrawn)
 		case errors.Is(err, links.ErrGone):
 			s.linkUnavailablePage(w, r, http.StatusGone, links.UnavailableGone)
 		default:
@@ -223,7 +325,7 @@ func (s *Server) getLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var page bytes.Buffer
-	if err := links.Render(&page, id, s.LinkInstallURL, s.LinkWebURL); err != nil {
+	if err := links.RenderLink(&page, id, s.LinkInstallURL, s.LinkWebURL, info); err != nil {
 		s.linkUnavailablePage(w, r, http.StatusInternalServerError, links.UnavailableError)
 		return
 	}
@@ -307,9 +409,10 @@ func (s *Server) getLinkPacket(w http.ResponseWriter, r *http.Request) {
 	// This server keeps opened marks, so a friend's client may offer to send one (#5275). A client that
 	// doesn't see it, against a server from before, sends nothing and shows no notice.
 	w.Header().Set(LinkOpenedHeader, "1")
+	s.setAudienceHeader(w, r.PathValue("id"))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", `attachment; filename="shared.spokenmargins"`)
-	http.ServeContent(w, r, "", time.Time{}, f)
+	http.ServeContent(s.pacedDownload(w), r, "", time.Time{}, f)
 }
 
 // Opened marks (#5275). A friend's browser or app posts the link's opened-token when they press Play or
@@ -432,6 +535,11 @@ func (s *Server) reportLink(w http.ResponseWriter, r *http.Request) {
 	d := cfg.Intake(reportrules.Submission{Category: categories[0], Reason: reason, Channel: reportrules.ChannelForm}, prior, now)
 	if d.Err != nil {
 		fail(w, http.StatusBadRequest, "bad_category")
+		return
+	}
+	// An audience link outside the categories that act at once (#6012, audience_reports.go): filed and
+	// counted, and down only on the report that reaches its number.
+	if s.audienceReport(w, r, id, d, reason, now) {
 		return
 	}
 	ref, err := reports.NewRef()
@@ -616,3 +724,9 @@ func (s *Server) countLinkReport(k linkReportKey) {
 
 // All paths below /l/, including malformed ids and reports, share one route.
 func isLinkRoute(path string) bool { return strings.HasPrefix(path, "/l/") }
+
+// isLinkWithdrawRoute matches /api/v1/links/<anything>/withdraw, so the log names the route and never the id.
+func isLinkWithdrawRoute(path string) bool {
+	rest, ok := strings.CutPrefix(path, PathLinks+"/")
+	return ok && strings.HasSuffix(rest, "/withdraw")
+}

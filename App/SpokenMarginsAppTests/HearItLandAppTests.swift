@@ -21,6 +21,11 @@ final class HearItLandAppTests: XCTestCase {
     private var originalOutcomeCue: MarginOutcomeCuePlaying!
     private var originalSpeech: SpeechAskController!
     private var speechDefaultsSuite: String!
+    /// Every model a test built, so `tearDown` can wait for the work each one left running (#6144).
+    private var models: [Gate1AppModel] = []
+    /// The newest model's recorder, for a test that changes what the save gets back.
+    private var recorder: FileRecordingClient!
+    private let savedNews = "Margin saved. Transcription is continuing in the background."
 
     private final class SilentOutcomeCue: MarginOutcomeCuePlaying {
         func play(_ cue: MarginOutcomeCue) -> String { "skipped:test" }
@@ -33,10 +38,12 @@ final class HearItLandAppTests: XCTestCase {
 
     /// Takes in audio and hands back a file that exists, so the saved Margin's voice resolves.
     private final class FileRecordingClient: RecordingClient {
-        let fileURL: URL
+        var fileURL: URL
+        var integrity: FinalizedRecordingIntegrity?
         init(fileURL: URL) { self.fileURL = fileURL }
         func beginRecording() throws {}
         func finishRecording(audioRef: String?) throws -> String { fileURL.path }
+        func finalizedRecordingIntegrity() -> FinalizedRecordingIntegrity? { integrity }
         func cancelRecording() throws {}
         func captureReading() -> RecordingCaptureReading? { RecordingCaptureReading(recorderRunning: true, capturedMs: 5_000) }
     }
@@ -61,7 +68,20 @@ final class HearItLandAppTests: XCTestCase {
             askSystem: {})
     }
 
-    override func tearDownWithError() throws {
+    /// A save's transcription, and the source window after it, run on past the test's last line. Unit tests keep iOS's
+    /// speech prompt closed (#5398), so each fails with `speech_recognition_not_yet_asked` and reports to whichever
+    /// `SpeechAskController.shared` is installed when it lands (`noteTranscriptionWaitsForAnswer` → `marginIsWaiting`, or
+    /// `noteSourceWindowHeld`). Landing in the next test's fresh controller before that test's own save, it armed the card
+    /// with no playback to wait for, so the card was already up when the next test looked (#6144: three first-run failures
+    /// of `testASecondSave…`, each straight after `testACancelled…`, the class's shortest test). Wait here, with this test's
+    /// controller still installed, until that work has landed; the report is made in the same main-actor turn that marks
+    /// the job finished. The wait and the hand-back are one teardown, so no ordering of XCTest's teardowns can undo it.
+    override func tearDown() async throws {
+        for model in models {
+            try await pollUntil { model.speechAskWorkHasLanded }
+            XCTAssertTrue(model.speechAskWorkHasLanded, "a save's transcription still runs after the test: \(model.transcriptionWorkInFlight)")
+        }
+        models = []
         HearItLandState.shared.reset()
         SpeechAskController.shared = originalSpeech
         UserDefaults.standard.removePersistentDomain(forName: speechDefaultsSuite)
@@ -75,14 +95,16 @@ final class HearItLandAppTests: XCTestCase {
         for (value, key) in restored {
             if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
         }
-        try super.tearDownWithError()
+        try await super.tearDown()
     }
 
     /// A fresh-install model with the seeded item open and a spoken Margin recording on it. `sourcePaused` pauses the
     /// source first, as a listener who taps Add a Margin while paused does.
     private func recordingModel(sourcePaused: Bool = false, heardFirstMargin: Bool = false) throws -> Gate1AppModel {
         let voice = try silentVoice()
-        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), recordingClient: FileRecordingClient(fileURL: voice))
+        recorder = FileRecordingClient(fileURL: voice)
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), recordingClient: recorder)
+        models.append(model)
         model.captureWatcher = MarginCaptureWatcher(autoPoll: false, readyCue: SilentReadyCue())
         model.resetAndSeed()
         model.resetOnboardingProgressForTesting()
@@ -177,10 +199,137 @@ final class HearItLandAppTests: XCTestCase {
         model.endMarginMoment()
         HearItLandState.shared.reset()
 
-        XCTAssertFalse(model.hearItLandWillPlayBack(hadSavedMarginBefore: false, heldVoice: true))
-        XCTAssertTrue(model.hearItLandWillPlayBack(hadSavedMarginBefore: false, heldVoice: false), "the same save without a held voice does; skipped for: \(skipped(model))")
-        model.hearItLandAfterSpokenSave(willPlayBack: false, savedId: nil)
+        XCTAssertFalse(model.hearItLandWillPlayBack(hadSavedMarginBefore: false, heldVoice: true, saved: nil))
+        XCTAssertTrue(model.hearItLandWillPlayBack(hadSavedMarginBefore: false, heldVoice: false, saved: nil), "the same save without a held voice does; skipped for: \(skipped(model))")
+        model.hearItLandAfterSpokenSave(willPlayBack: false, saved: nil)
         XCTAssertNil(model.marginMoment, "no playback starts over a held voice")
+    }
+
+    // MARK: the save banner (#6812)
+
+    /// The playback and its card say the Margin was saved, so no banner covers them, before or after the voice starts.
+    func testAPlaybackShowsNoSuccessBanner() async throws {
+        let model = try recordingModel()
+        defer { model.endMarginMoment(); model.pause() }
+        await finish(model)
+        let moment = try XCTUnwrap(model.marginMoment, "skipped for: \(skipped(model))")
+
+        XCTAssertNotEqual(model.feedbackEvent?.message, savedNews)
+        XCTAssertEqual(model.statusMessage, savedNews, "the status line and Diagnostics keep it")
+
+        model.marginMomentConductor?.onVoiceHeard?(moment.target.marginId)
+        model.endMarginMoment()
+
+        XCTAssertNotEqual(model.feedbackEvent?.message, savedNews, "the listener heard it, so leaving says nothing")
+    }
+
+    func testALaterSaveKeepsTheBanner() async throws {
+        let model = try recordingModel(heardFirstMargin: true)
+        defer { model.endMarginMoment(); model.pause() }
+        await finish(model)
+
+        XCTAssertEqual(model.feedbackEvent?.message, savedNews)
+    }
+
+    func testASaveWarningStillShowsWithAPlayback() async throws {
+        let model = try recordingModel()
+        recorder.integrity = FinalizedRecordingIntegrity(reportedMs: 5_000, fileMs: nil)
+        defer { model.endMarginMoment(); model.pause() }
+        await finish(model)
+
+        XCTAssertNotNil(model.marginMoment, "skipped for: \(skipped(model))")
+        XCTAssertEqual(model.feedbackEvent?.kind, .warning)
+        XCTAssertEqual(model.feedbackEvent?.message, "Margin saved, but its recording could not be checked. Please play it back.")
+    }
+
+    /// The save expects a playback, then finds no recording to play.
+    func testAPlaybackThatCannotStartSaysTheMarginWasSaved() async throws {
+        let model = try recordingModel()
+        recorder.fileURL = root.appending(path: "not-written.wav")
+        defer { model.endMarginMoment(); model.pause() }
+        await finish(model)
+
+        XCTAssertNil(model.marginMoment)
+        XCTAssertEqual(model.diagnostics["hearItLand"], "playBackFailedToStart")
+        XCTAssertEqual(model.feedbackEvent?.message, savedNews)
+    }
+
+    /// Cut during the lead-in, before the voice: the listener has not heard the Margin, so the banner says it was saved.
+    func testAPlaybackCutBeforeItsVoiceSaysTheMarginWasSaved() async throws {
+        let model = try recordingModel()
+        defer { model.endMarginMoment(); model.pause() }
+        await finish(model)
+        _ = try XCTUnwrap(model.marginMoment, "skipped for: \(skipped(model))")
+
+        model.endMarginMoment()
+
+        XCTAssertEqual(model.feedbackEvent?.message, savedNews)
+    }
+
+    /// The Test Desk's path: the voice has only just started when the listener plays another item.
+    func testAnotherItemJustAfterTheVoiceStartsSaysTheMarginWasSaved() async throws {
+        let model = try recordingModel()
+        defer { model.endMarginMoment(); model.pause() }
+        await finish(model)
+        let moment = try XCTUnwrap(model.marginMoment, "skipped for: \(skipped(model))")
+        model.marginMomentConductor?.onVoiceStarted?(moment.target.marginId)
+
+        try startAnotherItem(model)
+
+        XCTAssertEqual(model.feedbackEvent?.message, savedNews)
+    }
+
+    func testAnotherItemDuringTheLeadInSaysTheMarginWasSaved() async throws {
+        let model = try recordingModel()
+        defer { model.endMarginMoment(); model.pause() }
+        await finish(model)
+        _ = try XCTUnwrap(model.marginMoment, "skipped for: \(skipped(model))")
+
+        try startAnotherItem(model)
+
+        XCTAssertEqual(model.feedbackEvent?.message, savedNews)
+    }
+
+    private func startAnotherItem(_ model: Gate1AppModel) throws {
+        let other = Item(id: "item-other", title: "Another article", mediaType: "article",
+                         text: "One sentence. Two sentences.", externalReference: nil, status: "ready")
+        try XCTUnwrap(model.store).saveItem(other)
+        model.openLibrary()
+        model.startItem(id: other.id)
+        model.tickPlaybackProgress() // a resumed item ends the moment on the next tick
+        XCTAssertEqual(model.snapshot.itemId, other.id, "precondition: the other item plays")
+        XCTAssertNil(model.marginMoment)
+    }
+
+    /// #3793: the held banner must not wipe this Margin's own transcription failure when the playback is cut.
+    func testACutPlaybackLeavesTheMarginsTranscriptionRetryUp() async throws {
+        let model = try recordingModel()
+        defer { model.endMarginMoment(); model.pause() }
+        await finish(model)
+        _ = try XCTUnwrap(model.marginMoment, "skipped for: \(skipped(model))")
+        let sessionId = try XCTUnwrap(model.snapshot.sessionId)
+        model.feedbackEvent = transcriptionFailure(sessionId: sessionId)
+
+        model.endMarginMoment()
+
+        XCTAssertNotNil(model.feedbackEvent?.retry)
+    }
+
+    /// #3793: an earlier Margin's Retry goes when the next save lands, as the success banner used to cover it.
+    func testASaveWithAPlaybackTakesDownAnEarlierTranscriptionRetry() async throws {
+        let model = try recordingModel()
+        defer { model.endMarginMoment(); model.pause() }
+        model.feedbackEvent = transcriptionFailure(sessionId: "earlier")
+        await finish(model)
+
+        XCTAssertNil(model.feedbackEvent?.retry)
+    }
+
+    private func transcriptionFailure(sessionId: String) -> UserFeedbackEvent {
+        UserFeedbackEvent(
+            kind: .error, message: "That Margin couldn't be transcribed.",
+            retry: .init(key: "transcription") {},
+            origin: FeedbackOrigin(itemId: "item-pill", sessionId: sessionId, work: .marginTranscription))
     }
 
     // MARK: the playback, then the ask
@@ -213,9 +362,9 @@ final class HearItLandAppTests: XCTestCase {
         await finish(model)
         _ = try XCTUnwrap(model.marginMoment, "the first playback runs")
         let sessionId = try XCTUnwrap(model.snapshot.sessionId)
-        let savedId = try XCTUnwrap(try model.store?.loadInterjections(sessionId: sessionId).last?.id)
+        let saved = try XCTUnwrap(try model.store?.loadInterjections(sessionId: sessionId).last)
 
-        model.hearItLandAfterSpokenSave(willPlayBack: true, savedId: savedId)
+        model.hearItLandAfterSpokenSave(willPlayBack: true, saved: saved)
         await HearItLandState.shared.pendingStart?.value
 
         let second = try XCTUnwrap(model.marginMoment, "the second playback replaced it")
@@ -241,4 +390,17 @@ final class HearItLandAppTests: XCTestCase {
         XCTAssertEqual(model.hearItLandRun(forMomentTarget: moment.target.marginId), .moment)
         XCTAssertEqual(SpeechAskController.shared.cardSurface, .now, "and the card that waited for the playback shows")
     }
+}
+
+@MainActor
+private extension Gate1AppModel {
+    /// The save's transcription jobs still running: each is "scheduled" until it completes or fails
+    /// (`scheduleTranscription(for:)`), and a source-window job is in `pendingSourceContextInterjectionIds` until it ends.
+    var transcriptionWorkInFlight: [String] {
+        diagnostics.filter { $0.key.hasPrefix("interjectionTranscription:") && $0.value == "scheduled" }.map(\.key).sorted()
+            + pendingSourceContextInterjectionIds.sorted()
+    }
+
+    /// Nothing the save started can still report to the speech ask.
+    var speechAskWorkHasLanded: Bool { transcriptionWorkInFlight.isEmpty }
 }

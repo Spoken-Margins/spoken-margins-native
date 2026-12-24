@@ -7,6 +7,7 @@
 //   AbCdEf123456   the vector's own sealed packet and preview, byte for byte (its packet is not a real packet)
 //   vectorvoice01  Contracts/fixtures/web-packets/web-voice.spokenmargins sealed under the vector's key, naming the 180 s the specs serve
 //   vectorvoice33  the same, from a copy 33 s longer than the one served: the copy-length note shows (#4614)
+//   vectorlongnm1  the same, from a sender named "Ben (synthetic test)": the lane's pills stay one line (#6682)
 //   vectorpost01   a Substack post's Margins: the web-written packet's Margins moved onto the post's words, each with
 //                  only how far through the post it sits (what the iPhone app writes for an article; #4421)
 //   vectorarticle1 an article on an ordinary site (not Substack) with Margins that carry only how far through they sit:
@@ -15,6 +16,9 @@
 //                  page and no audio address and no GUID (#4767, #4783). Two timed Margins, as vectorvoice01's
 //   vectorapple02  the same page-only shape as the owner's 2026-11-22 share of a 2019 episode: Apple's lookup of the show does not
 //                  list it, so its audio is found only in the show's feed (#4783)
+//   vectorapplemv  vectorapple01's Apple page with an audio address too, as the app writes it: the address moves (#6545)
+//   vectorfeedmv   vectorvoice01's packet naming its show's feed (item.source), as web packets did before #6555: the
+//                  address moves and the page reads that feed (#6545)
 //   vectorpdf001   a PDF's Margins (#5265): web-voice's Margins moved onto the PDF's words, no address (recipient supplied)
 //   vectorbook01   a book's (EPUB) Margins, from web-written, the same way
 //   vectortext01   a pasted text's Margins, from web-written, the same way
@@ -41,20 +45,29 @@
 //   replyslow001   201, but its reply part answers only after 8 seconds: the page has given up by then (5 s)
 //   replyessay01   201, with vectorarticle1's essay packet: the listen-here card's answer row (#6054)
 // `GET /__stub/reply/<link id>` gives a spec the box id of a link (test-only).
+// Quote links (#6376): `/q` and `/q/` serve the app's page, as the web host does; a spec answers `POST /api/v1/quote`
+// with its own route (e2e/quote-link.spec.ts).
 // Run: node e2e/link-stub-server.ts (Node 24 strips the types). Port 4174, or SM_LINK_STUB_PORT.
 import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { readFileSync, statSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { keyFromFragment, PART } from '../src/packet/share-link.ts';
 import { sealPart } from '../src/cli/link-sealing.ts';
 import { withLayer } from '../src/packet/resign.ts';
+import { REPORT_PATH, VIOLATIONS_FILE } from './csp.ts';
 
 const web = fileURLToPath(new URL('../', import.meta.url));
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const dist = join(web, 'dist-link-stub');
 const port = Number(process.env.SM_LINK_STUB_PORT ?? 4174);
+/** The web host's Content-Security-Policy headers, as playwright.config.ts passes them (e2e/csp.ts, #6272); sent with every page and file. */
+const csp: Record<string, string> = {
+  ...(process.env.SM_E2E_CSP ? { 'content-security-policy': process.env.SM_E2E_CSP } : {}),
+  ...(process.env.SM_E2E_CSP_REPORT_ONLY ? { 'content-security-policy-report-only': process.env.SM_E2E_CSP_REPORT_ONLY } : {}),
+};
 
 const vector = JSON.parse(readFileSync(join(repo, 'research/B4/contracts/fixtures/share-link-sealing-vector.json'), 'utf8'));
 const b64 = (value: string): Uint8Array => Uint8Array.from(Buffer.from(value, 'base64'));
@@ -88,10 +101,32 @@ links.set('vectorvoice01', {
   preview: await sealPart(b64(vector.preview.plaintextBase64), PART.preview, vectorKey),
   packet: await sealPart(await voicePacketOfLength(SERVED_EPISODE_MS), PART.packet, vectorKey),
 });
+links.set('vectorfeedmv', {
+  preview: await sealPart(b64(vector.preview.plaintextBase64), PART.preview, vectorKey),
+  packet: await sealPart(
+    await withLayer(await voicePacketOfLength(SERVED_EPISODE_MS), () => {}, (manifest) => {
+      manifest.item = { ...(manifest.item as Record<string, unknown>), source: { sourceType: 'podcast_feed', canonicalURL: 'https://example.com/podcast/feed.xml', title: 'Example Show' } };
+    }),
+    PART.packet,
+    vectorKey,
+  ),
+});
 // The same packet from a copy 33 seconds longer than the one served (about 15% of the longer copy): the note shows (#4614).
 links.set('vectorvoice33', {
   preview: await sealPart(b64(vector.preview.plaintextBase64), PART.preview, vectorKey),
   packet: await sealPart(await voicePacketOfLength(SERVED_EPISODE_MS + 33_000), PART.packet, vectorKey),
+});
+// The same packet from a sender with a long name: the lane's pills stay one line, the name alone giving way (#6682).
+links.set('vectorlongnm1', {
+  preview: await sealPart(b64(vector.preview.plaintextBase64), PART.preview, vectorKey),
+  packet: await sealPart(
+    await withLayer(voicePacket, () => {}, (manifest) => {
+      manifest.item = { ...(manifest.item as Record<string, unknown>), durationMs: SERVED_EPISODE_MS };
+      manifest.senderDisplayLabel = 'Ben (synthetic test)';
+    }),
+    PART.packet,
+    vectorKey,
+  ),
 });
 // A packet from a newer Spoken Margins: it needs a capability this page has never heard of (#5266).
 links.set('vectornewer01', {
@@ -225,6 +260,27 @@ links.set('vectorapple02', {
   packet: await sealPart(applePacketOutsideLookup, PART.packet, vectorKey),
 });
 
+// An Apple Podcasts episode whose packet names its audio address too, as the iPhone app writes one (no feed): when that
+// address stops answering, the page asks Apple's lookup where the episode is now (#6545).
+links.set('vectorapplemv', {
+  preview: await sealPart(b64(vector.preview.plaintextBase64), PART.preview, vectorKey),
+  packet: await sealPart(
+    await withLayer(voicePacket, () => {}, (manifest) => {
+      manifest.item = {
+        canonicalURL: APPLE_EPISODE,
+        originalURL: APPLE_EPISODE,
+        enclosureURL: 'https://example.com/podcast/apple-old-address.mp3',
+        itemType: 'podcast',
+        title: 'People, Parks, and Policy with RFF’s Margaret Walls',
+        showTitle: 'Resources Radio',
+        durationMs: SERVED_EPISODE_MS,
+      };
+    }),
+    PART.packet,
+    vectorKey,
+  ),
+});
+
 // Reply boxes (#4675). The vector's post proof and seal key; a box id per link.
 const replyVector = JSON.parse(readFileSync(join(repo, 'research/B4/contracts/fixtures/reply-box-vector.json'), 'utf8'));
 const POST_PROOF: string = replyVector.postProof;
@@ -350,7 +406,7 @@ const TYPES: Record<string, string> = {
 function page(res: ServerResponse, atLink: boolean): void {
   let html = readFileSync(join(dist, 'index.html'), 'utf8');
   if (atLink) html = html.replace('<head>', '<head>\n    <base href="/" />');
-  res.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': 'no-store' });
+  res.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': 'no-store', ...csp });
   res.end(html);
 }
 
@@ -362,7 +418,7 @@ function file(res: ServerResponse, path: string): boolean {
   } catch {
     return false;
   }
-  res.writeHead(200, { 'content-type': TYPES[extname(full)] ?? 'application/octet-stream' });
+  res.writeHead(200, { 'content-type': TYPES[extname(full)] ?? 'application/octet-stream', ...csp });
   res.end(readFileSync(full));
   return true;
 }
@@ -378,6 +434,7 @@ createServer(async (req, res) => {
   // A post into a reply box (#4675), the one write a browser may make. Creating a club or a box is not here: 405.
   const boxRoute = /^\/api\/v1\/clubs\/([0-9a-f]{32})\/posts$/.exec(url.pathname);
   if (boxRoute) return postToBox(req, res, boxRoute[1]);
+  if (url.pathname === REPORT_PATH && req.method === 'POST') return recordViolation(req, res);
   if (req.method !== 'GET') return json(res, 405, { error: 'method' });
   const peek = /^\/__stub\/(box|reply)\/([A-Za-z0-9_-]{1,64})$/.exec(url.pathname);
   if (peek && peek[1] === 'box') {
@@ -400,7 +457,25 @@ createServer(async (req, res) => {
     return;
   }
   if (parts) return page(res, true);
+  // A quote link's page (#6376): the web host serves /q as link.html, the app with a base tag (caddy-web.caddy).
+  if (url.pathname === '/q' || url.pathname === '/q/') return page(res, true);
   if (url.pathname === '/' || url.pathname === '/index.html') return page(res, false);
   if (file(res, url.pathname)) return;
   json(res, 404, { error: 'not_found' });
 }).listen(port, '127.0.0.1', () => console.log(`link stub on http://127.0.0.1:${port}/`));
+
+/** A page's Content-Security-Policy violation report (report-uri): one line per report, for csp-setup.ts to read. */
+async function recordViolation(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  let line = Buffer.from(await body(req)).toString('utf8');
+  try {
+    const report = (JSON.parse(line) as { 'csp-report'?: Record<string, unknown> })['csp-report'] ?? {};
+    const keep = ['document-uri', 'effective-directive', 'violated-directive', 'blocked-uri', 'source-file', 'line-number', 'script-sample'];
+    line = JSON.stringify(Object.fromEntries(keep.filter((key) => key in report).map((key) => [key, report[key]])));
+  } catch {
+    line = JSON.stringify({ unparsed: line.slice(0, 500) });
+  }
+  mkdirSync(dirname(VIOLATIONS_FILE), { recursive: true });
+  appendFileSync(VIOLATIONS_FILE, `${line}\n`);
+  res.writeHead(204);
+  res.end();
+}

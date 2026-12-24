@@ -16,7 +16,15 @@ public enum OnboardingAndOfflineAssetWrites {
         in store: SQLiteSessionStore
     ) throws -> Item {
         try store.withSessionTransaction {
-            var item = (try? store.loadItem(id: itemId)) ?? fallback
+            var item: Item
+            do {
+                item = try store.loadItem(id: itemId)
+            } catch where StoreReadRetry.isStepError(error) {
+                // A read that failed is not a missing tour: the bundled copy would overwrite the saved one (#6422 audit).
+                throw error
+            } catch {
+                item = fallback
+            }
             edit(&item)
             try store.saveItem(item)
             try store.saveAudioAsset(asset)

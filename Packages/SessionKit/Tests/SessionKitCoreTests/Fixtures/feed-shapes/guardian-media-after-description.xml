@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:media="http://search.yahoo.com/mrss/" version="2.0">
+  <channel>
+    <title>World news | Example</title>
+    <link>https://world.example.com/world</link>
+    <description>Placeholder channel.</description>
+    <item>
+      <title>Placeholder headline</title>
+      <link>https://world.example.com/world/2026/dec/18/placeholder</link>
+      <description>&lt;p&gt;The article's own description.&lt;/p&gt;</description>
+      <category domain="https://world.example.com/world/world">World news</category>
+      <pubDate>Thu, 18 Dec 2026 15:04:05 GMT</pubDate>
+      <guid>https://world.example.com/world/2026/dec/18/placeholder</guid>
+      <media:content width="140" url="https://i.example.com/img/140.jpg">
+        <media:credit scheme="urn:ebu">Photograph: Example Agency</media:credit>
+      </media:content>
+      <media:content width="460" url="https://i.example.com/img/460.jpg">
+        <media:credit scheme="urn:ebu">Photograph: Example Agency</media:credit>
+      </media:content>
+      <dc:creator>Example Reporter</dc:creator>
+      <dc:date>2026-12-18T15:04:05Z</dc:date>
+    </item>
+  </channel>
+</rss>

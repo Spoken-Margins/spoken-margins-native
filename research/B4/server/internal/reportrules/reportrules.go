@@ -77,6 +77,11 @@ func ParseCategory(s string) (Category, error) {
 // key included. Every other category sends the link id only.
 func (c Category) CarriesKey() bool { return c == AbuseMaterial }
 
+// ActsAtOnce reports whether a report in this category takes down even an owner's audience link on the
+// first report (#6012). Every other category counts towards the audience link's number from different
+// people. Ordinary links come down on every first report, whatever this says.
+func (c Category) ActsAtOnce() bool { return c == AbuseMaterial || c == IntimateImages }
+
 // Config holds the numbers. DefaultConfig is the owner's 2026-10-20 rule; a
 // deployment may change them (the 7-day window is "a setting" in #2239).
 type Config struct {

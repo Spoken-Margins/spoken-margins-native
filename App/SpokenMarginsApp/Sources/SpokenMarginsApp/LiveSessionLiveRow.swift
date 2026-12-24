@@ -46,6 +46,18 @@ final class LiveSessionBoard: ObservableObject {
         guard ticket > applied else { return }
         applied = ticket
         if summaries != rows { rows = summaries }
+        await settleAutoEnded(summaries)
+    }
+
+    /// A session that ended itself while no screen was open (#5628): its running card turns into "Ended automatically",
+    /// and a "Is it still going?" reminder for it never arrives.
+    private func settleAutoEnded(_ summaries: [LiveSessionFileWorker.Summary]) async {
+        let ended = summaries.filter(\.endedAutomatically)
+        guard !ended.isEmpty else { return }
+        if !summaries.contains(where: { $0.isRunning && !$0.isQuick }) { LiveSessionStillGoingReminder.cancel() }
+        for row in ended {
+            await LiveSessionActivities.showAutoEnded(sessionId: row.id, stoppedAt: row.endedAt ?? row.startedAt)
+        }
     }
 }
 
@@ -140,6 +152,8 @@ struct LiveSessionLiveRows: View {
         let started = row.startedAt.formatted(date: .omitted, time: .shortened)
         if row.isRunning { return "Running since \(started) · \(count)" }
         let ended = (row.endedAt ?? row.startedAt).formatted(date: .abbreviated, time: .shortened)
+        // Nobody ended it (#5628): the reason first, then when it ended, on its own line.
+        if row.endedAutomatically { return "\(LiveSessionAutoEnd.words) · not saved yet\n\(ended) · \(count)" }
         return row.isQuick ? "\(count) · last at \(ended)" : "Ended \(ended) · \(count) · not saved yet"
     }
 }

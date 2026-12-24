@@ -122,6 +122,17 @@ final class LiveSessionPhotoEncoderTests: XCTestCase {
         XCTAssertEqual([heic.widthPx, heic.heightPx], [1_200, 800])
     }
 
+    /// #6389: a screenshot copied from the preview reaches Paste as a PNG at the phone's own pixel size. It goes through
+    /// the same fitting as a camera photo and comes out within both caps.
+    func testAPastedPhoneScreenshotPNGIsFittedLikeACameraPhoto() throws {
+        let screenshot = try data(pageImage(width: 1_179, height: 2_556), type: "public.png")
+        XCTAssertTrue(LiveSessionPastedPicture.mayRead(byteCount: screenshot.count))
+        let encoded = try LiveSessionPhotoEncoder.encode(screenshot)
+        XCTAssertEqual(encoded.heightPx, LiveSessionPhoto.maxLongEdgePixels)
+        XCTAssertLessThanOrEqual(encoded.data.count, LiveSessionPhoto.maxByteCount)
+        XCTAssertEqual(Array(encoded.data.prefix(2)), [0xFF, 0xD8])
+    }
+
     func testAHardPictureStillFitsTheByteCapBySmallerQualityThenSize() throws {
         let source = try data(noiseImage(width: 2_048, height: 1_536), properties: [kCGImageDestinationLossyCompressionQuality: 1.0])
         XCTAssertGreaterThan(source.count, LiveSessionPhoto.maxByteCount, "fixture must be too big as it is")

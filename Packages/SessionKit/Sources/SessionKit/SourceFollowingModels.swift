@@ -106,6 +106,14 @@ public struct FeedEntry: Codable, Equatable, Sendable, Identifiable {
     /// The entry came from a feed whose own address holds an access secret (#168, #5340), so its audio link is that
     /// subscriber's even when it looks ordinary. True or nil. Builds 34 and 36 ignore the key.
     public var fromPrivateFeed: Bool? = nil
+    /// The episode's `<podcast:transcript>` links from the feed (#6159), passed on when the episode is added, since its
+    /// bare audio address resolves with none. Nil for entries saved before, until a refresh that finds the feed changed
+    /// (a 304 keeps the stored entries); older builds ignore the key.
+    public var transcriptLinks: [SourceTranscriptLink]? = nil
+    /// The chapters the episode's show notes list, read from the notes as the feed wrote them (#6304), since `summary`
+    /// is stored on one line. Nil for entries saved before, until a refresh that finds the feed changed; older builds
+    /// ignore the key.
+    public var descriptionChapters: PublisherChapterCollection? = nil
 
     public init(id: String, subscriptionId: String, canonicalURL: String, audioURL: String? = nil, title: String, author: String? = nil, summary: String? = nil, publishedAt: Date? = nil, state: FeedEntryState = .unseen, bodyWordCount: Int? = nil, fullBody: String? = nil, publisherPlatform: String? = nil, publisherNarrationConfirmed: Bool? = nil, publisherNarrationGenerated: Bool? = nil, audioDurationMs: Int? = nil, episodeGUID: String? = nil, firstSeenAt: Date? = nil) {
         self.id = id
@@ -130,7 +138,10 @@ public struct FeedEntry: Codable, Equatable, Sendable, Identifiable {
     /// Fills the episode identity an item added from this entry is missing: the GUID, the followed
     /// show's title, the publish date, the feed's description and, for recorded audio, the feed's stated length
     /// (#4186). Values the item already has are kept; a stored 0 counts as no length.
-    public func fillEpisodeIdentity(of item: inout Item, showTitle: String?) {
+    ///
+    /// `liftsFeedBlock`: only the listener's own add from a followed show may take a feed block off (#6109, Design
+    /// default 4). Every other caller (an automatic add, recovering a friend's episode, tasters) leaves a block on.
+    public func fillEpisodeIdentity(of item: inout Item, showTitle: String?, liftsFeedBlock: Bool = false) {
         if item.episodeGUID == nil { item.episodeGUID = Self.nonEmpty(episodeGUID) }
         if item.showTitle == nil { item.showTitle = Self.nonEmpty(showTitle) }
         if item.publishedAt == nil, let publishedAt {
@@ -142,8 +153,14 @@ public struct FeedEntry: Codable, Equatable, Sendable, Identifiable {
             let pageLink = canonicalURL == audioURL ? nil : canonicalURL
             item.episodeLinks = EpisodeLinkedTextPage.episodeLinks(pageLink: pageLink, descriptionHTML: summary)
         }
-        // A restriction only ever adds: an item already known as restricted stays so (#5340).
-        if publisherBlocked == true { item.publisherBlocked = true }
+        // A private feed only ever adds (#5340). A feed block is the publisher's to take off: on the listener's own
+        // add, an entry from a read of the feed that found no block (an explicit false, written since #6109) lifts it;
+        // an entry with no answer, as stored before, keeps it.
+        if publisherBlocked == true {
+            item.publisherBlocked = true
+        } else if publisherBlocked == false, liftsFeedBlock {
+            item.publisherBlocked = nil
+        }
         if fromPrivateFeed == true { item.fromPrivateFeed = true }
         if let media = item.media, PlayableLength.ms(media: media) == nil,
            media.sourceType == .nativeMediaFile || media.sourceType == .remoteStream,

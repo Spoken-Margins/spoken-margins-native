@@ -64,3 +64,21 @@ public enum FirstMarginPromptMoment {
         return ".!?…:".contains(last)
     }
 }
+
+/// #5694: where Now draws the first-Margin prompt. In a text scene (an article, a PDF, the tour, a spoken note's words)
+/// reading follow scrolls the page to the playing sentence, so a card inside the page is carried out of view the
+/// moment it appears. There the card is pinned above the page, outside what follow scrolls. Audio has no text to
+/// follow, so its card stays in the page, under what is playing, as before.
+public enum FirstMarginPromptPlacement: Equatable, Sendable {
+    /// Inside the scrolling page, under what is playing.
+    case inPage
+    /// Above the scrolling page, so following the text never moves it.
+    case pinnedAbovePage
+
+    public static func choose(for layout: SpokenNoteNowPassage.NowLayout) -> FirstMarginPromptPlacement {
+        switch layout {
+        case .text, .noteWords: return .pinnedAbovePage
+        case .audio, .noteNoWords, .noteLoading: return .inPage
+        }
+    }
+}

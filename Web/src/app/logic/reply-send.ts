@@ -42,8 +42,18 @@ export function splitForLink(margins: readonly Margin[], linkDigest: string): { 
   return { through, fileOnly };
 }
 
-/** The caption that replaces "Share them as a file. …". */
-export function replyCaption(sender: string | undefined): string {
+/**
+ * Who hears an answer on an audience link (#6012): the creator, and Spoken Margins, which passes it on. Shown under every
+ * Send on such a link, before the tap. `many` is the Share section's ticked Margins ("these"); one answer is "it".
+ */
+export function whoHearsLine(sender: string | undefined, many: boolean): string {
+  const who = sender ?? 'The person who sent this link';
+  return many ? `${who} and Spoken Margins can hear these. We pass them on.` : `${who} and Spoken Margins can hear it. We pass it on.`;
+}
+
+/** The caption that replaces "Share them as a file. …". On an audience link it is `whoHearsLine`. */
+export function replyCaption(sender: string | undefined, audience = false): string {
+  if (audience) return whoHearsLine(sender, true);
   return sender
     ? `They go back through this link. Only ${sender} can hear them.`
     : 'They go back through this link. Only the person who sent it can hear them.';
@@ -53,6 +63,9 @@ export function replyCaption(sender: string | undefined): string {
 export function sendToLabel(sender: string | undefined): string {
   return `Send to ${sender ?? 'your friend'}`;
 }
+
+/** The file button on an audience link whose box has ended: a copy for the fan, not a way to reach the creator (#6012). */
+export const KEEP_COPY_LABEL = 'Keep a copy as a file';
 
 /** The secondary, text-style button: today's file button under its "instead" name. */
 export function fileInsteadLabel(fallback: FileFallback): string {
@@ -64,14 +77,17 @@ export function fileInsteadLabel(fallback: FileFallback): string {
 }
 
 /** The status line after a box send. "Sent" means it reached the box, never that the sender heard it (#3902). */
-export function sentLine(sender: string | undefined): string {
+export function sentLine(sender: string | undefined, audience = false): string {
+  if (audience) return `Sent. Spoken Margins passes it to ${sender ?? 'the person who sent this link'}.`;
   return sender
     ? `Sent to ${sender}. They’ll get it the next time they open Spoken Margins.`
     : 'Sent. Your friend gets it the next time they open Spoken Margins.';
 }
 
 /** The line in `#share-why-not` for each error row. The friend's Margins stay in the browser in every one. */
-export function failureLine(failure: ReplyFailure, sender: string | undefined): string {
+export function failureLine(failure: ReplyFailure, sender: string | undefined, audience = false): string {
+  // On an audience link the fan has no way to hand the creator a file, so the line promises no delivery (#6012).
+  if (failure === 'ended' && audience) return `${sender ?? 'The person who sent this link'} has all the answers this link can take. Yours stay here.`;
   switch (failure) {
     case 'ended': return `This link can’t take answers any more. Send them to ${sender ?? 'your friend'} as a file instead.`;
     case 'too-big': return REPLY_SEND_WORDS.tooBig;

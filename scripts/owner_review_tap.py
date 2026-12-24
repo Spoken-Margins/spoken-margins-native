@@ -13,22 +13,26 @@ does not count. Nobody else's review counts, a bot's or app's included.
 One copy of the rule, read by scripts/merge_policy.py (the required check), scripts/owner_tap_alert.py (the
 `needs-owner-tap` list and the alert) and scripts/merge_queue_label_bridge.py (arming the merge queue). It takes both
 the REST shape (`user.login`, `commit_id`, `submitted_at`) and the GraphQL shape (`author.login`, `commit.oid`,
-`submittedAt`). Stdlib only, no imports from this folder: the alert and the bridge workflows check out a few files.
+`submittedAt`). Stdlib only. Its one import from this folder is the owner-tap list (owner_tap_paths.py); the alert
+and the bridge workflows check out a few files, and list that one with it.
 """
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from owner_tap_paths import is_owner_tap  # noqa: E402  (the one owner-tap list, #6113)
+
 OWNER_LOGIN = 'uncomposed'  # the owner's GitHub login (owner_tap_alert.OWNER_LOGIN; a test keeps them equal)
 DECISIVE = ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED')
-# The tap paths (lane_merge_rules.py OWNER_TAP_FILES, OWNER_TAP_PREFIXES; a test keeps them equal). The approval is
-# the tap only on a PR touching one: elsewhere nobody asked for it, and the bridge must not queue a PR on it (#5274
-# audit).
-OWNER_TAP_FILES = {'scripts/lane_merge_rules.py'}
-OWNER_TAP_PREFIXES = ('.github/',)
+# The approval is the tap only on a PR touching an owner-tap path (owner_tap_paths.py): elsewhere nobody asked for
+# it, and the bridge must not queue a PR on it (#5274 audit).
 
 
 def touches_tap_paths(paths) -> bool:
     """Whether any of the changed <paths> is one only the owner's tap merges."""
-    return any(p in OWNER_TAP_FILES or p.startswith(OWNER_TAP_PREFIXES) for p in paths or [] if p)
+    return any(is_owner_tap(p) for p in paths or [] if p)
 
 
 def _login(review: dict) -> str:

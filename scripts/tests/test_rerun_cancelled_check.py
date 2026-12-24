@@ -135,6 +135,24 @@ class FailedOutsideThePrTests(unittest.TestCase):
         self.assertEqual(action, 'rerun', why)
         self.assertIn('Speech model cache', why)
 
+    def test_a_gate_red_only_on_a_cancelled_half_is_re_run_at_once(self):
+        # #6080: a half that hung or never got a Mac ends cancelled and the gate red. That is a cancel, as the one web
+        # job was before the split: re-run at once, never the 90-minute wait (audit of #6294, finding 1).
+        checks = [check(50, 'hosted web: changes', 500, 'success'),
+                  check(52, 'hosted web: Playwright 1 of 2', 500, 'cancelled'),
+                  check(53, 'hosted web: Playwright 2 of 2', 500, 'success'),
+                  check(51, 'hosted web: build and Playwright', 500, 'failure')]
+        outside = outside_says(True)
+        asked = []
+        action, why = rc.decide(run(conclusion='failure', name='hosted-web'), [pull()], checks, outside=outside,
+                                waited=False, cancel_only=lambda failed: asked.append(failed) or True)
+        self.assertEqual(action, 'rerun', why)
+        self.assertEqual([[c['name'] for c in f] for f in asked], [['hosted web: build and Playwright']])
+        self.assertEqual(outside.asked, [])
+        action, why = rc.decide(run(conclusion='failure', name='hosted-web'), [pull()], checks, outside=outside,
+                                waited=False, cancel_only=lambda failed: False)
+        self.assertEqual(action, 'wait', why)   # not a cancel: judged by failed_outside_pr as before
+
     def test_portable_failed_in_setup_and_stop_macs_on_red_cancelled_the_run(self):
         checks = [check(60, 'hosted fast: portable', 500, 'failure'), check(61, 'hosted fast: Mac rest', 500, 'cancelled')]
         action, why = rc.decide(run(name='hosted-portable'), [pull()], checks, outside=outside_says(True, 'Set up job'),

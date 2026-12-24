@@ -97,10 +97,18 @@ public enum LiveSessionPositionMap {
             : String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 
+    /// Nothing past a week is a time, the bound a typed time place has (`LiveSessionPlace.range(of: .time)`), and a
+    /// number too long for one is refused rather than trapping on overflow (#6437).
     public static func parse(_ text: String) -> Int? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        if trimmed.allSatisfy(\.isNumber), let minutes = Int(trimmed) { return minutes * 60_000 }
-        return TranscriptImport.clockMs(trimmed)
+        let ms: Int?
+        if trimmed.allSatisfy(\.isNumber), let minutes = Int(trimmed) {
+            ms = TranscriptImport.milliseconds(hours: 0, minutes: minutes, seconds: 0)
+        } else {
+            ms = TranscriptImport.clockMs(trimmed)
+        }
+        guard let ms, LiveSessionPlace.range(of: .time).contains(Double(ms)) else { return nil }
+        return ms
     }
 }

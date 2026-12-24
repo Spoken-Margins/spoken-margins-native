@@ -66,8 +66,11 @@ class CodeownersTests(unittest.TestCase):
         rules = entries()
         merge_rules = load_rules()
         held = sorted(merge_rules.OWNER_TAP_FILES)
+        # One real file under each prefix (#6113: the CI and lane script families, and the folders).
+        tracked = sorted(p.relative_to(ROOT).as_posix() for p in ROOT.rglob('*') if p.is_file()
+                         and not {'.git', 'node_modules', '.venv'} & set(p.relative_to(ROOT).parts))
         for prefix in merge_rules.OWNER_TAP_PREFIXES:
-            held.append(prefix + 'workflows/merge-policy.yml')
+            held.append(next(p for p in tracked if p.startswith(prefix)))
         for path in held:
             self.assertEqual(owners_of(path, rules), [OWNER], f'{path} is held for the owner but CODEOWNERS misses it')
 

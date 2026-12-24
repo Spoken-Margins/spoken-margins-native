@@ -45,12 +45,18 @@ public struct LinkListArrivalPlan: Equatable, Sendable {
     /// Entries the list had that the app will not take (not https, no link).
     public let skipped: [LinkListFile.SkippedEntry]
     public let attempt: Attempt
+    /// The list's `by`: who wrote its entries' `why` lines (#6467). Carried to `itemList` so the collection names them.
+    public var by: String?
 
     public var isTitled: Bool { title != nil }
     public var hasLinks: Bool { !links.isEmpty }
 
     /// The list narrowed to what is added as items, in the form the importers take.
-    public var itemList: LinkListFile { LinkListFile(title: title, entries: links, skipped: skipped) }
+    public var itemList: LinkListFile {
+        var list = LinkListFile(title: title, entries: links, skipped: skipped)
+        list.by = by
+        return list
+    }
 
     /// - Parameters:
     ///   - followedFeedKeys: `FeedURLKey`s of the shows the listener already follows; a follow entry for one is dropped.
@@ -73,7 +79,8 @@ public struct LinkListArrivalPlan: Equatable, Sendable {
             followURLs: followURLs,
             followList: followList,
             skipped: list.skipped,
-            attempt: isOffline ? .waitOffline : .attempt)
+            attempt: isOffline ? .waitOffline : .attempt,
+            by: list.by)
     }
 
     /// `linklist:` plus the lowercase hex SHA-256 of the list's title (or nothing) and each entry's link, joined by
@@ -285,16 +292,31 @@ public struct LinkListArrivalRecord: Codable, Equatable, Sendable {
     /// The arrival's banner message, word for word, or nil (a record written by a build before #5472). Optional, so a
     /// build without the field reads the record and ignores it, and nothing is migrated.
     public var summary: String?
+    /// The line that replaces `summary` once the run of the app that wrote it has ended, or nil (#6373). A pasted reply's
+    /// "ready to add" holds only while its Preview can still be on screen; iOS can end the app with the Preview up, and no
+    /// Preview comes back after a relaunch, so a later run reads "Not added". Optional, like `summary`.
+    public var untilRunEnds: RunLine?
 
-    public init(title: String?, date: Date, summary: String? = nil) {
+    /// `summary` stands while `run` is this run of the app; after that, `afterward` does.
+    public struct RunLine: Codable, Equatable, Sendable {
+        public var run: String
+        public var afterward: String
+    }
+
+    /// This run of the app, new at each launch.
+    public static let thisRun = UUID().uuidString
+
+    public init(title: String?, date: Date, summary: String? = nil, ifThisRunEnds: String? = nil) {
         self.title = title
         self.date = date
         self.summary = summary
+        untilRunEnds = ifThisRunEnds.map { RunLine(run: Self.thisRun, afterward: $0) }
     }
 
-    /// The result line under "Last list", or nil when there is none to show.
-    public static func resultLine(_ record: LinkListArrivalRecord?) -> String? {
-        guard let summary = record?.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty else { return nil }
+    /// The result line under "Last list", or nil when there is none to show. `run` is this run of the app outside tests.
+    public static func resultLine(_ record: LinkListArrivalRecord?, run: String = thisRun) -> String? {
+        let line = record?.untilRunEnds.flatMap { $0.run == run ? nil : $0.afterward } ?? record?.summary
+        guard let summary = line?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty else { return nil }
         return summary
     }
 

@@ -248,6 +248,38 @@ final class SaveMarginRetryTests: XCTestCase {
         XCTAssertEqual(try margins(engine).map(\.audioPath), [recorder.recordings[0]])
     }
 
+    /// #5630 (audit on 2e6bc4c): a Margin made while the week plays is stored as a thought on its source's session, not
+    /// the session it was recorded in. A step failing after that store must still refuse Cancel and finish on Save again,
+    /// with one thought, as for any stored Margin (#1121, #1713).
+    func testARedirectedThoughtKeepsTheRetryAndCancelGuards() throws {
+        let source = Item(id: "item-source", title: "Source", mediaType: "text", text: "Source text here.", externalReference: nil, status: "ready")
+        try store.saveItem(source)
+        let answered = Interjection(
+            id: "ij-001", itemId: source.id, sessionId: "source-session", targetType: .item, targetId: source.id,
+            createdAt: Date(timeIntervalSince1970: 1_000), roughPercent: 10,
+            anchor: Anchor(anchorType: .text, startChar: 0, endChar: 6, anchorBefore: "", anchorAfter: "Source"),
+            audioPath: nil, audioStatus: "discarded", transcriptionStatus: "transcribed", transcript: "Original",
+            cleanedTranscript: nil, displayText: "Original", status: "active")
+        try store.saveInterjection(answered)
+        let transcriber = FlakyTranscriber()
+        let (engine, recorder) = try recordingEngine(transcriber: transcriber)
+        engine.marginRedirect = { draft in
+            ListenBackThought.make(answering: answered, captureId: "thought-capture", kind: .audio,
+                                   audioPath: draft.audioPath, text: draft.displayText, now: Date(timeIntervalSince1970: 2_000))
+        }
+        _ = try engine.beginInterjection()
+        XCTAssertThrowsError(try engine.finishInterjection(audioRef: nil), "scheduling the transcription fails after the thought is stored")
+        let thoughts = { try self.store.loadInterjections(sessionId: "source-session").filter { $0.id != answered.id } }
+        XCTAssertEqual(try thoughts().count, 1, "the thought was already stored on the source")
+
+        XCTAssertThrowsError(try engine.cancelInterjection(), "the thought is stored; finish it with Save")
+        XCTAssertEqual(engine.snapshot.status, .recording)
+
+        XCTAssertNoThrow(try engine.finishInterjection(audioRef: nil), "Save finishes the stored thought")
+        XCTAssertEqual(try thoughts().map(\.audioPath), [recorder.recordings[0]], "one thought, with the recording that was made")
+        XCTAssertTrue(try margins(engine).isEmpty, "the recording session keeps no Margin")
+    }
+
     /// A note left by another session's failed Save does not stop a Cancel here.
     func testCancelInAnotherSessionIsNotStoppedByAnEarlierSessionsStoredMargin() throws {
         let other = Item(id: "item-other", title: "Other", mediaType: "text", text: "Other text here.", externalReference: nil, status: "ready")

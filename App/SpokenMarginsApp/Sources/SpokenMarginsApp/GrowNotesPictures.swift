@@ -288,7 +288,7 @@ struct GrowNotesShapeButton: View {
         if isSelected {
             Image(systemName: "checkmark")
                 .accessibilityHidden(true)
-                .font(.caption.weight(.bold))
+                .font(.system(size: 12, weight: .bold)) // fixed, to stay inside the circle at large sizes (#6886)
                 .foregroundStyle(AppColors.onEvergreen)
                 .frame(width: 26, height: 26)
                 .background(AppColors.evergreen, in: Circle())

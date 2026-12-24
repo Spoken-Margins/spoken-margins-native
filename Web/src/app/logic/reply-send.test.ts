@@ -3,8 +3,8 @@ import { test } from 'node:test';
 
 import type { Margin } from '../../shared/model.ts';
 import {
-  REPLY_SEND_WORDS, everythingSent, failureLine, fileInsteadLabel, forgetTicks, isSent, keepingSentThrough, replyCaption, savedCardWithBox,
-  sendToLabel, sendsThroughLink, sentLine, splitForLink, withSentThrough, withoutSent,
+  KEEP_COPY_LABEL, REPLY_SEND_WORDS, everythingSent, failureLine, fileInsteadLabel, forgetTicks, isSent, keepingSentThrough, replyCaption, savedCardWithBox,
+  sendToLabel, sendsThroughLink, sentLine, splitForLink, whoHearsLine, withSentThrough, withoutSent,
 } from './reply-send.ts';
 
 const margin = (id: string, extra: Partial<Margin> = {}): Margin =>
@@ -84,4 +84,20 @@ test('through a link go only Margins that answer nothing or answer a Margin from
   const split = splitForLink([own, toThere, toHere, toLocal], here);
   assert.deepEqual(split.through.map((m) => m.id), ['own', 'r1', 'r3']);
   assert.deepEqual(split.fileOnly.map((m) => m.id), ['r2']);
+});
+
+test('#6012: an audience link says Spoken Margins passes answers on, never "only <sender>"', () => {
+  assert.equal(whoHearsLine('Maya', true), 'Maya and Spoken Margins can hear these. We pass them on.');
+  assert.equal(whoHearsLine('Maya', false), 'Maya and Spoken Margins can hear it. We pass it on.');
+  assert.equal(whoHearsLine(undefined, true), 'The person who sent this link and Spoken Margins can hear these. We pass them on.');
+  const caption = replyCaption('Maya', true);
+  assert.ok(!caption.includes('Only'), caption);
+  assert.ok(caption.includes('Spoken Margins'), caption);
+  assert.equal(sentLine('Maya', true), 'Sent. Spoken Margins passes it to Maya.');
+  assert.equal(failureLine('ended', 'Maya', true), 'Maya has all the answers this link can take. Yours stay here.');
+  assert.equal(KEEP_COPY_LABEL, 'Keep a copy as a file');
+  // An ordinary link keeps today's words.
+  assert.equal(replyCaption('Cole'), 'They go back through this link. Only Cole can hear them.');
+  assert.equal(sentLine('Cole', false), sentLine('Cole'));
+  assert.equal(failureLine('ended', 'Cole', false), failureLine('ended', 'Cole'));
 });

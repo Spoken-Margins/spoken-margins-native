@@ -76,6 +76,29 @@ final class ItemScreenShareButtonTests: XCTestCase {
         }
     }
 
+    /// #5755: the options menu carries one fixed id whatever the source is called, and VoiceOver still reads it by
+    /// the source's own noun. The Test Desk had to find it by label, which changes with the noun.
+    func testTheOptionsMenuHasOneIdAndANounLabelForEverySource() async throws {
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+        model.resetAndSeed()
+        let store = try XCTUnwrap(model.store)
+        try store.saveItem(Item(id: "item-options-article", title: "An article", mediaType: "article", text: "Words to read.",
+                                externalReference: "https://example.com/article", status: "ready"))
+        try store.saveItem(Item(id: "item-options-episode", title: "An episode", mediaType: "podcast", text: nil,
+                                externalReference: "https://example.com/episode.mp3", status: "ready"))
+        try model.refreshLibraryRows(store: store)
+        for (id, noun) in [("item-options-article", "Article"), ("item-options-episode", "Episode"), ("item-pill", "Text")] {
+            model.openItem(id: id)
+            XCTAssertEqual(model.selectedItem.sourceNoun.capitalized, noun, "\(id) is not read as the source the test names")
+            let coordinator = Build23SharingCoordinator(model: model)
+            let mounted = try mount(ItemScreenHost(model: model, coordinator: coordinator), size: .large)
+            defer { mounted.close() }
+            let menu = try await mounted.waitForNode("the options menu on \(id)") { $0.identifier == ItemOptionsMenu.identifier }
+            XCTAssertEqual(ItemOptionsMenu.identifier, "item.options.menu", "the Test Desk's notes and J12 use this id")
+            XCTAssertEqual(menu.label, "\(noun) options", "\(id): VoiceOver names the menu by the source's noun")
+        }
+    }
+
     // MARK: - Fixtures
 
     /// The Terms gate holds text playback on a fresh simulator, so accept them for the test and put them back.

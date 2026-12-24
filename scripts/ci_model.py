@@ -180,7 +180,8 @@ ASSUMPTIONS = {
         'basis': 'inferred',
         'text': 'Which job fails for which defect (DEFECT_CATCHERS): app Swift compiles only in hosted-app-macos.yml '
                 'and main-t3.yml; Mac rest builds SessionKit (verify-tests.py fast-mac-rest) but not the app '
-                '(PLANS["app"] is a separate plan, verify-tests.py:40-41).',
+                '(PLANS["app"] is a separate plan, verify-tests.py:40-41). In a merge group both run in one Mac job, '
+                '`mac-group`, and the two checks report its parts (#6486).',
         'source': 'read from the workflows and verify-tests.py, not run'},
 }
 
@@ -584,7 +585,10 @@ DEFECT_CATCHERS = {  # (workflow, job) -> defects that make it fail (A15)
     ('hosted-portable.yml', 'mac-rest'): {'sessionkit_compile_error', 'sessionkit_test_failure'},
     ('hosted-portable.yml', 'sessionkit'): {'sessionkit_compile_error', 'sessionkit_test_failure'},
     ('hosted-portable.yml', 'app-compile'): {'app_compile_error'},
-    ('hosted-web.yml', 'web'): {'web_failure'},
+    # #6486: in a merge group the one Mac job does both parts; the two checks above then report its outputs
+    # (b_mac_part), and agree with it.
+    ('hosted-portable.yml', 'mac-group'): {'app_compile_error', 'sessionkit_compile_error', 'sessionkit_test_failure'},
+    ('hosted-web.yml', 'web-shard'): {'web_failure'},  # a half of the suite; the gate `web` follows it (#6080)
     ('hosted-app-macos.yml', 'app'): {'app_compile_error', 'sessionkit_compile_error'},
     ('main-t3.yml', 't3'): {'app_compile_error', 'sessionkit_compile_error', 'app_test_failure'},
 }
@@ -612,25 +616,25 @@ def scenarios() -> list[Scenario]:
                  ['docs/contributing/example.md'], steps=[(1, 'label', 'automerge', 'user')]),
         Scenario('b-lane-no-audit', 'A lane-touching PR armed by a person, with no audit yet: merge policy holds it '
                  'until the Claude audit posts and re-runs the check.',
-                 ['scripts/lane_conflicts.py'], steps=[(1, 'label', 'automerge', 'user')]),
+                 ['scripts/merge_policy.py'], steps=[(1, 'label', 'automerge', 'user')]),
         Scenario('b2-lane-audit-from-outside', 'As b, but the hosted audit is paused (no token, or the head failed '
                  'twice) and the clean audit is posted from outside a workflow run (the local launchd audit, or a '
                  'person): nothing re-runs merge policy.',
-                 ['scripts/lane_conflicts.py'],
+                 ['scripts/merge_policy.py'],
                  steps=[(1, 'label', 'automerge', 'user'), (30, 'audit', 'user')], flags={'audit_paused': True}),
         Scenario('b3-lane-audit-while-policy-runs', 'As b, but the PR\'s merge policy run is still going when the '
                  'audit posts (a label event just started it): the audit skips the re-run and nothing asks again.',
-                 ['scripts/lane_conflicts.py'], steps=[(1, 'label', 'automerge', 'user')],
+                 ['scripts/merge_policy.py'], steps=[(1, 'label', 'automerge', 'user')],
                  flags={'policy_run_in_progress': True}),
         Scenario('b4-lane-armed-before-checks', 'As b, but the PR is armed before its hosted checks finish (created '
                  'with the label, or a fix pushed after arming). Before #4755 the head\'s `rearm` job dispatched the '
                  'disabled lane.yml and failed, the audit read that red check as "checks failed" and never audited, '
                  'so merge policy never turned green; the `rearm` jobs are gone since #4769.',
-                 ['scripts/lane_conflicts.py'], steps=[(0, 'label', 'automerge', 'user')]),
+                 ['scripts/merge_policy.py'], steps=[(0, 'label', 'automerge', 'user')]),
         Scenario('b5-lane-conflicts-cancelled', 'As b, but the head\'s lane-conflicts `check` ends cancelled (its one '
                  'concurrency group cancels older runs on a burst of pushes; not a required check): before #5249 the '
                  'audit read it as "checks failed" and never audited, as #5161, #5177, #5185 and #5186 sat 3 to 4 hours.',
-                 ['scripts/lane_conflicts.py'], steps=[(0, 'label', 'automerge', 'user')],
+                 ['scripts/merge_policy.py'], steps=[(0, 'label', 'automerge', 'user')],
                  flags={'cancelled_jobs': {('lane-conflicts.yml', 'check')}}),
         Scenario('c-token-label', 'automerge added with GITHUB_TOKEN (by another workflow): the bridge does not start, '
                  'and only the 15-minute sweep queues it.',
@@ -1120,6 +1124,57 @@ def b_web_changes(world, run, job, ctx, cause):
     return 'success', {'web': 'true' if any(pattern.search(p) for p in changed_paths(world, ctx)) else 'false'}
 
 
+def b_web_gate(world, run, job, ctx, cause):
+    """hosted-web's required check passes only when both halves of the Playwright suite did (#6080). A red gate names
+    its one step, `Both halves passed`, which the notifier and rerun-cancelled read as a gate (merge_queue_dequeued
+    GATE_STEPS) and judge by the halves' own failed steps."""
+    halves = (ctx.get('needs') or {}).get('web-shard', {}).get('result')
+    if halves == 'success':
+        return 'success', {}
+    row = (run.get('rows') or {}).get(job['id'])
+    if row is not None:
+        row['failed_step'] = 'Both halves passed'
+    return 'failure', {}
+
+
+def _need(run, ctx, name):
+    """A needed job's result and outputs: from the run's finished jobs when the timed harness keeps them there (its
+    shared `needs` context is the last readied job's), else from the context."""
+    return (run.get('jobs') or {}).get(name) or (ctx.get('needs') or {}).get(name) or {}
+
+
+def b_mac_group(world, run, job, ctx, cause):
+    """The merge group's one Mac job (#6486): the app build's and the guard steps' outcomes, for the two checks that
+    report them. A part out of scope did not run."""
+    scope = _need(run, ctx, 'scope')
+    outputs = scope.get('outputs') or {}
+    app_part = scope.get('result') == 'success' and outputs.get('app') != 'false'
+    mac_part = scope.get('result') != 'skipped' and outputs.get('mac') != 'false'
+    sessionkit = {'sessionkit_compile_error', 'sessionkit_test_failure'}
+    return 'success', {
+        'app': ('failure' if 'app_compile_error' in world.defects else 'success') if app_part else 'skipped',
+        'guards': ('failure' if world.defects & sessionkit else 'success') if mac_part else 'skipped'}
+
+
+def b_mac_part(world, run, job, ctx, cause):
+    """`hosted app: build (no tests)` and `hosted fast: Mac rest` in a merge group (#6486): each reads its part of
+    `mac-group` with the tree's scripts/merge_group_mac.py. A red names the gate step the notifier reads
+    (merge_queue_dequeued GATE_STEPS). On any other event, or a tree without `mac-group`, the job is its own Mac job."""
+    if ctx['github']['event_name'] != 'merge_group' or 'mac-group' not in job['needs']:
+        return 'success', {}
+    part = 'app' if job['id'] == 'app-compile' else 'guards'
+    module = world.tree.module('merge_group_mac', 'scripts/merge_group_mac.py')
+    mac = _need(run, ctx, 'mac-group')
+    passed, _ = module.verdict(part, mac.get('result'), (mac.get('outputs') or {}).get(part, ''),
+                               (mac.get('outputs') or {}).get('app', ''))
+    if passed:
+        return 'success', {}
+    row = (run.get('rows') or {}).get(job['id'])
+    if row is not None:
+        row['failed_step'] = 'Read the merge-group Mac job'
+    return 'failure', {}
+
+
 class FakePolicyGitHub:
     """merge_policy.GitHub against the simulated world: the PR's labels and its trusted comments."""
 
@@ -1186,6 +1241,9 @@ class FakeBridgeGitHub:
     def comments(self, number):
         return '\n'.join(c['body'] for c in self.w.comments)
 
+    def audit_comments(self, number):
+        return list(self.w.comments)
+
     def comment(self, number, body):
         self.w.comments.append({'body': body, 'user': {'login': 'github-actions[bot]'}, 'author_association': 'NONE'})
 
@@ -1228,6 +1286,20 @@ class FakeDequeueGitHub:
 
     def get(self, path):
         w = self.w
+        runs_jobs = re.match(r'actions/runs/(\d+)/jobs', path)
+        if runs_jobs:  # a run's jobs, as merge_queue_dequeued.gate_was_cancelled reads them (#6080)
+            # Each with its id and steps, as the real listing has them: the notifier reads a cancelled job's failed
+            # steps, and a job whose steps it can't read is the PR's (#6486).
+            run_id = int(runs_jobs.group(1))
+            if hasattr(w, 'rows'):
+                return {'jobs': [{'id': r['id'], 'name': r['name'], 'conclusion': r['conclusion'],
+                                  'steps': self.get(f'actions/jobs/{r["id"]}')['steps']}
+                                 for r in w.rows if r['run'] == run_id]}
+            run = w.runs[run_id - 1]
+            jobs = w.tree.model['workflows'][run['workflow']]['jobs']
+            # This world models no failed step inside a job.
+            return {'jobs': [{'name': jobs[j]['check'], 'conclusion': r['result'], 'steps': []}
+                             for j, r in run['jobs'].items()]}
         if path.startswith('actions/runs?event=merge_group'):
             return {'workflow_runs': [{'head_branch': 'gh-readonly-queue/main/pr-1-base', 'head_sha': r['sha'],
                                        'created_at': f'{r["id"]:06d}'} for r in w.runs if r['event'] == 'merge_group']}
@@ -1377,6 +1449,10 @@ BEHAVIOURS = {
     ('main-t3.yml', 'decide'): b_main_t3_decide,
     ('hosted-portable.yml', 'scope'): b_scope,
     ('hosted-web.yml', 'changes'): b_web_changes,
+    ('hosted-web.yml', 'web'): b_web_gate,
+    ('hosted-portable.yml', 'mac-group'): b_mac_group,
+    ('hosted-portable.yml', 'app-compile'): b_mac_part,
+    ('hosted-portable.yml', 'mac-rest'): b_mac_part,
     ('merge-policy.yml', 'policy'): b_merge_policy,
     ('merge-queue-label-bridge.yml', 'bridge'): b_bridge,
     ('merge-queue-dequeued.yml', 'dequeued'): b_dequeued,

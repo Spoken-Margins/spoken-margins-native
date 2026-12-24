@@ -22,6 +22,7 @@ extension Gate1AppModel {
     func installEngine(_ engine: SessionEngine) {
         self.engine = engine
         engine.recordingDraftJournal = makeRecordingDraftJournal()
+        ListenBackWeek.shared.install(on: engine, model: self) // a Margin made while hearing the week goes to its source (#5630)
         // A saved podcast position that moves back by more than a minute, with the command that wrote it (#2186).
         engine.positionDiagnosticHandler = { [weak self] fields in
             Task { @MainActor [weak self] in self?.recordDeveloperDiagnostic("position.backward", fields) }
@@ -34,6 +35,7 @@ extension Gate1AppModel {
             _ = try? engine.updatePlaybackTransport(itemId: record.itemId, playbackURL: url.absoluteString)
         }
         configureGate2CompactControls(for: engine)
+        refreshMarks() // the Margins tab offers "What did you mean?" on its first draw (#6478, #6854)
     }
 
     private func configureGate2CompactControls(for engine: SessionEngine) {
@@ -82,6 +84,7 @@ extension Gate1AppModel {
             )
         }
         hangTelemetry.labels.scoped("compactControls.update") {
+            gate2CompactControls.setMixesWithOtherAudio(mixesWithOtherAudio) // the card's mic opens the app while mixing (#6454)
             gate2CompactControls.update(
                 snapshot: snapshot, sharedMarginPrompt: sharedMarginPrompt, upcomingSharedMargins: liveActivitySharedMarginNavigationEntries(),
                 skimForwardDestinationMs: skimForwardDestinationMs, skimBackwardDestinationMs: skimBackwardDestinationMs // #115

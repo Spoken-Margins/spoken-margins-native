@@ -271,6 +271,8 @@ struct Build23ImportedMarginSnapshot: Identifiable, Equatable {
     let canListen: Bool
     /// Shown instead of the resolution while the Margin is being placed (#872).
     var placementLabel: String? = nil
+    /// The place is a guess (`ImportedAnchorResolution.isApproximatePlacement`, #6398).
+    var isApproximatePlacement = false
 }
 
 struct Build23ImportedLayerSnapshot: Identifiable, Equatable {
@@ -294,6 +296,10 @@ struct Build23ImportedLayerSnapshot: Identifiable, Equatable {
     var receipt: ReplyReceipt.Offer? = nil
     /// "✦ 5 stops from Claude" for a stop set (#5475), whose card is that one line and opens Manage. Nil for a friend's layer.
     var stopSetTitle: String? = nil
+    /// "1 answered · 1 open" under a stop set's title when it asks (#6345). Nil with nothing to count.
+    var stopSetCountsLine: String? = nil
+    /// An AI's points on this set still to check (#6854).
+    var pointsToCheck = 0
     /// A person's stops, not an AI's: the card's symbol.
     var stopsByPerson = false
 }
@@ -341,6 +347,11 @@ enum Build23SenderAction: Equatable {
     case returnToSelect
     case advanceToReview
     case buildRecipientPreview
+    /// The shared item changed under a packet already made (#6109, "Check the feed again" took a feed block off): the
+    /// next share makes the packet again, so it carries the episode's audio.
+    case sharedItemChanged
+    /// A share tapped after `sharedItemChanged`: the old packet goes and a new one is made and sent the way asked.
+    case rebuildAndShare(Build23PendingShare)
     case presentSystemShare
     case returnFromSystemShare
     case cancel
@@ -369,6 +380,8 @@ enum Build23RecipientAction: Equatable {
     case hideMargin(layerID: String, marginID: String)
     /// A stop set's card (#5475): Find the good parts opens on Manage for that set.
     case manageStops(layerID: String)
+    /// "Check N points" on a set whose stops ask Agree, Disagree or Question (#6854).
+    case checkPoints(layerID: String)
 }
 
 @MainActor
@@ -396,12 +409,19 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
     /// What the sender asked for while the packet was still being made, or while voices were (#3750, #4647); delivered
     /// once the packet is ready. The view delivers it; the coordinator holds it so the wait can start the build.
     @Published var pendingShare: Build23PendingShare?
+    /// The packet on hand was made before the shared item changed (#6109): the next share makes a new one.
+    private(set) var packetOutdated = false
+    /// Counts discarded packets (any change to the selection, or going back to it). A send held for "Check the feed
+    /// again" compares it, so an edit made while it waited drops it even when no state the screen watches changed
+    /// (#6109, review of the #6681 audit fix).
+    private(set) var packetDiscards = 0
     /// A share tapped while voices were being made (#4647): which Margins it waits on. Nil when no share waits.
     @Published private(set) var sendWait: ShareSendWait?
     /// Set once every wait ended with voices that didn't come; it raises the failure alert.
     @Published private(set) var sendWaitFailedCount: Int?
 
     private let model: Gate1AppModel
+    var markCenter: MarkCenter { model.markCenter }
     /// Plays "Hear it as your friend will" (#4171). One for the sheet, so only one Margin's preview plays.
     private let leadInPreview = LeadInPreviewPlayer()
     /// Whether the main player was playing when the preview started, so its resuming (AirPods, the Lock Screen) is seen.
@@ -434,6 +454,9 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
     /// The links the item's friend Margins came from, for "Report" in the item's ⋯ menu (#2239). Empty for Margins
     /// from a file.
     @Published private(set) var reportEntries: [ShareLinkReport.Entry] = []
+    /// The answers through this phone's reply boxes, for "Report this answer" and "Stop answers through this link" in
+    /// the item's ⋯ menu (#5818): a card goes with its last visible Margin, so the controls don't depend on it.
+    @Published private(set) var replyAnswerEntries: [ReplyAnswerMenu.Entry] = []
     /// The reply boxes behind card D on a friend's card (#4675).
     var replyBoxes: ReplyBoxCoordinator { model.replyBoxes }
     /// The item the verified packet was built from, named in a reply box's record (#4675). Taken when the build started
@@ -458,6 +481,7 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
         importedLayers = initial.0
         introReceipt = initial.1
         reportEntries = ShareLinkReport.entries(for: model.selectedItem.importedCommentaryLayers)
+        replyAnswerEntries = ReplyAnswerMenu.entries(for: model.selectedItem.importedCommentaryLayers, replyBoxes: boxes.records)
         // The records land after the item (a relaunch restores the item, then reads them off the main thread), so either
         // change redoes the cards. A published value reaches the sink before its property holds it: read what is delivered.
         model.$selectedItem.combineLatest(boxes.$records).dropFirst().sink { [weak self] item, records in
@@ -468,6 +492,8 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
             if self.introReceipt != receipt { self.introReceipt = receipt }
             let entries = ShareLinkReport.entries(for: item.importedCommentaryLayers)
             if self.reportEntries != entries { self.reportEntries = entries }
+            let answers = ReplyAnswerMenu.entries(for: item.importedCommentaryLayers, replyBoxes: records)
+            if self.replyAnswerEntries != answers { self.replyAnswerEntries = answers }
         }.store(in: &modelChangeCancellables)
         // A different package (or none) starts the episode recovery over.
         model.$spokenMarginsPackageImportReview
@@ -749,7 +775,8 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
             positionDescription: position,
             isPlayable: Gate1AppModel.isPlayableImportedCommentaryResolution(margin.resolution),
             canListen: SharedMarginAudio.canOffer(margin),
-            placementLabel: label
+            placementLabel: label,
+            isApproximatePlacement: margin.resolution.isApproximatePlacement
         )
     }
 
@@ -772,8 +799,9 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
         // Paragraph numbers for text positions (#1974); the text is only read as far as the furthest offset.
         let furthestOffset = item.importedCommentaryInterjections.values.joined().compactMap(\.resolution.localStartChar).max()
         let paragraphs = furthestOffset.map { MarginPlaceIndex(chapters: [], text: item.text, readingUpTo: $0) }
-        return item.importedCommentaryLayers
-            .filter { $0.deletedAt == nil }
+        // A layer whose every Margin was hidden or reported has no card (#5818), a reply box's answer too: the ⋯ menu's
+        // `reportEntries` and `replyAnswerEntries` read the full list, so its report and stop controls stay reachable.
+        return FriendLayerCards.shown(item.importedCommentaryLayers, records: item.importedCommentaryInterjections)
             .map { layer in
                 let margins = item.importedCommentaryInterjections[layer.id, default: []]
                     .map { Self.importedMarginSnapshot($0, in: layer, placementPass: item.sharedMarginPlacement, paragraphs: paragraphs, durationMs: item.mediaDurationMs) }
@@ -793,6 +821,12 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
                     receipt: receipts.byLayer[layer.id],
                     stopSetTitle: layer.isStopLayer ? StopLayerPlan.setTitle(
                         layer: layer, records: item.importedCommentaryInterjections[layer.id, default: []]) : nil,
+                    stopSetCountsLine: DecisionAnswers.countsLine(
+                        layer: layer, layers: item.importedCommentaryLayers, records: item.importedCommentaryInterjections,
+                        margins: item.interjections + item.itemOwnMargins),
+                    pointsToCheck: DecisionAnswers.pointsToCheck(
+                        layer: layer, layers: item.importedCommentaryLayers, records: item.importedCommentaryInterjections,
+                        margins: item.interjections + item.itemOwnMargins).count,
                     stopsByPerson: layer.stopMaker == .person
                 )
             }
@@ -914,6 +948,13 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
             stage = .review
         case .buildRecipientPreview:
             buildRecipientPreview()
+        case .sharedItemChanged:
+            packetOutdated = true
+        case .rebuildAndShare(let kind):
+            discardPreview(resetTo: .review)
+            pendingShare = kind
+            buildRecipientPreview()
+            if previewState != .building { pendingShare = nil }
         case .presentSystemShare:
             guard verifiedShareFileURL != nil else { return }
             stage = .share
@@ -937,6 +978,8 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
         switch action {
         case .manageStops(let layerID):
             model.openFindGoodParts(layerId: layerID)
+        case .checkPoints(let layerID):
+            model.openPointCheck(layerId: layerID)
         case .requestMissingSource:
             guard let review = model.spokenMarginsPackageImportReview,
                   review.requiresRecipientItem else { return }
@@ -1061,6 +1104,8 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
     }
 
     private func discardPreview(resetTo newStage: Build23SharingStage) {
+        packetOutdated = false // the next packet is made from the item as it is now (#6109)
+        packetDiscards += 1
         previewGeneration += 1
         previewTask?.cancel()
         previewTask = nil
@@ -1070,6 +1115,14 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
         previewState = .notBuilt
         stage = newStage
     }
+
+    /// "Check the feed again" on the share link's line (#6109): reads the shared item and its feed; a block taken off
+    /// makes the next share build a new packet.
+    #if SM_SHARE_LINK_CREATION
+    func shareLinkRepairLookup() -> ShareLinkRepairLookup {
+        ShareLinkFeedRecheck.lookup(model: model) { [weak self] in self?.send(.sharedItemChanged) }
+    }
+    #endif
 
     /// A send tap: one `share.selection` Diagnostics line (#4173).
     func recordShareSelection() {

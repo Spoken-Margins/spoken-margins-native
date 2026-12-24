@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calendar link starts a live session (#6059)</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  .live-card { background: var(--listening-bg); color: #F2F5EE; border-radius: 18px; border: 0.75px solid rgba(219,237,141,.28); padding: 14px 14px 12px; }
+  .live-card .when { font: 700 12px var(--sans); letter-spacing: 1.15px; text-transform: uppercase; color: var(--listening-accent); display:flex; align-items:center; gap:8px; }
+  .live-card .t { font: 700 20px/1.25 var(--serif); margin: 6px 0 2px; }
+  .live-card .meta { font: 400 13px/1.38 var(--sans); color: var(--listening-secondary); }
+  .live-card .acts { display: flex; gap: 10px; align-items: center; margin-top: 12px; }
+  .live-card .start { flex: 1; min-height: 44px; border-radius: 12px; background: var(--listening-accent); color: #17392F; font: 600 16px var(--sans); display:flex; align-items:center; justify-content:center; gap:8px; }
+  .live-card .x { width: 44px; height: 44px; border-radius: 22px; display:grid; place-items:center; color: var(--listening-secondary); font: 500 17px var(--sans); }
+  .dot { width: 8px; height: 8px; border-radius: 4px; background: var(--listening-accent); }
+  .search { height: 38px; border-radius: 12px; background: rgba(118,118,128,.12); display:flex; align-items:center; padding: 0 12px; color: var(--secondary); font: 400 16px var(--sans); }
+  .tile { background: var(--panel); border: 0.75px solid var(--border); border-radius: 18px; padding: 14px; min-height: 112px; }
+  .tile .ic { width: 40px; height: 40px; border-radius: 12px; background: var(--soft-green); display:grid; place-items:center; color: var(--evergreen); font-size: 18px; margin-bottom: 8px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .cal-ic { width: 40px; height: 44px; border-radius: 10px; background: var(--panel); border: 0.75px solid var(--border); overflow:hidden; flex:none; text-align:center; }
+  .cal-ic b { display:block; background: var(--evergreen); color:#fff; font: 700 10px var(--sans); padding: 2px 0; letter-spacing: .5px; }
+  .cal-ic span { font: 600 15px var(--sans); line-height: 26px; }
+  .cal-ic.next b { background: var(--secondary); }
+  .go { flex:none; height: 32px; padding: 0 12px; border-radius: 16px; background: var(--primary); color:#fff; font: 600 14px var(--sans); display:flex; align-items:center; gap:6px; }
+  .check { color: var(--evergreen); font: 600 18px var(--sans); }
+  .swatch { width: 12px; height: 12px; border-radius: 6px; flex:none; }
+  /* The link picture: an event card slides down into a live session card, then the wave starts. */
+  .pic { position: relative; height: 210px; border-radius: 18px; background: var(--soft-green); overflow: hidden; margin: 8px 0 18px; }
+  .pic .ev { position:absolute; left: 12px; right: 12px; top: -40px; background: var(--panel); border-radius: 12px; padding: 10px 12px; box-shadow: var(--shadow); display:flex; gap:10px; animation: ev 3.2s ease-in-out infinite; }
+  .pic .ev::before { content:""; width:3px; border-radius:2px; background: var(--coral); }
+  .pic .lc { position:absolute; left: 12px; right: 12px; top: 42px; animation: lc 3.2s ease-in-out infinite; }
+  @keyframes ev { 0% { transform: translateY(0); opacity:0 } 15%,30% { transform: translateY(60px); opacity:1 } 50%,100% { transform: translateY(82px); opacity:0 } }
+  @keyframes lc { 0%,40% { opacity:0; transform: translateY(8px) } 55%,100% { opacity:1; transform:none } }
+  @media (prefers-reduced-motion: reduce) { .pic .ev { display:none } .pic .lc { opacity:1 } }
+  .lock { background: linear-gradient(160deg, #2b4a3e, #0f1f19); }
+  .lock .clock { color:#fff; text-align:center; font: 200 86px var(--sans); margin-top: 40px; }
+  .lock .date { color:#fff; text-align:center; font: 500 19px var(--sans); }
+  .notif { margin: 40px 10px 0; border-radius: 22px; background: rgba(245,245,240,.82); padding: 12px 14px; display:flex; gap: 10px; color:#111; }
+  .notif .app { width: 38px; height: 38px; border-radius: 9px; background: var(--listening-bg); flex:none; }
+  .ax5 .live-card .t { font-size: 34px; }
+  .ax5 .live-card .when { font-size: 20px; }
+  .ax5 .live-card .meta { font-size: 24px; }
+  .ax5 .live-card .start { font-size: 28px; min-height: 64px; }
+</style>
+</head>
+<body>
+
+<!-- BEFORE: reconstructed from code (LiveSessionView.swift:489-520, LiveSessionStartScreen.swift), not seen -->
+<div>
+  <div class="phone" data-shot="before-new-meeting">
+    <div class="island"></div><div class="status">2:01</div>
+    <div class="content" style="background:var(--bone)">
+      <div class="sheet" style="top:10px; background:var(--bone)">
+        <div style="display:flex; justify-content:space-between; align-items:center">
+          <h2 class="title2" style="margin:0; font-weight:700">New meeting</h2><div class="glass-btn">✕</div></div>
+        <div style="margin-top:16px; height:40px; border-radius:8px; border:0.75px solid var(--border); background:var(--input); padding:10px; color:var(--secondary)">Meeting name</div>
+        <div style="margin-top:14px; color:var(--evergreen); font:500 16px var(--sans)">Joined late? Set the meeting clock</div>
+        <p class="footnote" style="margin-top:14px">Only your Margins are kept. Nothing else is recorded.</p>
+        <div style="position:absolute; left:20px; right:20px; bottom:40px"><div class="btn primary wide">● Start Session</div></div>
+      </div>
+    </div>
+    <div class="home-indicator"></div>
+  </div>
+  <div class="caption-under"><b>Before</b> (reconstructed from code, not seen). The meeting has begun. The listener opened the app, tapped +, Live session, Meeting, and now types the meeting's name with everyone waiting. Four taps and typing.</div>
+</div>
+
+<!-- AFTER 1: the Library card -->
+<div>
+  <div class="phone" data-shot="after-library-card">
+    <div class="island"></div><div class="status">1:58</div>
+    <div class="content">
+      <div class="nav"><div class="glass-btn">⚙︎</div><div class="glass-btn">＋</div></div>
+      <h1 class="large-title">Library</h1>
+      <div class="live-card rise" style="margin-top:12px">
+        <div class="when"><span class="dot"></span>In 2 min · from your calendar</div>
+        <div class="t">Budget review, Q1</div>
+        <div class="meta">2:00–2:30 PM · with Ana Ruiz, Ben Ito and 2 others</div>
+        <div class="acts"><div class="start">● Start live session</div><div class="x" aria-label="Not this one">✕</div></div>
+      </div>
+      <div class="search" style="margin-top:14px">🔍 Search your Library</div>
+      <div class="group" style="margin-top:14px">
+        <div class="row"><div class="art"></div><div class="grow"><div class="headline">The Quiet Engine</div><div class="footnote">Harbor Review · 14 min left</div></div></div>
+        <div class="row"><div class="art ochre"></div><div class="grow"><div class="headline">Field Notes on Tides</div><div class="footnote">Article · 9 min</div></div></div>
+        <div class="row"><div class="art plum"></div><div class="grow"><div class="headline">Letters From the Coast</div><div class="footnote">Podcast · 41 min</div></div></div>
+      </div>
+    </div>
+    <div class="dock">
+      <div class="mini-player"><div class="art" style="width:44px;height:44px"></div><div class="grow headline" style="font-size:15px">The Quiet Engine</div><div class="play">▶</div></div>
+      <div class="tabbar"><span>Now</span><span class="on">Library</span><span>Following</span><span>Margins</span></div>
+    </div>
+    <div class="home-indicator"></div>
+  </div>
+  <div class="caption-under"><b>After: the Library.</b> From 10 minutes before a meeting until 15 minutes after it starts, its card is the first thing on the Library, on the Live session's dark green. One tap starts the session, named, with who is there and the invite's notes and links in its description. ✕ hides this meeting only.</div>
+</div>
+
+<!-- AFTER 2: the Live session start screen, linked -->
+<div>
+  <div class="phone" data-shot="after-start-linked">
+    <div class="island"></div><div class="status">2:03</div>
+    <div class="content">
+      <div class="nav"><div></div><div class="glass-btn">✕</div></div>
+      <h1 class="large-title">Live session</h1>
+      <div class="group-label" style="margin-left:0; text-transform:none; font-weight:600; font-size:15px">From your calendar</div>
+      <div class="group">
+        <div class="row"><div class="cal-ic"><b>NOW</b><span>2:00</span></div><div class="grow"><div class="headline">Budget review, Q1</div><div class="footnote">Started 3 min ago · 4 people</div></div><div class="go">● Start</div></div>
+        <div class="row"><div class="cal-ic next"><b>NEXT</b><span>3:30</span></div><div class="grow"><div class="headline">Design crit</div><div class="footnote">In 1 hr 27 min · 2 people</div></div><div class="go">● Start</div></div>
+      </div>
+      <div class="group-label" style="margin-left:0; text-transform:none; font-weight:600; font-size:15px">Something new</div>
+      <div class="grid2">
+        <div class="tile"><div class="ic"><span style="font-weight:700">♪</span></div><div class="headline">Audiobook</div><div class="footnote">Playing in another app</div></div>
+        <div class="tile"><div class="ic"><span style="font-weight:700">▤</span></div><div class="headline">Paper book</div><div class="footnote">On your shelf</div></div>
+        <div class="tile"><div class="ic"><span style="font-weight:700">⚇</span></div><div class="headline">Meeting</div><div class="footnote">A call, or in person</div></div>
+        <div class="tile"><div class="ic">✦</div><div class="headline">Lecture, video or something else</div></div>
+      </div>
+    </div>
+    <div class="home-indicator"></div>
+  </div>
+  <div class="caption-under"><b>After: Live session, linked.</b> Today's and the next hour's meetings sit above the kind tiles. A row starts that meeting at once. The Meeting tile stays for anything not on the calendar.</div>
+</div>
+
+<!-- AFTER 3: start screen, not linked -->
+<div>
+  <div class="phone" data-shot="after-start-unlinked">
+    <div class="island"></div><div class="status">2:03</div>
+    <div class="content">
+      <div class="nav"><div></div><div class="glass-btn">✕</div></div>
+      <h1 class="large-title">Live session</h1>
+      <div class="group-label" style="margin-left:0; text-transform:none; font-weight:600; font-size:15px">What's it on?</div>
+      <div class="grid2">
+        <div class="tile"><div class="ic"><span style="font-weight:700">♪</span></div><div class="headline">Audiobook</div><div class="footnote">Playing in another app</div></div>
+        <div class="tile"><div class="ic"><span style="font-weight:700">▤</span></div><div class="headline">Paper book</div><div class="footnote">On your shelf</div></div>
+        <div class="tile"><div class="ic"><span style="font-weight:700">⚇</span></div><div class="headline">Meeting</div><div class="footnote">A call, or in person</div></div>
+        <div class="tile"><div class="ic">✦</div><div class="headline">Lecture, video or something else</div></div>
+      </div>
+      <div class="group" style="margin-top:18px">
+        <div class="row chev"><div class="cal-ic"><b>DEC</b><span>18</span></div><div class="grow"><div class="headline" style="color:var(--evergreen)">Fill in meetings from my calendar</div></div></div>
+      </div>
+    </div>
+    <div class="home-indicator"></div>
+  </div>
+  <div class="caption-under"><b>After: Live session, not linked.</b> One quiet row under the tiles. It opens the Link sheet; nothing asks for the calendar until the listener taps Link my calendar there.</div>
+</div>
+
+<!-- AFTER 4: the Link sheet with its moving picture -->
+<div>
+  <div class="phone" data-shot="after-link-sheet">
+    <div class="island"></div><div class="status">2:03</div>
+    <div class="content"><div class="scrim" style="top:-54px"></div>
+      <div class="sheet" style="top:40px; background:var(--bone)">
+        <div style="display:flex; justify-content:flex-end"><div class="glass-btn">✕</div></div>
+        <div class="pic">
+          <div style="position:absolute; left:28px; right:28px; top:18px; bottom:0; background:var(--bone); border-radius:16px 16px 0 0; padding:12px 12px 0; box-shadow: var(--shadow)">
+            <div style="font:700 18px var(--serif)">Library</div>
+            <div class="ev"><div><div class="headline" style="font-size:14px">Budget review, Q1</div><div class="footnote" style="font-size:11px">Invite · 2:00–2:30 PM</div></div></div>
+            <div class="lc"><div class="live-card" style="padding:9px 10px"><div class="when" style="font-size:10px"><span class="dot"></span>In 2 min</div><div class="t" style="font-size:15px; margin:3px 0 6px">Budget review, Q1</div><div class="start" style="min-height:28px; font-size:12px; border-radius:8px">● Start live session</div></div></div>
+            <div style="position:absolute; left:12px; right:12px; top:150px; height:30px; border-radius:8px; background:var(--panel)"></div>
+          </div>
+        </div>
+        <h2 class="title2" style="margin:0; font-weight:700">Start meetings with one tap</h2>
+        <p class="callout secondary" style="margin:8px 0 0">Your next meeting waits at the top of your Library, named and ready.</p>
+        <div class="btn primary wide" style="margin-top:20px">Link my calendar</div>
+        <p class="footnote" style="margin-top:10px; text-align:center"><svg width="11" height="12" viewBox="0 0 11 12" style="vertical-align:-1px"><rect x="1" y="5" width="9" height="7" rx="1.5" fill="currentColor"/><path d="M3 5V3.5a2.5 2.5 0 0 1 5 0V5" stroke="currentColor" stroke-width="1.4" fill="none"/></svg> Your calendar stays on this phone.</p>
+      </div>
+    </div>
+    <div class="home-indicator"></div>
+  </div>
+  <div class="caption-under"><b>The Link sheet.</b> A moving picture first: an invite drops into a running live session. Link my calendar is the only thing that triggers iOS's calendar question. Under Reduce Motion the picture shows the live card still.</div>
+</div>
+
+<!-- AFTER 4b: linked, the reminder offer -->
+<div>
+  <div class="phone" data-shot="after-link-done">
+    <div class="island"></div><div class="status">2:04</div>
+    <div class="content"><div class="scrim" style="top:-54px"></div>
+      <div class="sheet" style="top:40px; background:var(--bone)">
+        <div style="display:flex; justify-content:flex-end"><div class="glass-btn">✕</div></div>
+        <div class="pic" style="display:grid; place-items:center">
+          <div class="notif" style="margin:0 24px; background:var(--panel); box-shadow:var(--shadow)"><div class="app" style="display:grid;place-items:center;color:#DBED8D;font:700 18px var(--serif)">M</div><div><div style="font:600 14px var(--sans); color:var(--text)">Budget review, Q1 at 2:00</div><div style="font:400 14px var(--sans); color:var(--text)">Tap to start a live session for it.</div></div></div>
+        </div>
+        <h2 class="title2" style="margin:0; font-weight:700">Linked. Want a nudge too?</h2>
+        <p class="callout secondary" style="margin:8px 0 0">For when Spoken Margins is closed.</p>
+        <div class="btn primary wide" style="margin-top:20px">Remind me a minute before</div>
+        <div class="btn wide" style="margin-top:8px; color:var(--evergreen)">Not now</div>
+      </div>
+    </div>
+    <div class="home-indicator"></div>
+  </div>
+  <div class="caption-under"><b>Linked, step two.</b> Right after iOS says yes, the sheet offers the reminder, so a closed app can still suggest the meeting. Remind me asks iOS for notifications; Not now closes the sheet. Either way the Settings toggle matches.</div>
+</div>
+
+<!-- AFTER 4c: denied -->
+<div>
+  <div class="phone" data-shot="after-link-denied">
+    <div class="island"></div><div class="status">2:04</div>
+    <div class="content"><div class="scrim" style="top:-54px"></div>
+      <div class="sheet" style="top:40px; background:var(--bone)">
+        <div style="display:flex; justify-content:flex-end"><div class="glass-btn">✕</div></div>
+        <div class="pic" style="display:grid; place-items:center">
+          <div style="position:relative; width:92px; height:100px; border-radius:18px; background:var(--panel); box-shadow:var(--shadow); overflow:hidden; text-align:center">
+            <div style="background:var(--secondary); color:#fff; font:700 13px var(--sans); padding:4px 0">DEC</div><div style="font:600 44px var(--sans); color:var(--secondary)">18</div>
+            <div style="position:absolute; left:-10px; right:-10px; top:48px; height:4px; background:var(--secondary); transform:rotate(-35deg)"></div>
+          </div>
+        </div>
+        <h2 class="title2" style="margin:0; font-weight:700">Calendar access is off</h2>
+        <p class="callout secondary" style="margin:8px 0 0">Turn on Full Access for Spoken Margins under Calendars.</p>
+        <div class="btn primary wide" style="margin-top:20px">Open iOS Settings</div>
+      </div>
+    </div>
+    <div class="home-indicator"></div>
+  </div>
+  <div class="caption-under"><b>Denied.</b> The picture says it: the calendar is crossed out. One button opens this app's page in iOS Settings. Everything else in the app works as before.</div>
+</div>
+
+<!-- AFTER 5: Settings › Calendar, linked -->
+<div>
+  <div class="phone" data-shot="after-settings-calendar">
+    <div class="island"></div><div class="status">2:10</div>
+    <div class="content">
+      <div class="nav"><div class="glass-btn">‹</div><div></div></div>
+      <h1 class="large-title">Calendar</h1>
+      <p class="footnote" style="margin:6px 0 0"><svg width="11" height="12" viewBox="0 0 11 12" style="vertical-align:-1px"><rect x="1" y="5" width="9" height="7" rx="1.5" fill="currentColor"/><path d="M3 5V3.5a2.5 2.5 0 0 1 5 0V5" stroke="currentColor" stroke-width="1.4" fill="none"/></svg> Read on this phone only. Nothing from your calendar is sent anywhere.</p>
+      <div class="group-label">Suggest meetings from</div>
+      <div class="group">
+        <div class="row"><span class="swatch" style="background:#3478F6"></span><div class="grow body">Work</div><span class="check">✓</span></div>
+        <div class="row"><span class="swatch" style="background:#C28529"></span><div class="grow body">Home</div><span class="check">✓</span></div>
+        <div class="row"><span class="swatch" style="background:#633D7A"></span><div class="grow body">Birthdays</div></div>
+      </div>
+      <div class="group" style="margin-top:22px">
+        <div class="row"><div class="grow"><div class="body">Remind me a minute before</div></div><div class="toggle"></div></div>
+      </div>
+      <div class="group" style="margin-top:22px">
+        <div class="row"><div class="grow body" style="color:var(--danger-text)">Unlink calendar</div></div>
+      </div>
+    </div>
+    <div class="dock"><div class="mini-player"><div class="art" style="width:44px;height:44px"></div><div class="grow headline" style="font-size:15px">The Quiet Engine</div><div class="play">▶</div></div></div>
+    <div class="home-indicator"></div>
+  </div>
+  <div class="caption-under"><b>Settings › Connected Apps › Calendar.</b> Which calendars count, the opt-in reminder, and Unlink. Unlink forgets the choices and cancels reminders; the iOS permission itself is the listener's to turn off in iOS Settings.</div>
+</div>
+
+<!-- AFTER 6: the opt-in reminder on the Lock Screen -->
+<div>
+  <div class="phone lock" data-shot="after-reminder">
+    <div class="island"></div><div class="status" style="color:#fff">1:59</div>
+    <div class="content" style="padding:0">
+      <div class="clock">1:59</div><div class="date">Thursday 18 December</div>
+      <div class="notif"><div class="app" style="display:grid;place-items:center;color:#DBED8D;font:700 18px var(--serif)">M</div><div><div style="font:600 15px var(--sans)">Budget review, Q1 at 2:00</div><div style="font:400 15px var(--sans)">Tap to start a live session for it.</div></div></div>
+    </div>
+    <div class="home-indicator" style="background:#fff"></div>
+  </div>
+  <div class="caption-under"><b>Opt-in reminder.</b> Off until the listener turns on "Tell me when a meeting starts". One minute before start. Tapping it opens the app straight into that meeting's running session.</div>
+</div>
+
+<!-- AX5 of the card -->
+<div>
+  <div class="phone ax5" data-shot="after-library-card-ax5">
+    <div class="island"></div><div class="status">1:58</div>
+    <div class="content">
+      <div class="nav"><div class="glass-btn">⚙︎</div><div class="glass-btn">＋</div></div>
+      <h1 class="large-title" style="font-size:52px">Library</h1>
+      <div class="live-card" style="margin-top:12px">
+        <div class="when"><span class="dot"></span>In 2 min</div>
+        <div class="t">Budget review, Q1</div>
+        <div class="meta">2:00–2:30 PM · with Ana Ruiz, Ben Ito and 2 others</div>
+        <div class="start" style="margin-top:12px">● Start live session</div>
+        <div class="x" style="margin:6px auto 0; width:auto; font-size:24px">Not this one</div>
+      </div>
+    </div>
+    <div class="dock"><div class="tabbar"><span>Now</span><span class="on">Library</span><span>Following</span><span>Margins</span></div></div>
+    <div class="home-indicator"></div>
+  </div>
+  <div class="caption-under"><b>Largest text (AX5).</b> The card stacks: the title wraps, Start fills the width, and ✕ becomes the words "Not this one". "from your calendar" drops off the eyebrow. Nothing truncates; the list scrolls under it.</div>
+</div>
+
+</body>
+</html>

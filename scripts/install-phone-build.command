@@ -205,8 +205,8 @@ else:
         behind = (f'{gap}: main is at commit {trunk["sha"][:7]}'
                   f'{", merged " + when(merged) if merged else ""}. Why: {why}.')
     if checked and now - checked > datetime.timedelta(hours=3):
-        note = (f'The phone-build job last looked at main {when(checked)}, so it may have stopped. '
-                'Its log is ~/SpokenMargins-phone/launchd.log.')
+        note = (f'scripts/phone-build last looked at main {when(checked)}. Phone builds are by hand since '
+                '2026-12-12 (#6203): run it again for a newer one.')
 
 try:
     words = (phone / 'installed.txt').read_text().split()

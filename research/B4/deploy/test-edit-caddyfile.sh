@@ -58,14 +58,14 @@ for filter_line in \
   'log default {' 'level INFO' 'format filter {' 'wrap json' \
   'request>remote_ip delete' 'request>remote_port delete' 'request>client_ip delete' \
   'request>headers delete' 'request>tls delete' \
-  'request>uri regexp (^/api/v1/maps/|^/api/v1/clubs/|^/l/|^/c/|[?]).* $1*'; do
+  'request>uri regexp (^/api/v1/maps/|^/api/v1/clubs/|^/api/v1/links/|^/l/|^/c/|[?]).* $1*'; do
   grep -qxF -e "${filter_line}" <<<"${global_block}" || die "log filter line missing from the global block: ${filter_line}"
 done
 grep -q 'reverse_proxy 127.0.0.1:8795' "${work}/c1" || die "port not rendered"
 grep -q 'root \* /srv/www/spokenmargins-server' "${work}/c1" || die "server root not rendered"
 grep -q 'handle /l/\*' "${work}/c1" || die "share link routing missing"
 grep -q 'handle /c/\*' "${work}/c1" || die "club invite page routing missing"
-grep -Fq 'request>uri regexp (^/api/v1/maps/|^/api/v1/clubs/|^/l/|^/c/|[?]).* $1*' "${work}/c1" || die "share link, episode and query privacy filter missing"
+grep -Fq 'request>uri regexp (^/api/v1/maps/|^/api/v1/clubs/|^/api/v1/links/|^/l/|^/c/|[?]).* $1*' "${work}/c1" || die "share link, episode and query privacy filter missing"
 # Everything outside the managed blocks is byte-for-byte unchanged.
 diff <(sed -n '/^proximitytoprogress.com {/,/^}/p;/^other.proximitytoprogress.com {/,/^}/p' "${work}/live") \
   <(sed -n '/^proximitytoprogress.com {/,/^}/p;/^other.proximitytoprogress.com {/,/^}/p' "${work}/c1") >/dev/null ||
@@ -110,11 +110,83 @@ new_block="$(block spokenmargins.com "${work}/c1")"
 for served in 'handle /l/\*' 'handle /c/\*' 'handle /api/\*' 'handle @smpublic'; do
   grep -q -e "${served}" <<<"${new_block}" || die "product host must serve: ${served}"
 done
-! grep -q 'redir' <<<"${new_block}" || die "product host must not redirect"
+! grep -v 'redir https://app.spokenmargins.com/q 302' <<<"${new_block}" | grep -q 'redir' || die "product host must not redirect, except a quote link to the web listener"
+# A quote link (#6376): the product host sends /q to the web listener, which serves it as the app's page.
+grep -qF '@quote path /q /q/' <<<"${new_block}" && grep -qF 'redir https://app.spokenmargins.com/q 302' <<<"${new_block}" ||
+  die "product host must send /q and /q/ to app.spokenmargins.com/q"
+web_block="$(block app.spokenmargins.com "${work}/c1")"
+grep -qF '@quote path /q /q/' <<<"${web_block}" && grep -A2 -F 'handle @quote {' <<<"${web_block}" | grep -qF 'rewrite * /link.html' ||
+  die "web listener must serve /q and /q/ as the app's page"
 sed 's|max-age=31536000|max-age=1|' "${work}/c1" >"${work}/web-old"
 edit "${work}/web-old" "${work}/web-new" || die "managed web block refused"
 cmp -s "${work}/c1" "${work}/web-new" || { diff -u "${work}/c1" "${work}/web-new"; die "managed web block not replaced in place"; }
 ok "managed blocks: new hosts added once, old hosts keep machine paths and redirect the rest, rerun replaces in place"
+
+# HSTS (#6194): every site block this script writes tells browsers to stay on
+# https for a year, host only. includeSubDomains would bind the box's other
+# subdomains and preload is the owner's call, so neither may appear.
+hsts='header Strict-Transport-Security "max-age=31536000"'
+for name in spokenmargins.com www.spokenmargins.com app.spokenmargins.com \
+  spokenmargins.proximitytoprogress.com app.spokenmargins.proximitytoprogress.com; do
+  # One tab: at site level, so a nested handle can't hide it from some answers.
+  [[ "$(block "${name}" "${work}/c1" | grep -cxF -e "$(printf '\t')${hsts}")" == 1 ]] ||
+    die "${name} block must send ${hsts} once, at site level"
+done
+! grep -qiE 'includeSubDomains|preload' <(grep -i 'Strict-Transport-Security' "${work}/c1") ||
+  die "HSTS must not carry includeSubDomains or preload"
+ok "every managed site block sends Strict-Transport-Security, host only"
+
+# Content-Security-Policy (#6272). The web app's host sends one at site level,
+# so the share-link page and every asset carry it; the site sends one on its
+# static pages. Neither allows eval or inline script except by hash, both
+# forbid framing, and every inline script the policy must let run (the ink
+# animations the web app frames, the site's inline scripts) has its hash in
+# it, so changing one without the policy fails here, not in a listener's
+# browser. Web/e2e/csp.ts runs every web journey under the web host's line.
+repo="$(cd "${here}/../../.." && pwd)"
+csp_check() { # <caddy file> <need site level: yes|no> <html files with inline scripts that must run...>
+  python3 - "$@" <<'PY' || die "Content-Security-Policy in $(basename "$1")"
+import base64, hashlib, re, sys
+caddy, site_level, pages = sys.argv[1], sys.argv[2] == "yes", sys.argv[3:]
+text = open(caddy, encoding="utf-8").read()
+lines = re.findall(r'^(\t+)header Content-Security-Policy "([^"]+)"$', text, re.M)
+if len(lines) != 1:
+    sys.exit(f"want one Content-Security-Policy line, found {len(lines)}")
+tabs, policy = lines[0]
+if site_level and tabs != "\t":
+    sys.exit("the policy must be at site level (one tab), so a nested handle can't hide it")
+directives = {d.split()[0]: d.split()[1:] for d in (part.strip() for part in policy.split(";")) if d}
+problems = []
+if directives.get("frame-ancestors") != ["'none'"]:
+    problems.append("frame-ancestors must be 'none'")
+if "'unsafe-eval'" in policy:
+    problems.append("no 'unsafe-eval'")
+script = directives.get("script-src") or directives.get("default-src") or []
+if "'unsafe-inline'" in script or "*" in script or "https:" in script or "data:" in script:
+    problems.append(f"script-src must not allow inline, any host or data: ({' '.join(script)})")
+if directives.get("object-src") != ["'none'"]:
+    problems.append("object-src must be 'none'")
+for page in pages:
+    html = open(page, encoding="utf-8").read()
+    for attrs, body in re.findall(r"<script(\s[^>]*)?>(.*?)</script>", html, re.S):
+        if attrs and "src=" in attrs:
+            continue
+        digest = "'sha256-" + base64.b64encode(hashlib.sha256(body.encode()).digest()).decode() + "'"
+        if digest not in script:
+            problems.append(f"inline script in {page} needs {digest} in script-src")
+if problems:
+    sys.exit("; ".join(problems))
+PY
+}
+csp_check "${here}/caddy-web.caddy" yes "${repo}/Design/ink-journeys/index.html"
+site_pages=()
+while IFS= read -r page; do site_pages+=("${page}"); done < <(find "${repo}/Site" -name '*.html' | sort)
+csp_check "${here}/caddy-site.caddy" no "${site_pages[@]}"
+# The static pages' handle is the one that serves /srv/www/spokenmargins.
+awk '/^\t\thandle \{$/ { on = 1; body = "" } on { body = body $0 "\n" } on && /^\t\t\}$/ { on = 0; if (body ~ /root \* \/srv\/www\/spokenmargins\n/) print body }' \
+  "${here}/caddy-site.caddy" | grep -q '^			header Content-Security-Policy ' ||
+  die "caddy-site.caddy: the site's policy must sit in the static pages' handle, not on smserver's /l/ and /c/ pages"
+ok "Content-Security-Policy: web host at site level, site's static pages; no eval, no inline script but by hash, no framing"
 
 # A deployed pre-move Caddyfile (old site and old web blocks written by the
 # previous script) migrates in place: the old blocks become the legacy ones.
@@ -203,6 +275,31 @@ if [[ -n "${CADDY:-}" && -n "${SMSERVER:-}" ]]; then
   [[ "$(code http://127.0.0.1:18447/l/8badf00d8badf00d8badf00d8badf00d)" == 502 ]] || die "old host must proxy /l/, not redirect it"
   curl -sI http://127.0.0.1:18448/privacy/ | grep -qi '^location: https://spokenmargins.com/privacy/' || die "www must 301 with the path kept"
   curl -sI http://127.0.0.1:18449/x?y=1 | grep -qi '^location: https://app.spokenmargins.com/x?y=1' || die "old web host must 301 with path and query"
+  # HSTS on every served host and kind of answer: a page, a proxied route
+  # with smserver down, the share-link page and each redirect (#6194).
+  hsts_on() { curl -sI "$1" | tr -d '\r' | grep -qix 'strict-transport-security: max-age=31536000' || die "no HSTS header on $1"; }
+  for url in http://127.0.0.1:18443/ http://127.0.0.1:18443/api/v1/config.json http://127.0.0.1:18443/l/8badf00d8badf00d8badf00d8badf00d \
+    http://127.0.0.1:18446/ http://127.0.0.1:18446/l/abc http://127.0.0.1:18446/assets/index-abc123.js \
+    http://127.0.0.1:18447/privacy/ http://127.0.0.1:18447/api/v1/config.json http://127.0.0.1:18448/privacy/ http://127.0.0.1:18449/x; do
+    hsts_on "${url}"
+  done
+  ! curl -sI http://127.0.0.1:18445/ | grep -qi '^strict-transport-security' || die "a site block the script doesn't manage gained HSTS"
+  # The policies served (#6272): the web app's page, a share link's page and an
+  # asset; the site's pages; never the site's /l/ (smserver sends its own).
+  csp_of() { curl -sI "$1" | tr -d '\r' | grep -ic '^content-security-policy:.*frame-ancestors '"'"'none'"'"'' || true; }
+  for url in http://127.0.0.1:18446/ http://127.0.0.1:18446/l/abc http://127.0.0.1:18446/assets/index-abc123.js http://127.0.0.1:18443/; do
+    [[ "$(csp_of "${url}")" == 1 ]] || die "want one Content-Security-Policy with frame-ancestors 'none' on ${url}"
+  done
+  [[ "$(curl -sI http://127.0.0.1:18446/l/abc | tr -d '\r' | grep -i '^content-security-policy:')" == \
+    "$(curl -sI http://127.0.0.1:18446/ | tr -d '\r' | grep -i '^content-security-policy:')" ]] || die "a share link's page must get the same policy as the app"
+  curl -sI http://127.0.0.1:18446/l/abc | grep -qi '^referrer-policy: no-referrer' || die "a share link's page lost Referrer-Policy: no-referrer"
+  # A quote link (#6376): the site 302s /q to the web listener (the # part stays in the browser); the web host serves it.
+  for path in /q /q/; do
+    [[ "$(code "http://127.0.0.1:18443${path}")" == 302 ]] || die "site must 302 ${path}"
+    curl -sI "http://127.0.0.1:18443${path}" | tr -d '\r' | grep -qix 'location: https://app.spokenmargins.com/q' || die "site ${path} must go to app.spokenmargins.com/q"
+    [[ "$(csp_of "http://127.0.0.1:18446${path}")" == 1 ]] || die "a quote link's page must carry the app's policy"
+  done
+  [[ "$(csp_of http://127.0.0.1:18443/l/8badf00d8badf00d8badf00d8badf00d)" == 0 ]] || die "the site's policy must not cover smserver's /l/ pages"
   [[ "$(curl -s http://127.0.0.1:18446/)" == "web index" ]] || die "web app not served"
   curl -sI http://127.0.0.1:18446/sw.js | grep -qi '^cache-control: no-cache' || die "sw.js must be no-cache"
   curl -sI http://127.0.0.1:18446/assets/index-abc123.js | grep -qi '^cache-control: public, max-age=31536000, immutable' || die "hashed assets must be immutable"

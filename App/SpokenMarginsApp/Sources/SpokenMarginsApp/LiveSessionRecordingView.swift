@@ -25,6 +25,9 @@ struct LiveSessionRecordingView: View {
     var anchorCaption = "Live session"
     /// False for a recording that has no session to write into (`QuickMarginRecordingView`, #4927).
     var offersWriteInstead = true
+    /// Paste a copied picture onto this Margin (#6389). Nil unless it has no picture yet and the clipboard holds one
+    /// copied during the session (`LiveSessionPastedPicture.offers(at: .openMargin, …)`).
+    var paste: (([NSItemProvider]) -> Void)?
 
     var state: MarginRecordingScreenState {
         let subtitle = anchorSubtitle()
@@ -74,8 +77,12 @@ struct LiveSessionRecordingView: View {
 
     /// The photo just taken, above the recorder, with the line that helps the listener say where it is from.
     private var lead: AnyView? {
-        guard let photo = capture.photo else { return nil }
-        return AnyView(LiveSessionPhotoLead(url: photo.url, hint: LiveSessionPhotoMargin.hint(for: kind)).foregroundStyle(.white))
+        if let photo = capture.photo {
+            return AnyView(LiveSessionPhotoLead(url: photo.url, hint: LiveSessionPhotoMargin.hint(for: kind)).foregroundStyle(.white))
+        }
+        // No picture yet and one copied: an empty slot where it will sit, with Paste beside it (#6389).
+        guard let paste else { return nil }
+        return AnyView(LiveSessionPastedPictureSlot(onPaste: paste, onDark: true, identifier: "liveSession.recorder.paste"))
     }
 }
 

@@ -72,6 +72,16 @@ public enum PodcastEnclosureIdentity {
         return files.isEmpty ? "" : "?" + files.sorted().joined(separator: "&")
     }
 
+    /// Whether the key names one audio file: its path ends in an audio file's extension, or the query named the file.
+    /// A key whose query was dropped and whose path is a script (`dl.php?id=1`, `dl.php?id=2`) names every episode the
+    /// script serves, so the key alone can't say two links are one episode (#6291).
+    public static func namesOneFile(_ value: String?) -> Bool {
+        guard let key = key(value) else { return false }
+        if key.contains("?") { return true }
+        guard let dot = key.lastIndex(of: "."), let slash = key.lastIndex(of: "/"), dot > slash else { return false }
+        return audioExtensions.contains(key[key.index(after: dot)...].lowercased())
+    }
+
     public static func sameFile(_ lhs: String?, _ rhs: String?) -> Bool {
         guard let left = key(lhs), let right = key(rhs) else { return false }
         return left == right

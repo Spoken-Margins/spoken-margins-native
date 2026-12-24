@@ -114,6 +114,13 @@ enum AddMarginShortcutAction {
             guard let session = saved else { throw AddMarginShortcutError.notSaved(nil) }
             return (session, outcome)
         }
+        /// The Margin just filed with the picture, for "Check the Picture Later" (#5838): the worker names a written
+        /// Margin itself, so it is found as the one marked now that kept a picture.
+        func keptPicture(in filed: (session: LiveSession, picture: SiriMarginRoute.PictureOutcome)) -> ScreenshotPictureChecks.Check? {
+            guard filed.picture == .kept,
+                  let margin = filed.session.margins.last(where: { $0.photo != nil && $0.markedAt == now }) else { return nil }
+            return .init(sessionId: filed.session.id, marginId: margin.id, addedAt: now)
+        }
         // Nothing runs: the Margin is kept in a quick session, where the Library's Live row shows it (#3880).
         func fileAsQuick() async throws -> ShortcutMarginFiled {
             let filed = try await inSession(
@@ -123,7 +130,8 @@ enum AddMarginShortcutAction {
             NotificationCenter.default.post(name: LiveSessionSpokenMargins.changedOnDisk, object: nil)
             LiveSessionBoard.shared.refresh()
             WatchMarginReceiver.shared.processInbox()
-            return ShortcutMarginFiled(name: SiriMarginRoute.filedName(filed.session), picture: filed.picture)
+            return ShortcutMarginFiled(
+                name: SiriMarginRoute.filedName(filed.session), picture: filed.picture, keptPictureOn: keptPicture(in: filed))
         }
         switch route {
         case .chosenItem:
@@ -144,7 +152,7 @@ enum AddMarginShortcutAction {
             NotificationCenter.default.post(name: LiveSessionSpokenMargins.changedOnDisk, object: nil)
             LiveSessionBoard.shared.refresh()
             WatchMarginReceiver.shared.processInbox()
-            return ShortcutMarginFiled(name: name, picture: filed.picture)
+            return ShortcutMarginFiled(name: name, picture: filed.picture, keptPictureOn: keptPicture(in: filed))
         case .quickSession:
             return try await fileAsQuick()
         }
@@ -168,7 +176,8 @@ enum AddMarginShortcutAction {
                 AddMarginPlaybackTrace(before: before, after: playbackState(of: model)).fields(saved: saved)
             )
         }
-        model.beginWrittenMargin()
+        // Hands-free (#6414): a friend's voice is held, not cut off, and plays on after the save; the screen stays put.
+        model.beginWrittenMargin(answering: nil, entry: .handsFree)
         guard let draft = model.writtenMarginDraft else {
             throw AddMarginShortcutError.notSaved(model.lastError)
         }
@@ -196,13 +205,13 @@ enum AddMarginShortcutAction {
 struct AddMarginToSpokenMarginsIntent: AppIntent {
     static let title: LocalizedStringResource = "Add Margin"
     static let description = IntentDescription(
-        "Writes a text Margin in Spoken Margins: into your running live session if there is one, else on whatever is playing, at the current place, and playback carries on; with neither, into a quick session in your Library. Choose something else from your Library to write on it instead, at the place where you left it, without starting it."
+        "Adds a Margin, a short note in your own words, also called a spoken margin. Use it to interject, or to add, make, write or leave a Margin or a note on what you are hearing. Writes it as text in Spoken Margins: into your running live session if there is one, else on whatever is playing, at the current place, and playback carries on; with neither, into a quick session in your Library. Choose something else from your Library to write on it instead, at the place where you left it, without starting it."
     )
     static let openAppWhenRun = false
 
     @Parameter(
         title: "Text",
-        description: "What the Margin says.",
+        description: "What the Margin says, in the listener's own words, exactly as spoken. Ask for it if it was not said.",
         requestValueDialog: "What should the Margin say?"
     )
     var text: String
@@ -223,8 +232,16 @@ struct AddMarginToSpokenMarginsIntent: AppIntent {
     )
     var picture: IntentFile?
 
+    /// As on Add Voice Margin (#5838): the picture is asked about once, the next time the app comes forward. Optional
+    /// and off by default, so Siri's flow, which asks only for `text`, is unchanged.
+    @Parameter(
+        title: "Check the Picture Later",
+        description: "Ask about the picture the next time Spoken Margins opens, with Keep and Remove. For a shortcut that runs on every screenshot."
+    )
+    var checkLater: Bool?
+
     static var parameterSummary: some ParameterSummary {
-        Summary("Add Margin \(\.$text) to what's playing") { \.$item; \.$picture }
+        Summary("Add Margin \(\.$text) to what's playing") { \.$item; \.$picture; \.$checkLater }
     }
 
     /// Siri stays open and listening after this answer until the listener dismisses it, so what was playing does not come
@@ -244,6 +261,7 @@ struct AddMarginToSpokenMarginsIntent: AppIntent {
         let filed = try await AddMarginShortcutAction.perform(
             text: text, toItemId: item?.id, picture: picture.map(ShortcutPicture.init(file:)), in: model
         )
+        if checkLater == true, let check = filed.keptPictureOn { await ScreenshotChecksFile.add(check) }
         return .result(dialog: IntentDialog(stringLiteral: filed.dialogLine))
     }
 }

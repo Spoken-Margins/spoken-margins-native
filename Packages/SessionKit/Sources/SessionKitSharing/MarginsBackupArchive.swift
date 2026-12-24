@@ -1,4 +1,5 @@
 import Foundation
+import SessionKit
 import ZIPFoundation
 
 /// The web listener's "Back up all Margins" file (#3012) opened on the iPhone (#4719). The web writes one
@@ -8,7 +9,8 @@ import ZIPFoundation
 ///
 /// The `.zip` is held to the packet reader's zip-bomb limits (#946): each packet entry to the size a packet may be
 /// (`SpokenMarginsPackageArchive.maximumPackageBytes`) and the same compression ratio check, and every byte written is
-/// counted, so an entry whose header lies about its size is stopped at the limit rather than trusted. Anything that is not
+/// counted (`ArchiveEntryByteLimit`, the rule the packet reader follows too), so an entry whose header lies about its size
+/// is stopped at the limit rather than trusted. Anything that is not
 /// a packet, such as an older backup's loose audio, is skipped without being read, as the web's reader does.
 public enum MarginsBackupArchive {
     public static let fileExtension = "zip"
@@ -80,14 +82,13 @@ public enum MarginsBackupArchive {
             let destination = directory.appending(path: "\(packets.count)-\(UUID().uuidString)\(packetSuffix)")
             guard FileManager.default.createFile(atPath: destination.path, contents: nil),
                   let handle = try? FileHandle(forWritingTo: destination) else { throw Failure.unreadable }
-            var written: UInt64 = 0
+            var entryLimit = ArchiveEntryByteLimit(declaredSize: entry.uncompressedSize, cap: limit)
             var overLimit = false
             do {
                 defer { try? handle.close() }
                 _ = try archive.extract(entry) { chunk in
-                    written += UInt64(chunk.count)
                     total += UInt64(chunk.count)
-                    guard written <= entry.uncompressedSize, written <= limit, total <= maximumBackupBytes else {
+                    guard entryLimit.admit(chunk.count), total <= maximumBackupBytes else {
                         overLimit = true
                         throw Failure.tooLarge
                     }

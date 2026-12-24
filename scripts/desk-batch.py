@@ -11,8 +11,10 @@ Exit codes: 0 GO, 1 STOP (nothing worth a desk yet), 2 error (GitHub unreachable
 
 A T4 request is a `/lane T4` comment on a PR (test-lane.md, Request format). It is answered by a
 later comment on the same PR whose first line starts "Lane report" and says PASS, FAIL or INCONCLUSIVE
-(`Lane report t4-… — PASS`, `Lane report (T4): FAIL · …`), unless it is the runner's (ids like `pr<PR>-r<run>`). A newer request on the same PR replaces an older one.
-Hand-offs and "in progress" notes don't answer anything, so a check a desk left half done stays on the list.
+(`Lane report t4-… — PASS`, `Lane report (T4): FAIL · …`, and the desk's own `Lane report: T4 look on `<sha>`: PASS`
+and `Lane report: T4 · PASS on …`, #6724), unless it is the runner's (ids like `pr<PR>-r<run>`). A newer request on the
+same PR replaces an older one. Hand-offs and "in progress" notes don't answer anything, so a check a desk left half done
+stays on the list.
 
 How the list is built:
 - Closed-unmerged PRs drop out. A merged PR's check runs on the trunk's tip; an open PR's on its head.
@@ -20,7 +22,9 @@ How the list is built:
 - Cost per check is its steps: the numbered lines of `scenario:`, plus the steps of each journey in
   `run:` (counted from docs/journeys.md). The Test Desks of 2026-10-13 got through 1 to 3 checks each
   before the 250k-token line, at about 2.5k tokens per screenshot with two screenshots a step, so a
-  batch holds about 24 steps and at most 4 checks. A check bigger than that gets a batch of its own.
+  batch holds about 24 steps and at most 4 checks. Since journeys run in helper agents, a batch whose
+  checks are all small (2 steps or fewer) holds up to 8 (#6724): on 2026-12-21 most checks were 2
+  steps, and 4 to a desk meant 12 desks of 8 steps each. A check bigger than the budget gets a batch of its own.
 - `priority` PRs first, then oldest first.
 - GO when the first batch has 3 checks or 12 steps, or its oldest request has waited 6 hours.
   Otherwise STOP and say what it is waiting for.
@@ -55,6 +59,8 @@ OUT_DIR = Path(os.environ.get('SM_DESK_OUT') or Path.home() / 'SpokenMarginsOps'
 
 BUDGET = 24
 MAX_CHECKS = 4
+MAX_SMALL_CHECKS = 8  # checks per batch when every check in it is a small one (#6724)
+SMALL_CHECK_STEPS = 2
 MIN_CHECKS = 3
 MIN_UNITS = 12
 MAX_WAIT_HOURS = 6.0
@@ -64,8 +70,13 @@ DEFAULT_CHECK_STEPS = 4
 NEXT_TIP = 'next tip'
 
 REQUEST = re.compile(r'\s*/lane\s+T4\b', re.I)
-# `Lane report <id> — PASS` or `Lane report (T4): FAIL`; the verdict is upper case, so prose doesn't count
-REPORT = re.compile(r'(?i:Lane report)\s+(?:\(T[45]\):?|(\S+)\s+[—–:-]+)\s*(?:PASS|FAIL|INCONCLUSIVE)\b')
+# `Lane report <id> — PASS`, `Lane report (T4): FAIL`, or the desk's `Lane report: T4 look on `<sha>`: PASS` and
+# `Lane report: T4 · PASS** on …` (#6724). The verdict is upper case, so prose doesn't count. In the desk's form only
+# "look" and "on <sha>" may stand between the tier and the verdict, so `Lane report: T4 check 2 of 3: FAIL` is not one;
+# an id that says hand-off or in progress is not one either (HALF_DONE).
+REPORT = re.compile(r'(?i:Lane report)(?:\s+(?:\(T[45]\):?|(\S+)\s+[—–:-]+)|\s*:\s*(T[45](?:\s+look)?(?:\s+on\s+`?[0-9a-f]{7,40}`?)?)\s*[·•—–:-]+)'
+                    r'\s*\**\s*(?:PASS|FAIL|INCONCLUSIVE)\b')
+HALF_DONE = re.compile(r'hand[- ]?off|in progress|partial', re.I)
 FIELD = re.compile(r'(commit|changed|run|tests|scenario|watch for|not needed):\s*(.*)', re.I)
 NUMBERED = re.compile(r'\s*\d+[.)]\s+\S')
 
@@ -106,7 +117,8 @@ def parse_request(body):
 
 def is_desk_report(body):
     match = REPORT.match(first_line(body))
-    return bool(match) and not RUNNER_ID.match(match.group(1) or '')
+    return (bool(match) and not RUNNER_ID.match(match.group(1) or '')
+            and not HALF_DONE.search(match.group(1) or match.group(2) or ''))
 
 
 def journey_steps(root=ROOT):
@@ -218,7 +230,16 @@ def order_key(request):
     return ('priority' not in request['labels'], request['stamp'])
 
 
-def make_batches(checks, budget=BUDGET, max_checks=MAX_CHECKS):
+def batch_cap(checks, max_checks=MAX_CHECKS, max_small=MAX_SMALL_CHECKS):
+    """How many checks a batch made of `checks` may hold: more when every one is small (#6724)."""
+    if max_checks < MAX_CHECKS:  # a lowered --max-checks caps every batch, as it did before #6724
+        return max_checks
+    if all(check['steps'] <= SMALL_CHECK_STEPS for check in checks):
+        return max(max_checks, max_small)
+    return max_checks
+
+
+def make_batches(checks, budget=BUDGET, max_checks=MAX_CHECKS, max_small=MAX_SMALL_CHECKS):
     groups = {}
     for check in sorted(checks, key=order_key):
         groups.setdefault(check['target'], []).append(check)
@@ -226,7 +247,8 @@ def make_batches(checks, budget=BUDGET, max_checks=MAX_CHECKS):
     for target, members in groups.items():
         current = []
         for check in members:
-            if current and (sum(c['steps'] for c in current) + check['steps'] > budget or len(current) >= max_checks):
+            grown = current + [check]
+            if current and (sum(c['steps'] for c in grown) > budget or len(grown) > batch_cap(grown, max_checks, max_small)):
                 batches.append({'target': target, 'checks': current})
                 current = []
             current.append(check)
@@ -298,11 +320,11 @@ def render(batches, dropped, now, verdict):
     return '\n'.join(lines)
 
 
-def plan(api, now, window_days=WINDOW_DAYS, budget=BUDGET, max_checks=MAX_CHECKS, journeys=None):
+def plan(api, now, window_days=WINDOW_DAYS, budget=BUDGET, max_checks=MAX_CHECKS, journeys=None, max_small=MAX_SMALL_CHECKS):
     since = (now - dt.timedelta(days=window_days)).strftime('%Y-%m-%dT%H:%M:%SZ')
     requests = pending_requests(comments_since(api, since), journey_steps() if journeys is None else journeys)
     checks, dropped = describe(api, requests)
-    return make_batches(checks, budget, max_checks), dropped
+    return make_batches(checks, budget, max_checks, max_small), dropped
 
 
 def main(argv=None, api=None, now=None):
@@ -312,7 +334,9 @@ def main(argv=None, api=None, now=None):
     parser.add_argument('--json', action='store_true', help='print the whole plan as JSON; write nothing')
     parser.add_argument('--window-days', type=float, default=WINDOW_DAYS, help='how far back to read comments (10)')
     parser.add_argument('--budget', type=int, default=BUDGET, help='steps per batch (24)')
-    parser.add_argument('--max-checks', type=int, default=MAX_CHECKS, help='checks per batch (4)')
+    parser.add_argument('--max-checks', type=int, default=MAX_CHECKS, help='checks per batch with any check over 2 steps (4); below 4 it caps every batch')
+    parser.add_argument('--max-small-checks', type=int, default=MAX_SMALL_CHECKS,
+                        help=f'checks per batch when all are {SMALL_CHECK_STEPS} steps or fewer (8)')
     parser.add_argument('--min-checks', type=int, default=MIN_CHECKS)
     parser.add_argument('--min-steps', type=int, default=MIN_UNITS)
     parser.add_argument('--max-wait-hours', type=float, default=MAX_WAIT_HOURS)
@@ -327,7 +351,7 @@ def main(argv=None, api=None, now=None):
 
 
 def run(args, api, now):
-    batches, dropped = plan(api or GitHub(), now, args.window_days, args.budget, args.max_checks)
+    batches, dropped = plan(api or GitHub(), now, args.window_days, args.budget, args.max_checks, max_small=args.max_small_checks)
     go, verdict = decide(batches, now, args.min_checks, args.min_steps, args.max_wait_hours, args.force)
     if args.json:
         slim = [{'target': b['target'], 'steps': b['steps'],

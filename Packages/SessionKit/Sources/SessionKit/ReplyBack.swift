@@ -37,6 +37,8 @@ public struct ReplyBackOffer: Equatable, Sendable {
     public static let introCaption = "Your Margins stay on this phone unless you share them. Share them with anyone you like."
 
     public var friendName: String { ReplyBackOffer.names(friendLabels) }
+    /// Whether the offer holds a reply to a named friend, so its title says "Share replies with …" (#6157).
+    public var sharesReplies: Bool { answersNamedFriend }
     /// The row's words and the sheet's heading (#3906): Share, the one verb for sending to a person, and what the
     /// sheet holds. "Share replies with Ana" when a Margin answers a friend's; "Share your Margins with Ana" when the
     /// listener's new Margins are not replies, so the row never calls them replies. "Share your Margins" on an
@@ -92,7 +94,8 @@ public struct ReplyBackOffer: Equatable, Sendable {
         for margin in localMargins.sorted(by: madeBefore)
         // `sharedAs` is written when the packet file is built, before anything leaves the phone, so it can't tell a
         // reply that was sent from one whose Share sheet was cancelled. A reply stays on offer.
-        where margin.status == "active" && margin.targetType == .item {
+        // An answer to an assistant's decision goes back only through Send answers (#6345), never to a friend.
+        where margin.status == "active" && margin.targetType == .item && margin.answersStop == nil {
             if let link = margin.replyTo, let layer = layerByDigest[link.parentPackageDigest] {
                 replies.append(margin)
                 if !answered.contains(where: { $0.id == layer.id }) { answered.append(layer) }

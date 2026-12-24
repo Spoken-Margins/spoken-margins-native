@@ -68,7 +68,7 @@ final class WatchOneTapRecordTests: XCTestCase {
         let now = t0.addingTimeInterval(7_200)
         let old = model(boardMadeAt: t0, appliedAt: now)
         XCTAssertNil(old.nowPlayingForOneTap(now: now, phoneReachable: false), "made two hours ago, though applied just now")
-        XCTAssertNotNil(old.nowPlaying(now: now, phoneReachable: false), "Home's rule judges by arrival, unchanged")
+        XCTAssertNil(old.nowPlaying(now: now, phoneReachable: false), "Home judges the same board alike (#6426)")
     }
 
     func testAFreshBoardOrAReachablePhoneNamesTheItem() {

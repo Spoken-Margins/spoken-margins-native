@@ -72,4 +72,18 @@ final class LiveActivityAccessibilityTests: XCTestCase {
         // An ended card never says it records, even if the flag was left on.
         XCTAssertEqual(CardState(markCount: 2, endedAt: start, isRecordingMargin: true).stateAccessibilityLabel, "Session ended")
     }
+
+    /// #5628: a session that ended itself says so, and a running card gone stale at its 8-hour mark reads the same,
+    /// unless it is recording a Margin (it keeps Finish until that Margin is saved).
+    func testTheLiveSessionCardSaysItEndedAutomatically() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        typealias CardState = LiveSessionActivityAttributes.ContentState
+        let auto = CardState(markCount: 2, endedAt: start, endedAutomatically: true)
+        XCTAssertEqual(auto.stateAccessibilityLabel, "Session ended automatically")
+        XCTAssertTrue(auto.readsEndedAutomatically(isStale: false))
+        XCTAssertFalse(CardState(markCount: 2, endedAt: start).readsEndedAutomatically(isStale: true), "a stale Resume card is not an automatic end")
+        XCTAssertTrue(CardState(markCount: 0).readsEndedAutomatically(isStale: true))
+        XCTAssertFalse(CardState(markCount: 0).readsEndedAutomatically(isStale: false))
+        XCTAssertFalse(CardState(markCount: 0, isRecordingMargin: true).readsEndedAutomatically(isStale: true))
+    }
 }

@@ -1,10 +1,10 @@
 {
   "schemaVersion": "source-catalog-manifest.v1",
   "catalogId": "onboarding-top-podcasts",
-  "contentVersion": 4,
-  "generatedAt": "2026-11-23T21:13:46Z",
+  "contentVersion": 7,
+  "generatedAt": "2026-12-24T03:55:39Z",
   "catalogURL": "https://spokenmargins.proximitytoprogress.com/onboarding/catalog/v1/catalog.json",
-  "catalogByteCount": 176351,
-  "catalogChecksumSHA256": "ae4247d5e2e38edf57470ac70ce522daaaf9a790ba13f50310187d7d541fadaa",
+  "catalogByteCount": 182775,
+  "catalogChecksumSHA256": "1cf3fff9661f7b4f4a249417ef63cc6b5ada0f721e1cb13335cab4edcae11b8a",
   "entryCount": 161
 }

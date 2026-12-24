@@ -42,9 +42,11 @@ extension EnvironmentValues {
     /// True where the transport draws the split column's smaller 44 / 56 pt buttons: the split's column, and the compact
     /// dock on Timeline and Margins (#5803). The Margin row keeps its own size in the compact dock.
     @Entry var playerCompactTransport = false
-    /// In the landscape split, the tallest a friend's card's words and buttons may be: 75% of the pane, padding included
-    /// (`PlayerSplitLayout.pinnedCardMaxContentHeight`, #5490 Design). Nil elsewhere, where the card keeps its own cap.
-    @Entry var pinnedCardSplitCap: CGFloat?
+    /// The tallest a friend's card's words and buttons may be on the player: in the landscape split 75% of the pane,
+    /// padding included (#5490 Design); upright, the room between the top of the panes and the dock (#5707). Both from
+    /// `PlayerSplitLayout.pinnedCardMaxContentHeight`. Nil before the player is measured and outside it, where the card
+    /// keeps its own cap.
+    @Entry var pinnedCardCap: CGFloat?
     /// True when the landscape split's controls column shows the item's title, so the Margins pane leaves its own out
     /// (#5623). False upright, on an iPad, and while the column draws the show's compact line instead.
     @Entry var marginsPaneColumnNamesItem = false
@@ -227,6 +229,12 @@ struct PlaybackScrubberRow<Leading: View, Bar: View, Trailing: View>: View {
                 Text(widestLeading).hidden().accessibilityHidden(true)
                 Text(widestTrailing).hidden().accessibilityHidden(true)
             }
+            // The times stop growing at accessibility3, where the dock's other small rows stop (#5970). At accessibility5
+            // a 4-hour episode's two times took a line each under the bar on an iPhone SE, and with them the rows from
+            // play/pause down no longer fitted, so Mark complete sat under the pane switch. At accessibility3 both fit
+            // one line under the bar. The fit measure and the drawn labels sit under the same cap, so they agree; the
+            // stacked form stays the fallback for narrower rows.
+            .dynamicTypeSize(...PlaybackSecondaryControlsRow<EmptyView>.largestTypeSize)
         }
     }
 }

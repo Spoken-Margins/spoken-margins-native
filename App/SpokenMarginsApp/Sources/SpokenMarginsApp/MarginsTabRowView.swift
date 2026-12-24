@@ -41,7 +41,11 @@ struct MarginsTabRowView: View {
     static let unheardBlue = AppColors.unheard
 
     private var row: MarginsControlCenter.Row { entry.row }
-    private var isHeard: Bool { row.hearing == .heard && !isPlaying }
+    /// A stop is stored as heard from the moment it is added (#5475), so its row never says "Heard": it would claim the
+    /// listener reached a stop they haven't (owner, 2026-12-18).
+    private var isHeard: Bool { row.hearing == .heard && !isPlaying && !row.isStop }
+    /// "Not read aloud" is a friend's silent Margin. A stop is read aloud when the listener reaches it with Autoplay on.
+    private var saysNotReadAloud: Bool { goesTo && !row.isStop }
     private var isUnheard: Bool { row.hearing == .unheard && !isPlaying }
 
     var body: some View {
@@ -62,6 +66,11 @@ struct MarginsTabRowView: View {
                     .frame(minHeight: 40)
                     // Not under "margins.row.": J3 and J12 count a row's buttons by that prefix.
                     .accessibilityIdentifier("margins.more.\(identifier)")
+            }
+            // Its project (#6061), on your own Margins in the player; never on a friend's, a stop or Listen Back's week.
+            if mode == .playback, row.isYours, !row.isStop, case .local(let marginID) = row.reference {
+                MarginChipRow(marginID: marginID, surface: .listening)
+                    .padding(.top, 2)
             }
         }
         .padding(.leading, 14)
@@ -94,6 +103,8 @@ struct MarginsTabRowView: View {
                     header.marginHeaderLine(trailingInset: headerInset)
                     if !entry.isReply, let leadIn = row.leadIn { leadInLine(leadIn) }
                     words
+                    if let quote = row.linkNoteQuote { linkNoteQuoteLine(quote) }
+                    if row.wordsWrittenHere, case .text = row.words { writtenHereLine }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -107,7 +118,8 @@ struct MarginsTabRowView: View {
 
     /// The header wraps at large text rather than cut the name or the time (#5643: the line never truncates). It is one
     /// `Text`, so it wraps only between words: as an `HStack` of separate texts squeezed beside the star and Jump it split
-    /// words into letters at accessibility5 ("yo / u", "1:4 / 9", #5623, #5775). The row's label is on its button.
+    /// words into letters at accessibility5 ("yo / u", "1:4 / 9", #5623, #5775). The row's label is on its button. Its
+    /// size stops at xxxLarge (set by `marginHeaderLine`), so a long name can't take three lines (#5775).
     private var header: some View {
         HStack(spacing: 6) {
             if isUnheard {
@@ -121,21 +133,34 @@ struct MarginsTabRowView: View {
 
     private var headerText: Text {
         var parts: [Text] = []
-        if row.isStop { parts.append(Text(Image(systemName: "sparkles"))) } // a stop from a stop set (#5475)
-        parts.append(Text(row.shownName)
+        if row.isLinkNote {
+            // A quote link's kept note (#6505): the hollow evergreen diamond of the bar, and "Link note", never a name.
+            parts.append(Text(Image(systemName: "diamond")).foregroundStyle(AppColors.listeningEvergreen))
+        } else if row.isStop {
+            parts.append(Text(Image(systemName: "sparkles"))) // a stop from a stop set (#5475)
+        }
+        parts.append(Text(row.isLinkNote ? QuoteLinkNotes.name : row.shownName)
             .font(isHeard ? .subheadline.weight(.semibold) : .body.weight(.semibold))
             .foregroundStyle(isHeard ? AppColors.watchSecondary : .white))
         if let replyTo = entry.replyTo { parts.append(Text("to \(replyTo)")) }
         if let ms = row.timeMs { parts.append(Text(MarginReplyWords.clock(milliseconds: ms))) }
         if hasNoPlace { parts.append(Text(MarginRowWording.noPlace)) }
         if let placeText { parts.append(Text(placeText)) }
-        if goesTo { parts.append(Text(SilentMarginWords.notReadAloudSuffix.trimmingCharacters(in: CharacterSet(charactersIn: " ·")))) }
+        if saysNotReadAloud { parts.append(Text(SilentMarginWords.notReadAloudSuffix.trimmingCharacters(in: CharacterSet(charactersIn: " ·")))) }
         if isPlaying {
             parts.append(Text("\(Image(systemName: "waveform")) Playing").foregroundStyle(AppColors.listeningAccent).fontWeight(.semibold))
         } else if isHeard {
             parts.append(Text("\(Image(systemName: "checkmark")) Heard"))
         }
         return parts.dropFirst().reduce(parts[0]) { Text("\($0) \($1)") }
+    }
+
+    /// A link note's quote, its first words, in italic Footnote under the note (#6376 Design "After Keep").
+    private func linkNoteQuoteLine(_ quote: String) -> some View {
+        Text(verbatim: quote)
+            .font(.footnote.italic())
+            .foregroundStyle(AppColors.watchSecondary)
+            .lineLimit(2)
     }
 
     private func leadInLine(_ leadIn: String) -> some View {
@@ -150,14 +175,14 @@ struct MarginsTabRowView: View {
         switch row.words {
         case .text(let text):
             Text(text)
-                .font(.system(isHeard ? .subheadline : .body, design: .serif))
+                .font(wordsFont)
                 .foregroundStyle(isHeard ? AppColors.watchSecondary : .white)
                 .lineLimit(isExpanded ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true)
                 .background {
                     // The same words with no limit, measured unseen: "See more" only when the two lines cut them.
                     Text(text)
-                        .font(.system(isHeard ? .subheadline : .body, design: .serif))
+                        .font(wordsFont)
                         .fixedSize(horizontal: false, vertical: true)
                         .hidden()
                         .overlay {
@@ -187,6 +212,20 @@ struct MarginsTabRowView: View {
                 .padding(.top, 2)
                 .accessibilityIdentifier("\(identifier).noTranscript")
         }
+    }
+
+    /// The words' font: serif for a Margin, SF Body for a quote link's note (#6376 Design "After Keep").
+    private var wordsFont: Font {
+        row.isLinkNote ? Font.body : Font.system(isHeard ? .subheadline : .body, design: .serif)
+    }
+
+    /// Under words this phone wrote out from a friend's voice (#6155), so they aren't taken for words the friend typed.
+    private var writtenHereLine: some View {
+        Text(MarginsControlCenter.wordsWrittenHereLine)
+            .font(.footnote)
+            .foregroundStyle(AppColors.watchSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("\(identifier).writtenHere")
     }
 
     @State private var fullHeight: CGFloat = 0
@@ -233,20 +272,23 @@ struct MarginsTabRowView: View {
 
     private var accessibilityLabel: String {
         // Your own row's name is "you", which read aloud as "you's Margin" (Test Desk, #5773).
-        var parts = [row.isYours ? "Your Margin" : "\(row.shownName)'s Margin"]
+        var parts = [row.isYours ? "Your Margin" : row.isLinkNote ? QuoteLinkNotes.name : "\(row.shownName)'s Margin"]
         if let replyTo = entry.replyTo { parts.append("to \(replyTo)") }
         if let ms = row.timeMs { parts.append("at \(MarginReplyWords.clock(milliseconds: ms))") }
         if hasNoPlace { parts.append(MarginRowWording.noPlace) }
         if let placeText { parts.append(placeText) }
         switch row.hearing {
         case .unheard: parts.append("Unheard")
-        case .heard: parts.append("Heard")
+        case .heard: if !row.isStop { parts.append("Heard") }
         case .yours: if row.isStarred { parts.append("Starred") }
         }
-        if goesTo { parts.append("Not read aloud") }
+        if saysNotReadAloud { parts.append("Not read aloud") }
         if isPlaying { parts.append("Playing") }
         switch row.words {
-        case .text(let text): parts.append(text)
+        case .text(let text):
+            parts.append(text)
+            if row.wordsWrittenHere { parts.append(MarginsControlCenter.wordsWrittenHereLine) }
+            if let quote = row.linkNoteQuote { parts.append("Quote: \(quote)") }
         case .coming: parts.append(attention ?? "No transcript yet")
         }
         return parts.joined(separator: ", ")

@@ -71,36 +71,66 @@ struct PlaybackCompactDock<Transport: View, MarginRow: View>: View {
 
     /// The time beside the transport where it fits; above the centred transport where it doesn't, and always at
     /// accessibility sizes (`PlayerDockLayout.timeSitsBesideTransport`). Never cut off.
+    ///
+    /// The start's status ("Preparing voice…", or why a start gave up) is drawn in the time's own place and never changes
+    /// which layout the row takes: as a line of its own over the transport it moved Back, Play and Forward as the start
+    /// stalled and recovered (#6479). The layout is chosen from the time alone, the status is drawn over the time's slot
+    /// (with the gap beside it when side by side), and its full words stay with VoiceOver.
     @ViewBuilder
     private var transportRow: some View {
-        if let status = time.status {
+        if dynamicTypeSize.isAccessibilitySize {
             VStack(spacing: 6) {
-                Text(status)
-                    .font(.subheadline)
-                    .foregroundStyle(AppColors.watchSecondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityIdentifier("playback.compact.status")
-                transport
-            }
-        } else if dynamicTypeSize.isAccessibilitySize {
-            VStack(spacing: 6) {
-                timeButton.frame(maxWidth: .infinity)
+                timeSlot(alignment: .center)
                 transport
             }
         } else {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: CGFloat(PlayerDockLayout.timeToTransport)) {
-                    timeButton
-                    Spacer(minLength: 0)
+                    HStack(spacing: 0) {
+                        timeButtonUnlessStatus
+                        Spacer(minLength: 0)
+                    }
+                    .overlay(alignment: .leading) { statusText(alignment: .leading) }
                     transport
                 }
                 VStack(spacing: 6) {
-                    timeButton.frame(maxWidth: .infinity)
+                    timeSlot(alignment: .center)
                     transport
                 }
             }
+        }
+    }
+
+    /// The time across the row, or the status in its place.
+    private func timeSlot(alignment: Alignment) -> some View {
+        timeButtonUnlessStatus
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: alignment) { statusText(alignment: alignment) }
+    }
+
+    /// The time, kept in the layout but not drawn, heard or tapped while the status shows in its place.
+    private var timeButtonUnlessStatus: some View {
+        timeButton
+            .opacity(time.status == nil ? 1 : 0)
+            .allowsHitTesting(time.status == nil)
+            .accessibilityHidden(time.status != nil)
+    }
+
+    /// The status, fitted into the room the time keeps: two lines at most, shrunk rather than growing the row, and capped
+    /// at the time's own text size. A touch and hold shows it full size; VoiceOver reads it whole.
+    @ViewBuilder
+    private func statusText(alignment: Alignment) -> some View {
+        if let status = time.status {
+            Text(status)
+                .font(.subheadline)
+                .foregroundStyle(AppColors.watchSecondary)
+                .multilineTextAlignment(alignment == .leading ? .leading : .center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.6)
+                .dynamicTypeSize(...Self.timeTextCap)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+                .accessibilityShowsLargeContentViewer { Text(status) }
+                .accessibilityIdentifier("playback.compact.status")
         }
     }
 
@@ -148,11 +178,14 @@ struct PlaybackCompactProgressLine: View {
 /// The Next Margin pill's lane above the compact dock (#5803): the pill at its own size on the right, so the list ends
 /// above it and it never covers a row's Play or star (#5775).
 struct NextMarginPillLane: View {
+    @EnvironmentObject private var model: Gate1AppModel
+
     var body: some View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
             // Keeps its last shape while the lane fades out, so the pill fades with it.
             NextMarginPill(holdsLastShapeWhileHidden: true)
+                .hiddenUnderMarkStrip(model.markCenter)
         }
         .padding(.top, 6)
         // Opaque, so a row scrolling under the lane never shows behind the pill (#5775).
@@ -167,11 +200,14 @@ struct NextMarginPillLane: View {
 /// middle stood empty while the pill floated over the pane's last rows. Here it sits right above the progress line, 12 pt
 /// clear of it (its own 6 pt and 6 more), its right edge flush with the column's. No background: nothing scrolls under it.
 struct NextMarginPillColumnLane: View {
+    @EnvironmentObject private var model: Gate1AppModel
+
     var body: some View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
             // Keeps its last shape while the lane fades out, so the pill fades with it.
             NextMarginPill(holdsLastShapeWhileHidden: true, trailingMargin: 0)
+                .hiddenUnderMarkStrip(model.markCenter)
         }
         .padding(.bottom, 6)
         .motionTransition(.opacity)

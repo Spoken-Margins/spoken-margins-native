@@ -72,6 +72,8 @@ public enum LinkedMarginNote {
         var lines = frontmatter(properties)
         lines += ["# " + named.title, "", fromLine(sourceLink: VaultNoteNames.link(sourceStem), margin: margin)]
         if let person { lines += ["About " + VaultNoteNames.link(person)] }
+        // The same line plain notes and the handoff carry, so every note form ties an answer to its question (#6346).
+        if let reply = ExportReplyLink.line(margin, among: []) { lines.append(reply) }
         lines += ["", withBlockID(words(margin), marginID: margin.id), ""]
         let before = margin.hasPlace ? SpeechTextNormalizer.removingLinkTitleRemnants(from: margin.anchorBefore) : ""
         let after = margin.hasPlace ? SpeechTextNormalizer.removingLinkTitleRemnants(from: margin.anchorAfter) : ""
@@ -89,7 +91,8 @@ public enum LinkedMarginNote {
     /// at risk of a rewrite.
     public static func source(
         itemID: String, title: String, externalReference: String?, author: String?, noteID: String, stem: String, publisherStem: String?,
-        margins: [(margin: ExportInterjection, person: String?)]? = nil, completedAt: Date? = nil
+        margins: [(margin: ExportInterjection, person: String?)]? = nil, completedAt: Date? = nil,
+        stanceLines: [String: String] = [:]
     ) -> String {
         var properties: [(String, String)] = [("title", MarginNoteFrontmatter.quoted(title))]
         if let publisherStem { properties.append(("publisher", MarginNoteFrontmatter.quoted(VaultNoteNames.link(publisherStem)))) }
@@ -116,6 +119,7 @@ public enum LinkedMarginNote {
             lines += ["## " + named.title, "", fromLine(sourceLink: nil, margin: entry.margin)]
             if let person = entry.person { lines += ["About " + VaultNoteNames.link(person)] }
             lines += ["", withBlockID(words(entry.margin), marginID: entry.margin.id), ""]
+            if let stance = stanceLines[entry.margin.id] { lines += [stance, ""] }
         }
         return lines.joined(separator: "\n")
     }

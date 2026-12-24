@@ -199,6 +199,12 @@ final class PasteAndGoTests: XCTestCase {
         XCTAssertNotNil(Gate1AppModel.safariOfferReason(for: ReadablePageExtractionError.invalidResult))
     }
 
+    /// #6533: an https page that redirects to http can't be opened securely.
+    func testAPageThatLeftHTTPSIsNotSecure() {
+        XCTAssertTrue(PendingHandoffRetryPolicy.isNotSecure(ReadablePageExtractionError.pageLeftHTTPS))
+        XCTAssertFalse(PendingHandoffRetryPolicy.isNotSecure(ReadablePageExtractionError.invalidResult))
+    }
+
     /// #4776: a site that hands the page to another app (X's `x-safari-https://`) is named as that, never as an insecure address.
     func testAHandOffToAnotherAppIsNotCalledInsecure() throws {
         let reason = try XCTUnwrap(Gate1AppModel.safariOfferReason(for: ReadablePageExtractionError.handedToAnotherApp))

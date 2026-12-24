@@ -1,21 +1,21 @@
 {
  "schemaVersion": "source-catalog.v1",
  "catalogId": "onboarding-top-podcasts",
- "contentVersion": 4,
+ "contentVersion": 7,
  "title": "Popular podcasts",
- "generatedAt": "2026-11-23T21:13:46Z",
+ "generatedAt": "2026-12-24T03:55:39Z",
  "locale": "en-US",
  "provenance": [
   {
    "id": "hand-picked-shows",
    "kind": "hand_curated",
-   "fetchedAt": "2026-11-23T21:13:46Z",
+   "fetchedAt": "2026-12-24T03:55:39Z",
    "note": "Which shows, and which lead each subject, is chosen by hand in research/B1/shows.json. Edit it freely."
   },
   {
    "id": "publisher-feeds",
    "kind": "publisher_feed",
-   "fetchedAt": "2026-11-23T21:13:46Z",
+   "fetchedAt": "2026-12-24T03:55:39Z",
    "note": "Title, author, description, explicit flag, website and artwork URL are read from each show's own RSS feed."
   }
  ],
@@ -330,6 +330,15 @@
    "websiteURL": "https://www.npr.org/podcasts/510289/planet-money",
    "summary": "Wanna see a trick? Give us any topic and we can tie it back to the economy. At Planet Money, we explore the forces that shape our lives and bring you along for the ride. Don't just understand the economy – understand the world. Support public media by joining NPR+ at plus.npr.org. You’ll get perks…",
    "recentPublishedAt": [
+    "2026-12-23T08:00:00Z",
+    "2026-12-19T01:30:47Z",
+    "2026-12-16T08:00:00Z",
+    "2026-12-12T01:00:00Z",
+    "2026-12-09T08:00:00Z",
+    "2026-12-04T22:35:02Z",
+    "2026-12-02T08:00:00Z",
+    "2026-11-27T22:00:00Z",
+    "2026-11-25T08:00:00Z",
     "2026-11-20T22:00:00Z",
     "2026-11-18T08:00:00Z",
     "2026-11-13T23:49:12Z",
@@ -340,16 +349,7 @@
     "2026-10-28T12:57:50Z",
     "2026-10-23T21:00:00Z",
     "2026-10-21T07:00:00Z",
-    "2026-10-16T21:30:00Z",
-    "2026-10-14T21:30:18Z",
-    "2026-10-09T21:07:00Z",
-    "2026-10-07T07:00:00Z",
-    "2026-10-02T23:14:21Z",
-    "2026-09-30T14:55:43Z",
-    "2026-09-25T21:46:44Z",
-    "2026-09-23T07:00:00Z",
-    "2026-09-18T20:00:00Z",
-    "2026-09-16T07:00:00Z"
+    "2026-10-16T21:30:00Z"
    ]
   },
   {
@@ -372,6 +372,11 @@
    "websiteURL": "https://www.radiolab.org",
    "summary": "Radiolab is on a curiosity bender. We ask deep questions and use investigative journalism to get the answers. A given episode might whirl you through science, legal history, and into the home of someone halfway across the world. The show is known for innovative sound design, smashing information…",
    "recentPublishedAt": [
+    "2026-12-18T15:00:00Z",
+    "2026-12-15T20:00:00Z",
+    "2026-12-11T15:00:00Z",
+    "2026-12-04T15:00:00Z",
+    "2026-11-27T15:00:00Z",
     "2026-11-20T15:00:00Z",
     "2026-11-13T15:00:00Z",
     "2026-11-06T15:00:00Z",
@@ -386,12 +391,7 @@
     "2026-09-04T14:00:00Z",
     "2026-08-28T14:00:00Z",
     "2026-08-21T14:00:00Z",
-    "2026-08-14T14:00:00Z",
-    "2026-08-07T14:00:00Z",
-    "2026-07-31T14:00:00Z",
-    "2026-07-24T14:00:00Z",
-    "2026-07-17T14:00:00Z",
-    "2026-07-10T14:00:00Z"
+    "2026-08-14T14:00:00Z"
    ]
   },
   {
@@ -400,7 +400,7 @@
    "contentKind": "podcast",
    "title": "The Rest Is History",
    "feedURL": "https://feeds.megaphone.fm/GLT4787413333",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/00c0a118-2426-11ee-b258-73d331d0123b/image/fc1621e5c07895ac8ebabab7c8e2e40d.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/00c0a118-2426-11ee-b258-73d331d0123b/image/fc1621e5c07895ac8ebabab7c8e2e40d.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "history"
    ],
@@ -413,6 +413,16 @@
    "websiteURL": "https://therestishistory.com",
    "summary": "Take a deep dive into History’s biggest moments with Tom Holland & Dominic Sandbrook. Explore the stories of History’s most brutal rulers, deadly battles, and world-changing events. From the rise and fall of the Roman Empire, the Nazi conquest of Europe, and Hitler’s evil master plan for world…",
    "recentPublishedAt": [
+    "2026-12-24T00:05:00Z",
+    "2026-12-21T00:05:00Z",
+    "2026-12-17T00:05:00Z",
+    "2026-12-14T00:05:00Z",
+    "2026-12-10T00:05:00Z",
+    "2026-12-09T00:05:00Z",
+    "2026-12-07T00:05:00Z",
+    "2026-12-03T00:05:00Z",
+    "2026-11-30T00:05:00Z",
+    "2026-11-26T00:05:00Z",
     "2026-11-23T00:05:00Z",
     "2026-11-19T00:05:00Z",
     "2026-11-16T00:05:00Z",
@@ -422,17 +432,7 @@
     "2026-11-02T00:05:00Z",
     "2026-10-29T00:05:00Z",
     "2026-10-26T00:05:00Z",
-    "2026-10-21T23:05:00Z",
-    "2026-10-18T23:05:00Z",
-    "2026-10-14T23:05:00Z",
-    "2026-10-11T23:05:00Z",
-    "2026-10-07T23:05:00Z",
-    "2026-10-04T23:05:00Z",
-    "2026-09-30T23:05:00Z",
-    "2026-09-27T23:05:00Z",
-    "2026-09-23T23:05:00Z",
-    "2026-09-20T23:05:00Z",
-    "2026-09-16T23:05:00Z"
+    "2026-10-21T23:05:00Z"
    ]
   },
   {
@@ -441,7 +441,7 @@
    "contentKind": "podcast",
    "title": "Huberman Lab",
    "feedURL": "https://feeds.megaphone.fm/hubermanlab",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/042e6144-725e-11ec-a75d-c38f702aecad/image/ee4f0b7b466ca35620792970d9bce2d2.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/042e6144-725e-11ec-a75d-c38f702aecad/image/ee4f0b7b466ca35620792970d9bce2d2.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "health-fitness",
     "science"
@@ -455,6 +455,14 @@
    "websiteURL": "https://www.hubermanlab.com",
    "summary": "The Huberman Lab podcast is hosted by Andrew Huberman, Ph.D., a neuroscientist and tenured professor in the department of neurobiology, and by courtesy, psychiatry and behavioral sciences at Stanford School of Medicine. The podcast discusses neuroscience and science-based tools, including how our…",
    "recentPublishedAt": [
+    "2026-12-21T09:00:00Z",
+    "2026-12-17T09:00:00Z",
+    "2026-12-14T09:00:00Z",
+    "2026-12-10T09:00:00Z",
+    "2026-12-07T09:00:00Z",
+    "2026-12-03T09:00:00Z",
+    "2026-11-30T09:00:00Z",
+    "2026-11-26T09:00:00Z",
     "2026-11-23T09:00:00Z",
     "2026-11-19T09:00:00Z",
     "2026-11-16T09:00:00Z",
@@ -466,15 +474,7 @@
     "2026-10-26T08:00:00Z",
     "2026-10-22T08:00:00Z",
     "2026-10-19T08:00:00Z",
-    "2026-10-15T08:00:00Z",
-    "2026-10-12T08:00:00Z",
-    "2026-10-08T08:00:00Z",
-    "2026-10-05T08:00:00Z",
-    "2026-10-01T08:00:00Z",
-    "2026-09-28T08:00:00Z",
-    "2026-09-24T08:00:00Z",
-    "2026-09-21T08:00:00Z",
-    "2026-09-17T08:00:00Z"
+    "2026-10-15T08:00:00Z"
    ]
   },
   {
@@ -497,8 +497,8 @@
    "websiteURL": "https://www.nytimes.com/column/hard-fork",
    "summary": "“Hard Fork” is a show about the future that’s already here. Each week, New York Times journalists explore and make sense of the latest in the rapidly changing world of tech. Subscribe today at nytimes.com/podcasts or on Apple Podcasts, Spotify and Amazon Music. You can also subscribe via your…",
    "recentPublishedAt": [
-    "2026-11-20T11:00:00Z",
-    "2026-11-12T23:55:00Z",
+    "2026-12-18T11:00:00Z",
+    "2026-12-11T11:00:00Z",
     "2026-10-30T10:00:00Z",
     "2022-09-27T14:00:00Z"
    ]
@@ -528,7 +528,7 @@
    "contentKind": "podcast",
    "title": "Philosophize This!",
    "feedURL": "https://feeds.megaphone.fm/QCD6036500916",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/24779146-88be-11ee-95a6-7b19628c6840/image/e231c2472d3da5c7bb06ad6651cdf3ea.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/24779146-88be-11ee-95a6-7b19628c6840/image/e231c2472d3da5c7bb06ad6651cdf3ea.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "education",
     "society-culture"
@@ -542,6 +542,7 @@
    "websiteURL": "https://www.philosophizethis.org",
    "summary": "Beginner friendly if listened to in order! For anyone interested in an educational podcast about philosophy where you don't need to be a graduate-level philosopher to understand it. In chronological order, the thinkers and ideas that forged the world we live in are broken down and explained.",
    "recentPublishedAt": [
+    "2026-12-02T20:40:00Z",
     "2026-10-27T16:46:00Z",
     "2026-08-29T13:44:00Z",
     "2026-08-08T11:28:00Z",
@@ -560,8 +561,7 @@
     "2025-10-08T14:52:00Z",
     "2025-09-30T21:01:00Z",
     "2025-09-13T01:41:00Z",
-    "2025-09-04T00:33:00Z",
-    "2025-08-13T13:57:00Z"
+    "2025-09-04T00:33:00Z"
    ]
   },
   {
@@ -624,9 +624,9 @@
    "websiteURL": "https://www.nytimes.com/ezra-klein-podcast",
    "summary": "Ezra Klein invites you into a conversation on something that matters. How do we address climate change if the political system fails to act? Has the logic of markets infiltrated too many aspects of our lives? What is the future of the Republican Party? What do psychedelics teach us about…",
    "recentPublishedAt": [
-    "2026-11-20T10:00:00Z",
-    "2026-11-17T10:00:00Z",
-    "2026-11-13T10:00:00Z",
+    "2026-12-22T10:00:00Z",
+    "2026-12-16T10:00:00Z",
+    "2026-12-09T10:00:00Z",
     "2024-10-02T09:00:00Z",
     "2021-01-13T01:40:00Z"
    ]
@@ -637,7 +637,7 @@
    "contentKind": "podcast",
    "title": "Good Hang with Amy Poehler",
    "feedURL": "https://feeds.megaphone.fm/good-hang-with-amy-poehler",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/aa039a8e-de63-11ef-a44c-17dcb97c571d/image/39dfe060dbf437bfe5e5e0f0e8a88681.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/aa039a8e-de63-11ef-a44c-17dcb97c571d/image/39dfe060dbf437bfe5e5e0f0e8a88681.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "comedy"
    ],
@@ -690,6 +690,10 @@
    "websiteURL": "https://simplecast.econtalk.org",
    "summary": "EconTalk: Conversations for the Curious is an award-winning weekly podcast hosted by Russ Roberts of Shalem College in Jerusalem and Stanford's Hoover Institution. The eclectic guest list includes authors, doctors, psychologists, historians, philosophers, economists, and more. Learn how the health…",
    "recentPublishedAt": [
+    "2026-12-21T11:30:00Z",
+    "2026-12-14T18:24:21Z",
+    "2026-12-07T11:30:00Z",
+    "2026-11-30T11:30:00Z",
     "2026-11-23T11:30:00Z",
     "2026-11-16T11:30:00Z",
     "2026-11-09T11:30:00Z",
@@ -705,11 +709,7 @@
     "2026-08-31T10:30:00Z",
     "2026-08-24T10:30:00Z",
     "2026-08-17T10:30:00Z",
-    "2026-08-10T10:30:00Z",
-    "2026-08-03T10:30:00Z",
-    "2026-07-27T10:30:00Z",
-    "2026-07-20T10:30:00Z",
-    "2026-07-13T10:30:00Z"
+    "2026-08-10T10:30:00Z"
    ]
   },
   {
@@ -732,6 +732,10 @@
    "websiteURL": "https://www.siriusxm.com",
    "summary": "Why do I feel stuck? How can I become more creative? What can I do to improve my relationships? If you’ve ever asked yourself these questions, you’re not alone. On Hidden Brain, we help you understand your own mind — and the minds of the people around you. (We're routinely rated the #1 science…",
    "recentPublishedAt": [
+    "2026-12-21T15:00:00Z",
+    "2026-12-14T19:04:57Z",
+    "2026-12-07T15:00:00Z",
+    "2026-11-30T15:00:00Z",
     "2026-11-23T15:00:00Z",
     "2026-11-16T15:00:00Z",
     "2026-11-09T15:00:00Z",
@@ -747,11 +751,7 @@
     "2026-08-31T20:33:53Z",
     "2026-08-24T19:00:00Z",
     "2026-08-17T19:00:00Z",
-    "2026-08-10T19:00:00Z",
-    "2026-08-03T19:00:00Z",
-    "2026-07-27T19:00:00Z",
-    "2026-07-20T14:00:00Z",
-    "2026-07-13T19:00:00Z"
+    "2026-08-10T19:00:00Z"
    ]
   },
   {
@@ -779,7 +779,7 @@
    "contentKind": "podcast",
    "title": "On Purpose with Jay Shetty",
    "feedURL": "https://feeds.megaphone.fm/on-purpose",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/0cb56516-756e-11f1-942d-1f48449dfbbc/image/84d12d96a2edfe636653e0bb2df57346.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/0cb56516-756e-11f1-942d-1f48449dfbbc/image/42f32e3155d4f63aa40dc3c59dc1d6e2.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "health-fitness",
     "education"
@@ -818,7 +818,7 @@
    "contentKind": "podcast",
    "title": "The Dan Le Batard Show",
    "feedURL": "https://feeds.megaphone.fm/ESP2298543312",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/353b02e2-4f64-11eb-938f-27ae6b16a7ea/image/dfafed6e502111909da5caedf08ce224.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/353b02e2-4f64-11eb-938f-27ae6b16a7ea/image/dfafed6e502111909da5caedf08ce224.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "sports"
    ],
@@ -877,7 +877,7 @@
    "contentKind": "podcast",
    "title": "Today, Explained",
    "feedURL": "https://feeds.megaphone.fm/VMP5705694065",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/23d52a2a-1c5f-11ea-9a0e-b70170f2a827/image/uploads_2F1588357113366-jjsdfzx6x4m-c0339c10f9b113a5fcc93436e66e5ef4_2FTodayExplained+V2_Tile_3000x3000+_281_29.png?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/23d52a2a-1c5f-11ea-9a0e-b70170f2a827/image/uploads_2F1588357113366-jjsdfzx6x4m-c0339c10f9b113a5fcc93436e66e5ef4_2FTodayExplained+V2_Tile_3000x3000+_281_29.png?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "news"
    ],
@@ -936,7 +936,7 @@
    "contentKind": "podcast",
    "title": "Criminal",
    "feedURL": "https://feeds.megaphone.fm/VMP7924981569",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/f547b046-5de4-11ec-acc5-733706bb297f/image/9ed2d59bc3ab179245d05a3c10636f99.png?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/f547b046-5de4-11ec-acc5-733706bb297f/image/9ed2d59bc3ab179245d05a3c10636f99.png?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "true-crime",
     "society-culture"
@@ -956,7 +956,7 @@
    "contentKind": "podcast",
    "title": "3 Takeaways™",
    "feedURL": "https://rss.buzzsprout.com/1236866.rss",
-   "artworkURL": "https://storage.buzzsprout.com/wpz6wfpvgkgl16xbig4s57l5qhao?.jpg",
+   "artworkURL": "https://storage.buzzsprout.com/fbtlh7fsixfl9balgasr0j5ampmc?.jpg",
    "subjects": [
     "business",
     "education"
@@ -989,26 +989,26 @@
    "websiteURL": "https://www.wnycstudios.org/podcasts/science-friday",
    "summary": "Covering the outer reaches of space to the tiniest microbes in our bodies, Science Friday is the source for entertaining and educational stories about science, technology, and other cool stuff.",
    "recentPublishedAt": [
-    "2026-11-23T11:00:00Z",
-    "2026-11-21T11:00:00Z",
-    "2026-11-20T11:00:00Z",
-    "2026-11-19T11:00:00Z",
-    "2026-11-18T11:00:00Z",
-    "2026-11-17T11:05:00Z",
-    "2026-11-17T11:00:00Z",
-    "2026-11-16T11:00:00Z",
-    "2026-11-13T11:00:00Z",
-    "2026-11-12T11:00:00Z",
-    "2026-11-11T11:00:00Z",
-    "2026-11-10T11:00:00Z",
-    "2026-11-09T11:00:00Z",
-    "2026-11-06T11:00:00Z",
-    "2026-11-05T11:00:00Z",
-    "2026-11-04T11:00:00Z",
-    "2026-11-03T11:00:00Z",
-    "2026-11-02T11:00:00Z",
-    "2026-10-30T10:00:00Z",
-    "2026-10-29T10:00:00Z"
+    "2026-12-23T11:00:00Z",
+    "2026-12-22T11:00:00Z",
+    "2026-12-21T11:00:00Z",
+    "2026-12-18T11:00:00Z",
+    "2026-12-17T11:00:00Z",
+    "2026-12-16T11:00:00Z",
+    "2026-12-15T11:00:00Z",
+    "2026-12-14T11:00:00Z",
+    "2026-12-11T11:00:00Z",
+    "2026-12-10T11:00:00Z",
+    "2026-12-09T11:00:00Z",
+    "2026-12-08T11:00:00Z",
+    "2026-12-07T11:00:00Z",
+    "2026-12-04T11:00:00Z",
+    "2026-12-03T11:00:00Z",
+    "2026-12-02T11:00:00Z",
+    "2026-12-01T11:00:00Z",
+    "2026-11-30T11:00:00Z",
+    "2026-11-27T11:00:00Z",
+    "2026-11-26T11:00:00Z"
    ]
   },
   {
@@ -1036,7 +1036,7 @@
    "contentKind": "podcast",
    "title": "Nothing much happens: bedtime stories to help you sleep",
    "feedURL": "https://feeds.megaphone.fm/SSM2868305742",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/b9613576-c92e-11ef-b24f-47750642b5c1/image/31338a0c042fa4d81e40b2eb4b15621e.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/b9613576-c92e-11ef-b24f-47750642b5c1/image/31338a0c042fa4d81e40b2eb4b15621e.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "health-fitness",
     "arts"
@@ -1128,6 +1128,15 @@
    "websiteURL": "https://www.siriusxm.com",
    "summary": "Design is everywhere in our lives, perhaps most importantly in the places where we've just stopped noticing. 99% Invisible is a weekly exploration of the process and power of design and architecture. From award winning producer Roman Mars. Learn more at 99percentinvisible.org.",
    "recentPublishedAt": [
+    "2026-12-22T09:00:00Z",
+    "2026-12-18T08:00:00Z",
+    "2026-12-15T09:00:00Z",
+    "2026-12-11T08:00:00Z",
+    "2026-12-08T09:00:00Z",
+    "2026-12-04T08:00:00Z",
+    "2026-12-01T09:00:00Z",
+    "2026-11-27T08:00:00Z",
+    "2026-11-24T09:00:00Z",
     "2026-11-20T08:00:00Z",
     "2026-11-17T09:00:00Z",
     "2026-11-13T08:00:00Z",
@@ -1138,16 +1147,7 @@
     "2026-10-27T08:00:00Z",
     "2026-10-23T07:00:00Z",
     "2026-10-21T08:00:00Z",
-    "2026-10-20T08:00:00Z",
-    "2026-10-13T08:00:00Z",
-    "2026-10-06T08:00:00Z",
-    "2026-10-02T07:00:00Z",
-    "2026-09-29T08:00:00Z",
-    "2026-09-25T13:17:35Z",
-    "2026-09-22T08:00:00Z",
-    "2026-09-18T07:00:00Z",
-    "2026-09-15T08:00:00Z",
-    "2026-09-11T07:00:00Z"
+    "2026-10-20T08:00:00Z"
    ]
   },
   {
@@ -1156,7 +1156,7 @@
    "contentKind": "podcast",
    "title": "The Journal.",
    "feedURL": "https://video-api.shdsvc.dowjones.io/api/podcasts/feed/the%20journal",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/b84f9932-8174-11e9-bbd8-7f261513f0c9/image/d84a4f4d55158df9d14f6f2d4b219a28.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/b84f9932-8174-11e9-bbd8-7f261513f0c9/image/d84a4f4d55158df9d14f6f2d4b219a28.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "news",
     "business"
@@ -1190,6 +1190,12 @@
    "websiteURL": "https://freakonomics.com",
    "summary": "Freakonomics co-author Stephen J. Dubner uncovers the hidden side of everything. Why is it safer to fly in an airplane than drive a car? How do we decide whom to marry? Why is the media so full of bad news? Also: things you never knew you wanted to know about wolves, bananas, pollution, search…",
    "recentPublishedAt": [
+    "2026-12-18T11:00:00Z",
+    "2026-12-16T01:00:00Z",
+    "2026-12-11T11:00:00Z",
+    "2026-12-04T11:00:00Z",
+    "2026-11-27T11:00:00Z",
+    "2026-11-25T11:00:00Z",
     "2026-11-20T11:00:00Z",
     "2026-11-13T11:00:00Z",
     "2026-11-06T11:00:00Z",
@@ -1203,13 +1209,7 @@
     "2026-09-25T10:00:00Z",
     "2026-09-18T10:00:00Z",
     "2026-09-16T00:00:00Z",
-    "2026-09-11T10:00:00Z",
-    "2026-09-09T00:00:00Z",
-    "2026-09-04T10:00:00Z",
-    "2026-09-02T00:00:00Z",
-    "2026-08-28T10:00:00Z",
-    "2026-08-26T01:00:00Z",
-    "2026-08-21T10:00:00Z"
+    "2026-09-11T10:00:00Z"
    ]
   },
   {
@@ -1237,7 +1237,7 @@
    "contentKind": "podcast",
    "title": "In The Dark",
    "feedURL": "https://feeds.megaphone.fm/CNE3915766304",
-   "artworkURL": "https://megaphone.imgix.net/podcasts/598d0700-73ec-11f1-8e29-4b8af072e87c/image/6e668a027b7fc8f39d8890a8aee2ce96.png?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/598d0700-73ec-11f1-8e29-4b8af072e87c/image/6e668a027b7fc8f39d8890a8aee2ce96.png?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "true-crime"
    ],
@@ -1275,7 +1275,7 @@
    "contentKind": "podcast",
    "title": "Science Vs",
    "feedURL": "https://feeds.megaphone.fm/sciencevs",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/f521b120-2c30-11e6-b5f3-63ee984ee1a4/image/e7470287efbfa0aff068175bb6c31805.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/f521b120-2c30-11e6-b5f3-63ee984ee1a4/image/e7470287efbfa0aff068175bb6c31805.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "science"
    ],
@@ -1288,6 +1288,9 @@
    "websiteURL": "https://gimletmedia.com/science-vs/",
    "summary": "There are a lot of fads, blogs and strong opinions, but then there’s SCIENCE. Science Vs is the show from Spotify Studios that finds out what’s fact, what’s not, and what’s somewhere in between. We do the hard work of sifting through all the science so you don't have to and cover everything from 5G…",
    "recentPublishedAt": [
+    "2026-12-17T10:00:00Z",
+    "2026-12-10T10:00:00Z",
+    "2026-12-03T10:00:00Z",
     "2026-11-19T10:00:00Z",
     "2026-11-12T17:07:00Z",
     "2026-11-05T10:00:00Z",
@@ -1304,10 +1307,7 @@
     "2026-08-20T09:00:00Z",
     "2026-08-13T13:37:00Z",
     "2026-08-06T09:00:00Z",
-    "2026-07-30T09:00:00Z",
-    "2026-07-02T09:00:00Z",
-    "2026-06-25T09:00:00Z",
-    "2026-06-18T09:00:00Z"
+    "2026-07-30T09:00:00Z"
    ]
   },
   {
@@ -1330,6 +1330,12 @@
    "websiteURL": "https://www.npr.org/podcasts/510333/throughline",
    "summary": "Throughline is a time machine. Each episode, we travel beyond the headlines to answer the question, \"How did we get here?\" We use sound and stories to bring history to life and put you into the middle of it. From ancient civilizations to forgotten figures, we take you directly to the moments that…",
    "recentPublishedAt": [
+    "2026-12-22T08:05:00Z",
+    "2026-12-17T08:05:01Z",
+    "2026-12-10T08:05:01Z",
+    "2026-12-08T08:10:00Z",
+    "2026-12-03T08:04:59Z",
+    "2026-11-26T08:05:00Z",
     "2026-11-19T08:04:59Z",
     "2026-11-17T05:05:00Z",
     "2026-11-12T10:14:29Z",
@@ -1343,13 +1349,7 @@
     "2026-10-13T07:05:00Z",
     "2026-10-08T07:00:00Z",
     "2026-10-01T07:05:00Z",
-    "2026-09-29T07:05:01Z",
-    "2026-09-24T07:00:00Z",
-    "2026-09-17T09:05:00Z",
-    "2026-09-10T07:05:00Z",
-    "2026-09-08T07:05:00Z",
-    "2026-09-03T07:05:00Z",
-    "2026-09-01T07:05:01Z"
+    "2026-09-29T07:05:01Z"
    ]
   },
   {
@@ -1358,7 +1358,7 @@
    "contentKind": "podcast",
    "title": "Get Sleepy: stories for sleep",
    "feedURL": "https://feeds.megaphone.fm/SGP8517078272",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/784ec55a-44d1-11ed-bc62-2b0607f8c6a2/image/f8a91fecce3e75aaf5d9f1f7569af4d5.png?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/784ec55a-44d1-11ed-bc62-2b0607f8c6a2/image/750cd54504484df6ba008bc23848931f.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "health-fitness",
     "arts"
@@ -1370,7 +1370,7 @@
    ],
    "author": "Slumber Studios",
    "websiteURL": "https://slumberstudios.com/getsleepy/",
-   "summary": "Get Sleepy is the #1 sleep podcast for relaxing bedtime stories to help you fall asleep. Our soothing sleep stories give busy minds somewhere peaceful to go, helping you unwind and drift into a good night’s sleep. Get Sleepy is a production of Slumber Studios. Listen ad-free on our premium feed or…"
+   "summary": "Get Sleepy is the #1 sleep podcast for relaxing bedtime stories to help you fall asleep. Our soothing sleep stories give busy minds somewhere peaceful to go, helping you unwind and drift into a good night’s rest. Get Sleepy is a production of Slumber Studios. Listen ad-free on our premium feed or…"
   },
   {
    "id": "apple-1502871393",
@@ -1398,7 +1398,7 @@
    "contentKind": "podcast",
    "title": "The Zach Lowe Show",
    "feedURL": "https://feeds.megaphone.fm/zach-lowe",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/745e06ba-08ef-11f0-ac3b-234508f92d6b/image/d601314fb6b283cfa6197d91702334b3.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/745e06ba-08ef-11f0-ac3b-234508f92d6b/image/0b95b04f4f1f0602eded10328c99e523.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "sports"
    ],
@@ -1417,7 +1417,7 @@
    "contentKind": "podcast",
    "title": "The Jamie Kern Lima Show",
    "feedURL": "https://feeds.megaphone.fm/LIFEISLOVELLC4342849321",
-   "artworkURL": "https://megaphone.imgix.net/podcasts/976410fc-bb19-11ee-841d-ef48288d2cd1/image/JKL_Show_FULL_Yellow2.png?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/976410fc-bb19-11ee-841d-ef48288d2cd1/image/JKL_Show_FULL_Yellow2.png?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "education",
     "business"
@@ -1489,6 +1489,12 @@
    "websiteURL": "https://www.pjvogt.com",
    "summary": "We try to make sense of the world, one question at a time. No question too big, no question too small.Hosted by PJ Vogt, edited by Sruthi Pinnamaneni. Named one of the best podcasts of all time by Time Magazine",
    "recentPublishedAt": [
+    "2026-12-21T21:15:00Z",
+    "2026-12-18T10:00:00Z",
+    "2026-12-11T10:00:00Z",
+    "2026-12-04T04:15:00Z",
+    "2026-11-27T22:00:00Z",
+    "2026-11-25T01:50:00Z",
     "2026-11-20T10:00:00Z",
     "2026-11-11T22:05:52Z",
     "2026-11-06T22:35:00Z",
@@ -1502,13 +1508,7 @@
     "2026-09-11T14:20:00Z",
     "2026-08-28T09:00:00Z",
     "2026-08-21T13:15:00Z",
-    "2026-08-11T17:00:00Z",
-    "2026-08-06T23:05:00Z",
-    "2026-07-24T09:00:00Z",
-    "2026-07-17T09:00:00Z",
-    "2026-07-10T09:00:00Z",
-    "2026-07-03T09:00:00Z",
-    "2026-06-25T21:10:00Z"
+    "2026-08-11T17:00:00Z"
    ]
   },
   {
@@ -1517,7 +1517,7 @@
    "contentKind": "podcast",
    "title": "The Toast",
    "feedURL": "https://feeds.megaphone.fm/DEARMEDIALLC7892434789",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/98f67050-9f0a-11f0-b2a5-d3600b74e328/image/591f9b381e2aefc1f457f98f58cd1aa6.jpeg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/98f67050-9f0a-11f0-b2a5-d3600b74e328/image/591f9b381e2aefc1f457f98f58cd1aa6.jpeg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "comedy"
    ],
@@ -1555,7 +1555,7 @@
    "contentKind": "podcast",
    "title": "Young and Profiting (YAP) with Hala Taha: Entrepreneurship and Self-Improvement Podcast",
    "feedURL": "https://rss.introcast.io/1368888880/feeds.megaphone.fm/yap",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/12efd0fa-03fa-11ec-bec8-cf1cdc53b9e2/image/94b713f2df24c8a4a881973a0df7bc4f.png?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/12efd0fa-03fa-11ec-bec8-cf1cdc53b9e2/image/94b713f2df24c8a4a881973a0df7bc4f.png?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "business"
    ],
@@ -1587,26 +1587,26 @@
    "websiteURL": "https://www.npr.org/podcasts/510351/short-wave",
    "summary": "New discoveries, everyday mysteries, and the science behind the headlines — in just under 15 minutes. It's science for everyone, using a lot of creativity and a little humor. Join hosts Emily Kwong and Regina Barber for science on a different wavelength. Support public media by joining NPR+ at…",
    "recentPublishedAt": [
-    "2026-11-23T08:00:00Z",
-    "2026-11-20T08:00:00Z",
-    "2026-11-18T08:00:00Z",
-    "2026-11-17T08:00:00Z",
-    "2026-11-16T08:00:00Z",
-    "2026-11-13T08:00:00Z",
-    "2026-11-11T08:00:00Z",
-    "2026-11-10T08:00:00Z",
-    "2026-11-09T08:00:00Z",
-    "2026-11-05T08:00:00Z",
-    "2026-11-04T08:00:00Z",
-    "2026-11-03T08:00:00Z",
-    "2026-11-02T08:00:00Z",
-    "2026-10-30T07:00:00Z",
-    "2026-10-28T07:00:00Z",
-    "2026-10-27T07:00:00Z",
-    "2026-10-26T07:00:00Z",
-    "2026-10-23T07:00:00Z",
-    "2026-10-21T07:00:00Z",
-    "2026-10-20T07:00:00Z"
+    "2026-12-23T08:00:00Z",
+    "2026-12-22T08:00:00Z",
+    "2026-12-21T08:00:00Z",
+    "2026-12-18T08:00:00Z",
+    "2026-12-16T08:00:00Z",
+    "2026-12-15T08:00:00Z",
+    "2026-12-14T08:00:00Z",
+    "2026-12-11T08:00:00Z",
+    "2026-12-09T08:00:00Z",
+    "2026-12-08T08:00:00Z",
+    "2026-12-07T08:00:00Z",
+    "2026-12-05T08:00:00Z",
+    "2026-12-04T08:00:00Z",
+    "2026-12-02T08:00:00Z",
+    "2026-12-01T08:00:00Z",
+    "2026-11-30T08:00:00Z",
+    "2026-11-27T08:00:00Z",
+    "2026-11-25T08:00:00Z",
+    "2026-11-24T08:00:00Z",
+    "2026-11-23T08:00:00Z"
    ]
   },
   {
@@ -1626,7 +1626,7 @@
    ],
    "author": "History Hit",
    "websiteURL": "https://www.historyhit.com/podcasts/",
-   "summary": "Historian Dan Snow journeys across the globe to tell the stories of history's defining moments. From the Colosseum in Rome to the Great Wall of China, the battlefields of Waterloo to the Tomb of Tutankhamun, join Dan as he explores the how and why of the greatest monuments, battles, heroes…"
+   "summary": "Historian and broadcaster Dan Snow explores the how and why behind the greatest monuments, battles, heroes, villains and events that have shaped our world. From the Colosseum in Rome to the Great Wall of China, from the battlefield of Waterloo to the tomb of Tutankhamun, he goes to where history…"
   },
   {
    "id": "apple-1553279283",
@@ -1646,7 +1646,7 @@
    ],
    "author": "Passion Struck with John R. Miles",
    "websiteURL": "https://www.spreaker.com/podcast/passion-struck-with-john-r-miles--6958246",
-   "summary": "Are you genuinely living, or just managing the life in front of you? Success without physical vitality, emotional resilience, and authentic purpose is an empty pursuit. Passion Struck explores the science, psychology, and daily choices behind what it means to live fully alive. Host John R. Miles…"
+   "summary": "Hi, I'm John R. Miles, and I love asking people the questions most of us avoid. I'm fascinated by the moment someone stops bouncing through a pinball life and starts choosing it, and nothing moves me more than people honest enough to admit how lost they got along the way. Join me as I talk with…"
   },
   {
    "id": "darknet-diaries",
@@ -1713,7 +1713,7 @@
    "contentKind": "podcast",
    "title": "Snap Judgment",
    "feedURL": "https://rss.pdrl.fm/9ba5b0/snap.feed.snapjudgment.org",
-   "artworkURL": "https://f.prxu.org/320/images/bbb82df0-2f3d-4f53-83d9-bc88e39e3cdb/SnapIconKQEDPRX-Orange-Smooth-3000x3000.png",
+   "artworkURL": "https://f.prxu.org/320/images/5ccc1770-da95-4557-8352-5e75adf7e5c5/SnapIconKQEDPRX-3000x3000.png",
    "subjects": [
     "arts",
     "society-culture"
@@ -1791,7 +1791,7 @@
    "contentKind": "podcast",
    "title": "20/20",
    "feedURL": "https://feeds.megaphone.fm/ESP3456903052",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/ac00eed0-99e0-11ea-aeb9-d3bdda2ad25d/image/e82f0e492d40910541fac6ccd8656611.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/ac00eed0-99e0-11ea-aeb9-d3bdda2ad25d/image/e82f0e492d40910541fac6ccd8656611.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "true-crime"
    ],
@@ -1958,6 +1958,9 @@
    "websiteURL": "https://www.philosophybites.com",
    "summary": "David Edmonds (Uehiro Centre, Oxford University) and Nigel Warburton (freelance philosopher/writer) interview top philosophers on a wide range of topics. Two books based on the series have been published by Oxford University Press. We are currently self-funding - donations very welcome via our…",
    "recentPublishedAt": [
+    "2026-12-22T07:31:00Z",
+    "2026-12-21T14:31:00Z",
+    "2026-11-24T18:47:00Z",
     "2026-10-19T09:16:00Z",
     "2026-10-11T10:00:00Z",
     "2026-09-21T12:06:00Z",
@@ -1974,10 +1977,7 @@
     "2026-01-24T04:47:00Z",
     "2026-01-01T18:57:00Z",
     "2025-12-11T09:06:00Z",
-    "2025-11-21T17:22:00Z",
-    "2025-11-02T17:32:00Z",
-    "2025-10-17T07:45:00Z",
-    "2025-10-05T09:36:00Z"
+    "2025-11-21T17:22:00Z"
    ]
   },
   {
@@ -2097,6 +2097,10 @@
    "websiteURL": "https://www.preposterousuniverse.com/podcast/",
    "summary": "Ever wanted to know how music affects your brain, what quantum mechanics really is, or how black holes work? Do you wonder why you get emotional each time you see a certain movie, or how on earth video games are designed? Then you've come to the right place. Each week, Sean Carroll will host…",
    "recentPublishedAt": [
+    "2026-12-21T12:55:00Z",
+    "2026-12-14T12:48:00Z",
+    "2026-12-07T11:49:00Z",
+    "2026-11-30T12:22:00Z",
     "2026-11-23T12:07:00Z",
     "2026-11-16T11:50:00Z",
     "2026-11-09T11:44:00Z",
@@ -2112,11 +2116,7 @@
     "2026-08-31T10:42:00Z",
     "2026-08-24T12:02:00Z",
     "2026-08-17T12:06:00Z",
-    "2026-08-10T10:59:00Z",
-    "2026-08-03T12:28:00Z",
-    "2026-07-27T13:33:00Z",
-    "2026-07-20T13:23:00Z",
-    "2026-07-13T11:34:00Z"
+    "2026-08-10T10:59:00Z"
    ]
   },
   {
@@ -2144,7 +2144,7 @@
    "contentKind": "podcast",
    "title": "Decoded | Unlock The Secrets of Human Behavior, Emotion and Motivation",
    "feedURL": "https://feeds.megaphone.fm/ARML6214944307",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/a8b0be3e-9b2f-11f1-8732-df87a56ae1b0/image/05d25208b5326b272aacb972ca6577a4.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/a8b0be3e-9b2f-11f1-8732-df87a56ae1b0/image/05d25208b5326b272aacb972ca6577a4.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "health-fitness"
    ],
@@ -2235,6 +2235,10 @@
    "websiteURL": "https://slate.com/podcasts/hi-phi-nation",
    "summary": "Hi-Phi Nation is philosophy in story-form, integrating narrative journalism with big ideas. We look at stories from everyday life, law, science, popular culture, and strange corners of human experiences that raise thought-provoking questions about things like justice, knowledge, the self, morality…",
    "recentPublishedAt": [
+    "2026-12-15T08:00:00Z",
+    "2026-12-08T08:00:00Z",
+    "2026-12-01T08:00:00Z",
+    "2026-11-24T08:00:00Z",
     "2026-11-17T08:00:00Z",
     "2026-11-10T08:00:00Z",
     "2026-11-03T08:00:00Z",
@@ -2250,11 +2254,7 @@
     "2022-01-22T06:00:00Z",
     "2022-01-08T06:00:00Z",
     "2021-12-18T06:00:00Z",
-    "2021-12-04T06:00:00Z",
-    "2021-11-27T06:00:00Z",
-    "2021-11-20T06:00:00Z",
-    "2021-11-06T05:00:00Z",
-    "2021-10-30T05:00:00Z"
+    "2021-12-04T06:00:00Z"
    ]
   },
   {
@@ -2339,7 +2339,7 @@
    "contentKind": "podcast",
    "title": "Something You Should Know",
    "feedURL": "https://rss.pdrl.fm/60a606/feeds.megaphone.fm/WWO9761275037",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/c24d0a5a-b25b-11ea-bef6-ef68671ea875/image/88a8b82e5fae6701e778c1709b714e7a.png?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/c24d0a5a-b25b-11ea-bef6-ef68671ea875/image/88a8b82e5fae6701e778c1709b714e7a.png?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "science",
     "education"
@@ -2379,7 +2379,7 @@
    "contentKind": "podcast",
    "title": "Maintenance Phase",
    "feedURL": "https://rss.buzzsprout.com/1411126.rss",
-   "artworkURL": "https://storage.buzzsprout.com/fec61jabs16rwgkpgcrqwe7puh43?.jpg",
+   "artworkURL": "https://storage.buzzsprout.com/2ut0ai3pojfa8ck7lf2y8ite79ac?.jpg",
    "subjects": [
     "health-fitness",
     "science"
@@ -2472,26 +2472,26 @@
    "websiteURL": "https://bloomberg.com/podcasts/odd_lots",
    "summary": "Bloomberg's Joe Weisenthal and Tracy Alloway explore the most interesting topics in finance, markets and economics. Join the conversation every Monday, Thursday, and Friday",
    "recentPublishedAt": [
+    "2026-12-21T09:00:00Z",
+    "2026-12-18T09:00:00Z",
+    "2026-12-17T09:00:00Z",
+    "2026-12-14T09:00:00Z",
+    "2026-12-11T09:00:00Z",
+    "2026-12-10T09:00:00Z",
+    "2026-12-09T09:00:00Z",
+    "2026-12-07T09:00:00Z",
+    "2026-12-04T09:00:00Z",
+    "2026-12-03T09:00:00Z",
+    "2026-11-30T09:00:00Z",
+    "2026-11-27T09:00:00Z",
+    "2026-11-26T09:00:00Z",
+    "2026-11-24T09:00:00Z",
     "2026-11-23T09:00:00Z",
     "2026-11-21T09:00:00Z",
     "2026-11-20T09:00:00Z",
     "2026-11-19T09:00:00Z",
     "2026-11-18T11:00:00Z",
-    "2026-11-16T09:00:00Z",
-    "2026-11-14T09:00:00Z",
-    "2026-11-13T09:00:00Z",
-    "2026-11-12T09:00:00Z",
-    "2026-11-11T09:00:00Z",
-    "2026-11-09T09:00:00Z",
-    "2026-11-06T09:00:00Z",
-    "2026-11-05T09:00:00Z",
-    "2026-11-03T09:00:00Z",
-    "2026-11-02T09:00:00Z",
-    "2026-10-30T08:00:00Z",
-    "2026-10-29T08:00:00Z",
-    "2026-10-26T08:00:00Z",
-    "2026-10-24T08:00:00Z",
-    "2026-10-23T08:00:00Z"
+    "2026-11-16T09:00:00Z"
    ]
   },
   {
@@ -2514,6 +2514,10 @@
    "websiteURL": "https://philosophytalk.org",
    "summary": "\"The program that questions everything—except your intelligence.\" Philosophy Talk began as a weekly one-hour radio series and has been on the air for more than two decades. The host-professors bring clarity, depth, and humor to everyday topics that are lofty (Truth, Beauty, Justice), arresting…",
    "recentPublishedAt": [
+    "2026-12-20T14:00:00Z",
+    "2026-12-13T14:00:00Z",
+    "2026-12-06T17:00:00Z",
+    "2026-11-29T20:00:00Z",
     "2026-11-22T20:00:00Z",
     "2026-11-15T20:00:00Z",
     "2026-11-08T20:00:00Z",
@@ -2529,11 +2533,7 @@
     "2026-08-30T19:00:00Z",
     "2026-08-23T19:00:00Z",
     "2026-08-16T19:00:00Z",
-    "2026-08-09T19:00:00Z",
-    "2026-08-02T19:00:00Z",
-    "2026-07-26T19:00:00Z",
-    "2026-07-19T19:00:00Z",
-    "2026-07-12T19:00:00Z"
+    "2026-08-09T19:00:00Z"
    ]
   },
   {
@@ -2542,7 +2542,7 @@
    "contentKind": "podcast",
    "title": "Pivot",
    "feedURL": "https://feeds.megaphone.fm/pivot",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/d6280242-e5c9-11e8-a7e3-d766bb7d2d3e/image/bbb7849ef30865b87218347b3a090613.png?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/d6280242-e5c9-11e8-a7e3-d766bb7d2d3e/image/bbb7849ef30865b87218347b3a090613.png?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "news",
     "technology",
@@ -2582,7 +2582,7 @@
    "contentKind": "podcast",
    "title": "The Joe Rogan Experience",
    "feedURL": "https://feeds.megaphone.fm/GLT1412515089",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/8e5bcebc-ca16-11ee-89f0-0fa0b9bdfc7c/image/8be4c98f6aff9e407c1257ce3c35beea.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/8e5bcebc-ca16-11ee-89f0-0fa0b9bdfc7c/image/8be4c98f6aff9e407c1257ce3c35beea.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "comedy"
    ],
@@ -2678,7 +2678,7 @@
    "contentKind": "podcast",
    "title": "DOUBLE COVERAGE PODCAST",
    "feedURL": "https://feeds.megaphone.fm/YMH1796246858",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/f97a0396-a456-11f0-8c65-03c1ab5f9b55/image/01089e3bcfc50a9f7f85bc1ee4d8fe33.png?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/f97a0396-a456-11f0-8c65-03c1ab5f9b55/image/01089e3bcfc50a9f7f85bc1ee4d8fe33.png?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "sports"
    ],
@@ -2729,6 +2729,10 @@
    "websiteURL": "https://macroeconomicpolicynexus.substack.com/",
    "summary": "Hosted by David Beckworth of the Mercatus Center, Macro Musings pulls back the curtain on the important macroeconomic issues of the past, present, and future.",
    "recentPublishedAt": [
+    "2026-12-21T10:00:00Z",
+    "2026-12-14T10:00:00Z",
+    "2026-12-07T10:00:00Z",
+    "2026-11-30T10:00:00Z",
     "2026-11-23T10:00:00Z",
     "2026-11-16T10:00:00Z",
     "2026-11-09T10:00:00Z",
@@ -2744,11 +2748,7 @@
     "2026-08-31T09:00:00Z",
     "2026-08-24T09:00:00Z",
     "2026-08-17T09:00:00Z",
-    "2026-08-10T09:00:00Z",
-    "2026-08-03T09:00:00Z",
-    "2026-07-27T09:00:00Z",
-    "2026-07-20T09:00:00Z",
-    "2026-07-13T09:00:00Z"
+    "2026-08-10T09:00:00Z"
    ]
   },
   {
@@ -2771,6 +2771,10 @@
    "websiteURL": "https://www.PeterAttiaMD.com",
    "summary": "Expert insight on health, performance, longevity, critical thinking, and pursuing excellence. Dr. Peter Attia (Stanford/Hopkins/NIH-trained MD) talks with leaders in their fields.",
    "recentPublishedAt": [
+    "2026-12-21T05:15:00Z",
+    "2026-12-14T05:15:00Z",
+    "2026-12-07T05:15:00Z",
+    "2026-11-30T05:15:00Z",
     "2026-11-23T05:15:00Z",
     "2026-11-16T05:15:00Z",
     "2026-11-09T05:15:00Z",
@@ -2786,11 +2790,7 @@
     "2026-08-31T04:15:00Z",
     "2026-08-24T04:15:00Z",
     "2026-08-17T04:15:00Z",
-    "2026-08-10T04:15:00Z",
-    "2026-08-03T04:15:00Z",
-    "2026-07-27T04:15:00Z",
-    "2026-07-20T04:15:00Z",
-    "2026-07-13T04:15:00Z"
+    "2026-08-10T04:15:00Z"
    ]
   },
   {
@@ -2838,7 +2838,7 @@
    "contentKind": "podcast",
    "title": "The Weekly Show with Jon Stewart",
    "feedURL": "https://feeds.megaphone.fm/BVLLC2163264914",
-   "artworkURL": "https://megaphone.imgix.net/podcasts/7ead1b94-1938-11ef-8fb8-c377abd83739/image/e02a906c269a651a42d3d01518995631.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/7ead1b94-1938-11ef-8fb8-c377abd83739/image/e02a906c269a651a42d3d01518995631.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "comedy",
     "news"
@@ -2916,7 +2916,7 @@
    "contentKind": "podcast",
    "title": "Plaintext with Rich",
    "feedURL": "https://rss.buzzsprout.com/2566974.rss",
-   "artworkURL": "https://storage.buzzsprout.com/28zfba3r8ueize9dez6ocf0uuuqi?.jpg",
+   "artworkURL": "https://storage.buzzsprout.com/xh91g106no6b1ljkkm1206w0qpzs?.jpg",
    "subjects": [
     "technology",
     "news"
@@ -2967,7 +2967,7 @@
    ],
    "author": "HENI Talks",
    "websiteURL": "https://heni.com/storiesofart",
-   "summary": "Stories of Art brings together art historian Dr. James Fox and art critic Alastair Sooke to uncover the most inspiring and compelling stories from the history of art. From the lives of the world’s greatest artists to the turning points that changed art, to the hidden histories of great…"
+   "summary": "*Apple Podcasts - Best of 2026* (U.S.) Stories of Art brings together art historian Dr. James Fox and art critic Alastair Sooke to uncover the most inspiring and compelling stories from the history of art. From the lives of the world’s greatest artists to the turning points that changed art, to the…"
   },
   {
    "id": "the-indicator-from-planet-money",
@@ -2988,26 +2988,26 @@
    "websiteURL": "https://www.npr.org/podcasts/510325/the-indicator-from-planet-money",
    "summary": "A bite-sized show about big ideas. From the people who make Planet Money, The Indicator helps you make sense of what's happening in today's economy. It's a quick hit of insight into money, work, and business. Monday through Friday, in 10 minutes or less. Sign up for our newsletter. Support public…",
    "recentPublishedAt": [
-    "2026-11-23T08:00:00Z",
-    "2026-11-20T08:00:00Z",
-    "2026-11-19T08:00:00Z",
-    "2026-11-18T08:00:00Z",
-    "2026-11-17T08:00:00Z",
-    "2026-11-16T08:00:00Z",
-    "2026-11-13T08:00:00Z",
-    "2026-11-12T08:00:00Z",
-    "2026-11-11T08:00:00Z",
-    "2026-11-10T08:00:00Z",
-    "2026-11-09T08:00:00Z",
-    "2026-11-06T15:35:42Z",
-    "2026-11-05T08:00:00Z",
-    "2026-11-04T08:00:00Z",
-    "2026-11-03T08:00:00Z",
-    "2026-11-02T08:00:00Z",
-    "2026-10-30T07:00:00Z",
-    "2026-10-29T07:00:00Z",
-    "2026-10-28T07:00:00Z",
-    "2026-10-27T07:00:00Z"
+    "2026-12-23T08:00:00Z",
+    "2026-12-22T08:00:00Z",
+    "2026-12-21T08:00:00Z",
+    "2026-12-19T20:00:00Z",
+    "2026-12-18T08:00:00Z",
+    "2026-12-17T08:00:00Z",
+    "2026-12-16T08:00:00Z",
+    "2026-12-15T08:00:00Z",
+    "2026-12-14T08:00:04Z",
+    "2026-12-11T08:00:00Z",
+    "2026-12-10T08:00:00Z",
+    "2026-12-09T08:00:00Z",
+    "2026-12-08T08:00:00Z",
+    "2026-12-07T08:00:00Z",
+    "2026-12-04T15:48:34Z",
+    "2026-12-03T08:00:01Z",
+    "2026-12-02T08:00:00Z",
+    "2026-12-01T08:00:00Z",
+    "2026-11-30T08:00:00Z",
+    "2026-11-27T08:00:00Z"
    ]
   },
   {
@@ -3030,6 +3030,10 @@
    "websiteURL": "https://www.sensible-med.com/podcast",
    "summary": "Common sense and original thinking in bio-medicine A platform for diverse views and debate www.sensible-med.com",
    "recentPublishedAt": [
+    "2026-12-16T10:01:15Z",
+    "2026-12-11T10:02:34Z",
+    "2026-12-02T10:01:27Z",
+    "2026-11-27T10:01:26Z",
     "2026-11-18T10:00:54Z",
     "2026-11-06T10:01:17Z",
     "2026-11-04T10:02:01Z",
@@ -3045,11 +3049,7 @@
     "2026-09-01T16:43:15Z",
     "2026-08-26T09:01:57Z",
     "2026-08-25T17:45:01Z",
-    "2026-08-18T16:15:09Z",
-    "2026-08-12T09:00:18Z",
-    "2026-07-29T09:00:25Z",
-    "2026-07-15T09:02:51Z",
-    "2026-07-01T09:01:35Z"
+    "2026-08-18T16:15:09Z"
    ]
   },
   {
@@ -3058,7 +3058,7 @@
    "contentKind": "podcast",
    "title": "Modern Wisdom",
    "feedURL": "https://feeds.megaphone.fm/SIXMSB5088139739",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/a62f84c0-f8b6-11ed-a4fc-fb9e7841d45b/image/76ed638554a4be965517200d1cd5f30d.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/a62f84c0-f8b6-11ed-a4fc-fb9e7841d45b/image/76ed638554a4be965517200d1cd5f30d.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "society-culture",
     "health-fitness"
@@ -3116,7 +3116,7 @@
    "contentKind": "podcast",
    "title": "The Bill Simmons Podcast",
    "feedURL": "https://feeds.megaphone.fm/the-bill-simmons-podcast",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/ca047470-781a-11ea-9a10-cfa05a5eeb3b/image/9bf20801d31b2dae9810340aab263ac8.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/ca047470-781a-11ea-9a10-cfa05a5eeb3b/image/9bf20801d31b2dae9810340aab263ac8.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "sports"
    ],
@@ -3154,7 +3154,7 @@
    "contentKind": "podcast",
    "title": "Unexplainable",
    "feedURL": "https://feeds.megaphone.fm/unexplainable",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/bf04a680-6afe-11eb-a86a-3f07259749a3/image/d510ec950f9a501094c11003381fcedc.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/bf04a680-6afe-11eb-a86a-3f07259749a3/image/d510ec950f9a501094c11003381fcedc.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "science"
    ],
@@ -3166,6 +3166,11 @@
    "author": "Vox",
    "summary": "Unexplainable takes listeners right up to the edge of what we know…and then keeps on going. The Unexplainable team — Noam Hassenfeld, Julia Longoria, Byrd Pinkerton, and Meradith Hoddinott — tackles scientific mysteries, unanswered questions, and everything we learn diving into the unknown. New…",
    "recentPublishedAt": [
+    "2026-12-23T09:00:00Z",
+    "2026-12-14T09:00:00Z",
+    "2026-12-07T09:00:00Z",
+    "2026-12-02T09:00:00Z",
+    "2026-11-30T09:00:00Z",
     "2026-11-23T09:00:00Z",
     "2026-11-18T10:30:00Z",
     "2026-11-16T09:00:00Z",
@@ -3180,12 +3185,7 @@
     "2026-10-14T08:00:00Z",
     "2026-10-12T08:00:00Z",
     "2026-10-07T08:00:00Z",
-    "2026-10-05T08:00:00Z",
-    "2026-09-28T08:00:00Z",
-    "2026-09-23T08:00:00Z",
-    "2026-09-21T08:00:00Z",
-    "2026-09-16T08:00:00Z",
-    "2026-09-14T08:00:00Z"
+    "2026-10-05T08:00:00Z"
    ]
   },
   {
@@ -3194,7 +3194,7 @@
    "contentKind": "podcast",
    "title": "Open to Debate",
    "feedURL": "https://feeds.megaphone.fm/PNP1207584390",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/bcc042ec-fb48-11e5-b604-930d2eb6cae2/image/91ce7bbfeea734ae7e63a6e6e8a9cd70.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/bcc042ec-fb48-11e5-b604-930d2eb6cae2/image/91ce7bbfeea734ae7e63a6e6e8a9cd70.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "news",
     "society-culture"
@@ -3208,6 +3208,10 @@
    "websiteURL": "https://opentodebate.org",
    "summary": "America is more divided than ever—but it doesn’t have to be. Open to Debate offers an antidote to the chaos. We bring multiple perspectives together for real, nonpartisan debates. Debates that are structured, respectful, clever, provocative, and driven by the facts. Open to Debate is on a mission…",
    "recentPublishedAt": [
+    "2026-12-18T10:00:00Z",
+    "2026-12-11T10:00:00Z",
+    "2026-12-04T10:00:00Z",
+    "2026-11-25T15:47:00Z",
     "2026-11-20T10:00:00Z",
     "2026-11-17T22:22:00Z",
     "2026-11-13T10:00:00Z",
@@ -3223,11 +3227,7 @@
     "2026-09-04T09:00:00Z",
     "2026-08-28T11:32:00Z",
     "2026-08-21T09:00:00Z",
-    "2026-08-14T09:00:00Z",
-    "2026-08-07T09:00:00Z",
-    "2026-07-31T09:00:00Z",
-    "2026-07-24T09:00:00Z",
-    "2026-07-17T09:00:00Z"
+    "2026-08-14T09:00:00Z"
    ]
   },
   {
@@ -3236,7 +3236,7 @@
    "contentKind": "podcast",
    "title": "Decoder with Nilay Patel",
    "feedURL": "https://feeds.megaphone.fm/recodedecode",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/5c6a4f4a-e69c-11e8-8066-17a10182e4c8/image/893066b59c33b28520ea09510cc6a37e.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/5c6a4f4a-e69c-11e8-8066-17a10182e4c8/image/893066b59c33b28520ea09510cc6a37e.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "technology"
    ],
@@ -3249,6 +3249,17 @@
    "websiteURL": "https://theverge.com",
    "summary": "Decoder is a show from The Verge about big ideas — and other problems. Verge editor-in-chief Nilay Patel talks to a diverse cast of innovators and policymakers at the frontiers of business and technology to reveal how they’re navigating an ever-changing landscape, what keeps them up at night, and…",
    "recentPublishedAt": [
+    "2026-12-21T10:00:00Z",
+    "2026-12-19T10:00:00Z",
+    "2026-12-17T05:00:00Z",
+    "2026-12-14T10:00:00Z",
+    "2026-12-12T10:00:00Z",
+    "2026-12-10T14:43:00Z",
+    "2026-12-07T10:00:00Z",
+    "2026-12-05T10:00:00Z",
+    "2026-12-03T10:00:00Z",
+    "2026-11-30T10:00:00Z",
+    "2026-11-24T22:00:00Z",
     "2026-11-23T10:00:00Z",
     "2026-11-21T10:00:00Z",
     "2026-11-19T10:00:00Z",
@@ -3257,18 +3268,7 @@
     "2026-11-12T15:45:00Z",
     "2026-11-09T10:00:00Z",
     "2026-11-07T10:00:00Z",
-    "2026-11-05T10:00:00Z",
-    "2026-11-02T10:00:00Z",
-    "2026-10-29T09:00:00Z",
-    "2026-10-26T09:00:00Z",
-    "2026-10-22T09:00:00Z",
-    "2026-10-19T09:00:00Z",
-    "2026-10-17T09:00:00Z",
-    "2026-10-15T09:00:00Z",
-    "2026-10-12T09:00:00Z",
-    "2026-10-10T09:00:00Z",
-    "2026-10-08T09:00:00Z",
-    "2026-10-05T09:00:00Z"
+    "2026-11-05T10:00:00Z"
    ]
   },
   {
@@ -3290,6 +3290,10 @@
    "websiteURL": "https://shows.acast.com/the-economics-show-with-soumaya-keynes",
    "summary": "The Economics Show with Soumaya Keynes is a new weekly podcast from the Financial Times packed full of smart, digestible analysis and incisive conversation. Soumaya Keynes digs deep into the hottest topics in economics along with a cast of FT colleagues and special guests. Come for the big ideas…",
    "recentPublishedAt": [
+    "2026-12-18T05:00:00Z",
+    "2026-12-11T05:00:00Z",
+    "2026-12-04T05:00:00Z",
+    "2026-11-26T05:00:00Z",
     "2026-11-21T05:00:00Z",
     "2026-11-13T05:00:00Z",
     "2026-11-06T05:00:00Z",
@@ -3305,11 +3309,7 @@
     "2026-08-29T00:15:54Z",
     "2026-08-21T04:00:00Z",
     "2026-08-14T04:00:00Z",
-    "2026-08-07T04:00:00Z",
-    "2026-07-31T04:00:00Z",
-    "2026-07-24T04:00:00Z",
-    "2026-07-17T04:00:00Z",
-    "2026-07-10T04:00:00Z"
+    "2026-08-07T04:00:00Z"
    ]
   },
   {
@@ -3332,6 +3332,7 @@
    "websiteURL": "https://www.bbc.co.uk/programmes/b019dl1b",
    "summary": "Series that demystifies health issues, separating fact from fiction and bringing clarity to conflicting health advice.",
    "recentPublishedAt": [
+    "2026-11-24T09:30:00Z",
     "2026-11-17T09:30:00Z",
     "2026-11-10T09:30:00Z",
     "2026-11-03T10:00:00Z",
@@ -3350,8 +3351,7 @@
     "2026-03-10T09:30:00Z",
     "2026-03-03T09:30:00Z",
     "2026-02-24T10:00:00Z",
-    "2026-02-17T09:30:00Z",
-    "2026-02-10T09:30:00Z"
+    "2026-02-17T09:30:00Z"
    ]
   },
   {
@@ -3394,6 +3394,14 @@
    "websiteURL": "https://www.bbc.co.uk/programmes/b006qykl",
    "summary": "A world-class seminar, every week. In Our Time explores the ideas, people and discoveries that have shaped our world, spanning history, philosophy, religion, science, literature, art and culture. On Thursdays, hear brand-new episodes hosted by Misha Glenny and leading academics. On Mondays…",
    "recentPublishedAt": [
+    "2026-12-21T09:45:00Z",
+    "2026-12-17T09:45:00Z",
+    "2026-12-14T09:45:00Z",
+    "2026-12-10T09:45:00Z",
+    "2026-12-07T09:45:00Z",
+    "2026-12-03T09:45:00Z",
+    "2026-11-30T09:45:00Z",
+    "2026-11-26T09:45:00Z",
     "2026-11-23T09:45:00Z",
     "2026-11-19T09:45:00Z",
     "2026-11-16T09:45:00Z",
@@ -3405,15 +3413,7 @@
     "2026-10-26T09:45:00Z",
     "2026-10-22T08:45:00Z",
     "2026-10-19T08:45:00Z",
-    "2026-10-15T08:45:00Z",
-    "2026-10-12T08:45:00Z",
-    "2026-10-08T08:45:00Z",
-    "2026-10-01T08:45:00Z",
-    "2026-09-24T08:45:00Z",
-    "2026-09-17T08:45:00Z",
-    "2026-09-10T08:45:00Z",
-    "2026-09-07T09:15:00Z",
-    "2026-09-03T08:45:00Z"
+    "2026-10-15T08:45:00Z"
    ]
   },
   {
@@ -3422,7 +3422,7 @@
    "contentKind": "podcast",
    "title": "New Heights with Jason & Travis Kelce",
    "feedURL": "https://rss.art19.com/new-heights",
-   "artworkURL": "https://content.production.cdn.art19.com/images/60/29/38/50/60293850-821c-47b4-9aaa-93bb3b5f82f6/ff3a5bae9d7072af7ec4ffc32188eaab2df14bd81d2b54f11a2ab73f21d1a3bf75224a1f8fbdf30e0981ac16970f9def2d58ff5d18a6059b330d9341cba62de9.jpeg",
+   "artworkURL": "https://content.production.cdn.art19.com/images/40/43/41/9c/4043419c-cc54-4aa8-a088-093092bd8f3c/a6a363b7c7217f8c4ac7bad951731c43ed8a56067077a0cd1c2408d1032918e04c7f8eaea1ce407996b757ffecb04cb9f4b259c9f4e71947f33f33182d7dc125.jpeg",
    "subjects": [
     "sports"
    ],
@@ -3473,6 +3473,10 @@
    "websiteURL": "https://www.pushkin.fm/",
    "summary": "We tell our children unsettling fairy tales to teach them valuable lessons, but these Cautionary Tales are for the education of the grown ups – and they are all true. Tim Harford (Financial Times, BBC, author of “The Data Detective”) brings you stories of awful human error, tragic catastrophes, and…",
    "recentPublishedAt": [
+    "2026-12-18T05:01:00Z",
+    "2026-12-11T05:01:00Z",
+    "2026-12-04T05:01:00Z",
+    "2026-11-27T05:01:00Z",
     "2026-11-20T05:01:00Z",
     "2026-11-17T05:01:00Z",
     "2026-11-13T05:01:00Z",
@@ -3488,11 +3492,7 @@
     "2026-09-04T04:01:00Z",
     "2026-08-28T04:01:00Z",
     "2026-08-21T04:01:00Z",
-    "2026-08-14T04:01:00Z",
-    "2026-08-07T04:01:00Z",
-    "2026-07-31T04:01:00Z",
-    "2026-07-24T04:01:00Z",
-    "2026-07-17T07:01:00Z"
+    "2026-08-14T04:01:00Z"
    ]
   },
   {
@@ -3514,6 +3514,10 @@
    "websiteURL": "https://www.bbc.co.uk/programmes/b036f7w2",
    "summary": "A weekly programme that illuminates the mysteries and challenges the controversies behind the science that's changing our world.",
    "recentPublishedAt": [
+    "2026-12-17T21:00:00Z",
+    "2026-12-10T21:00:00Z",
+    "2026-12-03T21:00:00Z",
+    "2026-11-26T21:00:00Z",
     "2026-11-19T17:00:00Z",
     "2026-11-12T17:11:00Z",
     "2026-11-05T17:00:00Z",
@@ -3529,11 +3533,7 @@
     "2026-08-27T20:00:00Z",
     "2026-08-20T20:00:00Z",
     "2026-08-13T20:00:00Z",
-    "2026-08-06T20:00:00Z",
-    "2026-07-30T20:00:00Z",
-    "2026-07-23T20:00:00Z",
-    "2026-07-16T20:00:00Z",
-    "2026-07-09T20:00:00Z"
+    "2026-08-06T20:00:00Z"
    ]
   },
   {
@@ -3556,6 +3556,10 @@
    "websiteURL": "https://www.conversationswithtyler.com",
    "summary": "Tyler Cowen engages today's deepest thinkers in wide-ranging explorations of their work, the world, and everything in between. New conversations every other Wednesday. Subscribe wherever you get your podcasts.",
    "recentPublishedAt": [
+    "2026-12-23T12:07:00Z",
+    "2026-12-16T11:36:00Z",
+    "2026-12-09T11:58:00Z",
+    "2026-11-25T12:08:00Z",
     "2026-11-11T12:06:00Z",
     "2026-11-04T12:05:00Z",
     "2026-10-28T11:09:00Z",
@@ -3571,11 +3575,7 @@
     "2026-07-22T11:30:00Z",
     "2026-07-15T11:30:00Z",
     "2026-07-08T12:00:00Z",
-    "2026-06-24T11:00:00Z",
-    "2026-06-17T12:00:00Z",
-    "2026-06-10T11:30:00Z",
-    "2026-05-27T11:30:00Z",
-    "2026-05-13T11:30:00Z"
+    "2026-06-24T11:00:00Z"
    ]
   },
   {
@@ -3584,7 +3584,7 @@
    "contentKind": "podcast",
    "title": "Tech Won't Save Us",
    "feedURL": "https://feeds.buzzsprout.com/1004689.rss",
-   "artworkURL": "https://storage.buzzsprout.com/tutsi25s4vue63c1xwucuexriowa?.jpg",
+   "artworkURL": "https://storage.buzzsprout.com/752tiahhiqgduuy62wntmzja7cfk?.jpg",
    "subjects": [
     "technology"
    ],
@@ -3597,6 +3597,11 @@
    "websiteURL": "https://techwontsave.us/",
    "summary": "Silicon Valley wants to shape our future, but why should we let it? Every Thursday, Paris Marx is joined by a new guest to critically examine the tech industry, its big promises, and the people behind them. Tech Won’t Save Us challenges the notion that tech alone can drive our world forward by…",
    "recentPublishedAt": [
+    "2026-12-17T08:00:00Z",
+    "2026-12-10T08:00:00Z",
+    "2026-12-03T08:00:00Z",
+    "2026-12-01T08:00:00Z",
+    "2026-11-26T08:00:00Z",
     "2026-11-19T08:00:00Z",
     "2026-11-12T08:00:00Z",
     "2026-11-05T08:00:00Z",
@@ -3611,12 +3616,7 @@
     "2026-09-03T07:00:00Z",
     "2026-08-27T07:00:00Z",
     "2026-08-20T07:00:00Z",
-    "2026-08-13T07:00:00Z",
-    "2026-08-06T07:00:00Z",
-    "2026-07-30T07:00:00Z",
-    "2026-07-23T07:00:00Z",
-    "2026-07-16T07:00:00Z",
-    "2026-07-09T07:00:00Z"
+    "2026-08-13T07:00:00Z"
    ]
   },
   {
@@ -3644,7 +3644,7 @@
    "contentKind": "podcast",
    "title": "No Laying Up - Golf Podcast",
    "feedURL": "https://feeds.megaphone.fm/nolayingup",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/2646220c-ef7c-11ed-9222-bfc4b0a551e1/image/e9683a997b86f170b0ee1a1b770cc781.png?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/2646220c-ef7c-11ed-9222-bfc4b0a551e1/image/e9683a997b86f170b0ee1a1b770cc781.png?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "sports"
    ],
@@ -3663,7 +3663,7 @@
    "contentKind": "podcast",
    "title": "The Chef's Cut",
    "feedURL": "https://feeds.megaphone.fm/LMINC5612116895",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/6389c408-538d-11f0-bf5a-674fe9d25c54/image/b632260f3deff8c76a2fa3733b9d204b.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/6389c408-538d-11f0-bf5a-674fe9d25c54/image/b632260f3deff8c76a2fa3733b9d204b.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "arts"
    ],
@@ -3682,7 +3682,7 @@
    "contentKind": "podcast",
    "title": "The Good Fight",
    "feedURL": "https://feeds.megaphone.fm/thegoodfight",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/151e5432-6b29-11e7-8e72-9fa7258a9677/image/uploads_2F1602179393910-bsdvszvgoys-469fdde0e2fd5076469d8ca0ef0a75ed_2FThe_Good_Fight_Persuasion.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/151e5432-6b29-11e7-8e72-9fa7258a9677/image/uploads_2F1602179393910-bsdvszvgoys-469fdde0e2fd5076469d8ca0ef0a75ed_2FThe_Good_Fight_Persuasion.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "news",
     "society-culture"
@@ -3696,6 +3696,12 @@
    "websiteURL": "https://www.yaschamounk.com",
    "summary": "\"The Good Fight,\" the podcast that searches for the ideas, policies and strategies that can beat authoritarian populism.Please do listen and spread the word about The Good Fight.If you have not yet signed up for our podcast, please do so now by following this link on your phone.﻿Email…",
    "recentPublishedAt": [
+    "2026-12-19T11:00:00Z",
+    "2026-12-15T11:00:00Z",
+    "2026-12-12T11:00:00Z",
+    "2026-12-05T11:00:00Z",
+    "2026-11-28T11:00:00Z",
+    "2026-11-24T11:00:00Z",
     "2026-11-21T11:00:00Z",
     "2026-11-14T12:10:00Z",
     "2026-11-10T11:00:00Z",
@@ -3709,13 +3715,7 @@
     "2026-10-10T10:00:00Z",
     "2026-10-06T13:00:00Z",
     "2026-10-03T10:00:00Z",
-    "2026-09-29T10:00:00Z",
-    "2026-09-26T10:00:00Z",
-    "2026-09-23T10:00:00Z",
-    "2026-09-19T10:00:00Z",
-    "2026-09-15T10:35:00Z",
-    "2026-09-12T10:00:00Z",
-    "2026-09-08T10:15:00Z"
+    "2026-09-29T10:00:00Z"
    ]
   },
   {
@@ -3724,7 +3724,7 @@
    "contentKind": "podcast",
    "title": "The Vergecast",
    "feedURL": "https://feeds.megaphone.fm/vergecast",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/e4c412e6-e1f0-11e8-9bde-83f9d376f059/image/fa367fa8b1b6ca01fc4b8c34d83ba4d8.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/e4c412e6-e1f0-11e8-9bde-83f9d376f059/image/fa367fa8b1b6ca01fc4b8c34d83ba4d8.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "technology"
    ],
@@ -3737,26 +3737,26 @@
    "websiteURL": "https://www.theverge.com/the-vergecast",
    "summary": "The Vergecast is the flagship daily podcast from The Verge about small gadgets, Big Tech, and everything in between. Every Friday, Nilay Patel and David Pierce hang out and make sense of the week’s most important technology news. And Monday through Thursday, David leads a selection of The Verge’s…",
    "recentPublishedAt": [
+    "2026-12-21T10:00:00Z",
+    "2026-12-18T10:00:00Z",
+    "2026-12-17T10:00:00Z",
+    "2026-12-16T10:00:00Z",
+    "2026-12-15T21:38:00Z",
+    "2026-12-14T10:00:00Z",
+    "2026-12-11T10:00:00Z",
+    "2026-12-10T10:00:00Z",
+    "2026-12-09T10:00:00Z",
+    "2026-12-08T10:00:00Z",
+    "2026-12-07T13:00:00Z",
+    "2026-12-04T10:00:00Z",
+    "2026-12-03T13:00:00Z",
+    "2026-12-02T10:00:00Z",
+    "2026-12-01T10:00:00Z",
+    "2026-11-30T10:00:00Z",
+    "2026-11-25T14:11:00Z",
+    "2026-11-24T20:09:00Z",
     "2026-11-23T14:57:00Z",
-    "2026-11-20T10:00:00Z",
-    "2026-11-19T16:01:00Z",
-    "2026-11-18T14:53:00Z",
-    "2026-11-17T17:40:00Z",
-    "2026-11-16T17:50:00Z",
-    "2026-11-15T10:00:00Z",
-    "2026-11-13T10:00:00Z",
-    "2026-11-12T18:02:00Z",
-    "2026-11-11T15:00:00Z",
-    "2026-11-10T20:05:00Z",
-    "2026-11-09T15:48:00Z",
-    "2026-11-06T15:38:00Z",
-    "2026-11-05T18:03:00Z",
-    "2026-11-04T15:27:00Z",
-    "2026-11-03T20:11:00Z",
-    "2026-11-02T18:51:00Z",
-    "2026-10-30T16:16:00Z",
-    "2026-10-29T20:38:00Z",
-    "2026-10-28T20:17:00Z"
+    "2026-11-20T10:00:00Z"
    ]
   },
   {
@@ -3785,7 +3785,7 @@
    "contentKind": "podcast",
    "title": "Happy Hour with Ina Garten",
    "feedURL": "https://feeds.megaphone.fm/VMP2612107147",
-   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/12caad62-76d1-11f1-a7fd-0fd25a9888e6/image/30cb2b42d71bc5bb399dd8641e54fbca.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/12caad62-76d1-11f1-a7fd-0fd25a9888e6/image/30cb2b42d71bc5bb399dd8641e54fbca.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "arts"
    ],
@@ -3803,7 +3803,7 @@
    "contentKind": "podcast",
    "title": "Jeselnik Book Club",
    "feedURL": "https://feeds.megaphone.fm/jeselnik-book-club",
-   "artworkURL": "https://megaphone.imgix.net/podcasts/29f90218-abc4-11f1-85a9-5b8bfbc9b6ac/image/111b908ba24f5c8cb6a5cc8e9dc64837.jpg?ixlib=rails-4.3.1&max-w=3000&max-h=3000&fit=crop&auto=format,compress",
+   "artworkURL": "https://megaphone-images.spotifycdn.com/podcasts/29f90218-abc4-11f1-85a9-5b8bfbc9b6ac/image/111b908ba24f5c8cb6a5cc8e9dc64837.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress",
    "subjects": [
     "arts",
     "comedy"
@@ -3836,6 +3836,10 @@
    "websiteURL": "https://www.bbc.co.uk/programmes/p07mdbhg",
    "summary": "The comedy podcast that takes history seriously. In each episode of You’re Dead to Me from BBC Radio 4, Greg Jenner is joined by a comedian and an expert historian to learn and laugh about the past. History isn’t just about dates and textbooks – it’s about extraordinary characters, amazing stories…",
    "recentPublishedAt": [
+    "2026-12-18T06:00:00Z",
+    "2026-12-11T06:00:00Z",
+    "2026-12-04T06:00:00Z",
+    "2026-11-27T06:00:00Z",
     "2026-11-20T06:00:00Z",
     "2026-11-13T06:00:00Z",
     "2026-11-06T06:00:00Z",
@@ -3851,11 +3855,7 @@
     "2026-08-28T05:00:00Z",
     "2026-08-21T05:00:00Z",
     "2026-08-14T05:00:00Z",
-    "2026-08-07T05:00:00Z",
-    "2026-07-31T05:00:00Z",
-    "2026-07-24T05:00:00Z",
-    "2026-07-10T05:00:00Z",
-    "2026-07-03T05:00:00Z"
+    "2026-08-07T05:00:00Z"
    ]
   },
   {
@@ -3877,6 +3877,8 @@
    "websiteURL": "https://www.oneusefulthing.org",
    "summary": "Trying to understand the implications of AI for work, education, and life. By Prof. Ethan Mollick",
    "recentPublishedAt": [
+    "2026-12-21T19:38:51Z",
+    "2026-11-30T22:03:20Z",
     "2026-11-09T19:04:26Z",
     "2026-10-20T15:57:59Z",
     "2026-10-01T10:54:12Z",
@@ -3894,9 +3896,7 @@
     "2026-01-27T16:55:55Z",
     "2026-01-07T23:00:10Z",
     "2025-12-20T17:32:02Z",
-    "2025-11-18T16:55:07Z",
-    "2025-11-12T02:46:43Z",
-    "2025-10-19T18:45:34Z"
+    "2025-11-18T16:55:07Z"
    ]
   },
   {
@@ -3918,6 +3918,8 @@
    "websiteURL": "https://www.experimental-history.com",
    "summary": "1) Find what's true and make it useful. 2) Publish every other Tuesday. 3) Photo cred: my dad.",
    "recentPublishedAt": [
+    "2026-12-08T16:30:26Z",
+    "2026-11-24T17:18:25Z",
     "2026-11-10T17:21:43Z",
     "2026-10-28T15:36:04Z",
     "2026-10-13T21:04:46Z",
@@ -3935,9 +3937,7 @@
     "2026-04-28T17:48:50Z",
     "2026-04-14T16:16:42Z",
     "2026-03-31T16:05:29Z",
-    "2026-03-17T13:33:13Z",
-    "2026-03-03T17:47:57Z",
-    "2026-02-17T16:15:11Z"
+    "2026-03-17T13:33:13Z"
    ]
   },
   {
@@ -3959,6 +3959,14 @@
    "websiteURL": "https://www.construction-physics.com",
    "summary": "Essays about buildings, infrastructure, and industrial technology.",
    "recentPublishedAt": [
+    "2026-12-23T14:03:49Z",
+    "2026-12-19T13:02:24Z",
+    "2026-12-12T13:02:22Z",
+    "2026-12-10T13:01:59Z",
+    "2026-12-05T13:02:24Z",
+    "2026-12-04T13:02:09Z",
+    "2026-11-28T18:16:29Z",
+    "2026-11-27T15:58:24Z",
     "2026-11-21T13:04:03Z",
     "2026-11-14T16:09:38Z",
     "2026-11-12T13:01:45Z",
@@ -3970,15 +3978,7 @@
     "2026-10-17T12:03:37Z",
     "2026-10-15T14:23:58Z",
     "2026-10-10T14:55:48Z",
-    "2026-10-08T12:02:36Z",
-    "2026-10-03T13:14:44Z",
-    "2026-10-01T12:04:36Z",
-    "2026-09-26T10:17:46Z",
-    "2026-09-19T12:03:09Z",
-    "2026-09-17T12:02:08Z",
-    "2026-09-12T12:32:46Z",
-    "2026-09-11T12:04:09Z",
-    "2026-09-05T12:03:33Z"
+    "2026-10-08T12:02:36Z"
    ]
   },
   {
@@ -4019,26 +4019,26 @@
    "websiteURL": "https://www.noahpinion.blog",
    "summary": "Economics and other interesting stuff",
    "recentPublishedAt": [
+    "2026-12-23T06:17:01Z",
+    "2026-12-21T05:49:57Z",
+    "2026-12-19T01:32:00Z",
+    "2026-12-17T00:50:04Z",
+    "2026-12-15T09:12:05Z",
+    "2026-12-13T07:05:00Z",
+    "2026-12-10T22:43:13Z",
+    "2026-12-09T00:36:57Z",
+    "2026-12-06T18:52:35Z",
+    "2026-12-04T08:01:56Z",
+    "2026-12-03T09:03:47Z",
+    "2026-12-01T02:07:08Z",
+    "2026-11-30T01:01:33Z",
+    "2026-11-28T17:17:22Z",
+    "2026-11-27T19:42:40Z",
+    "2026-11-25T19:23:28Z",
+    "2026-11-24T06:42:26Z",
     "2026-11-22T06:27:25Z",
     "2026-11-20T10:13:06Z",
-    "2026-11-18T09:50:29Z",
-    "2026-11-16T09:52:30Z",
-    "2026-11-14T09:00:44Z",
-    "2026-11-13T07:10:54Z",
-    "2026-11-11T08:51:56Z",
-    "2026-11-09T23:01:29Z",
-    "2026-11-09T07:59:29Z",
-    "2026-11-07T21:11:43Z",
-    "2026-11-06T06:46:24Z",
-    "2026-11-04T10:33:58Z",
-    "2026-11-02T11:03:51Z",
-    "2026-10-31T01:39:39Z",
-    "2026-10-29T09:55:51Z",
-    "2026-10-27T07:17:34Z",
-    "2026-10-25T07:19:36Z",
-    "2026-10-22T08:04:41Z",
-    "2026-10-21T08:45:19Z",
-    "2026-10-19T04:33:30Z"
+    "2026-11-18T09:50:29Z"
    ]
   },
   {
@@ -4060,26 +4060,26 @@
    "websiteURL": "https://www.astralcodexten.com",
    "summary": "P(A|B) = [P(A)*P(B|A)]/P(B), all the rest is commentary.",
    "recentPublishedAt": [
-    "2026-11-21T19:00:45Z",
-    "2026-11-19T20:29:45Z",
-    "2026-11-18T07:47:03Z",
-    "2026-11-17T06:30:03Z",
-    "2026-11-14T00:23:27Z",
-    "2026-11-12T23:09:15Z",
-    "2026-11-11T07:12:01Z",
-    "2026-11-09T22:18:03Z",
-    "2026-11-06T21:31:52Z",
-    "2026-11-05T02:01:33Z",
-    "2026-11-02T05:04:37Z",
-    "2026-10-30T16:30:33Z",
-    "2026-10-29T16:33:24Z",
-    "2026-10-28T15:29:17Z",
-    "2026-10-26T20:16:14Z",
-    "2026-10-23T23:45:42Z",
-    "2026-10-22T19:42:57Z",
-    "2026-10-21T21:53:11Z",
-    "2026-10-20T20:32:59Z",
-    "2026-10-19T17:51:46Z"
+    "2026-12-23T21:17:16Z",
+    "2026-12-22T21:45:26Z",
+    "2026-12-21T02:17:52Z",
+    "2026-12-18T22:13:43Z",
+    "2026-12-17T22:42:33Z",
+    "2026-12-17T01:58:39Z",
+    "2026-12-16T02:03:33Z",
+    "2026-12-15T02:05:14Z",
+    "2026-12-11T23:16:06Z",
+    "2026-12-11T01:31:38Z",
+    "2026-12-09T22:01:26Z",
+    "2026-12-08T23:45:44Z",
+    "2026-12-07T23:50:02Z",
+    "2026-12-06T21:01:33Z",
+    "2026-12-05T20:26:18Z",
+    "2026-12-04T19:48:48Z",
+    "2026-12-03T20:10:01Z",
+    "2026-12-03T05:32:29Z",
+    "2026-12-02T06:57:11Z",
+    "2026-12-01T07:10:51Z"
    ]
   },
   {
@@ -4101,6 +4101,17 @@
    "websiteURL": "https://yourlocalepidemiologist.substack.com",
    "summary": "Providing a direct line of \"translated\" public health science to you, so you can take action for your community's health",
    "recentPublishedAt": [
+    "2026-12-23T12:02:06Z",
+    "2026-12-18T11:30:54Z",
+    "2026-12-16T11:31:13Z",
+    "2026-12-11T11:34:31Z",
+    "2026-12-09T13:08:08Z",
+    "2026-12-08T12:21:31Z",
+    "2026-12-04T01:16:26Z",
+    "2026-12-02T12:04:28Z",
+    "2026-12-01T11:31:02Z",
+    "2026-11-27T14:31:18Z",
+    "2026-11-25T11:31:44Z",
     "2026-11-18T11:31:10Z",
     "2026-11-17T12:31:40Z",
     "2026-11-13T11:30:58Z",
@@ -4109,18 +4120,7 @@
     "2026-11-04T14:48:29Z",
     "2026-11-03T13:17:00Z",
     "2026-10-28T11:40:34Z",
-    "2026-10-27T11:36:11Z",
-    "2026-10-23T10:03:37Z",
-    "2026-10-21T11:03:51Z",
-    "2026-10-20T10:00:46Z",
-    "2026-10-14T10:03:44Z",
-    "2026-10-09T10:01:40Z",
-    "2026-10-07T10:42:27Z",
-    "2026-10-06T10:03:18Z",
-    "2026-10-01T13:53:35Z",
-    "2026-09-30T09:05:46Z",
-    "2026-09-29T10:03:18Z",
-    "2026-09-25T10:31:30Z"
+    "2026-10-27T11:36:11Z"
    ]
   },
   {
@@ -4161,6 +4161,9 @@
    "websiteURL": "https://www.theintrinsicperspective.com",
    "summary": "Natural philosophy, belles-lettres, polemics.",
    "recentPublishedAt": [
+    "2026-12-17T14:43:31Z",
+    "2026-12-09T15:20:23Z",
+    "2026-12-02T15:11:15Z",
     "2026-11-21T14:51:53Z",
     "2026-11-18T15:47:35Z",
     "2026-11-12T15:30:36Z",
@@ -4177,10 +4180,7 @@
     "2026-04-02T15:32:16Z",
     "2026-03-19T15:35:27Z",
     "2026-03-13T14:41:36Z",
-    "2026-03-05T17:04:15Z",
-    "2026-02-05T16:24:16Z",
-    "2026-01-26T15:18:23Z",
-    "2026-01-15T15:43:24Z"
+    "2026-03-05T17:04:15Z"
    ]
   },
   {
@@ -4202,26 +4202,26 @@
    "websiteURL": "https://www.slowboring.com",
    "summary": "Start your day with pragmatic takes on politics and public policy.",
    "recentPublishedAt": [
-    "2026-11-23T11:04:19Z",
-    "2026-11-22T18:02:11Z",
-    "2026-11-21T14:03:31Z",
-    "2026-11-20T23:02:14Z",
-    "2026-11-20T16:03:07Z",
-    "2026-11-20T11:01:58Z",
-    "2026-11-19T23:01:20Z",
-    "2026-11-19T11:02:36Z",
-    "2026-11-19T11:02:02Z",
-    "2026-11-18T23:01:37Z",
-    "2026-11-18T11:03:10Z",
-    "2026-11-17T23:01:07Z",
-    "2026-11-17T11:03:20Z",
-    "2026-11-16T23:01:41Z",
-    "2026-11-16T11:00:44Z",
-    "2026-11-15T18:01:31Z",
-    "2026-11-14T14:03:50Z",
-    "2026-11-13T23:02:04Z",
-    "2026-11-13T11:02:59Z",
-    "2026-11-12T23:01:48Z"
+    "2026-12-23T23:01:19Z",
+    "2026-12-23T11:02:06Z",
+    "2026-12-22T23:00:53Z",
+    "2026-12-22T11:02:08Z",
+    "2026-12-21T23:00:59Z",
+    "2026-12-21T11:01:41Z",
+    "2026-12-20T18:01:07Z",
+    "2026-12-19T14:01:49Z",
+    "2026-12-18T23:01:33Z",
+    "2026-12-18T11:02:51Z",
+    "2026-12-17T23:01:01Z",
+    "2026-12-17T11:02:43Z",
+    "2026-12-17T11:02:37Z",
+    "2026-12-16T23:01:47Z",
+    "2026-12-16T11:02:19Z",
+    "2026-12-15T23:01:30Z",
+    "2026-12-15T11:02:22Z",
+    "2026-12-14T23:01:30Z",
+    "2026-12-14T11:02:42Z",
+    "2026-12-13T18:01:15Z"
    ]
   },
   {
@@ -4242,26 +4242,26 @@
    "websiteURL": "https://pluralistic.net",
    "summary": "No trackers, no ads. Black type, white background. Privacy policy: we don't collect or retain any data at all ever period.",
    "recentPublishedAt": [
+    "2026-12-16T22:54:32Z",
+    "2026-12-15T21:31:16Z",
+    "2026-12-14T15:54:20Z",
+    "2026-12-12T19:01:54Z",
+    "2026-12-10T09:20:33Z",
+    "2026-12-09T10:24:35Z",
+    "2026-12-07T10:01:18Z",
+    "2026-12-05T14:24:20Z",
+    "2026-12-04T13:05:24Z",
+    "2026-12-03T12:00:59Z",
+    "2026-12-02T10:23:46Z",
+    "2026-11-30T12:19:31Z",
+    "2026-11-28T13:15:44Z",
+    "2026-11-27T13:38:29Z",
+    "2026-11-26T12:31:19Z",
+    "2026-11-25T13:42:12Z",
+    "2026-11-24T12:15:29Z",
     "2026-11-23T13:18:44Z",
     "2026-11-20T10:44:20Z",
-    "2026-11-19T14:10:14Z",
-    "2026-11-18T08:28:46Z",
-    "2026-11-17T13:01:56Z",
-    "2026-11-13T19:44:37Z",
-    "2026-11-12T20:50:53Z",
-    "2026-11-10T17:34:21Z",
-    "2026-11-09T08:12:24Z",
-    "2026-11-07T13:03:46Z",
-    "2026-11-05T08:53:45Z",
-    "2026-11-04T11:45:02Z",
-    "2026-11-03T14:19:29Z",
-    "2026-11-02T08:20:37Z",
-    "2026-10-31T15:15:59Z",
-    "2026-10-28T10:54:05Z",
-    "2026-10-27T09:08:25Z",
-    "2026-10-26T15:47:10Z",
-    "2026-10-23T20:44:02Z",
-    "2026-10-21T20:05:21Z"
+    "2026-11-19T14:10:14Z"
    ]
   },
   {
@@ -4282,16 +4282,16 @@
    "websiteURL": "https://acoup.blog",
    "summary": "A look at history and popular culture",
    "recentPublishedAt": [
+    "2026-12-18T23:49:44Z",
+    "2026-12-11T23:21:08Z",
+    "2026-12-04T23:40:44Z",
+    "2026-11-27T14:30:49Z",
     "2026-11-20T22:59:38Z",
     "2026-11-13T21:20:51Z",
     "2026-11-06T20:03:08Z",
     "2026-10-30T18:22:18Z",
     "2026-10-23T20:43:00Z",
-    "2026-10-16T19:36:46Z",
-    "2026-10-09T15:10:54Z",
-    "2026-10-02T18:24:05Z",
-    "2026-09-25T20:41:57Z",
-    "2026-09-19T00:08:54Z"
+    "2026-10-16T19:36:46Z"
    ]
   },
   {
@@ -4313,6 +4313,8 @@
    "websiteURL": "https://resobscura.substack.com",
    "summary": "Notes on the history of technology, medicine, science, art, drugs, and empire. Also: AI in research and teaching.",
    "recentPublishedAt": [
+    "2026-12-16T14:09:02Z",
+    "2026-12-01T22:52:33Z",
     "2026-11-10T19:41:41Z",
     "2026-10-01T20:47:08Z",
     "2026-09-24T19:13:56Z",
@@ -4330,9 +4332,7 @@
     "2025-11-06T23:08:09Z",
     "2025-10-02T13:45:15Z",
     "2025-08-13T20:33:27Z",
-    "2025-07-31T13:32:16Z",
-    "2025-05-21T19:37:37Z",
-    "2025-05-07T19:24:36Z"
+    "2025-07-31T13:32:16Z"
    ]
   },
   {
@@ -4394,26 +4394,26 @@
    "websiteURL": "https://www.themarginalian.org",
    "summary": "Marginalia on our search for meaning.",
    "recentPublishedAt": [
-    "2026-11-22T05:45:46Z",
-    "2026-11-22T03:39:31Z",
-    "2026-11-22T02:37:53Z",
-    "2026-11-21T04:01:45Z",
-    "2026-11-20T19:50:52Z",
-    "2026-11-19T19:07:03Z",
-    "2026-11-19T12:53:30Z",
-    "2026-11-18T22:39:29Z",
-    "2026-11-18T22:38:46Z",
-    "2026-11-18T01:25:28Z",
-    "2026-11-17T00:53:18Z",
-    "2026-11-16T14:58:00Z",
-    "2026-11-15T15:30:57Z",
-    "2026-11-15T04:05:03Z",
-    "2026-11-14T14:31:26Z",
-    "2026-11-12T16:38:07Z",
-    "2026-11-10T01:10:15Z",
-    "2026-11-08T19:03:12Z",
-    "2026-11-06T19:46:28Z",
-    "2026-11-05T17:58:43Z"
+    "2026-12-22T18:29:20Z",
+    "2026-12-22T16:43:43Z",
+    "2026-12-21T18:10:36Z",
+    "2026-12-21T12:29:07Z",
+    "2026-12-21T01:43:24Z",
+    "2026-12-20T23:08:47Z",
+    "2026-12-20T02:24:23Z",
+    "2026-12-19T12:43:27Z",
+    "2026-12-19T09:00:25Z",
+    "2026-12-18T21:01:12Z",
+    "2026-12-18T17:27:28Z",
+    "2026-12-17T17:26:05Z",
+    "2026-12-17T00:00:47Z",
+    "2026-12-16T20:26:01Z",
+    "2026-12-16T16:43:45Z",
+    "2026-12-16T00:27:14Z",
+    "2026-12-15T15:25:43Z",
+    "2026-12-12T18:59:31Z",
+    "2026-12-12T03:14:28Z",
+    "2026-12-06T21:35:29Z"
    ]
   },
   {
@@ -4434,26 +4434,26 @@
    "websiteURL": "https://aeon.co",
    "summary": "Aeon is a magazine of ideas and culture. We publish in-depth essays from the world’s most incisive and ambitious thinkers, and a mix of original and curated videos — free to all.",
    "recentPublishedAt": [
-    "2026-11-23T11:01:00Z",
-    "2026-11-23T11:00:00Z",
-    "2026-11-20T11:00:00Z",
-    "2026-11-19T11:01:00Z",
-    "2026-11-19T11:00:00Z",
-    "2026-11-18T11:01:00Z",
-    "2026-11-17T11:00:00Z",
-    "2026-11-16T11:01:00Z",
-    "2026-11-16T11:00:00Z",
-    "2026-11-13T11:00:00Z",
-    "2026-11-12T11:01:00Z",
-    "2026-11-12T11:00:00Z",
-    "2026-11-11T11:01:00Z",
-    "2026-11-10T11:00:00Z",
-    "2026-11-09T11:01:00Z",
-    "2026-11-09T11:00:00Z",
-    "2026-11-06T11:00:00Z",
-    "2026-11-05T11:01:00Z",
-    "2026-11-05T11:00:00Z",
-    "2026-11-04T11:01:00Z"
+    "2026-12-23T11:01:00Z",
+    "2026-12-22T11:00:00Z",
+    "2026-12-21T11:01:00Z",
+    "2026-12-21T11:00:00Z",
+    "2026-12-18T11:00:00Z",
+    "2026-12-17T11:01:00Z",
+    "2026-12-17T11:00:00Z",
+    "2026-12-16T11:01:00Z",
+    "2026-12-15T11:00:00Z",
+    "2026-12-14T11:01:00Z",
+    "2026-12-14T11:00:00Z",
+    "2026-12-11T11:00:00Z",
+    "2026-12-10T11:01:00Z",
+    "2026-12-10T11:00:00Z",
+    "2026-12-09T11:01:00Z",
+    "2026-12-08T11:00:00Z",
+    "2026-12-07T11:01:00Z",
+    "2026-12-07T11:00:00Z",
+    "2026-12-04T11:00:00Z",
+    "2026-12-03T11:01:00Z"
    ]
   }
  ],
@@ -4471,7 +4471,30 @@
     "cautionary-tales",
     "substack-experimental-history",
     "substack-astralcodexten"
-   ]
+   ],
+   "taster": {
+    "url": "https://www.experimental-history.com/p/incentives-are-for-losers",
+    "title": "Incentives are for losers",
+    "source": "Experimental History",
+    "quote": "So how does anyone ever develop a value system that’s more than a few bullet points? I think, in short, that they look at a fish and they go insane.",
+    "note": "Why most people's values stay thin, and the odd experience that makes some go deep.",
+    "minutes": 20,
+    "startPercent": 49
+   },
+   "podcastTaster": {
+    "url": "https://omny.fm/shows/cautionary-tales-with-tim-harford/vasa-historys-least-successful-warship",
+    "title": "Vasa: History's Least Successful Warship",
+    "source": "Cautionary Tales",
+    "quote": "Let's go back to that crucial moment when Vice Admiral Fleming and Captain Surfering Hansen stood in front of the palace watching 30 sailors run back and forth on the deck of Vossa.",
+    "note": "Why the Vasa's officers let a ship they knew was unsafe sail, and what that says about teams.",
+    "minutes": 36,
+    "startPercent": 78,
+    "episode": {
+     "feedURL": "https://omny.fm/shows/cautionary-tales-with-tim-harford/playlists/podcast.rss",
+     "guid": "0f180214-8ebf-45fd-a75b-b507015e56c4",
+     "adsShiftTimes": true
+    }
+   }
   },
   {
    "id": "science-no-dumbing",
@@ -4486,7 +4509,16 @@
     "unexplainable",
     "substack-yourlocalepidemiologist",
     "the-intrinsic-perspective"
-   ]
+   ],
+   "taster": {
+    "url": "https://www.theintrinsicperspective.com/p/culture-becomes-a-dark-forest",
+    "title": "Culture Becomes a Dark Forest",
+    "source": "The Intrinsic Perspective",
+    "quote": "But why stop at math? All subjects are subject to the rules of the dark forest. It used to be possible to, say, go to a scientific conference",
+    "note": "What happens to creative work when AI can copy half-finished ideas faster than you can finish them.",
+    "minutes": 11,
+    "startPercent": 59
+   }
   },
   {
    "id": "other-side",
@@ -4500,7 +4532,16 @@
     "the-good-fight",
     "substack-noahpinion",
     "slow-boring"
-   ]
+   ],
+   "taster": {
+    "url": "https://www.noahpinion.blog/p/humanity-was-hitting-a-wall-before",
+    "title": "Humanity was hitting a wall before AI came",
+    "source": "Noahpinion",
+    "quote": "But even more ominously, the physical dwindling of humanity promised to sap the power of our most powerful tool: science.",
+    "note": "A story of how falling birth rates and slowing science boxed us in, and the risky bet that followed.",
+    "minutes": 15,
+    "startPercent": 42
+   }
   },
   {
    "id": "tech-skeptic",
@@ -4513,7 +4554,30 @@
     "the-vergecast",
     "pluralistic",
     "substack-oneusefulthing"
-   ]
+   ],
+   "taster": {
+    "url": "https://pluralistic.net/2026/11/27/taylor-made/",
+    "title": "Taylorism and AI’s shared sales-pitch",
+    "source": "Pluralistic",
+    "quote": "Bosses are such easy marks for AI pitchmen for the same reason their predecessors were easy marks for Taylor's salesforce.",
+    "note": "Why bosses fall for AI pitches the way they once fell for efficiency expert Frederick Taylor.",
+    "minutes": 14,
+    "startPercent": 49
+   },
+   "podcastTaster": {
+    "url": "https://www.buzzsprout.com/1004689/episodes/20244999",
+    "title": "Why the Internet Feels Like It’s Falling Apart w/ Tim Maughan",
+    "source": "Tech Won't Save Us",
+    "quote": "So I like one day I was sat on the bridge of this ship talking to the captain. I think we were interviewing him for some films we were shooting",
+    "note": "A container ship's captain slows his vessel on an email and can't say why: automation up close.",
+    "minutes": 71,
+    "startPercent": 61,
+    "episode": {
+     "feedURL": "https://feeds.buzzsprout.com/1004689.rss",
+     "guid": "Buzzsprout-20244999",
+     "adsShiftTimes": false
+    }
+   }
   },
   {
    "id": "history-argues",
@@ -4526,7 +4590,16 @@
     "you-re-dead-to-me",
     "a-collection-of-unmitigated-pedantry",
     "res-obscura"
-   ]
+   ],
+   "taster": {
+    "url": "https://acoup.blog/2026/12/11/fireside-friday-december-11-2026-on-western-civilization/",
+    "title": "On ‘Western Civilization’",
+    "source": "A Collection of Unmitigated Pedantry",
+    "quote": "When we talk about civilization, we are (supposed to be) talking about the emergence of agriculture, cities",
+    "note": "A historian asks what 'Western civilization' can honestly mean, and why the usual answer falls apart.",
+    "minutes": 16,
+    "startPercent": 26
+   }
   },
   {
    "id": "money-works",
@@ -4540,7 +4613,30 @@
     "the-economics-show-with-soumaya-keynes",
     "substack-construction-physics",
     "apricitas-economics"
-   ]
+   ],
+   "taster": {
+    "url": "https://www.construction-physics.com/p/how-do-building-codes-affect-the",
+    "title": "How Do Building Codes Affect the Price of Housing?",
+    "source": "Construction Physics",
+    "quote": "One drawback with these examinations is that they’re all only looking at one side of the ledger: the costs of code requirements.",
+    "note": "Building rules add to the price of a home, but the cost side is only half the ledger.",
+    "minutes": 15,
+    "startPercent": 67
+   },
+   "podcastTaster": {
+    "url": "https://omny.fm/shows/odd-lots/marc-levinson-on-how-ups-created-modern-logistics",
+    "title": "Marc Levinson on How UPS Created Modern Logistics",
+    "source": "Odd Lots",
+    "quote": "It seems ridiculously simple. But remember, these were messenger services in their origins. And so a messenger company would get a call, pick up this or carry this message, and a messenger would do that.",
+    "note": "The simple-sounding idea of a central sorting station that turned messenger runs into parcel delivery.",
+    "minutes": 50,
+    "startPercent": 24,
+    "episode": {
+     "feedURL": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/8a94442e-5a74-4fa2-8b8d-ae27003a8d6b/982f5071-765c-403d-969d-ae27003a8d83/podcast.rss",
+     "guid": "84bd57a3-7784-4f39-9716-b50d01106c9e",
+     "adsShiftTimes": true
+    }
+   }
   },
   {
    "id": "big-questions",
@@ -4554,7 +4650,16 @@
     "sean-carroll-s-mindscape-science-society-philosophy-culture",
     "the-marginalian",
     "aeon-essays"
-   ]
+   ],
+   "taster": {
+    "url": "https://www.themarginalian.org/2026/12/16/wollstonecraft-godwin-semmelweis/",
+    "title": "The Madman Who Saved Mothers",
+    "source": "The Marginalian",
+    "quote": "The young doctor realized that the men’s hands transferred some particle of death to the vulnerable living.",
+    "note": "The moment a Vienna doctor worked out why new mothers kept dying, and why nobody believed him.",
+    "minutes": 16,
+    "startPercent": 64
+   }
   },
   {
    "id": "health-argued",
@@ -4568,7 +4673,30 @@
     "apple-1051557000",
     "apple-1028908750",
     "substack-yourlocalepidemiologist"
-   ]
+   ],
+   "taster": {
+    "url": "https://yourlocalepidemiologist.substack.com/p/the-viral-78-stat-we-wanted-to-believe",
+    "title": "The viral 78% stat we wanted to believe",
+    "source": "Your Local Epidemiologist",
+    "quote": "A single statistic can make the internet look like it has a ton of falsehoods, or not very much at all.",
+    "note": "Why one scary statistic about online health claims can mislead, and how to read numbers like it.",
+    "minutes": 8,
+    "startPercent": 49
+   },
+   "podcastTaster": {
+    "url": "https://www.sensible-med.com/p/of-foxes-hedgehogs-generalists-and",
+    "title": "Friday Reflection 63: Foxes, Hedgehogs, Generalists, and Specialists",
+    "source": "Sensible Medicine",
+    "quote": "Different populations lead to differences in clinical reasoning. While quizzing a medical student, a generalist will frequently mention a diagnosis and then say, but you never see that.",
+    "note": "Why generalists and specialists reason differently: they see different patients and weigh rare diseases differently.",
+    "minutes": 10,
+    "startPercent": 53,
+    "episode": {
+     "feedURL": "https://api.substack.com/feed/podcast/1000397.rss",
+     "guid": "substack:post:211482439",
+     "adsShiftTimes": false
+    }
+   }
   }
  ]
 }

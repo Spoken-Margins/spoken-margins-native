@@ -82,6 +82,14 @@ public enum GettingStarted {
         previous.union(ticks)
     }
 
+    /// A row that ticks while an appearance is on screen (#5966): the appearance keeps drawing its rows, the ticked one
+    /// now ticked, and only the rows it draws join the shown-ticked set, so they are gone from the next appearance. The
+    /// rows never change mid-visit: working the appearance out again read its own saved set back and dropped a row ticked
+    /// earlier in the same visit as soon as a second one ticked (audit on PR #6236).
+    public static func shownTickedDuringAppearance(drawnRows: [Row], previous: Set<Row>, ticks: Set<Row>) -> Set<Row> {
+        previous.union(ticks.intersection(drawnRows))
+    }
+
     /// What one Library appearance draws, and the shown-ticked set it stores so its ticked rows are gone from the next.
     public struct Appearance: Equatable, Sendable {
         public let rows: [Row]

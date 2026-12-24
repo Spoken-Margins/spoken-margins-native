@@ -201,12 +201,14 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
                 throw SessionKitError.persistenceFailed("prepare_quarantine_restore_read")
             }
             var rows: [(kind: String, id: String, payload: String, quarantinedAt: String)] = []
-            while sqlite3_step(statement) == SQLITE_ROW {
+            defer { if statement != nil { sqlite3_finalize(statement) } }
+            try forEachSQLiteRow(statement, name: "quarantine_restore_read") {
                 guard let kind = sqlite3_column_text(statement, 0), let id = sqlite3_column_text(statement, 1),
-                      let payload = sqlite3_column_text(statement, 2), let at = sqlite3_column_text(statement, 3) else { continue }
+                      let payload = sqlite3_column_text(statement, 2), let at = sqlite3_column_text(statement, 3) else { return }
                 rows.append((String(cString: kind), String(cString: id), String(cString: payload), String(cString: at)))
             }
             sqlite3_finalize(statement)
+            statement = nil
             for row in rows {
                 guard let data = row.payload.data(using: .utf8),
                       let columns = restoredColumns(kind: row.kind, from: data),
@@ -287,7 +289,7 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         for (index, value) in values.enumerated() {
             bind(statement, index: Int32(index + 1), value: value)
         }
-        return sqlite3_step(statement) == SQLITE_ROW
+        return try stepToFirstSQLiteRow(statement, name: "quarantine_restore_check")
     }
 
     private func deleteQuarantinedRow(kind: String, id: String) throws {
@@ -332,6 +334,7 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         case "rule_suggestion_state": return columns(RuleSuggestionState.self, item: { _ in nil })
         case "item_collection": return columns(ItemCollection.self, item: { _ in nil })
         case LibraryFolderRecord.recordKind: return columns(LibraryFolderRecord.self, item: { _ in nil })
+        case CollectionEntryWhys.recordKind: return columns(CollectionEntryWhys.self, item: { _ in nil })
         case PaperSourceRecord.recordKind: return columns(PaperSourceRecord.self, item: { _ in nil })
         case "follow_list": return columns(FollowList.self, item: { _ in nil })
         case "follow_list_link": return columns(ListLink.self, item: { _ in nil })
@@ -465,7 +468,7 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
                 throw SessionKitError.persistenceFailed("prepare_has_active_interjection")
             }
             defer { sqlite3_finalize(statement) }
-            found = sqlite3_step(statement) == SQLITE_ROW
+            found = try stepToFirstSQLiteRow(statement, name: "has_active_interjection")
             return found
         }
     }
@@ -572,6 +575,16 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
     }
 
     private static func pendingKey(sessionId: String, id: String) -> String { "\(sessionId)\u{1F}\(id)" }
+
+    /// The Listen Back thoughts that were never transcribed and now read as failed (#6410), from every session. Read only.
+    public func strandedListenBackThoughts() throws -> [Interjection] {
+        // A text match only narrows the rows to decode; the rule is `StrandedListenBackThought.isStranded`.
+        let candidates: [Interjection] = try query(
+            "SELECT kind, id, payload FROM records WHERE kind = ? AND payload LIKE ?;",
+            ["interjection", "%" + ListenBackItem.thoughtIdPrefix + "%"]
+        )
+        return candidates.filter(StrandedListenBackThought.isStranded)
+    }
 
     /// Every audio path any stored Margin names, read from the stored JSON itself: live rows, rows that no
     /// longer decode as a Margin, and rows already moved to quarantine. It is the check that no Margin
@@ -942,6 +955,12 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
             if interjection.firstHeardAt == nil { interjection.firstHeardAt = stored?.firstHeardAt }
             // The same for the listener's read-aloud choice: a copy loaded before they made it must not undo it (#3427).
             if interjection.listenerReadAloud == nil { interjection.listenerReadAloud = stored?.listenerReadAloud }
+            // And for the words this phone wrote out from the voice (#6155): a copy loaded before they landed keeps them.
+            if interjection.localTranscript == nil { interjection.localTranscript = stored?.localTranscript }
+            // And for the moment the listener reached an assistant's decision (#6345): a placement pass's older copy keeps it.
+            if interjection.decision != nil, interjection.decision?.reachedAt == nil {
+                interjection.decision?.reachedAt = stored?.decision?.reachedAt
+            }
             interjection.keepNewerSenderReadAloud(from: stored)
             interjection.keepNewerSenderLeadIn(from: stored)
             var aliases = stored?.alsoSharedAs ?? []
@@ -967,6 +986,24 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
             ) else { return }
             if interjection.firstHeardAt == nil {
                 interjection.firstHeardAt = date
+                try saveImportedCommentaryInterjection(interjection)
+            }
+            result = interjection
+        }
+        return result
+    }
+
+    /// Stores the words this phone wrote out from a friend's voice Margin that arrived without words (#6155), and
+    /// returns the stored Margin, or nil when it is gone. Words already stored stay: the first answer wins.
+    public func saveImportedCommentaryLocalTranscript(id: String, words: String) throws -> ImportedCommentaryInterjection? {
+        var result: ImportedCommentaryInterjection?
+        try withTransaction {
+            guard var interjection: ImportedCommentaryInterjection = try loadOptional(
+                kind: "imported_commentary_interjection",
+                id: id
+            ) else { return }
+            if interjection.localTranscript == nil {
+                interjection.localTranscript = words.trimmingCharacters(in: .whitespacesAndNewlines)
                 try saveImportedCommentaryInterjection(interjection)
             }
             result = interjection
@@ -1087,6 +1124,72 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
             "SELECT id || '|' || updated_at || '|' || length(CAST(payload AS BLOB)) \(Self.newestTranscriptTimelineRecord)", [itemId], name: "transcript_timeline_stamp"
         ) { stamp = $0 }
         return stamp
+    }
+
+    /// The text of the item's newest timeline when it is one untimed published transcript
+    /// (`SourceTranscriptParsing.untimedPublishedText`), nil otherwise. SQLite checks the segment count and id, so a
+    /// mapped episode's several-megabyte timeline is never decoded to find out it has times (#2073).
+    public func untimedPublishedTranscriptText(itemId: String) throws -> String? {
+        var text: String?
+        try readTexts(
+            """
+            SELECT CASE WHEN json_valid(payload) THEN
+                CASE WHEN json_type(payload, '$.timeline.segments') = 'array'
+                    AND json_array_length(payload, '$.timeline.segments') = 1
+                    AND json_extract(payload, '$.timeline.segments[0].id') LIKE '%' || ?
+                    THEN json_extract(payload, '$.timeline.segments[0].text') END
+                END \(Self.newestTranscriptTimelineRecord)
+            """,
+            [SourceTranscriptParsing.untimedSegmentIdSuffix, itemId],
+            name: "untimed_published_transcript"
+        ) { text = $0 }
+        let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed?.isEmpty == false ? trimmed : nil
+    }
+
+    /// What the item's newest transcript is (#6800), from its segment count and first segment id, cut out by SQLite so a
+    /// large timeline is never decoded for it.
+    public func transcriptFollowKind(itemId: String) throws -> PodcastTranscriptFollow.Kind {
+        var answer: String?
+        try readTexts(
+            """
+            SELECT CASE WHEN json_valid(payload) THEN
+                CASE WHEN json_type(payload, '$.timeline.segments') = 'array'
+                    THEN json_array_length(payload, '$.timeline.segments') || '|' || ifnull(json_extract(payload, '$.timeline.segments[0].id'), '')
+                    END
+                END \(Self.newestTranscriptTimelineRecord)
+            """, [itemId], name: "transcript_follow_kind"
+        ) { answer = $0 }
+        guard let answer, let bar = answer.firstIndex(of: "|"), let count = Int(answer[..<bar]) else { return .none }
+        let firstId = String(answer[answer.index(after: bar)...])
+        return PodcastTranscriptFollow.Kind(segmentCount: count, firstSegmentId: firstId.isEmpty ? nil : firstId)
+    }
+
+    /// Where each segment of the item's newest transcript starts in its text and its audio (#6800): two integer lists,
+    /// cut out by SQLite, for a podcast's play-from marks and its Margins' places on Now. Nil with no transcript.
+    public func transcriptSegmentStarts(itemId: String) throws -> PodcastTranscriptFollow.SegmentStarts? {
+        var answer: String?
+        try readTexts(
+            """
+            SELECT json_group_array(json_array(json_extract(segment.value, '$.startChar'), json_extract(segment.value, '$.startMs')))
+            FROM records,
+                json_each(CASE WHEN json_valid(records.payload) THEN records.payload ELSE '{}' END, '$.timeline.segments') AS segment
+            WHERE records.kind = 'source_transcript_timeline'
+              AND records.item_id = ?
+              AND records.id = (SELECT id FROM records WHERE kind = 'source_transcript_timeline' AND item_id = ?
+                                ORDER BY updated_at DESC, id DESC LIMIT 1);
+            """, [itemId, itemId], name: "transcript_segment_starts"
+        ) { answer = $0 }
+        guard let data = answer?.data(using: .utf8),
+              let pairs = try? JSONDecoder().decode([[Int?]].self, from: data), !pairs.isEmpty else { return nil }
+        var characters: [Int] = []
+        var milliseconds: [Int] = []
+        for pair in pairs where pair.count == 2 {
+            guard let character = pair[0], let ms = pair[1] else { continue }
+            characters.append(character)
+            milliseconds.append(ms)
+        }
+        return characters.isEmpty ? nil : PodcastTranscriptFollow.SegmentStarts(characters: characters, milliseconds: milliseconds)
     }
 
     /// Only the chapters and duration of an item's source transcript timeline (#777, #2073). A two-hour episode's
@@ -1473,7 +1576,7 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
             defer { sqlite3_finalize(statement) }
             bind(statement, index: 1, value: "item")
             bind(statement, index: 2, value: id)
-            found = sqlite3_step(statement) == SQLITE_ROW
+            found = try stepToFirstSQLiteRow(statement, name: "has_item_row")
             return found
         }
     }
@@ -1628,8 +1731,27 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         return collections.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
     }
 
+    /// The collection's `why` lines (#6467) go with it, in the same transaction.
     public func deleteItemCollection(id: String) throws {
-        try deleteRecord(kind: "item_collection", id: id)
+        try withTransaction {
+            try deleteRecord(kind: CollectionEntryWhys.recordKind, id: id)
+            try deleteRecord(kind: "item_collection", id: id)
+        }
+    }
+
+    /// The AI's `why` lines for a collection's entries (#6467), under the collection's ID. A new record kind with no
+    /// item_id: no table or index changes and schema 5 stays, an older build never queries the kind (so it sees the
+    /// collection as before), and deleting an item never deletes one.
+    public func saveCollectionEntryWhys(_ record: CollectionEntryWhys) throws {
+        try save(kind: CollectionEntryWhys.recordKind, id: record.id, sessionId: nil, itemId: nil, value: record)
+    }
+
+    public func loadCollectionEntryWhys() throws -> [CollectionEntryWhys] {
+        try query("SELECT kind, id, payload FROM records WHERE kind = ? ORDER BY id;", [CollectionEntryWhys.recordKind])
+    }
+
+    public func loadCollectionEntryWhys(id: String) throws -> CollectionEntryWhys? {
+        try loadOptional(kind: CollectionEntryWhys.recordKind, id: id)
     }
 
     /// A followed reading list (#4341). Its own record kind with no item_id: no table or index changes and schema 5 stays,
@@ -2120,6 +2242,20 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         }
     }
 
+    /// Deletes an item the app generated for itself, for good: the previous week's Listen Back episode, with its sessions
+    /// and media rows (#5630). It refuses any other kind of item, and any item that holds a Margin, so it can never take
+    /// a listener's own item or Margin. No Recently Deleted: the episode is the app's own. The caller removes its files.
+    /// Returns whether it deleted.
+    @discardableResult
+    public func purgeGeneratedItem(id: String) throws -> Bool {
+        try withConnectionLock {
+            guard let item = try loadItemSummary(id: id), ListenBackItem.isListenBack(mediaType: item.mediaType),
+                  try loadInterjections(itemId: id).isEmpty else { return false }
+            try deleteItem(id: id)
+            return true
+        }
+    }
+
     private func runDelete(_ sql: String, prepareError: String, stepError: String, ids: [String]) throws {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
@@ -2256,10 +2392,10 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
             for (index, value) in values.enumerated() {
                 bind(statement, index: Int32(index + 1), value: value)
             }
-            while sqlite3_step(statement) == SQLITE_ROW {
+            try forEachSQLiteRow(statement, name: "query") {
                 guard let rawKind = sqlite3_column_text(statement, 0),
                       let rawID = sqlite3_column_text(statement, 1),
-                      let raw = sqlite3_column_text(statement, 2) else { continue }
+                      let raw = sqlite3_column_text(statement, 2) else { return }
                 rows.append((kind: String(cString: rawKind), id: String(cString: rawID), payload: String(cString: raw)))
             }
             sqlite3_finalize(statement)
@@ -2311,14 +2447,17 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         ) == SQLITE_OK else {
             throw SessionKitError.persistenceFailed("prepare_session_timestamp_migration")
         }
+        defer { if statement != nil { sqlite3_finalize(statement) } }
         var updates: [(id: String, payload: String)] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
+        // A read that fails part way throws: the schema version is set only after this, so the next open migrates
+        // every session instead of leaving the unread ones unmigrated for good.
+        try forEachSQLiteRow(statement, name: "session_timestamp_migration") {
             guard let rawID = sqlite3_column_text(statement, 0),
                   let rawPayload = sqlite3_column_text(statement, 1),
                   let rawUpdatedAt = sqlite3_column_text(statement, 2),
                   let data = String(cString: rawPayload).data(using: .utf8),
                   var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                continue
+                return
             }
             let id = String(cString: rawID)
             let timestamp = Self.iso8601Timestamp(fromSQLite: String(cString: rawUpdatedAt))
@@ -2328,7 +2467,7 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
                 object["completedAt"] = object["status"] as? String == "finished" ? timestamp : NSNull()
             }
             guard let migrated = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
-                  let payload = String(data: migrated, encoding: .utf8) else { continue }
+                  let payload = String(data: migrated, encoding: .utf8) else { return }
             updates.append((id, payload))
         }
         sqlite3_finalize(statement)
@@ -2498,7 +2637,7 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         }
         defer { sqlite3_finalize(statement) }
         bind(statement, index: 1, value: key)
-        guard sqlite3_step(statement) == SQLITE_ROW,
+        guard try stepToFirstSQLiteRow(statement, name: "metadata_read"),
               let raw = sqlite3_column_text(statement, 0) else { return nil }
         return String(cString: raw)
     }
@@ -2691,7 +2830,8 @@ private enum StoredMarginRow: Decodable {
         var origins: [String: MovedMarginOrigin] = [:]
         for row in rows {
             switch row {
-            case .margin(let margin): margins.append(margin)
+            // Every Margin read goes through here, so no reader sees an untimed transcript's words as context (#6800).
+            case .margin(let margin): margins.append(margin.withoutUntimedBlockContext())
             case .origin(let origin): origins["\(origin.sessionId)::\(origin.marginId)"] = origin
             }
         }
@@ -2747,6 +2887,89 @@ extension SQLiteSessionStore: InterjectionByIdReading {
             "SELECT kind, id, payload FROM records WHERE kind IN (?, ?) AND id = ?;",
             ["interjection", MovedMarginOrigin.recordKind, storageID(kind: "interjection", id: id, sessionId: sessionId)])
         return StoredMarginRow.margins(in: rows).first { $0.id == id && $0.sessionId == sessionId }
+    }
+}
+
+extension SQLiteSessionStore: UnansweredMarkListing {
+    /// Leaves out a Margin whose item is in Recently Deleted: its Margins leave every list with it.
+    private static let itemNotTrashed = """
+         AND NOT EXISTS (SELECT 1 FROM records AS item WHERE item.kind = 'item' \
+        AND item.id = json_extract(records.payload, '$.itemId') \
+        AND CASE WHEN json_valid(item.payload) THEN json_extract(item.payload, '$.deletedAt') IS NOT NULL ELSE 0 END)
+        """
+
+    /// The listener's Margins that answer a stop, for the points still to be explained (#6854).
+    public func loadStopAnswers() throws -> [Interjection] {
+        let rows: [StoredMarginRow] = try query(
+            "SELECT kind, id, payload FROM records WHERE kind = ? AND json_extract(payload, '$.stopAnswer') IS NOT NULL\(Self.itemNotTrashed);",
+            ["interjection"])
+        return StoredMarginRow.margins(in: rows)
+    }
+
+    public func loadUnansweredMarks() throws -> [Interjection] {
+        let rows: [StoredMarginRow] = try query(
+            "SELECT kind, id, payload FROM records WHERE kind = ? AND json_extract(payload, '$.status') = ?\(Self.itemNotTrashed);",
+            ["interjection", Interjection.markStatus])
+        return StoredMarginRow.margins(in: rows).sorted { $0.createdAt < $1.createdAt }
+    }
+}
+
+/// A new Margin's id is picked and its row inserted in one transaction (#6182). The ids it counts are read from the id
+/// column, live and in quarantine, so a row that no longer decodes still holds its id and no payload is decoded.
+extension SQLiteSessionStore: NewMarginStoring {
+    public func saveNewInterjection(_ margin: Interjection) throws -> Interjection {
+        try withTransaction {
+            var stored = margin
+            stored.id = NewMarginId.pick(
+                targetType: margin.targetType,
+                liveIds: try marginIds(table: "records", sessionId: margin.sessionId),
+                setAsideIds: try marginIds(table: "quarantined_records", sessionId: margin.sessionId))
+            try insertNewInterjection(stored)
+            return stored
+        }
+    }
+
+    /// The Margin ids a session's rows hold in `table`, the Margin's and its moved origin's alike. A row is filed under
+    /// "<session>::<id>" (`storageID`); quarantine has no session column, so it is found by that prefix, or, for a row
+    /// an older build stored under its bare id, by the session its payload names.
+    private func marginIds(table: String, sessionId: String) throws -> [String] {
+        let scope = "\(sessionId)::"
+        let sessionTest = table == "records"
+            ? "session_id = ?"
+            : "(substr(id, 1, length(?)) = ? OR CASE WHEN json_valid(payload) THEN json_extract(payload, '$.sessionId') = ? ELSE 0 END)"
+        let values = table == "records" ? [sessionId] : [scope, scope, sessionId]
+        var ids = Set<String>()
+        try readTexts(
+            "SELECT id FROM \(table) WHERE kind IN (?, ?) AND \(sessionTest);",
+            ["interjection", MovedMarginOrigin.recordKind] + values, name: "new_margin_ids_\(table)"
+        ) { ids.insert($0.hasPrefix(scope) ? String($0.dropFirst(scope.count)) : $0) }
+        return ids.sorted()
+    }
+
+    /// A plain INSERT: a row already under this id fails the save rather than being replaced.
+    private func insertNewInterjection(_ margin: Interjection) throws {
+        let data = try encoder.encode(margin)
+        guard let payload = String(data: data, encoding: .utf8) else {
+            throw SessionKitError.persistenceFailed("json_encoding")
+        }
+        var statement: OpaquePointer?
+        let sql = "INSERT INTO records(kind, id, session_id, item_id, payload) VALUES(?, ?, ?, ?, ?);"
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
+            throw SessionKitError.persistenceFailed("prepare_insert_new_margin")
+        }
+        defer { sqlite3_finalize(statement) }
+        bind(statement, index: 1, value: "interjection")
+        bind(statement, index: 2, value: storageID(kind: "interjection", id: margin.id, sessionId: margin.sessionId))
+        bind(statement, index: 3, value: margin.sessionId)
+        bind(statement, index: 4, value: margin.itemId)
+        bind(statement, index: 5, value: payload)
+        guard sqlite3_step(statement) == SQLITE_DONE else {
+            throw SessionKitError.persistenceFailed("step_insert_new_margin:\(sqlite3_extended_errcode(db))")
+        }
+        // A new Margin saved as pending is this run's own work, as `saveInterjection` notes it (#3200).
+        if margin.transcriptionStatus == "pending" {
+            pendingSavedLock.withLock { _ = pendingSavedThisRun.insert(Self.pendingKey(sessionId: margin.sessionId, id: margin.id)) }
+        }
     }
 }
 
@@ -2849,8 +3072,8 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
             }
             defer { sqlite3_finalize(statement) }
             bind(statement, index: 1, value: "item")
-            while sqlite3_step(statement) == SQLITE_ROW {
-                guard let raw = sqlite3_column_text(statement, 0) else { continue }
+            try forEachSQLiteRow(statement, name: "all_item_ids") {
+                guard let raw = sqlite3_column_text(statement, 0) else { return }
                 itemIds.append(String(cString: raw))
             }
             return itemIds
@@ -2876,8 +3099,8 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
             }
             defer { sqlite3_finalize(statement) }
             bind(statement, index: 1, value: Self.structuredDocumentKind)
-            while sqlite3_step(statement) == SQLITE_ROW {
-                guard let raw = sqlite3_column_text(statement, 0) else { continue }
+            try forEachSQLiteRow(statement, name: "structured_document_item_ids") {
+                guard let raw = sqlite3_column_text(statement, 0) else { return }
                 itemIds.insert(String(cString: raw))
             }
             return itemIds
@@ -3049,8 +3272,8 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
             for (offset, value) in bindings.enumerated() { bind(statement, index: Int32(3 + offset), value: value) }
             var counts: [String: (total: Int, new: Int)] = [:]
             var anyNewNote = false
-            while sqlite3_step(statement) == SQLITE_ROW {
-                guard let raw = sqlite3_column_text(statement, 0) else { continue }
+            try forEachSQLiteRow(statement, name: "shared_margin_tallies") {
+                guard let raw = sqlite3_column_text(statement, 0) else { return }
                 rowCount += 1
                 counts[String(cString: raw)] = (Int(sqlite3_column_int64(statement, 1)), Int(sqlite3_column_int64(statement, 2)))
                 anyNewNote = anyNewNote || sqlite3_column_int64(statement, 3) > 0
@@ -3078,8 +3301,8 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
         bind(statement, index: 2, value: "imported_commentary_layer")
         for (offset, value) in bindings.enumerated() { bind(statement, index: Int32(3 + offset), value: value) }
         var replies: [String: Int] = [:]
-        while sqlite3_step(statement) == SQLITE_ROW {
-            guard let item = sqlite3_column_text(statement, 0) else { continue }
+        try forEachSQLiteRow(statement, name: "shared_margin_replies") {
+            guard let item = sqlite3_column_text(statement, 0) else { return }
             replies[String(cString: item)] = Int(sqlite3_column_int64(statement, 1))
         }
         return replies
@@ -3097,8 +3320,8 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
         bind(statement, index: 2, value: "imported_commentary_layer")
         for (offset, value) in bindings.enumerated() { bind(statement, index: Int32(3 + offset), value: value) }
         var senders: [String: [SharedMarginTally.Sender]] = [:]
-        while sqlite3_step(statement) == SQLITE_ROW {
-            guard let item = sqlite3_column_text(statement, 0) else { continue }
+        try forEachSQLiteRow(statement, name: "shared_margin_senders") {
+            guard let item = sqlite3_column_text(statement, 0) else { return }
             let id = sqlite3_column_text(statement, 1).map { String(cString: $0) }
             let name = sqlite3_column_text(statement, 2).map { String(cString: $0) }
             senders[String(cString: item), default: []].append(
@@ -3139,9 +3362,9 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
             for (offset, value) in bindings.enumerated() { bind(statement, index: Int32(3 + offset), value: value) }
             let formatter = ISO8601DateFormatter()
             var arrivals: [String: Date] = [:]
-            while sqlite3_step(statement) == SQLITE_ROW {
+            try forEachSQLiteRow(statement, name: "friend_margins_arrivals") {
                 guard let item = sqlite3_column_text(statement, 0), let raw = sqlite3_column_text(statement, 1),
-                      let date = formatter.date(from: String(cString: raw)) else { continue }
+                      let date = formatter.date(from: String(cString: raw)) else { return }
                 rowCount += 1
                 arrivals[String(cString: item)] = date
             }
@@ -3163,8 +3386,8 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
         bind(statement, index: 2, value: "imported_commentary_layer")
         for (offset, value) in bindings.enumerated() { bind(statement, index: Int32(3 + offset), value: value) }
         var unmet: [String: Int] = [:]
-        while sqlite3_step(statement) == SQLITE_ROW {
-            guard let item = sqlite3_column_text(statement, 0) else { continue }
+        try forEachSQLiteRow(statement, name: "new_notes") {
+            guard let item = sqlite3_column_text(statement, 0) else { return }
             let words = sqlite3_column_text(statement, 1).map { String(cString: $0) } ?? ""
             if !SharedMarginHearing.noteCanBeMet(words: words, readAloudChoice: sqlite3_column_int64(statement, 2) != 0) {
                 unmet[String(cString: item), default: 0] += 1
@@ -3185,7 +3408,7 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
             bind(statement, index: 1, value: "imported_commentary_interjection")
             bind(statement, index: 2, value: "imported_commentary_layer")
             var steps: [String] = []
-            while sqlite3_step(statement) == SQLITE_ROW {
+            try forEachSQLiteRow(statement, name: "shared_margin_tallies_plan") {
                 if let raw = sqlite3_column_text(statement, 3) { steps.append(String(cString: raw)) }
             }
             return steps

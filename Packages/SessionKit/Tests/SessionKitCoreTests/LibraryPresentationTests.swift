@@ -2,6 +2,49 @@ import XCTest
 @testable import SessionKit
 
 final class LibraryPresentationTests: XCTestCase {
+    /// #6129, Build 39, 2026-12-10: deleting the item the Continue row stood for removed its row and, in the same update,
+    /// moved the next in-progress item to the top. UIKit's list aborted on that update. Deleting it must only delete.
+    func testDeletingTheContinueItemRemovesItsRowAndMovesNoOther() {
+        let paused = libraryRow(id: "paused", title: "Just added", progress: 5, lastListenedAt: Date(timeIntervalSince1970: 300))
+        let older = libraryRow(id: "older", title: "Older", progress: 40, lastListenedAt: Date(timeIntervalSince1970: 100))
+        let plain = libraryRow(id: "plain", title: "Plain", progress: 0, lastListenedAt: nil)
+        let before = [plain, older, paused]
+        func ids(_ rows: [LibraryItemRow], current: String?) -> [String] {
+            LibraryCollectionListEngine.listing(rows: rows, collections: [], query: LibraryQuery(), mode: .allItems, currentItemID: current).map(\.id)
+        }
+        var slot = LibraryContinueSlot()
+        slot.appeared(candidate: LibraryPresentation.continueItem(in: before, activeItemId: "paused")?.id)
+        XCTAssertEqual(slot.shownID, "paused")
+        let shownBefore = ids(before, current: slot.shownID)
+        XCTAssertEqual(shownBefore.first, "paused")
+
+        let after = [plain, older]
+        let rule = LibraryPresentation.continueItem(in: after, activeItemId: nil)?.id
+        XCTAssertEqual(rule, "older", "the rule alone would promote the next in-progress item")
+        slot.update(candidate: rule, activeItemID: nil, rowIDs: Set(after.map(\.id)))
+        XCTAssertNil(slot.shownID)
+        XCTAssertEqual(ids(after, current: slot.shownID), shownBefore.filter { $0 != "paused" },
+                       "only the deleted row goes; without the slot \"older\" jumps to the top in the same update")
+
+        slot.update(candidate: "older", activeItemID: nil, rowIDs: Set(after.map(\.id)))
+        XCTAssertNil(slot.shownID, "a later refresh doesn't promote it either while the Library stays on screen")
+        slot.update(candidate: "plain", activeItemID: "plain", rowIDs: Set(after.map(\.id)))
+        XCTAssertEqual(slot.shownID, "plain", "an item the listener starts takes the slot")
+        slot.appeared(candidate: "older")
+        XCTAssertEqual(slot.shownID, "older", "the next appearance picks by the rule again")
+    }
+
+    func testTheSlotFollowsTheRuleWhenNothingLeaves() {
+        var slot = LibraryContinueSlot()
+        slot.appeared(candidate: "a")
+        slot.update(candidate: "b", activeItemID: "b", rowIDs: ["a", "b"])
+        XCTAssertEqual(slot.shownID, "b")
+        slot.update(candidate: nil, activeItemID: nil, rowIDs: ["a", "b"])
+        XCTAssertNil(slot.shownID)
+        slot.update(candidate: "a", activeItemID: nil, rowIDs: ["a", "b"])
+        XCTAssertEqual(slot.shownID, "a", "no row left, so the rule's pick shows as before")
+    }
+
     func testContinueItemPrefersTheActiveUnfinishedItem() throws {
         let active = libraryRow(
             id: "active",

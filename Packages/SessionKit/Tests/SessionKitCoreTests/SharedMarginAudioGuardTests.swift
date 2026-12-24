@@ -30,6 +30,8 @@ final class SharedMarginAudioGuardTests: XCTestCase {
                    reason: "a Margin the listener moved from their own live session onto an item (#4233): their own recording"),
             Excuse(file: app + "Gate1AppModel+CatchUp.swift", line: "margin.audioPath.flatMap(resolvedInterjectionAudioURL(for:)) != nil",
                    reason: "the minutes on a catch-up button count the listener's own parent Margins (`ownMargins`) whose recording is on this phone (#4785)"),
+            Excuse(file: app + "Gate1AppModel+DraftChanges.swift", line: "asking.isSpoken, let url = asking.margin.audioPath.flatMap(resolvedInterjectionAudioURL(for:)),",
+                   reason: "Hear what changed (#6006) plays the listener's own spoken Margin on the earlier draft (`DraftChangesPlan.askingMargins`, their active interjections) before the passage it asked for, only when its recording is on this phone"),
             Excuse(file: app + "Gate1AppModel+MarginEndTail.swift", line: "let audioExists = margin.audioPath.flatMap(resolvedInterjectionAudioURL(for:)) != nil",
                    reason: "missed tries on the listener's own Margin sheet (#5593): the question needs their own recording on this phone; the sheet shows only `marginRows`, the private rows"),
             Excuse(file: app + "Gate1AppModel+MarginEndTail.swift", line: "guard let path = margin.audioPath, let audioURL = resolvedInterjectionAudioURL(for: path) else { return done(nil) }",
@@ -54,6 +56,8 @@ final class SharedMarginAudioGuardTests: XCTestCase {
                    reason: "making level-matched copies of the listener's own recordings ahead of time"),
             Excuse(file: app + "Gate1AppModel+MarginLeveling.swift", line: "guard let path = margin.audioPath, let url = resolvedApplicationSupportAssetURL(for: path) else { continue }",
                    reason: "making level-matched copies of friends' recordings ahead of time; neither offers nor plays them, and a reading is leveled when it plays"),
+            Excuse(file: app + "Gate1AppModel+FriendMarginWords.swift", line: "guard let stored = margin.audioPath, let path = resolve(stored) else {",
+                   reason: "writing out the words of a friend's voice Margin that arrived without any (#6155); it neither plays, offers nor hides the Margin"),
             Excuse(file: app + "Gate1AppModel+MarginExport.swift", line: "guard margin.captureKind != .written, let path = margin.audioPath,",
                    reason: "taking the listener's own Margin out (Export this Margin, #3211): the menu is on `MarginRow`, never on a friend's Margin"),
             Excuse(file: app + "Gate1AppModel+TrashUndo.swift", line: "recordingPaths: recordings.compactMap(\\.audioPath) + quarantinedRecordings, store: store",
@@ -74,8 +78,6 @@ final class SharedMarginAudioGuardTests: XCTestCase {
                    reason: "sharing the listener's own Margins"),
             Excuse(file: app + "Gate1AppModel+ShareExport.swift", line: "guard let url = draft.interjection.audioPath.flatMap(resolvedInterjectionAudioURL(for:)),",
                    reason: "sharing the listener's own Margins"),
-            Excuse(file: app + "Gate1AppModel+SourceWindowContext.swift", line: #"return interjections.last { $0.transcriptionStatus == "pending" && $0.audioPath != nil }"#,
-                   reason: "transcribing the listener's own recordings"),
             Excuse(file: app + "Gate1AppModel+SourceWindowContext.swift", line: "guard let audioPath = interjection.audioPath else { return }",
                    reason: "transcribing the listener's own recordings"),
             Excuse(file: app + "Gate1AppModel+SharedMarginReview.swift", line: "guard let url = parent.audioPath.flatMap(resolvedInterjectionAudioURL(for:)) else { return false }",
@@ -99,6 +101,12 @@ final class SharedMarginAudioGuardTests: XCTestCase {
                    reason: fromWatch + " on a run"),
             Excuse(file: app + "WatchMarginReceiver.swift", line: "if let audioPath = placement.audioPath {", reason: fromWatch),
             Excuse(file: app + "WatchMarginReceiver.swift", line: "guard let text = await transcribe(margin.audioPath) else { continue }", reason: fromWatch),
+            Excuse(file: app + "ListenBackWeek.swift", line: "audioPath: draft.audioPath, text: draft.displayText, now: Date())",
+                   reason: "a thought the listener records while hearing the week (#5630): their own recording, moved onto the source"),
+            Excuse(file: app + "ListenBackWeek.swift", line: "if margin.captureKind == .written || margin.audioPath == nil {",
+                   reason: "the week's own Margins come from `marginRows`, the listener's private rows (#5630); friends' replies go through `WrittenMarginReadings.audio`"),
+            Excuse(file: app + "ListenBackWeek.swift", line: "if let path = margin.audioPath, let url = model.resolvedInterjectionAudioURL(for: path) {",
+                   reason: "the listener's own recording joined into the week's episode (#5630); friends' replies go through `WrittenMarginReadings.audio`"),
         ]
     }()
 
@@ -118,6 +126,7 @@ final class SharedMarginAudioGuardTests: XCTestCase {
         ("SpokenMarginsApp", .appSources), ("SharedSources", .appSharedSources), ("Gate2Shared", .appGate2Shared),
         ("GoogleDocSteps", .appGoogleDocSteps),
         ("SpokenMarginsBrowserTextExtension", .appBrowserTextExtension), ("SpokenMarginsShareExtension", .appShareExtension),
+        ("ShareRouting", .appShareRouting),
         ("SpokenMarginsGate2Widget", .appGate2Widget), ("SpokenMarginsWatch", .appWatch), ("SpokenMarginsWatchApp", .appWatchApp),
         ("SpokenMarginsWatchWidget", .appWatchWidget),
     ]

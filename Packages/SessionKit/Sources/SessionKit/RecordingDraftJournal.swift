@@ -26,6 +26,8 @@ public struct RecordingDraft: Codable, Equatable, Sendable {
     /// The Margin this recording answers, so a recovered reply is still threaded under its parent. Optional, so
     /// draft files written before replies existed still decode.
     public var replyTo: MarginReplyLink?
+    /// Set when this recording answers a silent mark (#6854), so a recovery fills the mark instead of adding a Margin.
+    public var answersMarkId: String? = nil
 
     public init(
         id: String = UUID().uuidString,
@@ -156,19 +158,23 @@ public struct RecordingDraftReconciler {
     private let fileManager: FileManager
     private let isDecodable: (URL) -> Bool
     private let onRecovered: (_ sessionId: String, _ interjectionId: String) -> Void
+    private let redirect: ((Interjection) -> Interjection?)?
 
     /// - Parameters:
     ///   - applicationSupport: the folder recording paths are relative to.
     ///   - isDecodable: true when the file opens and holds audio. The audio module supplies the real check.
     ///   - onRecovered: called right after a recovered Margin is stored, before its note is removed, so a later draft
     ///     failing or a kill cannot lose what the caller keeps about it.
+    ///   - redirect: the engine's `marginRedirect`: a Margin recorded on the week's Listen Back is stored as a thought on
+    ///     its source, as Save would have stored it (#5630). Nil for any other Margin, which keeps its own item.
     public init(
         journal: RecordingDraftJournal,
         repository: SessionRepository,
         applicationSupport: URL,
         fileManager: FileManager = .default,
         isDecodable: @escaping (URL) -> Bool,
-        onRecovered: @escaping (_ sessionId: String, _ interjectionId: String) -> Void = { _, _ in }
+        onRecovered: @escaping (_ sessionId: String, _ interjectionId: String) -> Void = { _, _ in },
+        redirect: ((Interjection) -> Interjection?)? = nil
     ) {
         self.journal = journal
         self.repository = repository
@@ -176,6 +182,7 @@ public struct RecordingDraftReconciler {
         self.fileManager = fileManager
         self.isDecodable = isDecodable
         self.onRecovered = onRecovered
+        self.redirect = redirect
     }
 
     /// - Parameter savedAudioPaths: every recording any stored Margin names, quarantined ones included, so a
@@ -220,9 +227,18 @@ public struct RecordingDraftReconciler {
             try journal.write(marked)
             return .unreadable(firstTime: true)
         }
-        let existing = try repository.loadInterjections(sessionId: draft.sessionId).count
-        let margin = Interjection(
-            id: Interjection.makeId(number: existing + 1, targetType: draft.targetType),
+        if let markId = draft.answersMarkId,
+           var mark = try repository.loadInterjections(sessionId: draft.sessionId).first(where: { $0.id == markId }) {
+            mark.takeSpokenAnswer(audioRef: ref, at: draft.createdAt)
+            mark = OrphanedTranscription.settled(mark) ?? mark
+            try repository.saveInterjection(mark)
+            onRecovered(mark.sessionId, mark.id)
+            try journal.remove(id: draft.id)
+            return .recovered(interjectionId: mark.id)
+        }
+        // Its id is picked as it is stored, past every id the session holds, live or set aside (#6182).
+        let unsaved = Interjection(
+            id: "",
             itemId: draft.itemId,
             sessionId: draft.sessionId,
             targetType: draft.targetType,
@@ -242,7 +258,14 @@ public struct RecordingDraftReconciler {
             anchorContextStatus: Interjection.contextStatus(for: draft.anchor),
             replyTo: draft.replyTo
         )
-        try repository.saveInterjection(OrphanedTranscription.settled(margin) ?? margin)
+        let margin: Interjection
+        if let thought = redirect?(unsaved) {
+            // A thought on the week's source carries its own unique id (#5630), as the engine stores it.
+            margin = OrphanedTranscription.settled(thought) ?? thought
+            try repository.saveInterjection(margin)
+        } else {
+            margin = try NewMarginId.store(OrphanedTranscription.settled(unsaved) ?? unsaved, in: repository)
+        }
         onRecovered(margin.sessionId, margin.id)
         try journal.remove(id: draft.id)
         return .recovered(interjectionId: margin.id)

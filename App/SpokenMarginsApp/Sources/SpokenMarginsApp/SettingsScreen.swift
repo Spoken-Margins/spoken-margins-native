@@ -175,12 +175,10 @@ struct SettingsScreen: View, Equatable {
             .navigationBarTitleDisplayMode(.inline) // the same header as Library, Following and Margins (#4019)
             .onAppear {
                 guard !isEdgeSwipePreview else { return }  // a swipe's preview starts no refresh (#106)
-                model.refreshSpeechVoiceOptions()
-                model.refreshImportInbox()
-                // The Inbox no longer opens itself (#4781): "See why" asks for its page, and the row shows the count.
-                takeSettingsPageRequest()
-                if supertonicNotice.takeVoicesRequest() { path = SettingsNavigation.path(current: path, request: .voices) }
+                settingsDidShow()
             }
+            // Under an edge swipe this is the Settings the swipe lands on (#6276): it refreshes at the landing.
+            .onChange(of: isEdgeSwipePreview) { _, isPreview in if !isPreview { settingsDidShow() } }
             // "See why" can land while Settings is already showing; it arrives through the feed (#1254, #4781).
             .onCompatibleChange(of: inputs.requestedSettingsPage) { requested in
                 guard requested != nil, !isEdgeSwipePreview else { return }  // a swipe's preview must not use it up
@@ -239,7 +237,7 @@ struct SettingsScreen: View, Equatable {
     @ViewBuilder
     private func destination(_ page: SettingsPage) -> some View {
         switch page {
-        case .listening: settingsPage("Listening", id: page) { musicSection; voiceSection; controlsSection }
+        case .listening: settingsPage("Listening", id: page) { voiceSection; controlsSection }
         case .notesAndFiles: settingsPage("Notes & Files", id: page) { notesAndFilesSections }
         case .connectedApps: settingsPage("Connected Apps", id: page) { connectedAppsSection }
         case .storage: settingsPage("Storage", id: page) { storageSection }
@@ -374,32 +372,26 @@ struct SettingsScreen: View, Equatable {
         }
     }
 
-    /// Play over music (#4677): one remembered switch, first on the Listening page. On, the player offers mixing for each
-    /// item; mixing starts only on the listener's tap (#6018). Off while mixing stops mixing at once.
-    private var musicSection: some View {
-        Section {
-            Toggle(
-                "Play over music",
-                isOn: Binding(
-                    get: { model.showsMixWithOtherAudioOption },
-                    set: { enabled in
-                        model.showsMixWithOtherAudioOption = enabled
-                        model.mixWithOtherAudioAvailabilityChanged()
-                    }
-                )
-            )
-            .accessibilityIdentifier("settings.mixWithOtherAudio.toggle")
-        } header: {
-            Text("Music")
-        } footer: {
-            Text("When music is playing, the player asks each time before it plays over it. Headphone buttons and the Lock Screen player then control the music.")
-        }
-    }
-
     /// The listening controls, shown in place on their own page instead of folded into Voice (#5609).
     @ViewBuilder
     private var controlsSection: some View {
         Section("Controls") {
+                SettingsExplained(
+                    topic: .mixWithOtherAudio, info: $info,
+                    explanation: "Adds a per-session option to the listening screen. It lets music or other audio continue, but Lock Screen and headphone controls may control the other app. Each listening session starts with this option off."
+                ) {
+                    Toggle(
+                        "Show “Mix with Other Audio”",
+                        isOn: Binding(
+                            get: { model.showsMixWithOtherAudioOption },
+                            set: { enabled in
+                                model.showsMixWithOtherAudioOption = enabled
+                                model.mixWithOtherAudioAvailabilityChanged()
+                            }
+                        )
+                    )
+                    .accessibilityIdentifier("settings.mixWithOtherAudio.toggle")
+                }
                 Picker("Text Navigation", selection: model.screenBinding(\.skipUnit)) {
                     Text("Sentence").tag("sentence")
                     Text("Paragraph").tag("paragraph")
@@ -436,9 +428,13 @@ struct SettingsScreen: View, Equatable {
                     Picker("Headphone double-press", selection: $headphoneDoublePress) {
                         Text("Skip forward").tag(HeadphoneDoublePressAction.skipForward.rawValue)
                         Text("Add a Margin").tag(HeadphoneDoublePressAction.addMargin.rawValue)
+                        Text("Mark this place").tag(HeadphoneDoublePressAction.markPlace.rawValue)
                     }
                     .accessibilityIdentifier("settings.headphoneDoublePress.picker")
                 }
+                // #5877: every way to make a Margin away from the screen, next to the headphone setting.
+                NavigationLink { MarginsAwayHelp().miniPlayerKeepOut() } label: { Text(MarginsAwayHelp.title) }
+                    .accessibilityIdentifier("settings.marginsAway.link")
                 SettingsExplained(
                     topic: .marginEndPhrase, info: $info,
                     explanation: "Say \u{201C}stop margin\u{201D} or \u{201C}end margin\u{201D} when you\u{2019}re done. It\u{2019}s heard on this iPhone only. Silence never ends a Margin."
@@ -609,6 +605,11 @@ struct SettingsScreen: View, Equatable {
                 Label("Zotero", systemImage: "text.book.closed")
             }
             .accessibilityIdentifier("settings.zotero.row")
+            // #6059: a linked calendar suggests starting a live session for a meeting, filled in from the event.
+            NavigationLink { CalendarSettingsScreen().miniPlayerKeepOut() } label: {
+                Label("Calendar", systemImage: "calendar")
+            }
+            .accessibilityIdentifier("settings.calendar.row")
             NavigationLink { ReadLaterScreen().miniPlayerKeepOut() } label: {
                 Label("Read Later Services", systemImage: "bookmark")
             }
@@ -627,17 +628,6 @@ struct SettingsScreen: View, Equatable {
                     }
                 }
                 .accessibilityIdentifier("settings.openedReceipts.toggle")
-                #if canImport(UIKit)
-                SettingsExplained(
-                    topic: .listeningSignals, info: $info,
-                    explanation: "A private log of listening time, Margins, shares and finishes for everything you listen to, from followed shows or added yourself: titles, times and counts, never Margin text, audio or links. It stays on this device unless you export it."
-                ) {
-                    ExportListeningSignalsButton(
-                        exportFileURL: { [model] in await model.listeningSignals.exportFileURL() },
-                        accessibilityIdentifier: "settings.exportListeningSignals.button"
-                    )
-                }
-                #endif
                 Link("Privacy Policy", destination: AppLinks.privacy)
                 Link("Content Policy", destination: AppLinks.contentPolicy)
                 Link("Copyright and DMCA", destination: AppLinks.copyright)
@@ -762,6 +752,14 @@ struct SettingsScreen: View, Equatable {
     }
 
     /// Shows the page "See why" asked for, once. The request is cleared as it is read.
+    private func settingsDidShow() {
+        model.refreshSpeechVoiceOptions()
+        model.refreshImportInbox()
+        // The Inbox no longer opens itself (#4781): "See why" asks for its page, and the row shows the count.
+        takeSettingsPageRequest()
+        if supertonicNotice.takeVoicesRequest() { path = SettingsNavigation.path(current: path, request: .voices) }
+    }
+
     private func takeSettingsPageRequest() {
         path = SettingsNavigation.path(current: path, request: model.takeSettingsPageRequest())
     }
@@ -792,7 +790,23 @@ struct SettingsScreen: View, Equatable {
                 .disabled(isPreparingDiagnostics)
                 .accessibilityIdentifier("settings.help.shareDiagnostics.button")
             }
+            // The raw listening log is a research and support file, not a door to your AI (#5872): your AI gets
+            // the readable "what I've heard" file from Your AI's Send to My AI instead.
+            SettingsExplained(
+                topic: .listeningSignals, info: $info,
+                explanation: "A private log of listening time, Margins, shares and finishes for everything you listen to, from followed shows or added yourself: titles, times and counts, never Margin text, audio or links. It is raw data for research and support. To tell your AI what you've heard, use Your AI's Send to My AI. It stays on this device unless you export it."
+            ) {
+                ExportListeningSignalsButton(
+                    exportFileURL: { [model] in await model.listeningSignals.exportFileURL() },
+                    accessibilityIdentifier: "settings.exportListeningSignals.button"
+                )
+            }
             #endif
+            // The phone test the nod mode waits on (#6854).
+            NavigationLink("AirPods Head Motion Test") {
+                HeadMotionTestScreen().miniPlayerKeepOut()
+            }
+            .accessibilityIdentifier("settings.help.headMotionTest.link")
             Button(action: model.openHelp) {
                 Label("How Spoken Margins Works", systemImage: "questionmark.circle")
             }

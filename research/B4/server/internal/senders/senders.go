@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"spokenmargins.dev/bridge/internal/reportrules"
+	"spokenmargins.dev/bridge/internal/sweep"
 )
 
 var (
@@ -298,15 +299,28 @@ func (s *Store) Sweep(cfg reportrules.Config, now time.Time) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	deleted := 0
+	var skips sweep.Skips
 	binds, err := os.ReadDir(filepath.Join(s.dir, bindingsDir))
 	if err != nil {
 		return 0, err
 	}
 	for _, e := range binds {
+		name := e.Name()
+		if len(name) != linkIDLen+len(".json") || !hexOf(name[:linkIDLen], linkIDLen) {
+			continue // a temp file, cleared below once it is an hour old
+		}
+		skips.Saw()
 		var b binding
-		p := filepath.Join(s.dir, bindingsDir, e.Name())
-		if readJSON(p, &b) != nil || now.After(b.Until) {
-			if os.Remove(p) == nil {
+		p := filepath.Join(s.dir, bindingsDir, name)
+		if err := readJSON(p, &b); err != nil {
+			// A tie it can't read is counted and kept, never taken for expired and deleted.
+			if !errors.Is(err, os.ErrNotExist) {
+				skips.Add(err)
+			}
+			continue
+		}
+		if now.After(b.Until) {
+			if err := removeCounted(p, &skips); err == nil {
 				deleted++
 			}
 		}
@@ -320,7 +334,7 @@ func (s *Store) Sweep(cfg reportrules.Config, now time.Time) (int, error) {
 		tmps, _ := os.ReadDir(filepath.Join(s.dir, sub))
 		for _, e := range tmps {
 			if info, err := e.Info(); err == nil && strings.HasPrefix(e.Name(), ".tmp-") && now.Sub(info.ModTime()) > time.Hour {
-				os.Remove(filepath.Join(s.dir, sub, e.Name()))
+				removeCounted(filepath.Join(s.dir, sub, e.Name()), &skips)
 			}
 		}
 	}
@@ -330,8 +344,11 @@ func (s *Store) Sweep(cfg reportrules.Config, now time.Time) (int, error) {
 			continue
 		}
 		handle = handle[:handleLen]
+		skips.Saw()
 		rec, err := s.load(handle)
 		if err != nil {
+			// Skipped before too, but in silence: count it, so the log says a file is stuck.
+			skips.Add(err)
 			continue
 		}
 		kept := rec.Links[:0:0]
@@ -343,18 +360,27 @@ func (s *Store) Sweep(cfg reportrules.Config, now time.Time) (int, error) {
 		changed := len(kept) != len(rec.Links)
 		rec.Links = kept
 		if reportrules.Step(rec.Step) == reportrules.StepClean && len(kept) == 0 && !rec.NoticePending && !now.Before(rec.PausedUntil) {
-			if os.Remove(filepath.Join(s.dir, sendersDir, handle+".json")) == nil {
+			if err := removeCounted(filepath.Join(s.dir, sendersDir, handle+".json"), &skips); err == nil {
 				deleted++
 			}
 			continue
 		}
 		if changed {
-			if err := s.save(handle, rec); err != nil {
-				return deleted, err
-			}
+			// One file it can't save must not keep every later sender's old links.
+			skips.Add(s.save(handle, rec))
 		}
 	}
-	return deleted, nil
+	return deleted, skips.Err()
+}
+
+// removeCounted removes a file the sweep is done with. A failure is counted, so it reaches the log; a file
+// already gone is not a failure.
+func removeCounted(p string, skips *sweep.Skips) error {
+	err := os.Remove(p)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		skips.Add(err)
+	}
+	return err
 }
 
 type binding struct {

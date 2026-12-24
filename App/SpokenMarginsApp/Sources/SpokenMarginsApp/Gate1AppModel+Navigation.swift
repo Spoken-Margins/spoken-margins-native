@@ -28,14 +28,7 @@ extension Gate1AppModel {
         // `stillWantsOpen` can't see it: a tap's item still reading must not land on the tab the listener chose (#2505).
         backgroundRefresh.dropOpen()
         screen = .home
-        // Reflect the known source position without loading every saved item.
-        if let index = libraryItems.firstIndex(where: { $0.id == snapshot.itemId }), snapshot.sessionId != nil {
-            libraryItems[index].hasContinuationSession = true
-            libraryItems[index].continuationProgressPercent = snapshot.sourceProgressPercent
-            // The saved place came from the last Library read and is older than this percent; the row says "43%" until
-            // the read after this one fills it in, never "N min left" from a stale place (#4062).
-            libraryItems[index].continuationMediaTimeMs = nil
-        }
+        notePlayingRowPlace()
         navigationRefreshTask?.cancel()
         guard let store else { return }
         let revision = libraryPresentationRevision
@@ -53,6 +46,18 @@ extension Gate1AppModel {
             } catch {
                 self?.diagnostics["homeLibraryRefreshError"] = SafeErrorText.describe(error)
             }
+        }
+    }
+
+    /// Reflect the known source position on the playing item's row without loading every saved item: when a swipe back
+    /// first draws the Library under the player, and when the Library comes back, so the row reads the same under the
+    /// swipe and at landing (#4062, #6276). `publishLibrary` applies the same rule to each read.
+    func notePlayingRowPlace() {
+        guard snapshot.sessionId != nil else { return }
+        var rows = libraryItems
+        if rows.takeLivePlace(ofItem: snapshot.itemId, progressPercent: snapshot.sourceProgressPercent,
+                              mediaTimeMs: snapshot.currentMediaTimeMs) {
+            libraryItems = rows
         }
     }
 
@@ -138,6 +143,8 @@ extension Gate1AppModel {
     /// The player's Export (#5601): the same Export screen, whose leading button then reads Back and returns to the
     /// player instead of Home.
     func openExport(returningToPlayback: Bool) {
+        // The week's Listen Back (#5630): Export opens the source of the Margin being heard.
+        if returningToPlayback, ListenBackWeek.shared.openExport(model: self) { return }
         openExport(sessionId: nil)
         if screen == .export { exportReturnsToPlayback = returningToPlayback }
     }
@@ -252,6 +259,8 @@ extension Gate1AppModel {
         prepareImportedLocalAudioBridges(itemId: id)
         scheduleTextAudioPrewarmIfNeeded(itemId: id); PublisherAudioTextMapper.resume(itemId: id, store: store, transcriber: sourceTranscriptionClient) { [weak self] in self?.diagnostics["publisherAudioTextMap"] = "\(id): \($0)" }; retryVoiceoverLookupIfNeeded(itemId: id, trigger: .open)
         resumeLinkedPageTranscript(itemId: id, store: store)
+        resumeSubstackFeedTranscript(itemId: id, store: store) // a Substack show's transcript is on its podcast feed (#6856)
+        resumeEpisodePageChapters(itemId: id, store: store) // the page's chapter list when the episode has none (#6304)
         prewarmPlaybackProjection(itemId: id, store: store) // off main, so a Play does not project the text (#2256)
         listeningMapJSON = ""
     }

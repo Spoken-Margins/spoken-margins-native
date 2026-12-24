@@ -26,6 +26,32 @@ struct Gate2CompactPlaybackIntent: LiveActivityIntent, AudioPlaybackIntent {
     }
 }
 
+/// The card's bookmark and its Agree, Disagree, Question and Close (#6854). Neither records anything, so they run
+/// on a locked phone.
+struct Gate2MarkIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Mark From the Card"
+    static let description = IntentDescription("Marks the place playing now, or says what you think of the mark.")
+    static let openAppWhenRun = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+    static let isDiscoverable = false
+
+    @Parameter(title: "Command")
+    var command: String
+
+    init() {
+        command = Gate2CompactApplicationCommand.markPlace
+    }
+
+    init(command: String) {
+        self.command = command
+    }
+
+    func perform() async throws -> some IntentResult {
+        try enqueue(command: command)
+        return .result()
+    }
+}
+
 struct Gate2SharedMarginActionIntent: LiveActivityIntent, AudioPlaybackIntent {
     static let title: LocalizedStringResource = "Respond to Shared Margin"
     static let description = IntentDescription("Listens to or dismisses the pending Shared Margin.")

@@ -288,7 +288,8 @@ struct Build23BackToSelectionButton: View {
 ///
 /// `prominent` makes it the bar's filled main action, for a sender whose links are paused or ended (#1728 Design): the
 /// same name, icon, hint and identifier. `isPreparing` shows "Getting ready…" while the preview builds, as the links-off
-/// Share button does.
+/// Share button does, and on the plain button while a tapped file send waits for "Check the feed again" (audit on #6681).
+/// The label keeps its full-width slot, so nothing around it moves (#6478).
 struct Build23SendFileButton: View {
     let isEnabled: Bool
     let identifier: String
@@ -316,7 +317,7 @@ struct Build23SendFileButton: View {
             }
             .buttonStyle(.borderless)
             .tint(AppColors.evergreen)
-            .disabled(!isEnabled)
+            .disabled(!isEnabled || isPreparing)
             .modifier(CompactBarLargeContentViewer(isOn: compact))
             .accessibilityHint("Opens the share sheet with your Margins as a file")
             .accessibilityIdentifier(identifier)
@@ -324,7 +325,7 @@ struct Build23SendFileButton: View {
     }
 
     private var label: some View {
-        Label("Send as a file", systemImage: "doc")
+        Label(isPreparing ? "Getting ready…" : "Send as a file", systemImage: isPreparing ? "hourglass" : "doc")
             .lineLimit(nil)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, minHeight: 44)

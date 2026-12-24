@@ -29,12 +29,35 @@ public struct StopLayerReply: Equatable, Sendable {
     public struct Stop: Equatable, Sendable {
         /// The passage's opening words, NFC, trimmed, at most `maxQuoteCharacters`.
         public var quote: String
-        /// Why it's worth hearing, trimmed and cut at a word to `maxNoteCharacters`.
+        /// Why it's worth hearing, trimmed and cut at a word to `maxNoteCharacters`. For a decision, the question.
         public var note: String
+        /// The AI says the passage repeats something the listener has already heard (#5872): an offer to skip it, never
+        /// a skip. From `"heard": true`.
+        public var heard: Bool
+        /// For audio: the AI's guess at where the passage starts, in milliseconds, from `"at"` (seconds, or "h:mm:ss" /
+        /// "m:ss"). Used only when the quote can't be found in a timed transcript, and then the stop says "About here".
+        public var atMs: Int?
+        /// For audio: the publisher chapter the passage is in, from `"chapter"`, the last fallback for its place.
+        public var chapter: String?
+        /// The AI says the source's useful part ends here (#6468): from `quote` on, the rest repeats what the listener has
+        /// heard or drifts from the topic, and the note says why. An offer to move on, never a skip, and never a place
+        /// Next Stop or Skim goes to. From `"end": true`; it wins over `heard`.
+        public var end: Bool
+        /// The assistant's question on this stop (#6345), or nil for a plain stop. Never on a person's set, and never on an
+        /// end mark (#6468), which is no place to go to: `end` wins over `decision`, as it does over `heard`.
+        public var decision: StopDecision?
 
-        public init(quote: String, note: String) {
+        public init(
+            quote: String, note: String, heard: Bool = false, atMs: Int? = nil, chapter: String? = nil, end: Bool = false,
+            decision: StopDecision? = nil
+        ) {
             self.quote = quote
             self.note = note
+            self.heard = heard && !end
+            self.atMs = atMs
+            self.chapter = chapter
+            self.end = end
+            self.decision = end ? nil : decision
         }
     }
 
@@ -79,20 +102,34 @@ public struct StopLayerReply: Equatable, Sendable {
     /// The contributor's name from `by`, or nil.
     public var by: String?
     public var madeBy: Maker
+    /// Whether the listener wants these stops' notes read aloud when playback reaches them (`true`) or only shown, with
+    /// the tone and the card (`false`), as they told their AI (#6476). Nil when the reply doesn't say: the set then
+    /// follows the item's Autoplay, as before. Read from the list's optional `readAloud`; older builds ignore it.
+    public var readAloud: Bool?
     /// Only the entries that carried a `stops` list, in the reply's order.
     public var entries: [Entry]
 
-    public init(by: String? = nil, madeBy: Maker = .ai, entries: [Entry]) {
+    public init(by: String? = nil, madeBy: Maker = .ai, readAloud: Bool? = nil, entries: [Entry]) {
         self.by = by
         self.madeBy = madeBy
+        self.readAloud = readAloud
         self.entries = entries
     }
+
+    /// How many of the kept stops ask the listener something (#6345).
+    public var decisionCount: Int { entries.reduce(0) { $0 + $1.stops.filter { $0.decision != nil }.count } }
 
     /// How many stops the reply placed nothing yet: kept stops across entries.
     public var stopCount: Int { entries.reduce(0) { $0 + $1.stops.count } }
 
     /// The name a stop layer goes by: `by`, else "your AI" (or "a friend" for a person's set with no name).
     public var contributorName: String { by ?? (madeBy == .person ? "a friend" : "your AI") }
+
+    /// The Autoplay a stop set from this reply starts with: read aloud (`.guided`), shown with the tone (`.companion`, what
+    /// the Autoplay menu's Off writes), or nil to follow the item's choice.
+    public var revealMode: ImportedCommentaryRevealMode? {
+        readAloud.map { $0 ? .guided : .companion }
+    }
 
     /// A reply that came back the long way for one item (iOS ended the app during the chat, so it arrived through Paste &
     /// go or the Library card instead of the sheet): one entry, with stops, and no list `title`. It opens Preview for its
@@ -102,9 +139,20 @@ public struct StopLayerReply: Equatable, Sendable {
         return !titled && entries.count == 1 && listEntryCount <= 1 && !(entries.first?.stops.isEmpty ?? true)
     }
 
+    /// `readAloud` only when it is a JSON `true` or `false`. Anything else (a string, a number, null) is no choice, so a
+    /// reply that spells it oddly still adds its stops and follows the item's Autoplay.
+    static func readAloud(_ value: Any?) -> Bool? {
+        guard let number = value as? NSNumber else { return nil }
+        // JSONSerialization hands back true/false as a boolean NSNumber (type "c", on Apple's Foundation and on Linux's),
+        // and 0 or 1 as an integer one: only the first counts.
+        guard String(cString: number.objCType) == "c" else { return nil }
+        return number.boolValue
+    }
+
     /// Reads the stops of a parsed link list object (`LinkListFile.recognize` has already checked its `schemaVersion`).
     /// Nil when no entry carries a `stops` list.
     static func read(object: [String: Any], rawEntries: [Any]) -> StopLayerReply? {
+        let madeBy: Maker = (object["madeBy"] as? String)?.lowercased() == "person" ? .person : .ai
         var entries: [Entry] = []
         for raw in rawEntries {
             guard let fields = raw as? [String: Any], let rawStops = fields["stops"] as? [Any] else { continue }
@@ -112,6 +160,7 @@ public struct StopLayerReply: Equatable, Sendable {
             let title = (fields["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             var stops: [Stop] = []
             var dropped: [DroppedStop] = []
+            var decisionIds: Set<String> = []
             for rawStop in rawStops {
                 let stopFields = rawStop as? [String: Any]
                 let note = (stopFields?["note"] as? String).flatMap(cleanNote)
@@ -124,7 +173,17 @@ public struct StopLayerReply: Equatable, Sendable {
                     continue
                 }
                 guard stops.count < maxStops else { continue }
-                stops.append(Stop(quote: quote, note: note))
+                // Decisions are only ever an assistant's (#6345): a person's set keeps the stop and drops the question.
+                // An end mark (#6468) asks nothing, and its stop's number is not used up as a decision's id.
+                let end = isTrue(stopFields?["end"])
+                let decision = madeBy == .ai && !end
+                    ? StopDecision.read(stopFields?["decision"], number: stops.count + 1, taken: decisionIds) : nil
+                if let decision { decisionIds.insert(decision.id) }
+                stops.append(Stop(
+                    quote: quote, note: note, heard: (stopFields?["heard"] as? Bool) ?? false,
+                    atMs: stopFields?["at"].flatMap(parseAt),
+                    chapter: (stopFields?["chapter"] as? String).flatMap(cleanChapter),
+                    end: end, decision: decision))
             }
             entries.append(Entry(
                 url: (url?.isEmpty ?? true) ? nil : url,
@@ -132,11 +191,59 @@ public struct StopLayerReply: Equatable, Sendable {
                 stops: stops, dropped: dropped))
         }
         guard !entries.isEmpty else { return nil }
-        let by = (object["by"] as? String)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ") }
+        let by = cleanedBy(object["by"])
+        return StopLayerReply(by: by, madeBy: madeBy, readAloud: readAloud(object["readAloud"]), entries: entries)
+    }
+
+    /// Only a JSON `true`: `"true"`, `1` and anything else are false, so an AI's odd spelling never marks a stop.
+    static func isTrue(_ value: Any?) -> Bool {
+        guard let number = value as? NSNumber else { return false }
+        // JSONSerialization gives true/false as a boolean NSNumber (type "c", on Apple's Foundation and Linux's), 1 as an integer.
+        return String(cString: number.objCType) == "c" && number.boolValue
+    }
+
+    /// The list's `"by"` as the app shows it: one line cleaned as the `why` lines are (`CollectionEntryWhys.oneLine`: no
+    /// `\r`, no direction overrides or other characters that show nothing), cut to `maxByCharacters`; nil when not a
+    /// string or empty. The entries' `why` lines (#6467) name their writer with it too.
+    public static func cleanedBy(_ value: Any?) -> String? {
+        (value as? String)
+            .map(CollectionEntryWhys.oneLine)
             .flatMap { $0.isEmpty ? nil : String($0.prefix(maxByCharacters)).trimmingCharacters(in: .whitespaces) }
-        let madeBy: Maker = (object["madeBy"] as? String)?.lowercased() == "person" ? .person : .ai
-        return StopLayerReply(by: by, madeBy: madeBy, entries: entries)
+    }
+
+    /// The longest `at` a stop may give: 24 hours.
+    public static let maxAtMs = 24 * 60 * 60 * 1_000
+    public static let maxChapterCharacters = 120
+
+    /// `"at"` as milliseconds: a number of seconds (`754`, `754.5`), or a clock (`"12:34"`, `"1:02:03"`, `"754"`). Nil for
+    /// anything else, a negative time or one past `maxAtMs`.
+    public static func parseAt(_ value: Any) -> Int? {
+        var seconds: Double?
+        if value is Bool, !(value is NSNumber) {
+            return nil
+        } else if let number = value as? Int {
+            seconds = Double(number)
+        } else if let number = value as? Double {
+            seconds = number
+        } else if let text = (value as? String)?.trimmingCharacters(in: .whitespaces), !text.isEmpty {
+            let parts = text.split(separator: ":", omittingEmptySubsequences: false)
+            guard (1...3).contains(parts.count) else { return nil }
+            var total = 0.0
+            for (index, part) in parts.enumerated() {
+                guard let piece = Double(part), piece >= 0, index == parts.count - 1 || piece == piece.rounded() else { return nil }
+                if index > 0, piece >= 60 { return nil }
+                total = total * 60 + piece
+            }
+            seconds = total
+        }
+        guard let seconds, seconds.isFinite, seconds >= 0 else { return nil }
+        let ms = Int((seconds * 1_000).rounded())
+        return ms <= maxAtMs ? ms : nil
+    }
+
+    static func cleanChapter(_ text: String) -> String? {
+        let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        return flat.isEmpty ? nil : String(flat.prefix(maxChapterCharacters))
     }
 
     /// The quote as it is looked for: NFC (a reply's decomposed accents match the article's composed ones), trimmed,

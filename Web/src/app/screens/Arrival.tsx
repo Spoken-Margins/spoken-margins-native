@@ -9,19 +9,25 @@ import type { MarginStart } from '../player.tsx';
 import { MarginsControlList } from './MarginsTab.tsx';
 import { startWithUnheardLabel } from '../logic/arrival-start.ts';
 import { QUIET_START, quietStartSpoken } from '../logic/quiet-listen.ts';
-import { arrivalResumeAt, playHint, playableArticleMargins, ARRIVAL_WORDS, GET_APP_LINK, arrivalFacts, type ArrivalFacts } from '../logic/arrival.ts';
+import { arrivalResumeAt, playHint } from '../logic/arrival-page.ts';
+import { playableArticleMargins, ARRIVAL_WORDS, GET_APP_LINK, arrivalFacts, type ArrivalFacts } from '../logic/arrival.ts';
 import { showIphoneStep } from '../logic/arrival-card.ts';
 import { isMigrated, libraryEpisodes } from '../logic/library-membership.ts';
 import { capacitorBridge } from '../../sources/native-http.ts';
 import { ArrivalListen } from './ArrivalListen.tsx';
-import { placeImport, previewMargins, unnamedAuthorFor } from '../logic/import.ts';
+import * as cardAnswering from './CardAnswer.tsx';
+import { clipsToCompare, placeImport, unnamedAuthorFor } from '../logic/import.ts';
+import { previewMargins } from '../logic/preview-margins.ts';
+import { learnVoiceKeys } from '../logic/voice-key.ts';
 import { settleAppleEpisode } from '../logic/apple-arrival.ts';
 import { playability, webAddress, withOwnedAudio, type VoiceLookup } from '../logic/playability.ts';
 import { messageForFailure, messageForOpenedSettled, playCheckHandler, reportPlayCheck, type PlayCheckMessage } from '../play-check.ts';
 import { placeMarginsOnAudio } from '../place-margins.ts';
 import { plainError } from '../logic/messages.ts';
-import { ShareLinkError, linkFooterText, openSharedPacketWithExpiry, type ParsedLink, type ShareLinkFailure, type ShareLinkRef } from '../logic/share-link.ts';
-import { FRIEND_HELP_WORDS, friendHelpForFailure } from '../logic/friend-help.ts';
+import { linkFooterText } from '../logic/link-footer.ts';
+import { ShareLinkError, openSharedPacketWithExpiry, type ParsedLink, type ShareLinkFailure, type ShareLinkRef } from '../logic/share-link.ts';
+import { FRIEND_HELP_WORDS } from '../logic/friend-help.ts';
+import { friendHelpForFailure } from '../logic/friend-help-failure.ts';
 import { FriendHelpLink } from './FriendHelpLink.tsx';
 import { fetchReplyOutcome, type ReplyFetchOutcome } from '../logic/reply-box.ts';
 import { fetchIntroMark, linkShareFetch } from '../logic/intro-link.ts';
@@ -51,6 +57,8 @@ function failureWords(error: unknown): string {
         return ARRIVAL_WORDS.cutOff;
       case 'expired':
         return ARRIVAL_WORDS.expired;
+      case 'withdrawn':
+        return ARRIVAL_WORDS.withdrawn;
       case 'off':
         return ARRIVAL_WORDS.off;
       case 'offline':
@@ -146,7 +154,7 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
         const reason = error instanceof ShareLinkError ? error.reason : 'other';
         // A reload retries an offline or server failure; an expired, switched-off or damaged link stays dead, and this
         // card has no way into the app, so a reload must open the app instead (#5650).
-        if (reason === 'damaged' || reason === 'expired' || reason === 'off') forgetLaunchLink();
+        if (reason === 'damaged' || reason === 'expired' || reason === 'withdrawn' || reason === 'off') forgetLaunchLink();
         setState({ status: 'failed', message: failureWords(error), reason });
         message = messageForFailure(error);
       }
@@ -227,6 +235,20 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
       live = false;
     };
   }, [state.status]);
+  // The packet's voice clips and the ones stored on its episode are learned as soon as the packet is read, so the preview
+  // and the store (which can't wait: it runs in the friend's tap) tell a friend's clip from one already here (#6184).
+  const [, setClipsLearned] = useState(0);
+  const readyRead = state.status === 'ready' ? state.read : undefined;
+  useEffect(() => {
+    if (!readyRead) return;
+    let live = true;
+    void learnVoiceKeys(clipsToCompare(readyRead, data.episodes, data.margins)).then(() => {
+      if (live) setClipsLearned((n) => n + 1);
+    });
+    return () => {
+      live = false;
+    };
+  }, [readyRead, data.episodes, data.margins]);
   const [tapped, setTapped] = useState(false);
   const [toldNot, setToldNot] = useState(false);
   const sendOpened = useMemo(() => {
@@ -380,7 +402,7 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
         onLibrary={(saved) => void finish(saved ?? Promise.resolve(), false)}
         notice={notice}
         onStart={opened}
-        {...(cardReplyNow() && { replyBox: cardReplyNow() })}
+        {...(cardReplyNow() && { reply: { box: cardReplyNow()!, answering: cardAnswering } })}
       />
     );
   }

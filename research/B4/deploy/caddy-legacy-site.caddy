@@ -1,5 +1,8 @@
 spokenmargins.proximitytoprogress.com {
 	# managed-by: spokenmargins-server (research/B4/deploy/deploy.sh)
+	# Browsers that have been here once stay on https for a year (#6194). No
+	# includeSubDomains or preload: see caddy-site.caddy.
+	header Strict-Transport-Security "max-age=31536000"
 	# The product moved to spokenmargins.com (#3062). This old host stays up.
 	# Anything a shipped build, Apple or an old share link fetches is still
 	# SERVED here, never redirected: the app pins this host and follows no

@@ -43,12 +43,22 @@ final class LiveSessionSetupFieldsTests: XCTestCase {
         XCTAssertEqual(Fields.sessionPaneClockHeading(kind: .audiobook), "Where are you now?")
     }
 
-    func testPickerLabels() {
-        XCTAssertEqual(ElsewhereKind.meeting.pickerLabel, "Meeting")
-        XCTAssertEqual(ElsewhereKind.audiobook.pickerLabel, "Audiobook")
-        XCTAssertEqual(ElsewhereKind.paper.pickerLabel, "Paper book")
-        XCTAssertEqual(ElsewhereKind.other.pickerLabel, "Other")
-        XCTAssertEqual(ElsewhereKind.other.label, "Something else", "titles keep the long label")
+    /// #5628: the fourth kind has one full name everywhere it is chosen; titles use "Live session"; the stored value stays.
+    func testKindNamesTitlesAndOrder() throws {
+        XCTAssertEqual(ElsewhereKind.other.label, "Lecture, video or something else")
+        XCTAssertEqual(ElsewhereKind.other.rawValue, "other", "sessions saved by earlier builds keep reading")
+        XCTAssertEqual(ElsewhereKind.meeting.sessionTitle, "Meeting session")
+        XCTAssertEqual(ElsewhereKind.audiobook.sessionTitle, "Audiobook session")
+        XCTAssertEqual(ElsewhereKind.paper.sessionTitle, "Paper book session")
+        XCTAssertEqual(ElsewhereKind.other.sessionTitle, "Live session")
+        XCTAssertEqual(ElsewhereKind.shownOrder, [.audiobook, .paper, .meeting, .other])
+        XCTAssertEqual(Set(ElsewhereKind.shownOrder), Set(ElsewhereKind.allCases))
+        XCTAssertEqual(WatchSessionKind.shownOrder.map(\.rawValue), ElsewhereKind.shownOrder.map(\.rawValue), "one order on both devices")
+        XCTAssertEqual(WatchSessionKind.other.label, ElsewhereKind.other.label, "one name on both devices")
+        XCTAssertEqual(WatchSessionKind.other.sessionTitle, "Live session")
+        XCTAssertEqual(WatchSessionKind.meeting.sessionTitle, "Meeting")
+        let decoded = try JSONDecoder().decode(ElsewhereKind.self, from: Data(#""other""#.utf8))
+        XCTAssertEqual(decoded, .other)
     }
 
     // MARK: Chip

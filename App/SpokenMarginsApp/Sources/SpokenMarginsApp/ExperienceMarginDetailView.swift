@@ -10,6 +10,9 @@ struct ExperienceMarginDetailView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var pendingNavigation: NavigationIntent?
     @State private var showsManagement = false
+    /// Manage deleted this Margin, so this screen closes once Manage has (#6882). `current` falls back to `row`, which
+    /// would otherwise keep it up; a row missing from `marginRows` is no sign, as it can be one not read yet.
+    @State private var deletedInManagement = false
     @State private var exportShare: MarginExportShare?
     /// Held while the listener reads that the recording couldn't be read, so the share sheet does not open under the alert.
     @State private var exportAfterNotice: MarginExportShare?
@@ -216,7 +219,7 @@ struct ExperienceMarginDetailView: View {
                 Section {
                     // The live session's photo comes first, above the words (#4180). No lookup entry (any other Margin,
                     // or before the lookup loads) shows nothing, never the missing-file line.
-                    if let photo = photoIndex.photo(forMarginId: current.interjection.id) {
+                    if let photo = photoIndex.photo(for: current.interjection) {
                         LiveSessionPhotoDetail(
                             photo: photo.photo, altText: photo.altText(for: current.interjection), maxHeight: photoMaxHeight
                         )
@@ -430,8 +433,9 @@ struct ExperienceMarginDetailView: View {
                     Button("Done") { dismiss() }.accessibilityIdentifier("marginDetail.done.button")
                 }
             }
-            .trackedSheet(isPresented: $showsManagement) {
-                InterjectionDetailView(interjection: current.interjection).environmentObject(model)
+            .trackedSheet(isPresented: $showsManagement, onDismiss: { if deletedInManagement { dismiss() } }) {
+                InterjectionDetailView(interjection: current.interjection, onDelete: { deletedInManagement = true })
+                    .environmentObject(model)
             }
             .onDisappear {
                 if model.isPlayingInterjectionAudio(current.interjection) { model.stopInterjectionAudioPlayback() }

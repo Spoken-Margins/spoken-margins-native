@@ -19,6 +19,9 @@ struct ClubScreen: View {
     @State private var isConfirmingLeave = false
     @State private var hidingMargin: SharedMarginRow?
     @State private var hidingSender: SharedMarginRow?
+    /// The empty club's four seats grow with the text, to 64 pt, where four still fit across an iPhone SE (#5782).
+    @ScaledMetric(relativeTo: .headline) private var seatScale: CGFloat = 1
+    private static let seatCap: CGFloat = 64.0 / 56.0
 
     init(model: Gate1AppModel, clubId: String) {
         _model = ObservedObject(wrappedValue: model)
@@ -101,7 +104,7 @@ struct ClubScreen: View {
                     .background(AppColors.bone)
             }
         }
-        .navigationTitle(isAccessibilitySize ? record.name : "")
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !record.hasEnded {
@@ -142,24 +145,19 @@ struct ClubScreen: View {
 
     private func header(_ record: ClubRecord, people: [ClubFeed.Face], showsFaces: Bool) -> some View {
         let eyebrow = record.hasEnded ? ClubWords.endedEyebrow : ClubWords.eyebrow
+        // The faces grow with the text (#5782); at accessibility sizes they sit above the people line, not beside it.
+        let facesLayout = isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
         return VStack(alignment: .leading, spacing: 12) {
-            if isAccessibilitySize {
-                // At accessibility sizes the club name is the inline navigation title (Design, 15).
-                Text(eyebrow.uppercased())
-                    .font(.caption.weight(.bold))
-                    .tracking(1.15)
-                    .foregroundStyle(AppColors.evergreen)
-            } else {
-                ExperienceEditorialHeader(eyebrow: eyebrow, title: record.name)
-            }
+            // The club name stays on the screen at every size, wrapping as it must. Design 15 moved it to the inline
+            // navigation title at accessibility sizes, and at AX5 it was gone from the screen (#5782).
+            ExperienceEditorialHeader(eyebrow: eyebrow, title: record.name)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("club.header")
             if showsFaces {
-                HStack(spacing: 10) {
+                facesLayout {
                     if !people.isEmpty {
-                        HStack(spacing: -7) {
-                            ForEach(Array(people.prefix(3).enumerated()), id: \.offset) { _, face in
-                                ClubFaceView(face: face, size: 26)
-                            }
-                        }
+                        ClubFacesLine(faces: people)
                     }
                     Text(ClubFeed.peopleLine(people))
                         .font(.subheadline)
@@ -172,17 +170,21 @@ struct ClubScreen: View {
 
     /// A club with no posts yet: the listener's face, three empty seats, "Just you so far" and the first-week rule.
     private var emptyState: some View {
-        VStack(spacing: 10) {
+        let seat = ClubFaceScale.size(56, scale: seatScale, cap: Self.seatCap)
+        return VStack(spacing: 10) {
             HStack(spacing: 10) {
                 Text(ClubWords.you)
                     .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .padding(.horizontal, 6)
                     .foregroundStyle(ClubFaceView.onTone)
-                    .frame(width: 56, height: 56)
+                    .frame(width: seat, height: seat)
                     .background(Circle().fill(AppColors.evergreen))
                 ForEach(0..<3, id: \.self) { _ in
                     Circle()
                         .strokeBorder(AppColors.softGreen, style: StrokeStyle(lineWidth: 2, dash: [5, 5]))
-                        .frame(width: 56, height: 56)
+                        .frame(width: seat, height: seat)
                 }
             }
             .accessibilityHidden(true)
@@ -310,47 +312,81 @@ struct ClubScreen: View {
     }
 
     /// 44 pt art, the serif title, "38 min · you're at 24:10", and the 40 pt ▶ that plays through the new-Margins offer.
+    /// At accessibility sizes the art and ▶ share a row and the title gets the next one to itself: squeezed between them
+    /// at AX5 it had about 250 pt and broke inside "Overstory," with the comma starting a line (#5782).
+    @ViewBuilder
     private func itemHeader(_ thread: ClubThread) -> some View {
         let line = itemLine(thread)
-        return HStack(alignment: .center, spacing: 12) {
-            Button { model.openItemFromTap(id: thread.itemId) } label: {
+        if isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .center, spacing: 12) {
-                    itemArt(thread)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(thread.title)
-                            .font(.system(.title3, design: .serif).weight(.bold))
-                            .foregroundStyle(AppColors.text)
-                            .multilineTextAlignment(.leading)
-                            .lineLimit(isAccessibilitySize ? nil : 2)
-                        if !line.isEmpty {
-                            Text(line)
-                                .font(.subheadline)
-                                .foregroundStyle(AppColors.secondaryText)
-                                .multilineTextAlignment(.leading)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // The title below is the one element VoiceOver reads; the art is a second place to tap.
+                    Button { model.openItemFromTap(id: thread.itemId) } label: { itemArt(thread) }
+                        .buttonStyle(.plain)
+                        .accessibilityHidden(true)
+                    Spacer(minLength: 0)
+                    playButton(thread)
                 }
+                openButton(thread) { itemWords(thread, line: line) }
+                    .accessibilitySortPriority(1)
+            }
+            // VoiceOver reads the title before its ▶, as at the default size.
+            .accessibilityElement(children: .contain)
+        } else {
+            HStack(alignment: .center, spacing: 12) {
+                openButton(thread) {
+                    HStack(alignment: .center, spacing: 12) {
+                        itemArt(thread)
+                        itemWords(thread, line: line)
+                    }
+                }
+                playButton(thread)
+            }
+        }
+    }
+
+    private func openButton(_ thread: ClubThread, @ViewBuilder label: () -> some View) -> some View {
+        Button { model.openItemFromTap(id: thread.itemId) } label: {
+            label()
                 .frame(minHeight: TapTarget.minimum)
                 .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint("Opens it.")
-
-            Button { playItem(thread.itemId) } label: {
-                Image(systemName: "play.fill")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(AppColors.evergreen)
-                    .frame(width: 40, height: 40)
-                    .overlay(Circle().stroke(AppColors.evergreen, lineWidth: 2))
-                    .minimumTapTarget()
-            }
-            .buttonStyle(.plain)
-            .disabled(thread.libraryRow == nil || model.snapshot.isRecording)
-            .accessibilityLabel("Play \(thread.title)")
-            .accessibilityIdentifier("club.item.play")
         }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens it.")
+        .accessibilityIdentifier("club.item.open")
+    }
+
+    private func itemWords(_ thread: ClubThread, line: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(thread.title)
+                .font(.system(.title3, design: .serif).weight(.bold))
+                .foregroundStyle(AppColors.text)
+                .multilineTextAlignment(.leading)
+                .lineLimit(isAccessibilitySize ? nil : 2)
+            if !line.isEmpty {
+                Text(line)
+                    .font(.subheadline)
+                    .foregroundStyle(AppColors.secondaryText)
+                    .multilineTextAlignment(.leading)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func playButton(_ thread: ClubThread) -> some View {
+        Button { playItem(thread.itemId) } label: {
+            Image(systemName: "play.fill")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(AppColors.evergreen)
+                .frame(width: 40, height: 40)
+                .overlay(Circle().stroke(AppColors.evergreen, lineWidth: 2))
+                .minimumTapTarget()
+        }
+        .buttonStyle(.plain)
+        .disabled(thread.libraryRow == nil || model.snapshot.isRecording)
+        .accessibilityLabel("Play \(thread.title)")
+        .accessibilityIdentifier("club.item.play")
     }
 
     /// The Library row's ▶ path, so a friend's Margins behind the listener's place are offered first, never skipped (#357),

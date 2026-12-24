@@ -50,7 +50,7 @@ final class AddMarginPictureFilingTests: XCTestCase {
     // MARK: Written Margin, running live session
 
     func testAWrittenMarginInARunningSessionKeepsThePictureBesideIt() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await running(worker)
         let staged = try stage()
 
@@ -66,7 +66,7 @@ final class AddMarginPictureFilingTests: XCTestCase {
     }
 
     func testAnEmptyTextSavesNothingAndLeavesNoStagedFile() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await running(worker)
         let filing = await worker.addWrittenMargin(text: " \n ", markedAt: t0, staged: try stage())
         XCTAssertNil(filing.session)
@@ -76,14 +76,14 @@ final class AddMarginPictureFilingTests: XCTestCase {
     }
 
     func testNoRunningSessionSavesNothingAndLeavesNoStagedFile() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let filing = await worker.addWrittenMargin(text: "words", markedAt: t0, staged: try stage())
         XCTAssertNil(filing.session)
         XCTAssertEqual(stagedLeftover(), [])
     }
 
     func testAPictureThatCannotBeMovedStillSavesTheWordsAndSaysSo() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await running(worker)
         let staged = try stage()
         try FileManager.default.removeItem(at: staged.url) // the system cleared the temporary folder
@@ -97,7 +97,7 @@ final class AddMarginPictureFilingTests: XCTestCase {
     }
 
     func testTheWrittenWorkerWithoutAPictureIsUnchanged() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await running(worker)
         let filed = await worker.addWrittenMargin(text: "plain", markedAt: t0.addingTimeInterval(5))
         XCTAssertEqual(filed?.margins.map(\.text), ["plain"])
@@ -107,7 +107,7 @@ final class AddMarginPictureFilingTests: XCTestCase {
     // MARK: Written Margin, quick session
 
     func testAWrittenMarginThatStartsAQuickSessionKeepsThePicture() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let staged = try stage()
 
         let filing = await worker.fileWrittenMarginAsQuick(text: "no session ran", markedAt: t0, now: t0, staged: staged)
@@ -123,7 +123,7 @@ final class AddMarginPictureFilingTests: XCTestCase {
     }
 
     func testASecondPictureJoinsTheSameQuickSessionAndKeepsBothPictures() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let first = await worker.fileWrittenMarginAsQuick(text: "one", markedAt: t0, now: t0, staged: try stage())
         let second = await worker.fileWrittenMarginAsQuick(
             text: "two", markedAt: t0.addingTimeInterval(20), now: t0.addingTimeInterval(20), staged: try stage())
@@ -136,7 +136,7 @@ final class AddMarginPictureFilingTests: XCTestCase {
     }
 
     func testAnEmptyQuickWrittenMarginSavesNothingAndLeavesNoStagedFile() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let filing = await worker.fileWrittenMarginAsQuick(text: "   ", markedAt: t0, now: t0, staged: try stage())
         XCTAssertNil(filing.session)
         XCTAssertEqual(stagedLeftover(), [])
@@ -145,7 +145,7 @@ final class AddMarginPictureFilingTests: XCTestCase {
     }
 
     func testAQuickMarginThatFallsInsideANamedSessionKeepsThePictureThere() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         var ended = LiveSession(id: "live", kind: .paper, title: "Book", startedAt: t0)
         ended.endedAt = t0.addingTimeInterval(600)
         try await worker.save(ended, generation: 1)
@@ -160,7 +160,7 @@ final class AddMarginPictureFilingTests: XCTestCase {
     }
 
     func testAQuickMarginWhoseStagedFileIsGoneStillSavesTheWordsAndSaysSo() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let staged = try stage()
         try FileManager.default.removeItem(at: staged.url)
         let filing = await worker.fileWrittenMarginAsQuick(text: "words", markedAt: t0, now: t0, staged: staged)
@@ -170,7 +170,7 @@ final class AddMarginPictureFilingTests: XCTestCase {
     }
 
     func testASpokenQuickMarginWhoseStagedFileIsGoneStillSavesTheMarginAndSaysSo() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let staged = try stage()
         try FileManager.default.removeItem(at: staged.url)
         let filing = await worker.fileSpokenMarginAsQuick(
@@ -183,7 +183,7 @@ final class AddMarginPictureFilingTests: XCTestCase {
     // MARK: Spoken Margin
 
     func testASpokenMarginInAQuickSessionKeepsThePicture() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let filing = await worker.fileSpokenMarginAsQuick(
             marginId: "phone-1", audioPath: "SpokenMargins/interjections/a.m4a", markedAt: t0, durationMs: 4_000, spokenOn: "phone",
             now: t0, staged: try stage())
@@ -194,7 +194,7 @@ final class AddMarginPictureFilingTests: XCTestCase {
     }
 
     func testASpokenMarginAlreadyFiledTakesNoSecondPicture() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let first = await worker.fileSpokenMarginAsQuick(
             marginId: "phone-1", audioPath: "a.m4a", markedAt: t0, durationMs: 1_000, spokenOn: "phone", now: t0, staged: try stage())
         XCTAssertNotNil(first.session)
@@ -205,7 +205,7 @@ final class AddMarginPictureFilingTests: XCTestCase {
     }
 
     func testTheSpokenQuickWorkerWithoutAPictureIsUnchanged() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let filed = await worker.fileSpokenMarginAsQuick(
             marginId: "phone-2", audioPath: "b.m4a", markedAt: t0, durationMs: 1_000, spokenOn: "phone", now: t0)
         XCTAssertEqual(filed?.margins.first?.audioPath, "b.m4a")
@@ -215,7 +215,7 @@ final class AddMarginPictureFilingTests: XCTestCase {
     // MARK: Nothing leaves the phone
 
     func testAKeptPictureLivesUnderTheOnPhonePhotoFolderOnly() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await running(worker)
         _ = await worker.addWrittenMargin(text: "private page", markedAt: t0.addingTimeInterval(5), staged: try stage())
         // The packet writer never reads this folder: `LiveSessionPhotoTests` fails if SessionKitSharing starts to use the

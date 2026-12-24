@@ -109,7 +109,7 @@ public enum SharedMarginPrompts {
     ) -> SharedMarginPlacementPlan {
         let resolution = interjection.resolution
         if SharedMarginPlacementStatus.isPlaced(resolution) {
-            let approximate = resolution.evidenceClass == .mapInterpolated || resolution.evidenceClass == .timestampFallback
+            let approximate = resolution.isApproximatePlacement
             return approximate
                 ? .roughly(mediaTimeMs: resolution.localMediaTimeMs)
                 : .placed(mediaTimeMs: resolution.localMediaTimeMs)

@@ -23,9 +23,15 @@ public struct LibraryReadSnapshot: Sendable {
     /// "Adding 3 of 24…" while it imports. Empty until a folder is imported. Nil when they were not read (the read failed);
     /// a caller then keeps the folders it has, because an empty list would draw every folder's items flat.
     public var libraryFolders: [LibraryFolderRecord]?
+    /// The AI's `why` lines for each collection's entries (#6467), read in the same pass so a collection's rows draw with
+    /// them. Nil when they were not read (the read failed); a caller then keeps the lines it has.
+    public var collectionEntryWhys: [CollectionEntryWhys]?
     /// Revised drafts' links (#5523), read in the same pass as the rows, so a snapshot never lists two drafts of one
     /// document because the links came later. Empty when there are none or they could not be read.
     public var draftLinks: [DraftLink] = []
+    /// The parts that only add to the rows (counts, marks, preparation and download state) that still failed to read
+    /// after their retries and were left empty, by name, for Diagnostics (#6386). Empty when everything was read.
+    public var unreadParts: [String] = []
 
     /// The items not in Recently Deleted, in the snapshot's order: what `listItemSummaries()` returns. A caller that
     /// already holds the snapshot asks this instead of reading the item table again (#2507).

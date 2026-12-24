@@ -217,7 +217,11 @@ struct Gate2LiveActivityView: View {
             listeningColumn
                 .frame(maxWidth: .infinity, alignment: .leading)
             if showsMarginColumn {
-                recordButton
+                if state.offersMark && !state.isRecording {
+                    markColumn
+                } else {
+                    recordButton
+                }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -256,7 +260,7 @@ struct Gate2LiveActivityView: View {
                 // The next-chapter action sits under the state word, in the header's free corner, so it adds no
                 // height to the card and no tappable area over the titles (#1940).
                 VStack(alignment: .trailing, spacing: 0) {
-                    Text(state.headlineWord)
+                    Text(state.markWord ?? state.headlineWord)
                         .font(.caption.weight(.bold).monospaced())
                         .foregroundStyle(state.isRecording ? state.recordingTint : .white)
                         .lineLimit(1)
@@ -264,6 +268,14 @@ struct Gate2LiveActivityView: View {
                     if state.sharedMarginSenderLabel == nil {
                         nextNavigation
                     }
+                }
+            }
+            // The mark's words take the header's own frame, so no control below moves (#6854, #6478).
+            .opacity(state.picksMarkStance ? 0 : 1)
+            .accessibilityHidden(state.picksMarkStance)
+            .overlay {
+                if state.picksMarkStance {
+                    markChoices
                 }
             }
             // Empty space under the header, where the progress bar used to sit (#1508): the next-chapter chip's
@@ -377,18 +389,89 @@ struct Gate2LiveActivityView: View {
         }
     }
 
+    /// The microphone with the bookmark under it, in the column the microphone had to itself (#6854).
+    private var markColumn: some View {
+        VStack(spacing: Gate2ControlSize.rowSpacing) {
+            recordButton
+            Button(intent: Gate2MarkIntent(command: Gate2CompactApplicationCommand.markPlace)) {
+                Image(systemName: "bookmark")
+                    .font(.title3.weight(.semibold))
+                    .dynamicTypeSize(...Gate2ControlSize.glyphCeiling)
+                    .foregroundStyle(.white)
+                    .frame(width: Gate2ControlSize.skip, height: Gate2ControlSize.skip)
+                    .background(Color.white.opacity(0.16))
+                    .clipShape(Circle())
+                    .frame(width: Gate2ControlSize.marginColumnWidth)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Mark this place")
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    /// Agree, Disagree, Question and Close. Shapes tell them apart, never colour alone.
+    private var markChoices: some View {
+        HStack(spacing: Gate2ControlSize.rowSpacing) {
+            markChoice("agree", glyph: "hand.thumbsup", name: "Agree")
+            markChoice("disagree", glyph: "hand.thumbsdown", name: "Disagree")
+            markChoice("question", glyph: "questionmark", name: "Question")
+            Button(intent: Gate2MarkIntent(command: Gate2CompactApplicationCommand.closeMarkChoices)) {
+                Image(systemName: "xmark")
+                    .frame(width: Gate2ControlSize.skip)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white)
+            .accessibilityLabel("Close")
+        }
+    }
+
+    private func markChoice(_ stance: String, glyph: String, name: String) -> some View {
+        Button(intent: Gate2MarkIntent(command: Gate2CompactApplicationCommand.markStancePrefix + stance)) {
+            ViewThatFits {
+                VStack(spacing: 2) {
+                    Image(systemName: glyph)
+                    Text(name).font(.caption2.weight(.semibold)).fixedSize()
+                }
+                Image(systemName: glyph).font(.title3)
+            }
+            .dynamicTypeSize(...Gate2ControlSize.captionedGlyphCeiling)
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.white.opacity(0.16))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .expandedHitArea(top: 0, bottom: 16) // into the empty gap under the header, as the next-chapter chip's does
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+    }
+
+    /// The microphone draws smaller when the bookmark shares its column.
+    private var sharesColumn: Bool { state.offersMark && !state.isRecording }
+
     @ViewBuilder
     private var recordButton: some View {
         #if SM_LOCKED_MARGIN_SPIKE
-        // Phone builds only: record in place, without opening the app (#3086).
-        Button(intent: Gate2RecordMarginIntent(finish: state.isRecording)) {
-            Gate2MarginControl(finishes: state.isRecording)
+        if state.marginStartOpensApp && !state.isRecording {
+            // Mixed over another app's audio, a start from the Lock Screen can't take the session (#6454): open the
+            // app, which starts the Margin there.
+            Link(destination: Gate2CompactCommandURL.url(command: "beginInterjection")) {
+                Gate2MarginControl(finishes: false, small: sharesColumn)
+            }
+            .accessibilityLabel("Add a Margin")
+        } else {
+            // Phone builds only: record in place, without opening the app (#3086).
+            Button(intent: Gate2RecordMarginIntent(finish: state.isRecording)) {
+                Gate2MarginControl(finishes: state.isRecording, small: sharesColumn)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(state.isRecording ? "Finish Margin" : "Add a Margin")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(state.isRecording ? "Finish Margin" : "Add a Margin")
         #else
         Link(destination: Gate2CompactCommandURL.url(command: state.isRecording ? "finishInterjection" : "beginInterjection")) {
-            Gate2MarginControl(finishes: state.isRecording)
+            Gate2MarginControl(finishes: state.isRecording, small: sharesColumn)
         }
         .accessibilityLabel(state.isRecording ? "Finish Margin" : "Add a Margin")
         #endif
@@ -435,6 +518,8 @@ struct Gate2LiveActivityView: View {
 /// column takes the tap (#3771), and VoiceOver names the action where the control is wrapped.
 struct Gate2MarginControl: View {
     let finishes: Bool
+    /// A 44 pt circle in the same column, above the bookmark (#6854).
+    var small = false
 
     var body: some View {
         ZStack {
@@ -449,6 +534,7 @@ struct Gate2MarginControl: View {
                 .dynamicTypeSize(...Gate2ControlSize.glyphCeiling)
                 .foregroundStyle(finishes ? Color.black : Color.white)
         }
+        .padding(small ? (Gate2ControlSize.marginColumnWidth - Gate2ControlSize.skip) / 2 : 0)
         .frame(width: Gate2ControlSize.marginColumnWidth, height: Gate2ControlSize.marginColumnWidth)
         .frame(width: Gate2ControlSize.marginColumnWidth)
         .frame(maxHeight: .infinity)

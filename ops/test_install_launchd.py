@@ -28,8 +28,29 @@ class TemplateTests(unittest.TestCase):
     def test_the_live_jobs_are_found(self):
         self.assertEqual(set(installer.jobs()), {'claude-worker', 'codex-audit', 'disk-relief', 'lane-power-guard',
                                                  'lane-tools-refresh',
-                                                 'keep-awake', 'integration-run', 'daily-phone-plan', 'phone-build',
-                                                 'phone-auto-install'})
+                                                 'keep-awake', 'daily-phone-plan'})
+
+    def test_no_job_builds_or_installs_a_phone_build_on_its_own(self):
+        # Owner, 2026-12-12 (#6203): his phone gets builds from TestFlight (testflight-owner.yml). Building or
+        # side-loading a phone build stays a by-hand step (scripts/phone-build, the Desktop installer); no timer may
+        # start one. The 10-minute phone-build poll and the twice-daily phone auto-install were removed for this.
+        by_hand = ('phone-build', 'phone-auto-install', 'install-phone-build', 'devicectl')
+        for name, text in render_all().items():
+            with self.subTest(name):
+                arguments = plistlib.loads(text.encode())['ProgramArguments']
+                self.assertEqual([a for a in arguments if any(word in a for word in by_hand)], [])
+
+    def test_no_job_runs_simulator_tests_on_the_owners_mac(self):
+        # Owner, 2026-12-17 (#4840): "Why are scripted runs happening on my computer? Why aren't they on the hosted
+        # machines? I've already asked for those never to run on my laptop, especially when I'm working." The
+        # integration-run job ran the scripted journeys there at each phone-build cut, and the app tests at each new
+        # tip. Both run on GitHub-hosted Macs (hosted-journeys.yml, main-t3.yml); no timer here may start them.
+        simulator_runs = ('sm_integration_run', 'verify-tests', 'xcodebuild', 'simctl', 'main_t3', 'branch_t3')
+        self.assertNotIn('integration-run', installer.jobs())
+        for name, text in render_all().items():
+            with self.subTest(name):
+                arguments = plistlib.loads(text.encode())['ProgramArguments']
+                self.assertEqual([a for a in arguments if any(word in a for word in simulator_runs)], [])
 
     def test_every_template_renders_to_a_plist_with_no_placeholder_or_home_left(self):
         for name, text in render_all().items():
@@ -59,7 +80,7 @@ class TemplateTests(unittest.TestCase):
     def test_the_phone_jobs_run_from_the_pinned_ops_checkout_not_the_development_one(self):
         # #2372: a session's branch switch in ~/Documents/GitHub/... must not change what these jobs run.
         rendered = render_all()
-        for name in ('phone-build', 'daily-phone-plan'):
+        for name in ('daily-phone-plan',):
             with self.subTest(name):
                 data = plistlib.loads(rendered[name].encode())
                 ops = f'{HOME}/SpokenMarginsOps/repo'
@@ -73,7 +94,7 @@ class TemplateTests(unittest.TestCase):
         # #4915: these jobs reach GitHub as spoken-margins-agent[bot]; sm-agent-env refreshes the App token file
         # every run, so long worker sessions keep a live token. Removing SM_AGENT_AS_APP is the rollback.
         rendered = render_all()
-        for name in ('claude-worker', 'integration-run', 'phone-build', 'daily-phone-plan'):
+        for name in ('claude-worker', 'daily-phone-plan'):
             with self.subTest(name):
                 data = plistlib.loads(rendered[name].encode())
                 self.assertEqual(data['ProgramArguments'][:2], [f'{HOME}/.claude/bin/sm-agent-env', '/usr/bin/python3'])

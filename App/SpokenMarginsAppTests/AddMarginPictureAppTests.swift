@@ -32,7 +32,7 @@ final class AddMarginPictureAppTests: XCTestCase {
     }
 
     private func runningWorker() async throws -> LiveSessionFileWorker {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await files.save(LiveSession(id: "live", kind: .paper, title: "Night read", startedAt: t0), generation: 1)
         return files
     }
@@ -92,7 +92,7 @@ final class AddMarginPictureAppTests: XCTestCase {
 
     func testAWrittenMarginWithNothingRunningKeepsTheScreenshotInAQuickSession() async throws {
         let model = makeModel()
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let filed = try await AddMarginShortcutAction.perform(
             text: "from the book", toItemId: nil, picture: ShortcutPicture(data: fixtureImage()), in: model, files: files, now: t0
         )
@@ -106,7 +106,7 @@ final class AddMarginPictureAppTests: XCTestCase {
     func testAMarginOnTheItemInThePlayerIsSavedWithoutThePictureAndSaysSo() async throws {
         let model = makeModel()
         model.startItem(id: "item-pill")
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let filed = try await AddMarginShortcutAction.perform(
             text: "on the episode", toItemId: nil, picture: ShortcutPicture(data: fixtureImage()), in: model, files: files, now: t0
         )
@@ -193,7 +193,8 @@ final class AddMarginPictureAppTests: XCTestCase {
             guard let label = child.label, label.hasPrefix("_") else { return nil }
             return (label, String(describing: type(of: child.value)).contains("Optional"))
         }
-        XCTAssertEqual(Set(parameters.map(\.name)), ["_text", "_item", "_picture"])
+        // "Check the Picture Later" (#5838) is optional too: `text` stays the only one Siri must ask for.
+        XCTAssertEqual(Set(parameters.map(\.name)), ["_text", "_item", "_picture", "_checkLater"])
         XCTAssertEqual(parameters.filter { !$0.optional }.map(\.name), ["_text"])
     }
 
@@ -222,7 +223,7 @@ final class AddMarginPictureAppTests: XCTestCase {
 
     func testASpokenMarginWithNothingRunningKeepsThePictureInAQuickSession() async throws {
         let model = makeModel()
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let filed = try await addVoice(ShortcutPicture(data: fixtureImage()), model: model, files: files)
         XCTAssertEqual(filed.picture, .kept)
         let sessions = await files.allSessions()
@@ -233,7 +234,7 @@ final class AddMarginPictureAppTests: XCTestCase {
     func testASpokenMarginOnTheItemInThePlayerIsSavedWithoutThePictureAndSaysSo() async throws {
         let model = makeModel()
         model.startItem(id: "item-pill")
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let filed = try await addVoice(ShortcutPicture(data: fixtureImage()), model: model, files: files)
         XCTAssertEqual(filed.picture, .notKeptOnItem)
         let sessions = await files.allSessions()

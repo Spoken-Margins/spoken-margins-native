@@ -1,5 +1,8 @@
 app.spokenmargins.com {
 	# managed-by: spokenmargins-web (research/B4/deploy/deploy.sh)
+	# Browsers that have been here once stay on https for a year (#6194). No
+	# includeSubDomains or preload: see caddy-site.caddy.
+	header Strict-Transport-Security "max-age=31536000"
 	# The web app (Web/, a static Vite PWA, #3020), copied here by
 	# deploy-web.sh. Its own host, because the feed relay and the share-link
 	# reads answer only a listed Origin other than their own host. No log
@@ -19,12 +22,42 @@ app.spokenmargins.com {
 		X-Content-Type-Options nosniff
 		-Server
 	}
+	# What a page of this host may load and run (#6272): scripts only from
+	# here (no inline script, no eval; WebAssembly for the on-device model),
+	# and no other site may frame it. A share link's page decrypts a friend's
+	# Margins here with the key in its # part, so an injected script must not
+	# run at all. connect-src, media-src and img-src stay open to any https
+	# host, because the listener plays and reads podcasts, feeds, pages and
+	# artwork from wherever their publisher keeps them; that is why script-src
+	# carries the weight. blob: is there because the on-device model's
+	# library (transformers.js) loads its WebAssembly runtime as a blob URL it
+	# makes from our own file; a blob URL can only be made by a script that
+	# already runs here, so it opens nothing to a page injection. The one hash
+	# is the inline script of the ink animations ("See what it does",
+	# Design/ink-journeys/index.html), which runs in a sandboxed srcdoc frame
+	# that inherits this policy. The second hash is the few characters added to
+	# that frame so Escape inside it closes it (Web/src/app/frame-escape.ts).
+	# Styles may be
+	# inline: React sets style attributes and that page carries a <style>.
+	# Web/e2e runs every journey under this exact line (Web/e2e/csp.ts), and
+	# test-edit-caddyfile.sh fails if the ink script changes without its hash.
+	header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: 'sha256-1aXScHOH6qeG968YG3wtDiXv2ZmCEG2P4G9C+nmscJc=' 'sha256-JRzy0eLVyxjg+tbZoQAfvzWNwxRZ0usA4vBv6D1wW/Y='; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: data: blob:; connect-src 'self' https:; worker-src 'self'; font-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
 	# A share link's page (#2168): /l/<id> is the app again, as link.html (the same page with a base tag, since the
 	# build's URLs are relative). The key is in the address's # part and never reaches this server. The id is not
 	# checked here: the app asks the link server, and a wrong id reads "This link has expired."
 	@link path_regexp ^/l/[A-Za-z0-9_-]+/?$
 	handle @link {
+		rewrite * /link.html
+		header Cache-Control "no-cache"
+		header Referrer-Policy "no-referrer"
+		file_server
+	}
+
+	# A quote link (#6376, docs/quote-links.md): /q and /q/ are the app again, as link.html, which the site's
+	# spokenmargins.com/q sends here. The link's episode, quote and notes are in its # part and never reach this server.
+	@quote path /q /q/
+	handle @quote {
 		rewrite * /link.html
 		header Cache-Control "no-cache"
 		header Referrer-Policy "no-referrer"

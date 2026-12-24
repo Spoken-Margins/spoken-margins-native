@@ -4,27 +4,7 @@ public enum PodcastDownloadTransportURLPolicy {
     /// Returns a transport URL that can be used without weakening App Transport Security.
     /// The publisher URL remains on the item as provenance; only the download transport is upgraded.
     public static func secureURL(for url: URL) -> URL? {
-        guard let scheme = url.scheme?.lowercased() else { return nil }
-        if scheme == "https" { return url }
-        guard scheme == "http", var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            return nil
-        }
-
-        components.scheme = "https"
-        if components.port == 80 { components.port = nil }
-
-        // BBC Media Selector includes the redirect protocol in its path. Changing only the
-        // URL scheme still produces an HTTP redirect, so request its HTTPS redirect chain.
-        let host = components.host?.lowercased() ?? ""
-        if (host == "bbc.co.uk" || host.hasSuffix(".bbc.co.uk")),
-           components.percentEncodedPath.contains("/mediaselector/"),
-           components.percentEncodedPath.contains("/proto/http/") {
-            components.percentEncodedPath = components.percentEncodedPath.replacingOccurrences(
-                of: "/proto/http/",
-                with: "/proto/https/"
-            )
-        }
-        return components.url
+        SecureWebLink.secureURL(for: url)
     }
 }
 

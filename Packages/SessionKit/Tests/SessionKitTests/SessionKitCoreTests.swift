@@ -3320,6 +3320,16 @@ final class SessionKitCoreTests: XCTestCase {
     }
 
     func testPodcastInterjectionArmsBoundedPostResumeSampleBeforePlaybackRestarts() throws {
+        try assertPodcastInterjectionArmsPostResumeSample(withWeekRedirect: false)
+    }
+
+    /// #5630: the app installs the week's Margin redirect on every engine. It returns nil for any item but the week, so a
+    /// podcast Margin must still arm its post-resume sample with the redirect installed.
+    func testPodcastInterjectionArmsPostResumeSampleWithTheWeekRedirectInstalled() throws {
+        try assertPodcastInterjectionArmsPostResumeSample(withWeekRedirect: true)
+    }
+
+    private func assertPodcastInterjectionArmsPostResumeSample(withWeekRedirect: Bool) throws {
         let profile = RuntimeCapabilityProfile(
             id: "post-resume-anchor",
             displayName: "Post-resume podcast anchor",
@@ -3347,6 +3357,9 @@ final class SessionKitCoreTests: XCTestCase {
         audio.acceptsPostResumeSamples = true
         let repository = InMemorySessionRepository(items: [item.id: item])
         let engine = SessionEngine(profile: profile, repository: repository, audio: audio)
+        if withWeekRedirect {
+            engine.marginRedirect = { draft in ListenBackItem.isListenBack(itemId: draft.itemId) ? draft : nil }
+        }
 
         _ = try engine.startSession(itemId: item.id)
         audio.currentMediaTimeValue = 321_000
@@ -7551,6 +7564,45 @@ final class SessionKitCoreTests: XCTestCase {
         XCTAssertNil(audio.mediaContexts.last??.playbackURL)
         _ = try engine.startSession(itemId: item.id)
         XCTAssertEqual(audio.mediaContexts.last??.playbackURL, local)
+    }
+
+    /// "Play now" streams while the episode downloads; the download finishing a few seconds in leaves the session on the
+    /// stream, so its Margins still need clips from the streamed copy (#6017, the 12-09 desk run).
+    func testMediaSessionSaysItStreamsUntilASessionStartsOnTheDownload() throws {
+        let profile = RuntimeCapabilityProfile(
+            id: "podcast-stream-report",
+            displayName: "Podcast stream report",
+            capabilities: ["sync": ["canonical_persistence"], "playback": ["native_media"]]
+        )
+        let remote = "https://example.com/episode.mp3"
+        let local = URL(fileURLWithPath: "/tmp/episode-stream.mp3").absoluteString
+        let item = Item(
+            id: "episode-stream",
+            title: "Episode",
+            mediaType: "audio",
+            text: nil,
+            externalReference: remote,
+            status: "ready",
+            media: ItemMedia(sourceType: .remoteStream, url: remote, durationMs: 120_000)
+        )
+        let engine = SessionEngine(
+            profile: profile, repository: InMemorySessionRepository(items: [item.id: item]), audio: RecordingAudioClient()
+        )
+        XCTAssertNil(engine.mediaSessionStreams(itemId: item.id), "no session")
+
+        _ = try engine.startSession(itemId: item.id)
+        XCTAssertEqual(engine.mediaSessionStreams(itemId: item.id), true, "streaming the publisher's address")
+        XCTAssertNil(engine.mediaSessionStreams(itemId: "another-item"))
+
+        _ = try engine.updatePlaybackTransport(itemId: item.id, playbackURL: local, replaceActivePlayback: false)
+        XCTAssertEqual(engine.mediaSessionStreams(itemId: item.id), true, "the download finished mid-session")
+
+        _ = try engine.updatePlaybackTransport(itemId: item.id, playbackURL: "https://cdn.example.net/copy/episode.mp3")
+        XCTAssertEqual(engine.mediaSessionStreams(itemId: item.id), true, "moved to the pinned copy")
+
+        _ = try engine.updatePlaybackTransport(itemId: item.id, playbackURL: local, replaceActivePlayback: false)
+        _ = try engine.startSession(itemId: item.id)
+        XCTAssertEqual(engine.mediaSessionStreams(itemId: item.id), false, "a new session starts on the download")
     }
 
     /// #914: shared Margins are placed against the edition the listener hears, so the engine says which file a session plays.

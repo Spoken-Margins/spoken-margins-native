@@ -51,9 +51,14 @@ extension Gate1AppModel {
     /// A link list with a title, picked in Files: a collection of its links in the list's order. Picking the same list
     /// again adds only its new links. Follow entries are never members: they go to the shows the listener's AI suggested.
     @discardableResult
-    func importLinkListAsCollection(_ url: URL, list: LinkListFile, title: String) async -> LibraryCollectionImport.Summary? {
+    /// `collectionKey`, when given, places the collection by the list instead of the file's path: an opened file's copy
+    /// is at a new path each time (#6439).
+    func importLinkListAsCollection(
+        _ url: URL, list: LinkListFile, title: String, collectionKey: String? = nil
+    ) async -> LibraryCollectionImport.Summary? {
         let suggested = suggestShows(from: list)
-        let itemList = LinkListFile(title: list.title, entries: list.entries.filter { !$0.follow }, skipped: list.skipped)
+        var itemList = LinkListFile(title: list.title, entries: list.entries.filter { !$0.follow }, skipped: list.skipped)
+        itemList.by = list.by // who wrote the entries' why lines (#6467)
         guard !itemList.entries.isEmpty else {
             // No collection to make: only shows to follow, stops for things brought in as files or text (#5475), or both.
             // The stops still go on, and one banner says each.
@@ -65,7 +70,8 @@ extension Gate1AppModel {
         }
         // The banner is presented here, once, never by the import as well (a list with no stops showed it twice).
         let result = await importLinkListAsCollection(
-            pickedPath: LibraryFolderRecord.standardizedPath(of: url), walkName: url.lastPathComponent, list: itemList, title: title,
+            pickedPath: collectionKey ?? LibraryFolderRecord.standardizedPath(of: url), walkName: collectionKey ?? url.lastPathComponent,
+            list: itemList, title: title,
             reportsBanner: false, onboarding: [.addedOwnSource, .addedFromFiles])
         guard let result, !result.deleted else { return nil }
         // A titled brief picked in Files carries its stops too (#5475): they go on once its items are in, and one banner
@@ -129,7 +135,27 @@ extension Gate1AppModel {
             folders: libraryCollections.folders, collections: libraryCollections.collections,
             otherNames: followingNames, now: Date(),
             collectionID: "collection-\(UUID().uuidString)", makeItemID: Self.collectionImportItemID)
-        return await runCollectionImport(start, capture: capture, store: store, reportsBanner: reportsBanner, onboarding: onboarding)
+        // The why lines are saved as soon as the collection is, before its first link is fetched: they are keyed by link,
+        // so each row draws with its line from the moment its item lands, and never grows under the listener later.
+        return await runCollectionImport(
+            start, capture: capture, store: store, reportsBanner: reportsBanner, onboarding: onboarding,
+            afterSave: { [weak self] collectionID in await self?.keepEntryWhys(list, collectionID: collectionID, store: store) })
+    }
+
+    /// The list's `why` lines (#6467), kept beside its collection, off the main actor; the Library is read again so the
+    /// collection's rows show them. Nothing is written when the list carries none.
+    private func keepEntryWhys(_ list: LinkListFile, collectionID: String, store: SQLiteSessionStore) async {
+        guard list.entries.contains(where: { $0.why != nil }) else { return }
+        let saved = (try? await StoreReader(store).read(priority: .userInitiated) { store -> Bool in
+            // A collection deleted while it filled keeps no lines.
+            guard try store.loadItemCollections().contains(where: { $0.id == collectionID }) else { return false }
+            guard let record = CollectionEntryWhys.merging(
+                list, collectionID: collectionID, into: try store.loadCollectionEntryWhys(id: collectionID), now: Date()
+            ) else { return false }
+            try store.saveCollectionEntryWhys(record)
+            return true
+        }) ?? false
+        if saved { refreshLibraryRowsInBackground(mustPublish: true) } // a write the open screen must show
     }
 
     nonisolated static func collectionImportItemID() -> String { "item-collection-\(UUID().uuidString.lowercased())" }
@@ -139,7 +165,8 @@ extension Gate1AppModel {
     /// a delete made while the import runs is kept; a deleted collection ends the import (#3769).
     private func runCollectionImport(
         _ start: LibraryCollectionImport.Start, capture: CollectionImportCapture, store: SQLiteSessionStore,
-        reportsBanner: Bool = true, onboarding: Set<OnboardingStep> = [.addedOwnSource, .addedFromFiles]
+        reportsBanner: Bool = true, onboarding: Set<OnboardingStep> = [.addedOwnSource, .addedFromFiles],
+        afterSave: ((String) async -> Void)? = nil
     ) async -> CollectionImportResult? {
         guard LibraryCollectionImport.savesCollection(start) else {
             let summary = LibraryCollectionImport.summary(
@@ -155,7 +182,9 @@ extension Gate1AppModel {
         // saying `added` for an item its collection lacks (#3769 audit).
         var settling = LibraryCollectionImport.Settling(record: start.record)
         switch await libraryCollections.startImport(start.collection, isNew: start.isNew, record: start.record, store: store) {
-        case .saved(let stored, _): name = stored.name
+        case .saved(let stored, _):
+            name = stored.name
+            await afterSave?(id)
         case .gone, .refused: return nil
         case .failed(let error):
             reportPastImportCapture { reportFailure(error, context: "Couldn't add “\(name)”") }
@@ -247,7 +276,7 @@ extension Gate1AppModel {
         }
         do {
             switch walked.kind {
-            case .pdf, .text, .markdown:
+            case .pdf, .text, .markdown, .word:
                 return try await importCollectionDocument(url, itemID: job.itemID ?? Self.collectionImportItemID(), store: store)
             case .epub:
                 let item = try await requireLocalSourceImporter().importEPUB(from: url, itemId: job.itemID)
@@ -269,7 +298,8 @@ extension Gate1AppModel {
         }
     }
 
-    /// Text, Markdown and PDF, read and saved off the main actor the way a pick of them is, under the ID the record holds.
+    /// Text, Markdown, PDF and Word, read and saved off the main actor the way a pick of them is (a Word file through
+    /// `WordDocumentImport`, its original kept beside the item), under the ID the record holds.
     private func importCollectionDocument(_ url: URL, itemID: String, store: SQLiteSessionStore) async throws -> LibraryCollectionImport.Outcome {
         let request = ObsidianImportRequest(url: url, itemId: itemID)
         let originalStore = try? pdfOriginalStore()

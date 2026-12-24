@@ -21,8 +21,8 @@ The approval itself is `testflight_upload.py gate`, the same environment (`testf
 as the upload.
 
 Which groups: every internal group that does not already get every build, and the one external group with a public
-link (the friends beta behind spokenmargins.com/join). Zero or several public external groups is refused rather than
-guessed. The log is public, so groups are named by role and counted, never by name, and tester data is never read.
+link (the friends beta behind spokenmargins.com/join; with several, the one named "Friends beta", else the one whose link is on the join page). Zero, or several
+with no single name match, is refused rather than guessed. The log is public, so groups are named by role and counted, never by name, and tester data is never read.
 
   python3 scripts/testflight_testers.py plan --build 39 --started-by LOGIN [--timeout 2700]
   python3 scripts/testflight_testers.py notice --build 39 --sha SHA --run-url URL
@@ -61,7 +61,12 @@ READY_TO_SUBMIT = 'READY_FOR_BETA_SUBMISSION'
 
 
 class Failure(Exception):
-    """A reason to change nothing; printed as an error and the step fails."""
+    """A reason to change nothing; printed as an error and the step fails. STATUS is App Store Connect's HTTP answer
+    when the failure is one (404, 409), so a caller can tell a write Apple can't see yet from a refusal."""
+
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 # ---- App Store Connect ------------------------------------------------------------------------------------------
@@ -79,8 +84,8 @@ def asc_send(method, path, token, payload):
             titles = '; '.join(e.get('detail') or e.get('title') or '' for e in json.load(error).get('errors', []))
         except (ValueError, AttributeError):
             titles = ''
-        raise Failure(f'App Store Connect answered {error.code} to {method} {path.split("?")[0]}: {titles[:300]}') \
-            from error
+        raise Failure(f'App Store Connect answered {error.code} to {method} {path.split("?")[0]}: {titles[:300]}',
+                      status=error.code) from error
     except (urllib.error.URLError, OSError) as error:
         raise Failure(f'could not reach App Store Connect ({type(error).__name__})') from error
 
@@ -132,9 +137,58 @@ def wait_until_processed(get, app, build, timeout, sleep=time.sleep, clock=time.
         sleep(60)
 
 
+# App Store Connect lists a build as processed (VALID) a few minutes before its beta-group endpoint knows the build:
+# run 48830068216 (#6164) got 404 "There is no resource of type 'builds' with id ..." adding a build it had just listed.
+ADD_BUILD_PAUSE = 30
+ADD_BUILD_CEILING = 600  # assign's build was processed long before the Approve; ten minutes is ample
+
+
+ADD_422_TRIES = 10
+
+
+def add_build_to_group(asc, group_id, build_id, deadline, already=lambda: False, sleep=time.sleep,
+                       clock=time.monotonic):
+    """Adds the build to the group, again every ADD_BUILD_PAUSE seconds while Apple answers 404 (the build not known
+    to the group endpoint yet), until DEADLINE on CLOCK. ALREADY is read before each try, so a build that automatic
+    distribution put in the group meanwhile is not added twice. Any other answer, or a 404 at the deadline, fails."""
+    refused = 0
+    while True:
+        if already():
+            return False
+        try:
+            asc.send('POST', f'/v1/betaGroups/{group_id}/relationships/builds',
+                     {'data': [{'type': 'builds', 'id': build_id}]})
+            return True
+        except Failure as error:
+            # 422 "Cannot add internal group to a build" (run 49771386380, Build 38.9): the same race from the other
+            # side, the build already in the group by automatic distribution but not yet readable there. Read again
+            # a few times (ALREADY) before giving up, instead of failing the run and skipping What to Test.
+            if error.status == 422 and 'internal group' in str(error):
+                refused += 1
+                if refused > ADD_422_TRIES:
+                    raise
+            elif error.status != 404 or clock() >= deadline:
+                raise
+        sleep(ADD_BUILD_PAUSE)
+
+
 def all_groups(get, app):
     query = urllib.parse.urlencode({'filter[app]': app, 'limit': 200})
     return get(f'/v1/betaGroups?{query}').get('data', [])
+
+
+FRIENDS_BETA_NAME = 'Friends beta'
+JOIN_PAGE = ROOT / 'Site' / 'join' / 'index.html'
+JOIN_RE = re.compile(r'https://testflight\.apple\.com/join/([A-Za-z0-9]+)')
+
+
+def join_code(page=None):
+    """The TestFlight invitation code on the join page (the friends beta's public link), or '' when it has none."""
+    try:
+        m = JOIN_RE.search((page or JOIN_PAGE).read_text(encoding='utf-8'))
+    except OSError:
+        return ''  # a sparse checkout without the page: the count rule decides
+    return m.group(1) if m else ''
 
 
 def pick_groups(groups):
@@ -143,6 +197,16 @@ def pick_groups(groups):
                 and not g.get('attributes', {}).get('hasAccessToAllBuilds')]
     public = [g for g in groups if not g.get('attributes', {}).get('isInternalGroup')
               and g.get('attributes', {}).get('publicLinkEnabled')]
+    # Run 50440315871 (Build 39): a second external group with a public link made the count 2 and refused the run.
+    # The friends beta is the one called FRIENDS_BETA_NAME; failing that, the one whose public link is the join page's;
+    # only when neither picks exactly one does the count decide. Names are matched, never logged (role() names groups).
+    named = [g for g in public if g.get('attributes', {}).get('name', '').strip().casefold() == FRIENDS_BETA_NAME.casefold()]
+    code = join_code()
+    linked = [g for g in public if code and (g.get('attributes', {}).get('publicLink') or '').rstrip('/').endswith('/' + code)]
+    for found in (named, linked):
+        if len(found) == 1:
+            public = found
+            break
     if len(public) != 1:
         raise Failure(f'expected one external group with a public link (the friends beta), found {len(public)}')
     if not internal and not any(g.get('attributes', {}).get('isInternalGroup') for g in groups):
@@ -314,7 +378,7 @@ def notice(args, api=deploy_check.gh):
 
 # ---- Assign -----------------------------------------------------------------------------------------------------
 
-def assign(args, asc=None, run=git, today=None, sleep=time.sleep):
+def assign(args, asc=None, run=git, today=None, sleep=time.sleep, clock=time.monotonic):
     _tag, _sha, message = upload_tag(args.build, run)
     allowed, reasons = gate_verdict(args.build, message, today)
     if not allowed:
@@ -326,10 +390,10 @@ def assign(args, asc=None, run=git, today=None, sleep=time.sleep):
     if facts['expect'] != args.expect:
         raise Failure('the tester groups changed since the plan the owner approved; start a new run')
     build_id = facts['build_id']
-    ref = {'data': [{'type': 'builds', 'id': build_id}]}
     for kind, item in facts['todo']:
         if kind == 'group':
-            asc.send('POST', f'/v1/betaGroups/{item["id"]}/relationships/builds', ref)
+            add_build_to_group(asc, item['id'], build_id, clock() + ADD_BUILD_CEILING, sleep=sleep, clock=clock,
+                               already=lambda gid=item['id']: group_has_build(get, app, gid, args.build))
             print(f'Added Build {args.build} to {role(item)}.')
         elif kind == 'what-to-test':
             text = WHAT_TO_TEST.format(build=args.build)

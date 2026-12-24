@@ -52,7 +52,13 @@ class ScreenChangeCueTests(unittest.TestCase):
     def test_every_swapped_screen_announces_itself_or_the_root_does(self):
         for screen, body in _screen_cases().items():
             with self.subTest(screen=screen):
-                if screen in SELF_ANNOUNCING:
+                if screen == "home":
+                    # The tabs are drawn above the switch, so the Library under an edge swipe is the one it lands on
+                    # (#6276); the cue goes on them there, and waits for the landing.
+                    text = LINE_COMMENT.sub("", (SOURCES / "Gate1RootView.swift").read_text())
+                    self.assertRegex(text, r"ExperienceRootTabs\((?:[^()]|\([^()]*\))*\)\s*\.announcesScreenChange\(\)",
+                                     "the root view draws the tabs with no VoiceOver cue")
+                elif screen in SELF_ANNOUNCING:
                     source = (SOURCES / SELF_ANNOUNCING[screen]).read_text()
                     self.assertIn(CUE, source, f"{screen} is expected to announce itself")
                 else:

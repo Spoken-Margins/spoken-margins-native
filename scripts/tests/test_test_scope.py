@@ -352,6 +352,60 @@ class ReachedByNameTests(unittest.TestCase):
         result = self.classify(APP + 'Unrelated.swift')
         self.assertEqual(result['app_tests'], ['UnrelatedTests'])
 
+    def count_strips(self):
+        """Count strip_comments calls for the rest of the test."""
+        calls = []
+        real = scope.strip_comments
+
+        def counted(text):
+            calls.append(text)
+            return real(text)
+        scope.strip_comments = counted
+        self.addCleanup(setattr, scope, 'strip_comments', real)
+        return calls
+
+    def test_classifying_a_second_pr_strips_no_swift_file_again(self):
+        # #6444: sm_status classifies every open PR in one process. Each classify rescanned every Swift source (and the
+        # budget sum rescanned the tests once per reached class), so a sweep with 25 open PRs took about 8 minutes.
+        self.tree()
+        calls = self.count_strips()
+        first = self.classify(APP + 'Gate1AppModel+Stops.swift')
+        files = len(list(self.root.glob('**/*.swift')))
+        self.assertEqual(len(calls), files, 'the first classify strips each Swift file once')
+        second = self.classify(APP + 'StopBridgeController.swift', APP + 'Unrelated.swift')
+        self.assertEqual(len(calls), files, 'a second PR reuses the stripped files')
+        self.assertEqual(first['app_tests'], ['ListeningTests'])
+        self.assertEqual(second['app_tests'], ['UnrelatedTests', 'ListeningTests'])
+
+    def test_one_classify_lists_the_tests_once_however_many_classes_it_reaches(self):
+        # #6444: the test budget was summed with a generator that listed every app test file once per reached class.
+        self.tree({f'More{n}Tests.swift': (
+            f'final class More{n}Tests: XCTestCase {{\n    func testTitle() {{ _ = model.stopForwardTitle }}\n}}\n')
+            for n in range(4)})
+        calls = []
+        real = scope.swift_sources
+
+        def counted(root, prefix):
+            calls.append(prefix)
+            return real(root, prefix)
+        scope.swift_sources = counted
+        self.addCleanup(setattr, scope, 'swift_sources', real)
+        result = self.classify(APP + 'Gate1AppModel+Stops.swift')
+        self.assertEqual(len(result['app_tests']), 5)
+        self.assertEqual(calls.count(scope.APP_TESTS), 2, calls)  # one for the reach, one for the budget
+
+    def test_a_file_whose_text_changed_is_stripped_again(self):
+        self.tree()
+        calls = self.count_strips()
+        self.assertEqual(self.classify(APP + 'Gate1AppModel+Stops.swift')['app_tests'], ['ListeningTests'])
+        before = len(calls)
+        # The same length, likely in the same clock tick: only the text says the test no longer reads the title.
+        self.write(self.tests + 'ListeningTests.swift', (
+            'import XCTest\nfinal class ListeningTests: XCTestCase {\n'
+            '    func testTitle() { XCTAssertEqual(model.someOtherFields1, "Skip to 1") }\n}\n'))
+        self.assertEqual(self.classify(APP + 'Gate1AppModel+Stops.swift')['app_tests'], [])
+        self.assertEqual(len(calls), before + 1)
+
     def test_a_local_name_and_a_comment_do_not_reach_a_test(self):
         # `eligible` is a local inside stopChoice, and a comment mentioning stopChoice is not a call.
         self.tree({'LocalNameTests.swift': (
@@ -604,6 +658,45 @@ class AppCompileScopeTests(unittest.TestCase):
         bad = subprocess.run([sys.executable, str(SCRIPTS / 'test-scope.py'), '--app-compile-required', '/nonexistent'],
                              capture_output=True, text=True, check=True).stdout
         self.assertIn('app=true', bad)
+
+
+class SessionKitTypeUsedByAppTests(unittest.TestCase):
+    """#6314: #6305 changed InterruptionBackgroundHold in SessionKit, the scope named only SessionKit suites, and the app
+    test that builds the hold with its own timings (MediaPlaybackInterruptionTests) first failed on main-t3."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.write('Packages/SessionKit/Sources/SessionKit/InterruptionBackgroundHold.swift', (
+            'public final class InterruptionBackgroundHold {\n'
+            '    public enum Outcome { case held }\n'
+            '    public func interruptionBegan() {}\n}\n'))
+        self.write('App/SpokenMarginsAppTests/MediaPlaybackInterruptionTests.swift', (
+            'import XCTest\nfinal class MediaPlaybackInterruptionTests: XCTestCase {\n'
+            '    func testWatch() { _ = InterruptionBackgroundHold.self }\n}\n'))
+        self.write('App/SpokenMarginsAppTests/OutcomeTests.swift', (
+            'import XCTest\nfinal class OutcomeTests: XCTestCase {\n'
+            '    func testOther() { let Outcome = 1; _ = Outcome }\n}\n'))
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def write(self, path, text):
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / path).write_text(text)
+
+    def test_an_app_test_that_names_a_changed_sessionkit_type_is_suggested_with_a_branch_t3_command(self):
+        result = scope.classify(['Packages/SessionKit/Sources/SessionKit/InterruptionBackgroundHold.swift'], None,
+                                root=self.root)
+        self.assertEqual(result['app_tests'], ['MediaPlaybackInterruptionTests'])
+        self.assertTrue(any('#6314' in note and "tests='MediaPlaybackInterruptionTests'" in note
+                            for note in result['notes']))
+
+    def test_a_sessionkit_test_change_suggests_no_app_tests(self):
+        self.write('Packages/SessionKit/Tests/SessionKitCoreTests/HoldTests.swift',
+                   'import XCTest\nfinal class HoldTests: XCTestCase {}\n')
+        result = scope.classify(['Packages/SessionKit/Tests/SessionKitCoreTests/HoldTests.swift'], None, root=self.root)
+        self.assertEqual(result['app_tests'], [])
 
 
 if __name__ == '__main__':

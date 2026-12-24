@@ -150,10 +150,11 @@ public enum AttestedTransport {
 #endif
 
 #if !canImport(FoundationNetworking)
-/// Sends one club request (#1799), today only a reply box's (#4675): the sender's phone lists and fetches the answers in
-/// its own boxes, closes a box and reports an answer. Like the other public requests it carries no cookies or
-/// credentials, follows no redirect, refuses any host but the pinned one and any path outside the club routes, and
-/// stops reading at the caller's cap. Its one identity is the request's bearer proof, which names a box, not a phone.
+/// Sends one club request: a book club's (#1799: make, read the header, post, list and fetch) or a reply box's
+/// (#4675: the sender's phone lists and fetches the answers in its own boxes, closes a box and reports an answer).
+/// Like the other public requests it carries no cookies or credentials, follows no redirect, refuses any host but the
+/// pinned one and any path outside the club routes (``ClubClient/Request/isClubRoute``), and stops reading at the
+/// caller's cap. Its one identity is the request's bearer proof, which names a box, not a phone.
 public enum ClubTransport {
     public static let send: ClubClient.Send = { request, maximumBytes in
         try await send(request, maximumBytes, host: ProductServer.host,
@@ -164,8 +165,9 @@ public enum ClubTransport {
     static func send(
         _ request: ClubClient.Request, _ maximumBytes: Int, host: String, configuration: URLSessionConfiguration
     ) async throws -> (status: Int, body: Data) {
-        // `path` holds the query too (`/api/v1/clubs/<id>/posts?after=3`), so the address is read whole.
-        guard request.path.hasPrefix("/api/v1/clubs/"), let url = URL(string: "https://\(host)\(request.path)"),
+        // `path` holds the query too (`/api/v1/clubs/<id>/posts?after=3`), so the address is read whole. Making a
+        // club posts to the bare root, `/api/v1/clubs` (#6341), so the check is the route's, not a prefix with a slash.
+        guard request.isClubRoute, let url = URL(string: "https://\(host)\(request.path)"),
               BridgeManifestPolicy.production.isTrusted(url) else { throw BridgeRefreshError.untrustedURL }
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = request.method

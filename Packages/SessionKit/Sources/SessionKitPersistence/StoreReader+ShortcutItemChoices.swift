@@ -11,7 +11,9 @@ extension StoreReader {
     ) async throws -> [StoredSessionMargin.ItemChoice] {
         try await read(priority: .userInitiated) { store in
             StoredSessionMargin.itemChoices(
-                items: try store.listItemSummaries(), sessions: try store.loadSessions(),
+                // The week's Listen Back episode is never an item a Shortcut or widget offers (#5630).
+                items: try store.listItemSummaries().filter { !ListenBackItem.isHiddenFromListener(mediaType: $0.mediaType) },
+                sessions: try store.loadSessions(),
                 startedOnly: startedOnly, matching: query)
         }
     }

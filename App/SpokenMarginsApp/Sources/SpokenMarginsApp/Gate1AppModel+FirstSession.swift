@@ -9,7 +9,7 @@ extension Gate1AppModel {
 
     /// This install started on this build or later with an empty Library and no earlier run. Never under unit tests.
     var isFirstSessionEligible: Bool {
-        !Self.isRunningUnitTests && UserDefaults.standard.bool(forKey: FirstSession.eligibleKey)
+        !Self.isRunningUnitTests && DefaultsCache.standard(FirstSession.eligibleKey).bool
     }
 
     /// Expert tools wait while this is on: the Add sheet's extra ways in, Listening options' chatbot panel.
@@ -102,6 +102,16 @@ extension Gate1AppModel {
         return appearance.rows
     }
 
+    /// A row ticked while the Library shows `drawnRows` (#5966): store it as shown, since it is drawn ticked now. The
+    /// rows the Library draws stay as they are until its next appearance.
+    func recordGettingStartedTicksShown(drawnRows: [GettingStarted.Row]) {
+        guard !drawnRows.isEmpty, !isGettingStartedDismissed else { return }
+        let defaults = UserDefaults.standard
+        let shown = GettingStarted.rows(stored: defaults.stringArray(forKey: GettingStarted.shownTickedKey))
+        let after = GettingStarted.shownTickedDuringAppearance(drawnRows: drawnRows, previous: shown, ticks: gettingStartedTicks)
+        if after != shown { defaults.set(after.map(\.rawValue).sorted(), forKey: GettingStarted.shownTickedKey) }
+    }
+
     func dismissGettingStarted() {
         objectWillChange.send()
         UserDefaults.standard.set(true, forKey: GettingStarted.dismissedKey)
@@ -139,11 +149,12 @@ extension Gate1AppModel {
                 try self.hangTelemetry.labels.scoped("welcomeFromStart") {
                     if seeded { try self.refreshLibraryRows(store: store) }
                     if self.engine == nil { self.installEngine(try self.makeEngine(store: store)) }
-                    self.startItem(id: itemId)
-                    // From 0:00 even when it was left part-way: this is a fresh try, not a resume.
-                    if self.snapshot.itemId == itemId, self.snapshot.currentPlaybackProgressPercent > 0 {
-                        self.playSourceFromBeginning()
+                    // From 0:00 even when it was left part-way: this is a fresh try, not a resume. Behind the Terms
+                    // sheet, once it is answered (#6762).
+                    let fromStart: @MainActor (Gate1AppModel) -> Void = { model in
+                        if model.snapshot.itemId == itemId, model.snapshot.currentPlaybackProgressPercent > 0 { model.playSourceFromBeginning() }
                     }
+                    if !self.startItemOrHoldForTerms(id: itemId, thenAtPlace: { model, _ in fromStart(model) }).heldForTerms { fromStart(self) }
                 }
             } catch {
                 self?.reportFailure(error, context: "Welcome setup failed")

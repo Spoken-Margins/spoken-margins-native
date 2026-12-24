@@ -28,13 +28,16 @@ extension Gate1AppModel {
         do {
             for failed in try resolvedSourceLinkHandoffStore().failedHandoffs() {
                 failures.append((kind: "link", reason: failed.reason))
+                // Titled by what was shared, and never a container path (#6461).
+                let label = ImportInboxShareLabel(inputURL: failed.handoff.inputURL, sourceSurface: failed.handoff.sourceSurface)
                 entries.append(ImportInboxEntry(
                     id: "source:\(failed.id)",
                     payloadID: failed.id,
                     kind: .sourceLink,
-                    title: "Podcast or audio link",
-                    source: failed.handoff.inputURL,
-                    reason: ImportInboxReason.plain(failed.reason)
+                    title: label.title,
+                    source: label.source,
+                    reason: ImportInboxReason.plain(failed.reason),
+                    safariAddress: failed.handoff.safariAddress
                 ))
             }
         } catch {
@@ -43,12 +46,14 @@ extension Gate1AppModel {
         do {
             for failed in try resolvedBrowserTextHandoffStore().failedHandoffs() {
                 failures.append((kind: "article", reason: failed.reason))
+                // A page's own title, and a source line only for a web address: never Safari's `data:` error page (#6750).
+                let label = ImportInboxShareLabel(pageURL: failed.handoff.source.url, pageTitle: failed.handoff.source.title)
                 entries.append(ImportInboxEntry(
                     id: "text:\(failed.id)",
                     payloadID: failed.id,
                     kind: .browserText,
-                    title: failed.handoff.source.title,
-                    source: failed.handoff.source.url,
+                    title: label.title,
+                    source: label.source,
                     reason: ImportInboxReason.plain(failed.reason)
                 ))
             }
@@ -98,6 +103,21 @@ extension Gate1AppModel {
         }
     }
 
+    /// The page "Open in Safari" opens for a failed link, remembering that this row is waiting for Safari's share (#6533).
+    func openingInSafari(_ entry: ImportInboxEntry) -> URL? {
+        guard let address = entry.safariAddress, let url = URL(string: address) else { return nil }
+        safariOpenedShares.opened(payloadID: entry.payloadID, address: address)
+        return url
+    }
+
+    /// A page's text arrived: the failed link it answers leaves the Inbox (#6533).
+    func removeFailedSharesAnswered(byPageAt address: String) async {
+        let answered = safariOpenedShares.answered(byPageAt: address)
+        guard !answered.isEmpty, let store = try? resolvedSourceLinkHandoffStore() else { return }
+        try? await Self.offMain { for id in answered { try store.deleteFailed(payloadID: id) } }
+        refreshImportInbox()
+    }
+
     func deleteImportInboxEntry(_ entry: ImportInboxEntry) {
         do {
             switch entry.kind {
@@ -122,6 +142,12 @@ extension Gate1AppModel {
     /// A `spokenmargins://source-link?payloadId=` open: checks the payload is still there off the main thread (the
     /// share extension wrote it into the shared folder), then lets the drain import it (#2510).
     func queueSourceLinkPayload(url: URL, payloadID: String) {
+        // An id no hand-off writer makes names no file: quiet, like one already consumed, so a page can't raise a
+        // failure banner with a crafted link (#6536).
+        guard HandoffPayloadID.validated(payloadID) != nil else {
+            diagnostics["lastSourceLinkPayloadCleanup"] = "refused_id"
+            return
+        }
         Task { @MainActor in
             do {
                 let handoffStore = try resolvedSourceLinkHandoffStore()
@@ -141,6 +167,11 @@ extension Gate1AppModel {
     func importBrowserTextPayload(payloadID: String) {
         // Claimed now, before the first suspension, so a drain that starts at the same foreground skips it and
         // the share still opens its item (#1437).
+        // An id no hand-off writer makes names no file: quiet, like one already consumed (#6536).
+        guard HandoffPayloadID.validated(payloadID) != nil else {
+            diagnostics["lastBrowserTextPayloadCleanup"] = "refused_id"
+            return
+        }
         guard browserTextPayloadsInFlight.insert(payloadID).inserted else { return }
         Task { @MainActor in
             defer { browserTextPayloadsInFlight.remove(payloadID) }
@@ -158,6 +189,7 @@ extension Gate1AppModel {
                     firstRunArrivalSink?.isClaiming == true ? importClippedPageForArrival(handoff, payloadID: payloadID) : importClippedPage(handoff)
                 }
                 if imported {
+                    await removeFailedSharesAnswered(byPageAt: handoff.source.url)
                     // An open coach names the page it saved; this path's item id stays inside the import (#5837).
                     if ShareSetupWatch.shared.isCoachOpen {
                         // A share-extension page keeps its address in the source reference, not the source URL (Test Desk, #5626).
@@ -201,6 +233,21 @@ extension Gate1AppModel {
         // Link lists the Shortcuts action saved (#4683). After the share pass has released its gate, so a long list never
         // holds up a Safari share.
         await drainLinkListHandoffs()
+        // Several files shared at once (#6406), imported as a several-file pick from Files, once the link lists have let
+        // go of the import slot.
+        await importSharedFileBatches()
+    }
+
+    /// PDFs no hand-off names and half-copied packets an interrupted share left in the App Group (#6530), swept off the
+    /// main thread before the pass reads the records. The rule, and what it never touches, is `ShareHandoffLeftovers`.
+    private func sweepShareHandoffLeftovers() async {
+        guard let links = try? resolvedSourceLinkHandoffStore() else { return }
+        let packets = try? SpokenMarginsPackageHandoffStore.appGroup().packageDirectoryURL
+        let swept = try? await Self.offMain {
+            ShareHandoffLeftovers.sweepUnnamedPDFFolders(in: links.pdfHandoffsDirectory, namedIn: links.handoffRecordDirectories)
+                + (packets.map { ShareHandoffLeftovers.sweepStagedPackets(in: $0) } ?? 0)
+        }
+        if let swept, swept > 0 { diagnostics["shareHandoffLeftoversSwept"] = "\(swept)" }
     }
 
     private func drainPendingHandoffsOnce() async {
@@ -211,6 +258,7 @@ extension Gate1AppModel {
         } catch {
             diagnostics["pendingSpokenMarginsPackageImport"] = "unavailable:\(SafeErrorText.describe(error))"
         }
+        await sweepShareHandoffLeftovers()
         var addedItemIds: [String] = []
         // What each shared Markdown or text file was to the drafts already here (#5523), for its banner.
         var importOutcomes: [String: ImportOutcome] = [:]
@@ -256,7 +304,15 @@ extension Gate1AppModel {
             let root = handoffStore.rootDirectory
             let lastShare = try await Self.offMain { ShareExtensionShareRecord.load(fromAppGroupRoot: root) }
             if let lastShare { diagnostics["lastShareExtension"] = lastShare.diagnosticValue }
-            let listing = try await Self.offMain { try handoffStore.pendingPayloads() }
+            let allListed = try await Self.offMain { try handoffStore.pendingPayloads() }
+            // A Google Doc link the share card may still swap for its Word file waits, so the Doc is added once (#6529).
+            let now = Date()
+            let held = try await Self.offMain { GoogleDocShareHoldTimer.held(allListed, store: handoffStore, now: now) }
+            let listing = allListed.filter { held[$0.id] == nil }
+            if let soonest = held.values.min() {
+                diagnostics["pendingSourceLinkPayloadsHeldForGoogleDoc"] = "\(held.count)"
+                GoogleDocShareHoldTimer.shared.drain(at: soonest) { [weak self] in self?.importPendingSourceLinkHandoffs() }
+            }
             let payloadIDs = listing.map(\.id)
             diagnostics["pendingSourceLinkPayloads"] = "\(payloadIDs.count)"
             let linkIds = payloadIDs.map { "link:" + $0 }
@@ -339,6 +395,7 @@ extension Gate1AppModel {
                         if imported.outcome != .added, !addedItemIds.contains(addedId) { importOutcomes[addedId] = imported.outcome }
                         addedItemIds.append(addedId)
                         firstRunArrivalSink?.arrivalAdded(arrivalId, itemId: addedId)
+                        await removeFailedSharesAnswered(byPageAt: handoff.source.url)
                     }
                     try await Self.offMain { try handoffStore.deletePayload(payloadID: payloadID) }
                     diagnostics["pendingBrowserTextPayload:\(payloadID)"] = "imported"

@@ -17,6 +17,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 from unittest.mock import patch
 from pathlib import Path
 
@@ -567,6 +568,22 @@ class DesignComment(unittest.TestCase):
         self.assertNotIn("Older update", text)
         self.assertNotIn("Stranger", text)
 
+    def test_a_design_ruling_after_the_design_is_read_with_it(self):
+        # #6575: #5603's ruling (issuecomment-7845393392) settled the audit's three findings on PR #6436, but it was
+        # headed "Design ruling", so the next audit never saw it and blocked on all three again.
+        comments = [
+            self.c("**Design**\nResume card height 88 pt.", "2026-12-17T00:00:00Z"),
+            self.c("**Design ruling** (2026-12-18, answers the audit on PR #6436)\nCard height: 72 pt stands.",
+                   "2026-12-18T06:00:00Z"),
+            self.c("**Design ruling**\nStranger: drop the card.", "2026-12-18T07:00:00Z", "NONE", "mallory"),
+        ]
+        text = A.design_text(comments)
+        self.assertIn("Resume card height 88 pt", text)
+        self.assertIn("Card height: 72 pt stands", text)
+        self.assertLess(text.index("88 pt"), text.index("72 pt"))
+        self.assertIn("the update is the Design", text)
+        self.assertNotIn("Stranger", text)
+
     def test_a_design_with_no_update_reads_as_before(self):
         text = A.design_text([self.c("**Design**\nOne flow.", "2026-11-20T00:00:00Z")])
         self.assertEqual(text, "(posted 2026-11-20T00:00:00Z)\n**Design**\nOne flow.")
@@ -849,6 +866,67 @@ class RepeatedHeading(unittest.TestCase):
                 body = A.build_comment(366, HEAD, section, [366])
                 self.assertIsNotNone(self.blocker(body))
                 self.assertIn("blocking findings", self.blocker(body))
+
+    # #5716: #5703's clean audit opened "I found no blocking findings." and merge policy held the PR.
+    REWORDED_CLEAN = (
+        ("I found no blocking findings.", "No blocking findings."),
+        ("I found no blocking findings", "No blocking findings."),
+        ("**I found no blocking findings.**\n\nThe change is narrow.", "No blocking findings.\n\nThe change is narrow."),
+        ("i found NO blocking findings.", "No blocking findings."),
+        ("I  found   no blocking findings.", "No blocking findings."),
+        ("There are no blocking findings.", "No blocking findings."),
+        ("There were no blocking findings in this PR.", "No blocking findings."),
+        ("No findings that block the merge.", "No blocking findings."),
+        ("No findings that block", "No blocking findings."),
+        ("No findings which block this PR.", "No blocking findings."),
+        ("We found no blocking issues.\n\nThe parser change is covered by its test.",
+         "No blocking findings.\n\nThe parser change is covered by its test."),
+        ("I see no blocking findings:\n\nPreviously accepted\n- a.swift: b; follow-up #842.",
+         "No blocking findings.\n\nPreviously accepted\n- a.swift: b; follow-up #842."),
+        ("No blocking issues found.", "No blocking findings."),
+    )
+    REWORDED_FINDINGS = (
+        "I found no blocking findings, but one blocking issue: the store drops a row",
+        "There are no blocking findings except that the packet won't import",
+        "I found no blocking findings in the parser; the store drops a row",
+        "I found no blocking findings.\n\n1. [P1] it loses data",
+        "I found no blocking findings.\n\n**Blocking:** packet won't import",
+        "I found one blocking finding.",
+        "I found no blocking findings, though the store drops a row",
+        "Nothing blocking, but the store drops a row",
+        "No findings that block, but the store drops a row",
+        # Fresh-context review of this change: anything after the first sentence that might report a finding.
+        "I found no blocking findings. 1 blocking finding remains.",
+        "I found no blocking findings. The store drops a row.",
+        "No blocking issues. One bug loses data.",
+        "I found no blocking findings.\n\n- a.swift:12 loses data",
+        "I found no blocking findings.\n\n1. packet breaks old builds",
+        "There are no blocking findings in this diff.\n\nBlocking finding: a.swift:3",
+        "We have no blocking issues.\n\nP1: data loss in a.swift:3",
+        "I found no blocking findings.\n\nFindings\n- a.swift:3 loses data",
+        "I found no blocking findings.\n\nOne finding blocks the merge.",
+        "I found no blocking findings.\n\nPreviously accepted\n- a.swift: b; follow-up #842.\n\nHigh: new data loss",
+    )
+
+    def test_a_clean_verdict_in_other_words_opens_with_the_exact_phrase(self):
+        for section, verdict in self.REWORDED_CLEAN:
+            with self.subTest(section=section):
+                self.assertEqual(A.verdict_first(section), verdict)
+                body = A.build_comment(366, HEAD, "**Claude audit on `68fc333`**\n\n" + section, [366])
+                self.assertIsNone(self.blocker(body), body)
+                self.assertEqual(A.split_sections("### PR #366\n" + section, [366])[366], verdict)
+
+    def test_a_reworded_verdict_that_names_a_finding_stays_as_written(self):
+        for section in self.REWORDED_FINDINGS:
+            with self.subTest(section=section):
+                self.assertEqual(A.verdict_first(section), section)
+                if not section.lower().startswith("no findings"):
+                    # A line opening "No findings" reads as clean to the runner whatever follows (CLEAN_AUDIT in
+                    # scripts/lane_merge_rules.py, the owner's merge tap); this change only leaves it as written.
+                    self.assertIsNotNone(self.blocker(A.build_comment(366, HEAD, section, [366])))
+
+    def test_the_prompt_still_asks_for_the_exact_phrase(self):
+        self.assertIn('"No blocking findings."', A.INSTRUCTION)
 
     def test_split_sections_uses_the_same_rule(self):
         out = "### PR #366\n**Claude audit on `68fc333`**\n\n**No blocking findings.**\n\nNotes."
@@ -1154,6 +1232,26 @@ class HostedAudit(unittest.TestCase):
         self.assertIn("merge-policy.yml", calls[0][2])
         self.assertEqual(calls[1][:4], ["gh", "run", "rerun", "12"])
 
+    def test_a_skipped_run_is_never_the_one_re_run(self):
+        # #5699: a newer pull_request run whose job its `if` skipped (as a title-only edit's did before 9bed581's audit)
+        # posts no merge policy status when re-run, so the audit's verdict would never reach the check.
+        runs = {"workflow_runs": [
+            {"id": 21, "status": "completed", "conclusion": "failure", "created_at": "2026-12-13T10:00:00Z"},
+            {"id": 22, "status": "completed", "conclusion": "skipped", "created_at": "2026-12-13T11:00:00Z"}]}
+        calls = []
+
+        def run(cmd, **kwargs):
+            calls.append(cmd)
+            return SimpleNamespace(returncode=0, stdout=json.dumps(runs), stderr="")
+        with patch.object(A, "run", side_effect=run):
+            self.assertEqual(A.rerun_merge_policy("c" * 40), "merge policy check re-run")
+        self.assertEqual(calls[1][:4], ["gh", "run", "rerun", "21"])
+        only_skipped = {"workflow_runs": [runs["workflow_runs"][1]]}
+        with patch.object(A, "run", return_value=SimpleNamespace(returncode=0, stdout=json.dumps(only_skipped),
+                                                                  stderr="")) as single:
+            self.assertEqual(A.rerun_merge_policy("c" * 40), "no merge policy check to re-run")
+            self.assertEqual(single.call_count, 1)
+
     def test_the_merge_policy_rerun_leaves_a_running_check_and_a_missing_workflow_alone(self):
         for answer, said in ((SimpleNamespace(returncode=0, stdout=json.dumps({"workflow_runs": [
                                  {"id": 1, "status": "in_progress", "created_at": "x"}]}), stderr=""),
@@ -1223,7 +1321,8 @@ class OwnerTapAlertDispatch(unittest.TestCase):
             ([{"filename": "scripts/lane_merge_rules.py"}], True),
             ([{"filename": "docs/x.yml", "previous_filename": ".github/x.yml"}], True),
             ([{"path": ".github/ISSUE_TEMPLATE/bug.yml"}], True),
-            ([{"filename": "scripts/lane_slots.py"}], False),
+            ([{"filename": "scripts/lane_slots.py"}], True),  # the lane scripts are his tap too (#6113)
+            ([{"filename": "scripts/merge_policy.py"}], False),
             ([{"filename": "App/x.swift"}], False),
             ([], False),
             (None, False),
@@ -1237,8 +1336,9 @@ class OwnerTapAlertDispatch(unittest.TestCase):
             "lane_merge_rules_for_tap", Path(__file__).resolve().parents[2] / "scripts" / "lane_merge_rules.py")
         lane = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(lane)
-        self.assertEqual(A.OWNER_TAP_FILES, lane.OWNER_TAP_FILES)
-        self.assertEqual(A.OWNER_TAP_PREFIXES, lane.OWNER_TAP_PREFIXES)
+        for path in (".github/x.yml", "scripts/verify-tests.py", "scripts/merge_policy.py", "App/x.swift"):
+            self.assertEqual(A.touches_owner_tap([{"filename": path}]), bool(lane.owner_tap_paths(
+                {"files": [{"path": path}]})), path)
 
     def test_request_removes_then_adds_the_label(self):
         with patch.object(A, "run", return_value=SimpleNamespace(returncode=0, stderr="")) as ran:
@@ -1343,6 +1443,29 @@ class MergePolicyHeldPrAudit(unittest.TestCase):
         self.assertGreater(len(held), 50)  # the tree has audio, persistence and packet files; fewer means the walk broke
         for p in held:
             self.assertTrue(A.risky_areas([p]), f"{p} is held for an audit by the merge policy but not risky here")
+
+    def test_the_policy_waits_for_exactly_the_files_this_script_audits(self):
+        # Both ways (#6834): a file audited here but not waited for merged past a blocking finding; a file waited for
+        # but not audited holds its PR for ever.
+        rules = A.lane_merge_rules
+        scope = self.scope()
+        tracked = subprocess.run(["git", "ls-files", "-z"], cwd=self.ROOT, capture_output=True, text=True,
+                                 check=True).stdout.split("\0")
+        nowhere = Path("/nonexistent-tree-for-scope-categories")
+        differ = []
+        for p in filter(None, tracked):
+            one = {"files": [{"path": p, "category": scope.classify_path(nowhere, p).category}],
+                   "lane_paths": [p] if scope.is_lane_path(p) else []}
+            picked = bool(A.risky_areas([p])) or A.touches_owner_tap([{"filename": p}])
+            if bool(rules.merge_blockers(one, [], "a" * 40)) != picked:
+                differ.append(p)
+        self.assertEqual(differ, [])
+
+    def test_a_blocking_audit_asks_the_bridge_to_dequeue(self):
+        sent = []
+        with mock.patch.object(A, "dispatch_workflow", lambda *args: sent.append(args) or ""):
+            self.assertEqual(A.request_dequeue(6790), "dequeue requested")
+        self.assertEqual(sent, [("merge-queue-label-bridge.yml", "pr=6790")])
 
 
 class OwnerTapPrAudit(unittest.TestCase):

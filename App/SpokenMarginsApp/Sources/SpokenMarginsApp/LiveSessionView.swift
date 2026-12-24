@@ -26,6 +26,9 @@ struct LiveSessionView: View, Equatable {
     private let offersPractice: Bool
     /// Opened by a book's Start Session (the book page or its Library row, #1989): the Pick up sheet for that book opens.
     private let pickUpBookId: String?
+    /// Opened from a calendar meeting (#6059: the Library card, or a reminder): starts that meeting's session once the
+    /// store has loaded, unless one already runs, which then shows as it would.
+    private let meeting: CalendarMeeting?
     /// The presentation's dismiss, held rather than read from the environment: SwiftUI hands the screen a new one when its
     /// presenter redraws, which ran this whole body on each model publish (#5918). `keepsDismiss` below keeps it current.
     @State private var dismiss = PresentationDismiss()
@@ -33,15 +36,22 @@ struct LiveSessionView: View, Equatable {
     @StateObject private var feed: ScreenInputsFeed<ModelInputs>
     @ObservedObject private var links = LiveSessionLinkRouter.shared
     @ObservedObject private var capture = LiveSessionSpokenCapture.shared
+    /// The clipboard facts that decide whether Paste shows (#6389).
+    @ObservedObject private var pasteboard = LiveSessionPasteboardWatch.shared
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var shelf = OutsideBookShelf.shared
 
     /// `sessionId` opens that session (from the Library's Live row); nil opens the running one, or the setup card.
-    init(model: Gate1AppModel, sessionId: String? = nil, openedByLink: Bool = false, offersPractice: Bool = false, pickUpBookId: String? = nil) {
+    init(
+        model: Gate1AppModel, sessionId: String? = nil, openedByLink: Bool = false, offersPractice: Bool = false,
+        pickUpBookId: String? = nil, meeting: CalendarMeeting? = nil
+    ) {
         self.model = model
         self.sessionId = sessionId
         self.openedByLink = openedByLink
         self.offersPractice = offersPractice
         self.pickUpBookId = pickUpBookId
+        self.meeting = meeting
         _controller = StateObject(wrappedValue: LiveSessionController(sessionId: sessionId))
         _feed = StateObject(wrappedValue: ScreenInputsFeed(model: model, read: ModelInputs.init))
     }
@@ -52,6 +62,7 @@ struct LiveSessionView: View, Equatable {
         #endif
         return lhs.model === rhs.model && lhs.sessionId == rhs.sessionId && lhs.openedByLink == rhs.openedByLink
             && lhs.offersPractice == rhs.offersPractice && lhs.pickUpBookId == rhs.pickUpBookId
+            && lhs.meeting == rhs.meeting
     }
 
     /// Everything this screen's body shows from the model. Buttons still read the model when they run.
@@ -138,6 +149,7 @@ struct LiveSessionView: View, Equatable {
     /// End It and Start: the book to pick up once the running session has ended.
     @State private var pendingPickUp: OutsideBookIndex.Entry?
     @State private var askedPickUp = false
+    @State private var startedMeeting = false
     @State private var asksFileNewBook = false
     @State private var fileNewBookTitle = ""
     // Ending
@@ -152,7 +164,10 @@ struct LiveSessionView: View, Equatable {
     private var isRunningScreen: Bool { controller.session != nil || !finish.showsSetup }
 
     private var linkLanding: LiveSessionLinkLanding {
-        LiveSessionLinkLanding.landing(openedByLink: openedByLink, didLoad: controller.didLoad, hasSession: controller.session != nil)
+        // A meeting's screen (#6059) waits like a link's until the store has loaded, so the start screen never flashes
+        // before the meeting's session starts.
+        if meeting != nil, !controller.didLoad, controller.session == nil { return .waiting }
+        return LiveSessionLinkLanding.landing(openedByLink: openedByLink, didLoad: controller.didLoad, hasSession: controller.session != nil)
     }
 
     /// The screen and its own sheets, split from `body` so the compiler type-checks each chain in reasonable time.
@@ -190,6 +205,7 @@ struct LiveSessionView: View, Equatable {
                                        : "Leaves this screen. The session keeps running.")
                     .accessibilityIdentifier("liveSession.back.button")
                 }
+                .onDarkPlate(isRunningScreen)
                 // Return is a new line in a field, so Done closes the keyboard whichever field has it: the setup and
                 // session fields are not tied to one focus state, so it resigns the first responder directly (#3547).
                 ToolbarItemGroup(placement: .keyboard) {
@@ -200,9 +216,22 @@ struct LiveSessionView: View, Equatable {
             }
         }
         .environment(\.miniPlayerClearance, 0)
+        .screenshotChecksSheet(on: .liveSession, isFree: screenshotChecksMayShow)
+        // A copy made in another app posts no notification here: look again when the app comes forward (#6389).
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { pasteboard.refresh() }
+        }
+        .onChange(of: controller.session?.id) { _, id in
+            if let id { pasteboard.noteBaseline(forSession: id) }
+        }
         .onAppear {
+            pasteboard.refresh()
+            if let id = controller.session?.id { pasteboard.noteBaseline(forSession: id) }
+            // In front of the root's sheets: the screenshot check is asked from here while this screen is up (#5838).
+            ScreenshotChecksController.shared.host = .liveSession
+            ScreenshotChecksController.shared.openSession = controller
             finish.screenAppeared()
-            if openedByLink { links.linkScreenAppeared() }
+            if openedByLink || meeting != nil { links.linkScreenAppeared() }
             // Coming back from under a cover (the writing screen, the camera) must not re-read the store: with no
             // requested id that reads only the running session, which an ended one is not (#3847).
             if controller.didLoad {
@@ -216,7 +245,13 @@ struct LiveSessionView: View, Equatable {
             unregisterRunningScreen()
             // The disk observer is how a Watch End reaches this screen, so it stays while this screen is only under
             // one of its own covers. Every path that dismisses the whole screen runs with `cover == nil`.
-            if cover == nil { controller.stopPolling() }
+            if cover == nil {
+                controller.stopPolling()
+                ScreenshotChecksController.shared.host = .root // the screen itself is gone, not under its own cover
+                if ScreenshotChecksController.shared.openSession === controller {
+                    ScreenshotChecksController.shared.openSession = nil
+                }
+            }
             finish.screenGone(announce: announceSaved)
         }
         .onChange(of: links.pendingAction) { _, _ in applyLink() }
@@ -224,6 +259,7 @@ struct LiveSessionView: View, Equatable {
             applyLink()
             closeIfTheLinkFoundNoSession()
             askPickUpIfAsked()
+            startMeetingIfAsked()
         }
         .onChange(of: controller.session?.id) { _, _ in
             showsEndCard = false
@@ -282,28 +318,7 @@ struct LiveSessionView: View, Equatable {
             if !recording && cover == .liveRecording { cover = nil }
             if !recording && isPractice { practiceSpokenFinished += 1 }
         }
-        // The practice ends itself at 30 seconds, or as soon as a Margin still being spoken or written then is filed.
-        .task(id: practiceWatchId) {
-            guard isPractice else { return }
-            var dueSince: Date?
-            while !Task.isCancelled, isPractice, controller.isRunning {
-                if LiveSessionPractice.shouldEnd(
-                    elapsedMs: controller.elapsedMs(at: Date()),
-                    isRecording: controller.isRecordingSpoken || cover == .liveWriting
-                ) {
-                    // A spoken Margin just finished may still be on its way in: wait for it, at most 3 seconds (a
-                    // cancelled one never arrives).
-                    let due = dueSince ?? Date()
-                    dueSince = due
-                    let spokenIn = controller.session?.margins.filter(\.isSpoken).count ?? 0
-                    if spokenIn >= practiceSpokenFinished || Date().timeIntervalSince(due) >= 3 {
-                        endPractice()
-                        return
-                    }
-                }
-                try? await Task.sleep(for: .milliseconds(250))
-            }
-        }
+        .task(id: practiceWatchId) { await watchPractice() }
         .trackedFullScreenCover(item: $cover) { cover in
             switch cover {
             case .liveRecording: recordingScreen
@@ -341,6 +356,7 @@ struct LiveSessionView: View, Equatable {
         // Outside books (#1989): the Pick up list, a book's start sheet, and a book picked up while another session runs.
         .onChange(of: shelf.index) { _, _ in askPickUpIfAsked() }
         .task { model.loadOutsideBookShelf() }
+
         .trackedSheet(item: $startSheet) { sheet in startSheetView(sheet) }
         .confirmationDialog(
             stillRunningTitle,
@@ -459,9 +475,22 @@ struct LiveSessionView: View, Equatable {
         Binding(get: { pickUpOverRunning != nil }, set: { if !$0 { pickUpOverRunning = nil } })
     }
 
+    /// The meeting this screen was opened for (#6059), started once the store has loaded and nothing runs.
+    private func startMeetingIfAsked() {
+        guard let meeting, !startedMeeting, controller.didLoad else { return }
+        startedMeeting = true
+        guard links.claimMeeting(meeting) else { return }
+        isPractice = false
+        controller.start(meeting: meeting)
+    }
+
     private var startScreen: some View {
-        LiveSessionStartScreen(
+        LiveSessionCalendarStartScreen(
             pickUp: shelf.pickUp,
+            onMeeting: { chosen in
+                isPractice = false
+                controller.start(meeting: chosen)
+            },
             onPickUp: { startSheet = .book(.pickUp($0)) },
             onNew: { chosen in
                 if OutsideBook.isBookKind(chosen) {
@@ -592,10 +621,7 @@ struct LiveSessionView: View, Equatable {
                         .foregroundStyle(AppColors.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Picker("Kind", selection: $kind) {
-                    ForEach(ElsewhereKind.allCases, id: \.self) { Text($0.pickerLabel).tag($0) }
-                }
-                .segmentedUnlessLargeText()
+                LiveSessionKindMenu(kind: $kind, identifier: "liveSession.setup.kind")
             }
             AppTextField(kind == .meeting ? "Meeting name" : "Title", text: $title)
                 .textFieldStyle(.roundedBorder)
@@ -842,8 +868,124 @@ struct LiveSessionView: View, Equatable {
             record: beginRecording, write: { beginWriting() },
             photo: photoAction,
             addIsDisabled: addIsDisabled,
-            photoIsDisabled: photoIsDisabled)
+            photoIsDisabled: photoIsDisabled,
+            paste: dockPaste(in: session, addIsDisabled: addIsDisabled))
     }
+
+    /// "Keep these screenshots?" (#5838) waits while a Margin is being made here. Out of `body`, which the compiler
+    /// type-checks as one expression.
+    private var screenshotChecksMayShow: Bool {
+        cover == nil && !controller.isRecordingSpoken && !isTakingPhoto
+    }
+
+    // MARK: Pasted pictures (#6389)
+
+    /// The dock's Paste key (#6389), or nil when it isn't offered. Kept out of `body`, whose one expression the compiler
+    /// must type-check whole.
+    private func dockPaste(in session: LiveSession?, addIsDisabled: Bool) -> (([NSItemProvider]) -> Void)? {
+        guard !addIsDisabled, pasteOffered(at: .dock, in: session) else { return nil }
+        return { pasteIntoNewMargin($0) }
+    }
+
+    /// The open recorder's or write sheet's Paste slot (#6389), or nil when it isn't offered.
+    private var openMarginPaste: (([NSItemProvider]) -> Void)? {
+        guard pasteOffered(at: .openMargin, in: controller.session) else { return nil }
+        return { pasteIntoOpenMargin($0) }
+    }
+
+    /// The practice ends itself at 30 seconds, or as soon as a Margin still being spoken or written then is filed. Out
+    /// of `body` so its one expression stays small enough to type-check (Xcode 27 timed out on it, branch-t3 3c1040c).
+    private func watchPractice() async {
+        guard isPractice else { return }
+        var dueSince: Date?
+        while !Task.isCancelled, isPractice, controller.isRunning {
+            if LiveSessionPractice.shouldEnd(
+                elapsedMs: controller.elapsedMs(at: Date()),
+                isRecording: controller.isRecordingSpoken || cover == .liveWriting
+            ) {
+                // A spoken Margin just finished may still be on its way in: wait for it, at most 3 seconds (a
+                // cancelled one never arrives).
+                let due = dueSince ?? Date()
+                dueSince = due
+                let margins: [LiveSessionMargin] = controller.session?.margins ?? []
+                let spokenIn: Int = margins.filter { $0.isSpoken }.count
+                if spokenIn >= practiceSpokenFinished || Date().timeIntervalSince(due) >= 3 {
+                    endPractice()
+                    return
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+
+    /// Whether Paste shows at `place` now: SessionKit's rule over the clipboard's facts and this screen's state.
+    private func pasteOffered(at place: LiveSessionPastedPicture.Place, in session: LiveSession?) -> Bool {
+        guard let session else { return false }
+        let hasPhoto: Bool = switch place {
+        case .dock: writingPhoto != nil || capture.photo != nil
+        case .openMargin: cover == .liveWriting ? writingPhoto != nil : capture.photo != nil
+        }
+        let facts = pasteboard.facts(
+            session: session, isRunning: controller.isRunning, isRecording: controller.isRecordingSpoken,
+            isCapturingPhoto: isTakingPhoto, hasPhotoWaiting: hasPhoto)
+        return LiveSessionPastedPicture.offers(at: place, facts)
+    }
+
+    /// Paste from the dock: the same as a camera photo once the picture is in hand. The place is fixed at this tap, the
+    /// picture is read and fitted off the main actor, and the recorder opens with it above (or the writing sheet, when
+    /// the microphone can't start or the session ended meanwhile).
+    private func pasteIntoNewMargin(_ providers: [NSItemProvider]) {
+        guard !feed.inputs.recordingNavigationIsLocked, pasteOffered(at: .dock, in: controller.session) else { return }
+        photoTappedAt = Date() // the place is fixed at this tap
+        isTakingPhoto = true
+        pasteboard.didPaste()
+        dismissKeyboard()
+        pauseSource()
+        Task {
+            guard let staged = await stagePasted(providers) else {
+                isTakingPhoto = false
+                pasteboard.pastedMarginWasCancelled()
+                controller.errorMessage = LiveSessionPastedPicture.couldNotUseLine
+                return
+            }
+            openRecorder(with: staged)
+        }
+    }
+
+    /// Paste beside the empty picture slot of a Margin already being recorded or written: the picture joins it, and the
+    /// Margin keeps the place it began at.
+    private func pasteIntoOpenMargin(_ providers: [NSItemProvider]) {
+        guard pasteOffered(at: .openMargin, in: controller.session), let sessionId = controller.session?.id else { return }
+        let writing = cover == .liveWriting
+        // The Margin the picture is for: a sheet cancelled and opened again while the picture is read is another one.
+        let writingBegan = writingStartedAt
+        pasteboard.didPaste()
+        Task {
+            guard let staged = await stagePasted(providers) else {
+                // Said on the open Margin itself: an alert under its screen would be lost.
+                pasteboard.pastedMarginWasCancelled()
+                if writing { writingNotice = LiveSessionPastedPicture.couldNotUseLine } else { capture.notice = LiveSessionPastedPicture.couldNotUseLine }
+                return
+            }
+            if writing, cover == .liveWriting, writingStartedAt == writingBegan, writingPhoto == nil {
+                writingPhoto = staged
+            } else if !writing, capture.attachPhoto(staged, to: sessionId) {
+                // The recording took it.
+            } else {
+                // The Margin closed, or took a picture another way, while this one was read: it isn't kept.
+                controller.discardPhoto(staged)
+                pasteboard.pastedMarginWasCancelled()
+            }
+        }
+    }
+
+    private func stagePasted(_ providers: [NSItemProvider]) async -> LiveSessionPhotoStore.Staged? {
+        guard let data = await LiveSessionPasteboardWatch.pictureData(from: providers),
+              let store = LiveSessionPhotoIntake.store else { return nil }
+        return await LiveSessionPhotoIntake.stage(data, in: store)
+    }
+
+
 
     /// The existing mini player above the dock while an item is playing. Its mic files on the item (this screen closes
     /// so the item's recording shows); Add a Margin files on the session.
@@ -891,7 +1033,8 @@ struct LiveSessionView: View, Equatable {
         if session.kind == .meeting, session.startPositionMs == nil, controller.isRunning {
             caption = "Set the meeting clock in Session"
         }
-        if controller.hasEnded { caption = caption.map { "Ended · \($0)" } ?? "Ended" }
+        // The finish card's title already says it ended, so the clock says what it shows (#5628 Design, Default 15).
+        if controller.hasEnded { caption = caption.map { "Session time · \($0)" } ?? "Session time" }
         return LiveSessionDockClock(main: sessionTime, caption: caption, accessibility: "Session time \(sessionTime)")
     }
 
@@ -899,7 +1042,7 @@ struct LiveSessionView: View, Equatable {
 
     private var anchorTitle: String {
         guard let session = controller.session else { return "Live session" }
-        return session.title.isEmpty ? "\(session.kind.label) session" : session.title
+        return session.title.isEmpty ? session.kind.sessionTitle : session.title
     }
 
     /// "about 1:23:10" or "Chapter 3", else how long the session has run.
@@ -918,6 +1061,7 @@ struct LiveSessionView: View, Equatable {
     }
 
     private func startRecordingIfIdle() {
+        pasteboard.anotherMarginBegan()
         // A Margin being written is not interrupted by a Lock Screen link: its screen can't give way to a recording.
         // A camera that is open, or a photo waiting for its words, keeps its screen: a link can't swap it away (#2708).
         guard controller.isRunning, !controller.isRecordingSpoken, cover != .liveWriting, cover != .camera,
@@ -988,6 +1132,7 @@ struct LiveSessionView: View, Equatable {
     /// Photo, from the dock. Never a dead tap: with no camera or a camera that is off the listener is told, and told what
     /// to do instead. The first use goes straight to iOS's own camera question; nothing of ours comes before it.
     private func beginPhoto() {
+        pasteboard.anotherMarginBegan()
         guard let session = controller.session, LiveSessionPhotoMargin.offers(session.kind),
               LiveSessionPhotoMargin.isEnabled(
                 isRunning: controller.isRunning, isRecording: controller.isRecordingSpoken,
@@ -1073,6 +1218,7 @@ struct LiveSessionView: View, Equatable {
             cover = .liveWriting
         case .discard:
             controller.discardPhoto(staged)
+            pasteboard.pastedMarginWasCancelled() // a pasted picture with no Margin to join is offered again
             cover = nil
         }
     }
@@ -1112,6 +1258,7 @@ struct LiveSessionView: View, Equatable {
         guard cover != .liveWriting else { return }
         dismissKeyboard()
         pauseSource()
+        if writingPhoto == nil { pasteboard.anotherMarginBegan() } // a fresh Margin, not a picture's
         writingStartedAt = startedAt ?? Date()
         if hasSheetOrAlertUp {
             present(.liveWriting)
@@ -1134,7 +1281,9 @@ struct LiveSessionView: View, Equatable {
                 writingPhoto = photo
                 writingNotice = nil
             },
-            kind: controller.session?.kind ?? .meeting
+            kind: controller.session?.kind ?? .meeting,
+            onCancelled: { pasteboard.pastedMarginWasCancelled() },
+            paste: openMarginPaste
         )
         .environmentObject(model)
     }
@@ -1167,12 +1316,14 @@ struct LiveSessionView: View, Equatable {
                 if let photo = writingPhoto { controller.discardPhoto(photo) }
                 writingPhoto = nil
                 writingNotice = nil
+                pasteboard.pastedMarginWasCancelled()
                 cover = nil
             },
             photo: writingPhoto,
             notice: writingNotice,
             endedLine: controller.endedLine,
-            refused: writingRefused
+            refused: writingRefused,
+            paste: openMarginPaste
         )
         .environmentObject(model)
     }
@@ -1328,16 +1479,18 @@ struct LiveSessionView: View, Equatable {
         }
     }
 
-    /// The ended session's choices, at the top of the Session pane. Resume is in the dock, where End was.
+    /// The ended session's choices, at the top of the Session pane. Resume is in the dock, where End was. It sits straight
+    /// on the screen with no panel of its own, so the last Margin of a session that ended itself is the only card; the
+    /// dock's Margins count already gives the count (#5628 Design, Default 14).
     private func finishCard(_ session: LiveSession) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(session.isQuick == true ? "Quick session" : "Session ended")
-                    .font(.system(.title3, design: .serif).weight(.bold))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                Text(LiveSessionLineUpPreview.countLabel(session.margins.count))
-                    .font(.subheadline).foregroundStyle(AppColors.watchSecondary)
+        let endedItself = LiveSessionAutoEnd.endedAutomatically(session)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(session.isQuick == true ? "Quick session" : (endedItself ? LiveSessionAutoEnd.words : "Session ended"))
+                .font(.system(.title3, design: .serif).weight(.bold))
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("liveSession.finish.title")
+            if endedItself, let last = LiveSessionAutoEndWords.lastMargin(of: session) {
+                endedHere(last, session: session)
             }
             ForEach(Array(LiveSessionPlaceMap.conflicts(in: session).enumerated()), id: \.offset) { _, conflict in
                 Text(conflict.description()).font(.caption).foregroundStyle(AppColors.watchSecondary)
@@ -1394,13 +1547,16 @@ struct LiveSessionView: View, Equatable {
                     Button("Cancel", role: .cancel) {}
                 }
             }
-            Button { showsLineUp = true } label: {
-                Label("Line Up with a Transcript", systemImage: "text.alignleft").frame(maxWidth: .infinity, minHeight: 44)
+            // A session with no Margins offers only Discard: Line Up and Save would make an empty notes item, so they are
+            // hidden rather than greyed out (#5628 Design, Default 5).
+            if !session.margins.isEmpty {
+                Button { showsLineUp = true } label: {
+                    Label("Line Up with a Transcript", systemImage: "text.alignleft").frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .filledActionButton()
             }
-            .filledActionButton()
-            .disabled(session.margins.isEmpty) // it would make an empty notes item
             // A session on a book saves into that book, never as a second item with the book's name (#1989).
-            if !(OutsideBook.isBookKind(session.kind) && session.bookItemId != nil) {
+            if !session.margins.isEmpty, !(OutsideBook.isBookKind(session.kind) && session.bookItemId != nil) {
                 Button {
                     guard finish.beginSaving() else { return }
                     Task {
@@ -1420,7 +1576,7 @@ struct LiveSessionView: View, Equatable {
                 }
                 .buttonStyle(.bordered)
                 .tint(.white)
-                .disabled(finish.isSaving || session.margins.isEmpty)
+                .disabled(finish.isSaving)
             }
             if session.savedItemId == nil, LiveMarginMove.offersMove(in: session) {
                 Button { moveRequest = MoveRequest(marginIds: nil) } label: {
@@ -1438,9 +1594,23 @@ struct LiveSessionView: View, Equatable {
             .buttonStyle(.bordered)
             .tint(AppColors.watchDanger)
         }
-        .padding(12)
+        .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppColors.watchControl, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    /// The last Margin of a session that ended itself, drawn as the Margins pane draws it, its time label replaced by
+    /// "Ended here · 11:48 AM": the end is shown, not described (#5628 Design, screen 2). A tap opens it, as there.
+    private func endedHere(_ margin: LiveSessionMargin, session: LiveSession) -> some View {
+        PlaybackMarginRowView(
+            title: margin.isSpoken ? (margin.spokenTranscript ?? "Spoken Margin, not transcribed yet") : margin.savedText,
+            detail: LiveSessionAutoEndWords.endedHere(margin, now: Date()),
+            isShared: false, identifier: "liveSession.finish.endedHere",
+            canPlay: false,
+            playHint: "Open it in Margins to hear or edit it.",
+            thumbnail: margin.validPhoto.map { AnyView(LiveSessionPhotoThumbnail(source: .kept($0))) },
+            showDetails: { openMargin = MarginTarget(id: margin.id) },
+            play: { openMargin = MarginTarget(id: margin.id) }
+        )
     }
 }
 

@@ -570,6 +570,42 @@ final class PlaybackTimelineTests: XCTestCase {
                        "showing a time does not move a card")
     }
 
+    /// #6892: every Margin of a chaptered episode with a transcript was filed under the last chapter, because a
+    /// publisher chapter's `startChar` is its index and the header sorted by it against the transcript's length.
+    func testMarginsSitUnderTheirOwnChapterOfAPodcastWithATranscript() throws {
+        let duration = 2_686_000
+        let starts = [0, 274, 477, 687, 875, 969, 1012, 1266, 1425, 1493, 1769, 2085, 2166, 2250, 2342].map { $0 * 1000 }
+        var item = ItemDetailState(id: "podcast", title: "Episode", text: String(repeating: "x", count: 45_248),
+                                   isNativeAudio: true)
+        item.mediaDurationMs = duration
+        item.chapters = starts.enumerated().map { index, start in
+            Chapter(id: "ch-publisher-embeddedAudio-\(index)", title: "Chapter \(index)", startChar: index,
+                    endChar: index + 1, percent: Int((Double(start) / Double(duration) * 100).rounded()))
+        }
+        item.mediaChapters = starts.enumerated().map { index, start in
+            MediaTimelineChapter(id: "ch-publisher-embeddedAudio-\(index)", title: "Chapter \(index)", startMs: start,
+                                 transcriptSegmentId: "s")
+        }
+        let times = [("early", 12_000, 0), ("boundary", 478_000, 2), ("middle", 1_300_000, 7), ("late", 2_600_000, 14)]
+        item.interjections = times.map { name, time, _ in
+            Interjection(id: name, itemId: item.id, sessionId: "session", targetType: .item, targetId: item.id,
+                         createdAt: Date(), roughPercent: time * 100 / duration,
+                         anchor: .init(anchorType: .media, startChar: 0, endChar: 0, anchorBefore: "", anchorAfter: "",
+                                       mediaTimeMs: time),
+                         audioPath: nil, audioStatus: "not_recorded", transcriptionStatus: "transcribed", transcript: name,
+                         cleanedTranscript: nil, displayText: nil, status: "active")
+        }
+
+        let ids = ExperienceTimelineRailScreen.makeEntries(from: item, sessionID: "session")
+            .sorted { $0.sortKey < $1.sortKey }.map(\.id)
+
+        for (name, _, chapter) in times {
+            let row = try XCTUnwrap(ids.firstIndex(of: "session::\(name)"))
+            XCTAssertEqual(ids[..<row].last { $0.hasPrefix("source.chapter.") },
+                           "source.chapter.ch-publisher-embeddedAudio-\(chapter)", name)
+        }
+    }
+
     func testAPodcastChapterSavedOnlyAsAFractionSaysAboutAndNeverMakesATime() throws {
         let entries = ExperienceTimelineRailScreen.makeEntries(from: podcastWithPublisherChapters(), sessionID: nil)
         let rough = try XCTUnwrap(entries.first { $0.id == "source.chapter.rough" })

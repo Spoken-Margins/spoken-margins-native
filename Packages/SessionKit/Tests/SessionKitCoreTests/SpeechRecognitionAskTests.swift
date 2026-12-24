@@ -399,6 +399,7 @@ final class SpeechAskHeldTranscriptionTests: XCTestCase {
             .watchMargin: (true, .liveSessionSweep),
             .shortcutMargin: (true, .liveSessionSweep),
             .friendPacketPlacement: (true, .callerRegisters),
+            .friendMarginWords: (false, .callerRegisters),
             .episodeMap: (false, .callerRegisters),
             .listenerEpisodeMap: (true, .callerRegisters),
             .sourceWindow: (false, .callerRegisters),

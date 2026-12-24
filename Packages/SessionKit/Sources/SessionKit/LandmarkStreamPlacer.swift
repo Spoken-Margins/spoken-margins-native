@@ -306,3 +306,14 @@ public enum LandmarkClipRecorder {
         }
     }
 }
+
+/// Whether a podcast session pins its streamed copy for landmark clips and placement (#6017).
+public enum StreamedCopyPinRule {
+    /// A session with no downloaded file streams, so it pins. One with a downloaded file pins only when it is known to
+    /// stream the publisher's address all the same: "Play now" streams while the download runs, and a download that
+    /// finishes a few seconds in doesn't change the copy the listener hears, so the Margins they save there still need
+    /// clips from that copy. When nobody can say what the session plays, a downloaded file keeps today's file path.
+    public static func pins(hasDownloadedFile: Bool, sessionStreamsOriginal: Bool) -> Bool {
+        !hasDownloadedFile || sessionStreamsOriginal
+    }
+}

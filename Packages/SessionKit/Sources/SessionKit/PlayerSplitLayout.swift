@@ -99,6 +99,36 @@ public enum PlayerSplitLayout {
         return max(height - top - max(safeBottom, 0) - split.extraBottom, 0)
     }
 
+    /// The gap between the Now pane's header and its passage on its side when the header is the one pane line (#5490
+    /// Design, 2026-12-20). Upright and with the full title the page keeps its 20 pt.
+    public static let nowHeaderToPassage: Double = 8
+
+    /// The spacing between the Now pane's header lines on its side when the header is the one pane line (12 elsewhere).
+    public static let nowHeaderSpacing: Double = 4
+
+    /// The least passage room on its side, whatever the line height: enough for a drag that starts on text.
+    public static let nowPassageFloor: Double = 120
+
+    /// How far a short drag moves the passage (#5490 Done when 2).
+    public static let nowShortDrag: Double = 40
+
+    /// The height left for the passage in a Now pane whose content is `paneContent` tall, under header lines of
+    /// `headerHeights` spaced `spacing` apart and the `nowHeaderToPassage` gap.
+    public static func nowPassageRoom(paneContent: Double, headerHeights: [Double], spacing: Double) -> Double {
+        let lines = headerHeights.filter { $0 > 0 }
+        guard !lines.isEmpty else { return max(paneContent, 0) }
+        let header = lines.reduce(0, +) + spacing * Double(lines.count - 1)
+        return max(paneContent - header - nowHeaderToPassage, 0)
+    }
+
+    /// Whether the passage room shows at least three lines of `lineHeight` (and never under `nowPassageFloor`), so a
+    /// 40 pt drag starts and ends on text with a line either side (#5490 Done when 1 and 2).
+    public static func nowStripHoldsDrag(passageRoom: Double, lineHeight: Double) -> Bool {
+        guard lineHeight > 0 else { return false }
+        let needed = max(3 * lineHeight, nowPassageFloor, nowShortDrag + 2 * lineHeight)
+        return passageRoom + 0.5 >= needed
+    }
+
     /// Whether the controls column's rows rest with the kept row (the progress bar) at the scroll's top rather than at
     /// the column's bottom (#5968). They rest at the bottom, where the thumb finds Add a Margin, while every row from the
     /// kept one down fits in `visible`; otherwise the kept row's top sits at the top, so the bar, both times and
@@ -125,4 +155,45 @@ public enum PlayerSplitLayout {
 
     /// The least height of the card's words and buttons: a headline line and a stacked pair of 44 pt buttons.
     public static let pinnedCardFloor: Double = 120
+
+    /// Upright, the tallest the card's words and buttons may be when `visiblePane` is the height between the top of the
+    /// panes and the top of the dock (#5707). The card is pinned in the pane's top safe-area inset, which SwiftUI offers
+    /// the pane's whole height, the dock's part included, so the card's own 380 pt cap was the only limit: on an iPhone SE
+    /// at xxxLarge the dock (not bounded below the accessibility sizes) left the pane about 300 pt, the run-up card's words
+    /// fit in the 380 pt it was offered, and the dock covered its countdown and its detail line (Test Desk on 788e72c).
+    /// Capped at the room above the dock, the words scroll inside the card once the buttons and the words don't both fit.
+    /// Never under the same floor as the split's cap.
+    ///
+    /// `pillRoom` is the room the floating Margins pill keeps at the bottom of the pane (`pinnedCardPillRoom` where the
+    /// pill floats over the pane at accessibility sizes, else 0). The card sits above the pill in the pane's stack, so a
+    /// card that filled the whole room above the dock covered the pill: at accessibility5 "That was Dee's last Margin" hid "A good
+    /// part next", which could not be tapped (#6490, Test Desk on bdacfd6). It is the same whether the pill shows or not,
+    /// so the card never changes height when the pill comes and goes.
+    public static func pinnedCardMaxContentHeight(visiblePane: Double, pillRoom: Double = 0) -> Double {
+        max(visiblePane - pillRoom - pinnedCardPadding, pinnedCardFloor)
+    }
+
+    /// The room a pinned card leaves the floating pill (#6490): the pill's words stop growing at xxxLarge
+    /// (`NextMarginPillFrame.textCap`), where a two-line "Share replies with …" is about 72 pt, plus its 6 pt bottom
+    /// padding. Kept only at accessibility sizes, where the card can reach its cap; below them nothing changes.
+    public static let pinnedCardPillRoom: Double = 80
+
+
+    /// The most of the page the first-Margin prompt ("Say what you're thinking") may take when it is pinned above a text
+    /// item's page (#6368): 35%, its padding included, so the passage keeps nearly two thirds. At accessibility5 the
+    /// card had no cap, took about a third of an iPhone's screen and cut off its own words, and left a sliver of the
+    /// article above the dock (Test Desk on 2d259c93c, #5694 proof). Unlike a friend's card, it carries no words the
+    /// listener came for: one line to tap or dismiss.
+    public static let firstMarginPromptShare: Double = 0.35
+
+    /// The least height the pinned prompt is given: one accessibility-size headline line, the card's 12 pt padding and
+    /// the inset's 18 pt, so its tap target and X always show.
+    public static let firstMarginPromptFloor: Double = 96
+
+    /// The tallest the pinned first-Margin prompt may be, padding included, when `visiblePane` is the height of the page
+    /// the listener can see (above the dock upright; the pane under the switch on its side). Past it the card's words
+    /// scroll inside it.
+    public static func firstMarginPromptMaxHeight(visiblePane: Double) -> Double {
+        max(visiblePane * firstMarginPromptShare, firstMarginPromptFloor)
+    }
 }

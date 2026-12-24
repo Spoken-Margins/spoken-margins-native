@@ -32,6 +32,35 @@ final class ExperiencePresentationTests: XCTestCase {
         XCTAssertEqual(row.interjection.approvedTranscript, "Someone else's thought")
     }
 
+    /// #6191: an AI list's stops are placed by quote in an article's text, with no time and no rough percent.
+    /// They read their place through the text and sort in reading order, never "100%" straight after the beginning.
+    @MainActor
+    func testTimelinePlacesAListsStopsByTheirPlaceInTheText() throws {
+        var item = ItemDetailState()
+        item.id = "article"
+        item.title = "How to Do Great Work"
+        item.text = String(repeating: "word ", count: 2_000) // 10,000 characters, no media time
+        let layer = ImportedCommentaryLayer(id: "layer", itemId: item.id, packageDigest: "digest", packageId: "package",
+            itemIdentity: SharedItemIdentity(itemType: .text, title: item.title), displayLabel: "Claude", importedAt: Date(),
+            sourceResolutionStatus: .resolved, isEnabled: true)
+        func stop(_ id: String, at char: Int, ambiguous: Bool = false) -> ImportedCommentaryInterjection {
+            ImportedCommentaryInterjection(id: id, layerId: layer.id, packageScopedId: id, createdAt: Date(),
+                anchorEvidence: PortableAnchorEvidence(anchorType: .text), approvedTranscript: "Stop \(id)",
+                resolution: ImportedAnchorResolution(evidenceClass: ambiguous ? .ambiguous : .articleTextVerified,
+                    localStartChar: char, localEndChar: char + 40, confidence: 1, isAmbiguous: ambiguous))
+        }
+        item.importedCommentaryLayers = [layer]
+        item.importedCommentaryInterjections = [layer.id: [stop("late", at: 6_000), stop("unsure", at: 300, ambiguous: true),
+                                                           stop("opening", at: 0), stop("early", at: 120)]]
+
+        let stops = ExperienceTimelineRailScreen.makeEntries(from: item, sessionID: nil).filter { $0.provenance == .sharedMargin }
+
+        XCTAssertEqual(stops.map(\.reference), [.imported("opening"), .imported("early"), .imported("late"), .imported("unsure")],
+                       "reading order; a stop whose quote matched more than one place claims none of them")
+        XCTAssertEqual(stops.map(\.position), [0, 1, 60, 100], "each placed stop's place through the text, not 100")
+        XCTAssertEqual(stops.map(\.cornerLabel), ["0%", "1%", "60%", "100%"])
+    }
+
     /// #473: a reply sits directly under the Margin it answers at that Margin's place, indented, and says what it answers.
     @MainActor
     func testTimelineThreadsRepliesUnderTheSharedMarginTheyAnswer() throws {

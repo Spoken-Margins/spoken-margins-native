@@ -56,7 +56,7 @@ extension Gate1AppModel {
         // title and the Timeline name (#4773, `chapterRowChapterCount`).
         return NextChapterSummaryRule.chapterRowChapterCount(
             isTextReading: isTextReadingSnapshot, textChapterCount: selectedItem.chapters.count,
-            mediaChapters: selectedItem.mediaChapters, scenes: selectedItem.listeningMapScenes)
+            mediaChapters: playingMediaChapters, scenes: selectedItem.listeningMapScenes)
     }
 
     /// What the chapter row draws right of the title: forward Skim when it can be pressed, else Next chapter, else a
@@ -108,15 +108,19 @@ extension Gate1AppModel {
             nextChapterStartMs: textChapter?.startChar ?? mediaChapter?.startMs, summaryLandsAtMs: summary?.destinationMediaTimeMs,
             tolerance: nextChapterTolerance
         ) {
-        case .skipSummary: completeSkimBridge()
+        case .skipSummary:
+            sleepTimerFade.sourceHold.note(.listener(.command(.jumpToChapter, pausesPlayback: false))) // the press plays on after a sleep timer ended (#6391)
+            completeSkimBridge()
         case .summaryThenJump(let landingMs):
-            // Like the plain jump, playback carries on at the chapter start even if it was paused.
+            // Like the plain jump, playback carries on at the chapter start even if it was paused, and even after a
+            // sleep timer ended: the source only plays when the summary ends, so the press itself ends the hold (#6391).
+            sleepTimerFade.sourceHold.note(.listener(.command(.jumpToChapter, pausesPlayback: false)))
             if let summary { startSkimBridge(summary.landing(at: landingMs), continueAfterSummary: true) }
         case .unavailable: return
         case .jump:
             if let chapter = textChapter { jumpToChapter(chapter) }
             else if let chapter = mediaChapter {
-                if selectedItem.mediaChapters.isEmpty { jumpToListeningMapScene(chapter) }
+                if playingMediaChapters.isEmpty { jumpToListeningMapScene(chapter) }
                 else { jumpToMediaChapter(chapter) }
             }
         }

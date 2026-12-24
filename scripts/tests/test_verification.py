@@ -121,6 +121,7 @@ class VerificationTests(unittest.TestCase):
             with patch.object(verification, 'ROOT', root), \
                     patch.object(verification, 'input_identity', return_value='inputs') as identity, \
                     patch.object(verification, 'capture', return_value='toolchain'), \
+                    patch.object(verification, 'simulator_arch_settings', return_value=['ARCHS=arm64']), \
                     patch.object(verification.Run, 'simulator', return_value=(device, False)), \
                     patch.object(verification, 'refuse_unsafe'), \
                     patch.object(verification, 'refuse_borrowed'), \
@@ -138,6 +139,7 @@ class VerificationTests(unittest.TestCase):
                 self.assertEqual(len(builds), 2)  # one for both plans, one after the source changed
                 self.assertTrue(all('-testPlan' not in args for args in builds))
                 self.assertTrue(all('generic/platform=iOS Simulator' in args for args in builds))
+                self.assertTrue(all('ARCHS=arm64' in args for args in builds))  # #6176: no x86_64 package slices
                 tests = [args for name, args in commands if name == 'xcode-tests']
                 self.assertEqual([args[args.index('-testPlan') + 1] for args in tests],
                                  ['AppBehavior', 'AudioAdapters', 'AppBehavior'])
@@ -3017,9 +3019,24 @@ class VerificationTests(unittest.TestCase):
             resource = Path(temporary) / 'broken.js'
             resource.write_text('var unrelated = {};')
             result = subprocess.run(['node', str(SCRIPTS / 'check-share-preprocessor.cjs'), str(resource)],
-                                    capture_output=True, text=True, timeout=15)
+                                    capture_output=True, text=True, timeout=180)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('AssertionError', result.stderr)
+
+    def test_the_built_preprocessor_check_has_ceilings_a_booting_simulator_cannot_reach(self):
+        # #6547: on hosted Macs at load 120 to 270 the 15 s (Python) and 5 s (vm) limits ended runs as runner faults.
+        bundle_spec = importlib.util.spec_from_file_location('verify_bundle', SCRIPTS / 'verify-bundle.py')
+        bundle = importlib.util.module_from_spec(bundle_spec)
+        bundle_spec.loader.exec_module(bundle)
+        self.assertGreaterEqual(bundle.PREPROCESSOR_CHECK_CEILING_SECONDS, 120)
+        script = (SCRIPTS / 'check-share-preprocessor.cjs').read_text()
+        limits = [int(value) for value in re.findall(r'CEILING_MS = (\d+)', script)]
+        self.assertEqual(len(limits), 1)
+        self.assertGreaterEqual(limits[0], 60000)
+        self.assertEqual(script.count('{ timeout: CEILING_MS }'), 2)
+        self.assertLess(limits[0] / 1000 * 2, bundle.PREPROCESSOR_CHECK_CEILING_SECONDS)  # vm stops first, with its error
+        step_budget = inspect.signature(verification.Run.command).parameters['timeout'].default
+        self.assertLess(bundle.PREPROCESSOR_CHECK_CEILING_SECONDS, step_budget)  # bundle-contracts passes no timeout
 
     def test_zero_infrastructure_tests_are_not_a_pass(self):
         with tempfile.TemporaryDirectory() as temporary:

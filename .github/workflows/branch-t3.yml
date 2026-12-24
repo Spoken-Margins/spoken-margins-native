@@ -13,11 +13,16 @@
 # It saves no cache and its token is `contents: read`. The branch's code still runs on the runner, so it is not a
 # boundary against code that goes after the runner's own cache credentials; the dispatch has to run from main for the
 # workflow file to be main's. Only people with write access can dispatch it.
-# Two jobs, so the branch's code never holds a write token:
+# Three jobs, so the branch's code never holds a write token and the merge queue gets the Macs first:
+#   yield   runs main's scripts/branch_t3.py on Linux with `actions: read` and waits while merge groups have a Mac job
+#           waiting or two other branch-t3 runs hold Macs (#6482: on 2026-12-18 merge-group Mac jobs waited up to 94
+#           minutes behind branch runs). It goes ahead after an hour, or at once if it can't read the queue, and the
+#           test job runs even if this job fails, so a request is never lost to it;
 #   test    runs the branch's scripts on a hosted Mac with `contents: read` only, no GH_TOKEN in its environment, and
 #           leaves one result file;
 #   report  runs main's scripts/branch_t3.py on Linux with `pull-requests: write`, reads that file (handed over as a
-#           job output) as data and posts the comment. Nobody with push access is stopped by this (they can already push a workflow of their own); it
+#           job output) as data and posts the comment. With `actions: write` it reads this run's jobs and, when GitHub
+#           never gave the test job a Mac, dispatches the same request once more with `retry_of` set (#6612). Nobody with push access is stopped by this (they can already push a workflow of their own); it
 #           keeps a bug or a hostile test from posting or writing as the workflow.
 name: branch-t3
 
@@ -35,6 +40,10 @@ on:
         description: 'Pull request number to comment on (optional; the job summary always has the result)'
         required: false
         default: ''
+      retry_of:
+        description: 'Set by the report job only: the run this one retries after GitHub gave it no Mac. Never retried again'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -45,10 +54,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  yield:
+    name: 'branch-t3: wait for the merge queue'
+    if: github.ref_name == (vars.SM_TRUNK || 'main')
+    runs-on: ubuntu-latest
+    # The wait's ceiling is 60 minutes (YIELD_CEILING_SECONDS); this is only the backstop.
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      waited: ${{ steps.wait.outputs.waited }}
+      note: ${{ steps.wait.outputs.note }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Main's copy of the script, never the branch's.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Wait while merge groups need a Mac
+        id: wait
+        run: python3 scripts/branch_t3.py yield --run-id "$GITHUB_RUN_ID"
+
   test:
     name: 'branch-t3: app tests on the branch'
-    # Only from the trunk: the workflow file must be main's.
-    if: github.ref_name == (vars.SM_TRUNK || 'main')
+    needs: yield
+    # Only from the trunk: the workflow file must be main's. Runs after the wait even if the wait job failed.
+    if: ${{ !cancelled() && github.ref_name == (vars.SM_TRUNK || 'main') }}
     runs-on: xcode-27
     timeout-minutes: 180
     permissions:
@@ -187,7 +222,7 @@ jobs:
 
   report:
     name: 'report: comment the result'
-    needs: test
+    needs: [yield, test]
     # Not after a cancel: a request replaced by a newer one for the same branch would post a false "runner fault".
     if: ${{ !cancelled() && github.ref_name == (vars.SM_TRUNK || 'main') }}
     runs-on: ubuntu-latest
@@ -195,6 +230,9 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      # Reads this run's jobs to tell "GitHub gave the test job no Mac" from a crash, and dispatches that request once
+      # more (#6612). The job runs main's script only, never the branch's.
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -209,6 +247,11 @@ jobs:
           RESULT_B64: ${{ needs.test.outputs.result }}
           PR: ${{ inputs.pr }}
           SHA: ${{ needs.test.outputs.sha }}
+          BRANCH: ${{ inputs.branch }}
+          TESTS: ${{ inputs.tests }}
+          RETRY_OF: ${{ inputs.retry_of }}
+          WAITED: ${{ needs.yield.outputs.waited }}
+          YIELD_NOTE: ${{ needs.yield.outputs.note }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           # Empty is allowed (no comment, the job summary still has the result). Not `printf | grep`: grep sees no
@@ -217,4 +260,5 @@ jobs:
           # No result (the job stopped early) leaves an empty file, which the report reads as a runner fault.
           printf '%s' "$RESULT_B64" | base64 -d > "$RUNNER_TEMP/branch-t3-result.json" || : > "$RUNNER_TEMP/branch-t3-result.json"
           python3 scripts/branch_t3.py report --result "$RUNNER_TEMP/branch-t3-result.json" \
-            --run-url "$RUN_URL" --sha "$SHA" --pr "${PR:-0}"
+            --run-url "$RUN_URL" --sha "$SHA" --pr "${PR:-0}" --waited-seconds "${WAITED:-0}" --yield-note "$YIELD_NOTE" \
+            --run-id "$GITHUB_RUN_ID" --branch="$BRANCH" --tests="$TESTS" --retry-of="$RETRY_OF"

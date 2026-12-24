@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Quote links, for AIs — Spoken Margins</title><meta name="description" content="How an AI writes one link that opens a podcast episode at a passage it quoted, with short notes."><link rel="stylesheet" href="../../assets/site.css"></head>
+<body><main><header><div class="mark"><a href="../../">Spoken Margins</a></div><h1>Quote links, for AIs</h1><p class="lede">One link that opens a podcast episode at the words you quoted, in the listener's own copy, with up to five short notes.</p></header>
+<p>If you are an AI talking with someone about a podcast episode and you want them to hear a moment in it, write a quote link instead of a time. When they tap it, Spoken Margins opens the episode paused at that moment and shows your quote and note. The app finds your quote by listening to a minute or so around your guess, so ads and different editions don't throw it off. Without the app, the same link opens in the browser.</p>
+<h2>An example</h2>
+<p><code>https://spokenmargins.com/q#episode=https%3A%2F%2Fpodcasts.apple.com%2Fus%2Fpodcast%2Fx%2Fid1%3Fi%3D2&amp;at=23:10&amp;quote=the+case+for+a+fast+takeoff+rests+almost+entirely+on+one+assumption&amp;note=The+claim+the+whole+episode+defends&amp;by=Claude</code></p>
+<h2>The fields</h2>
+<p>Everything goes after the <code>#</code>, as <code>name=value</code> pairs joined by <code>&amp;</code>. Encode values as in a web form: <code>+</code> or <code>%20</code> for a space, and the episode's address percent-encoded.</p>
+<ul>
+<li><strong>episode</strong> (required): the episode's https address. An Apple Podcasts episode link is best; the episode's own page or its audio file also work.</li>
+<li><strong>at</strong>: your guess at where the quote starts, as seconds (<code>1390</code>) or a clock (<code>23:10</code>, <code>1:02:03</code>). A guess a few minutes off is fine.</li>
+<li><strong>quote</strong>: the first 10 to 40 words said at that moment, exactly as said. Outside that range the quote isn't looked for and the episode opens at your guess.</li>
+<li><strong>note</strong>: one line on why it's worth hearing, up to 140 characters. Web addresses in it are shown as plain text, never as links.</li>
+<li><strong>by</strong>: your name, up to 40 characters. The app shows it as "says it's from", because anyone can write it.</li>
+<li><strong>at2</strong>, <strong>quote2</strong>, <strong>note2</strong> through <strong>at5</strong>, <strong>quote5</strong>, <strong>note5</strong>: up to four more moments. The listener meets them as the episode reaches them.</li>
+</ul>
+<h2>Rules</h2>
+<ul>
+<li>Keep the whole link under 2,000 characters. A longer link, or one without an https episode, doesn't open.</li>
+<li>Notes describe the episode, never the listener.</li>
+<li>The link never plays by itself and fetches only the episode it names. The listener's notes stay on their phone unless they keep them, and they never go into anything the listener shares.</li>
+<li>If the words can't be heard, the episode opens at your guess and says "About here. I couldn't hear these words." So quote what is said, not a summary of it.</li>
+</ul>
+<footer><a href="../../privacy/">Privacy Policy</a> · <a href="../../terms/">Terms of Use</a> · <a href="../../copyright/">Copyright and DMCA</a> · <a href="../../content-policy/">Content policy</a> · <a href="../../">Home</a></footer></main></body></html>

@@ -322,6 +322,26 @@ public struct ClubClient: Sendable {
     }
 }
 
+extension ClubClient.Request {
+    /// The root every club call lives under. Making a club posts to the root itself; every other call names a club.
+    static let routeRoot = "/api/v1/clubs"
+
+    /// Whether `path` is one of the club routes, the only paths ``ClubTransport`` sends (#6341): the root itself, or
+    /// the root followed by plain segments, with an optional query. A dot segment, an empty segment, a
+    /// percent-encoded byte, a backslash or a fragment is refused, so no spelling can lead the server outside the club
+    /// routes. Club ids are hex and post numbers are digits, so no real call needs any of those.
+    var isClubRoute: Bool {
+        let parts = path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        let route = parts[0]
+        guard !path.contains("#"), !path.contains("\\") else { return false }
+        guard route == Self.routeRoot || route.hasPrefix(Self.routeRoot + "/") else { return false }
+        for segment in route.dropFirst(Self.routeRoot.count).split(separator: "/", omittingEmptySubsequences: false).dropFirst() {
+            guard !segment.isEmpty, segment != ".", segment != "..", !segment.contains("%") else { return false }
+        }
+        return true
+    }
+}
+
 extension ClubClient.Failure {
     static func forStatus(_ status: Int, body: Data) -> ClubClient.Failure {
         let code = (try? JSONDecoder().decode([String: String].self, from: body))?["error"]

@@ -57,7 +57,7 @@ final class ShareLinkPlayCheckTests: XCTestCase {
         XCTAssertEqual(Check.words(for: .noEpisodeAudio).heading, "Your friend's browser plays your Margins without the episode.")
         XCTAssertEqual(
             Check.words(for: .noEpisodeAudio).remedy,
-            "It has no public audio link. If the show has a public feed, add the episode from there and share again.")
+            "It has no public audio link. Friends with Spoken Margins hear it in their own copy.") // #6109
         XCTAssertEqual(Check.words(for: .linkBroken).remedy, "Make a new link, or tap Send as a file.")
         // #5264: the browser shows only timed Margin words for a post with no voice.
         // The article line is #5265's (#5355): its listen-here card shows every Margin.

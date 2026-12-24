@@ -122,4 +122,15 @@ final class RecoveredEpisodeLookupTests: XCTestCase {
         XCTAssertLessThan(newLoads.bytes, oldLoads.bytes)
         XCTAssertEqual(meter.totals(for: "listItems(includeDeleted:)").calls, 0, "never the whole-article list")
     }
+
+    /// An item added from a packet holds the packet's cut title; the feed entry with the same GUID carries the full one.
+    func testAPacketsCutTitleIsTheFeedEntrysFullTitle() throws {
+        let store = try openStore()
+        let full = "Episode 12: " + String(repeating: "a long description in the title ", count: 20)
+        try store.saveItem(podcast("from-packet", title: SharedItemTitle.packetTitle(full), audio: nil, guid: "guid-12"))
+        var long = entry(audio: nil)
+        long.title = full
+        let found = try store.findRecoveredEpisode(for: long, showTitle: "The Show") { _ in true }
+        XCTAssertEqual(found?.itemId, "from-packet")
+    }
 }

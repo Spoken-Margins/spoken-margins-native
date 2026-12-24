@@ -14,7 +14,7 @@ For each handed-off PR it is allowed to touch (`handoff`), it
    code runs, and git runs with no hooks, filters or user config;
 2. sorts the conflict (`sort_case`): `mechanical` (a generated `*_baseline.json` line list, both sides appending to a
    doc, whitespace), `small`, `medium` or `hard`. A file deleted or renamed on one side, a binary file, and any PR
-   that touches a protected path (`PROTECTED`) are `hard`;
+   that touches a protected path (`protected`: the owner's tap, database or packet code) are `hard`;
 3. resolves mechanical hunks itself, and asks Claude only for the small and medium ones. Claude gets the conflict
    text (the three sides of each hunk with a few lines around it, the paths, and the titles and bodies of the PR
    and of the `main` PRs that changed those files) and nothing else: no tools, no shell, no token but its own, run
@@ -62,6 +62,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from comment_trust import trusted_author  # noqa: E402
 from lane_conflicts import describe, git  # noqa: E402
+from owner_tap_paths import is_owner_tap  # noqa: E402  (#6113: the one owner-tap list)
 
 LOG_ISSUE = 5320
 TRIAL_HOURS = 12
@@ -81,9 +82,9 @@ TRUNKS = ('main', 'next')  # never pushed to, whatever a PR says its head is
 CHECK_WORKFLOWS = ('hosted-portable.yml', 'hosted-web.yml')
 # The jobs of those that test the merged tree the same way on a PR and on a dispatch with no base; nothing else grades.
 GRADED_JOBS = {'hosted fast: portable': 'hosted-portable.yml', 'hosted web: build and Playwright': 'hosted-web.yml'}
-# Paths whose PRs always go back to a thread: the owner's merge tap (.github/, the lane runner) and the database and
-# packet code (owner calls on compatibility). Any PR that touches one, in any file, is never resolved.
-PROTECTED = ('.github/', 'scripts/lane-runner.py')
+# Paths whose PRs always go back to a thread: the owner's merge tap (scripts/owner_tap_paths.py: .github/, the merge
+# rules and the CI scripts) and the database and packet code (owner calls on compatibility). Any PR that touches one,
+# in any file, is never resolved.
 PROTECTED_PARTS = ('SessionKitPersistence', 'SessionKitSharing')  # any folder starting so, tests included
 GENERATED = re.compile(r'_baseline\.json$')
 DOC = re.compile(r'\.md$')  # prose only; additions to code or data, docs/ included, need judgment
@@ -215,7 +216,7 @@ def handoff(pull, comments, now, quiet_minutes=QUIET_MINUTES):
 
 
 def protected(paths):
-    return sorted(p for p in paths if p.startswith(PROTECTED)
+    return sorted(p for p in paths if is_owner_tap(p)
                   or any(seg.startswith(PROTECTED_PARTS) for seg in p.split('/')[:-1]))
 
 

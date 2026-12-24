@@ -18,6 +18,10 @@ struct AIBriefFlow: View {
     let model: Gate1AppModel
     /// The tile the listener tapped. A stored flow for another job starts this one fresh.
     let tile: AIBriefJob.Tile
+    /// Play All hands its collection here and closes the sheet; the screen that presented the sheet plays it once the
+    /// sheet has gone (#6361). Playing starts the player, which takes the tabs and this sheet's presenter away: a play
+    /// started from inside the sheet left it orphaned over Now Playing, blank and deaf to Cancel, for about 40 seconds.
+    let playAfterClose: (AIBriefCollectionPlay) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -29,7 +33,10 @@ struct AIBriefFlow: View {
     @State private var copiedAgain = false
     @State private var isPreparingShare = false
     @State private var sharedWithoutSignals = false
-    @State private var pendingNewMarginsOffer: NewMarginsOfferRequest?
+    /// What the what-I've-heard file holds, for the Crash course brief's heard row (#5872); nil until read.
+    @State private var heard: ListeningReviewSummary?
+    /// The Rules sheet's switch: the listener's Margins' words go in the file only when on (off by default).
+    @AppStorage(AIRulesState.includeMarginWordsKey) private var includeMarginWords = false
     /// Tidy's brief draws four of the listener's own show covers, from the artwork Following already keeps.
     @State private var artwork = FollowingArtworkCache()
     /// The notes a listener wrote on the Your AI screen before #5604 prefill the Crash course topic once (Default taken 10).
@@ -95,7 +102,7 @@ struct AIBriefFlow: View {
                         paste = .inLibrary(collectionID)
                         AccessibilityNotification.Announcement(AIBriefJob.arrivedTitle).post()
                     } else {
-                        paste = .arrived(LinkListArrivalRecord.load()?.summary ?? "Added.")
+                        paste = .arrived(LinkListArrivalRecord.resultLine(LinkListArrivalRecord.load()) ?? "Added.")
                     }
                 case .refused(let message):
                     paste = .refused(Self.refusal(message))
@@ -139,6 +146,18 @@ struct AIBriefFlow: View {
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
+            if answers.tile == .crashCourse, answers.step == .brief, !isInLibrary {
+                Menu {
+                    Button(AIBriefJob.copyBriefOnly, systemImage: "doc.on.doc") { copyBriefOnly() }
+                        .accessibilityIdentifier("aiBrief.copy")
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .accessibilityLabel(AIBriefJob.moreActions)
+                .accessibilityIdentifier("aiBrief.more")
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
             if isInLibrary {
                 Button(AIBriefJob.done) { finish() }
                     .accessibilityIdentifier("aiBrief.libraryDone")
@@ -149,6 +168,14 @@ struct AIBriefFlow: View {
                     .accessibilityIdentifier("aiBrief.cancel")
             }
         }
+    }
+
+    /// The Crash course's ⋯ › Copy Brief Only: the brief without the listening file (#5872).
+    private func copyBriefOnly() {
+        copyBrief()
+        answers.shared = false
+        answers.step = .paste
+        AccessibilityNotification.Announcement(AIBriefJob.copiedAnnouncement).post()
     }
 
     /// Cancel, Done and the collection row: the answers are dropped and the sheet closes.
@@ -226,8 +253,15 @@ struct AIBriefFlow: View {
         case .count:
             sizeQuestion($answers.size)
         case .courseTopic:
-            textQuestion(AIBriefJob.courseTopicPlaceholder, text: $answers.courseTopic, limit: AIBriefAnswers.limitedTopic,
-                         examples: AIBriefJob.courseTopicExamples, id: "aiBrief.courseTopic")
+            VStack(alignment: .leading, spacing: 12) {
+                textQuestion(AIBriefJob.courseTopicPlaceholder, text: $answers.courseTopic, limit: AIBriefAnswers.limitedTopic,
+                             examples: AIBriefJob.courseTopicExamples, id: "aiBrief.courseTopic")
+                // A syllabus goes to the AI, not here (#5872): the prompt asks it to build the course from one.
+                Text(AIBriefJob.courseTopicSyllabusHint)
+                    .font(.footnote)
+                    .foregroundStyle(AppColors.secondaryText)
+                    .accessibilityIdentifier("aiBrief.syllabusHint")
+            }
         case .level:
             choices(AIBriefJob.Level.allCases, selection: answers.level, id: "aiBrief.level") { answers.level = $0 }
         case .pace:
@@ -373,34 +407,47 @@ struct AIBriefFlow: View {
 
     private var briefPage: some View {
         ScrollView {
-            VStack(spacing: 44) {
-                VStack(spacing: 8) {
-                    Text(AIBriefJob.briefEyebrow)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AppColors.secondaryText)
-                    briefPicture
-                    Text(AIBriefJob.briefTitle(answers, date: Date()))
-                        .font(.system(.largeTitle, design: .serif).weight(.bold))
+            VStack(spacing: answers.tile == .crashCourse ? 18 : 44) {
+                if answers.tile == .crashCourse {
+                    // #5872 Design mockup 4: a title, then what goes (topic, what you've heard, Margins' words).
+                    Text(AIBriefJob.crashCourseBriefTitle)
+                        .font(.system(.title2, design: .serif).weight(.bold))
                         .foregroundStyle(AppColors.text)
-                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
-                    Text(AIBriefJob.briefFootnote(answers))
-                        .font(.footnote)
-                        .foregroundStyle(AppColors.secondaryText)
-                        .multilineTextAlignment(.center)
-                    if answers.tile == .tidy {
-                        // The only brief that carries the listener's own data says so.
-                        Label(AIBriefJob.tidyPrivacyLine(followCount: model.feedSubscriptions.count), systemImage: "lock")
+                        .accessibilityIdentifier("aiBrief.crashTitle")
+                    heardRows
+                } else {
+                    VStack(spacing: 8) {
+                        Text(AIBriefJob.briefEyebrow)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(AppColors.secondaryText)
+                        briefPicture
+                        Text(AIBriefJob.briefTitle(answers, date: Date()))
+                            .font(.system(.largeTitle, design: .serif).weight(.bold))
+                            .foregroundStyle(AppColors.text)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                        Text(AIBriefJob.briefFootnote(answers))
                             .font(.footnote)
                             .foregroundStyle(AppColors.secondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 6)
-                            .accessibilityIdentifier("aiBrief.tidyPrivacy")
+                            .multilineTextAlignment(.center)
+                        if answers.tile == .tidy {
+                            // The only brief that carries the listener's own data says so.
+                            Label(AIBriefJob.tidyPrivacyLine(followCount: model.feedSubscriptions.count), systemImage: "lock")
+                                .font(.footnote)
+                                .foregroundStyle(AppColors.secondaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 6)
+                                .accessibilityIdentifier("aiBrief.tidyPrivacy")
+                        }
                     }
+                    RoundTripStrip(stage: answers.step == .paste ? (answers.shared ? .shared : .copied) : .ready,
+                                   animates: answers.step == .brief && !reduceMotion)
+                        .accessibilityHidden(true) // the buttons carry the meaning
                 }
-                RoundTripStrip(stage: answers.step == .paste ? (answers.shared ? .shared : .copied) : .ready,
-                               animates: answers.step == .brief && !reduceMotion)
                 pasteBox
             }
             .padding(.horizontal, 20)
@@ -409,6 +456,57 @@ struct AIBriefFlow: View {
             .frame(maxWidth: .infinity)
         }
         .safeAreaInset(edge: .bottom) { briefButtons }
+    }
+
+    /// The Crash course's what goes with the brief (#5872): what you've heard over 6 months, and one switch for your
+    /// Margins' words (the Rules sheet's own, off by default).
+    private var heardRows: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Label(answers.topic, systemImage: "sparkles")
+                    .foregroundStyle(AppColors.text)
+                Text(AIBriefJob.crashCourseTopicDetail(answers))
+                    .font(.subheadline)
+                    .foregroundStyle(AppColors.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: 48)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("aiBrief.topic")
+            Divider().padding(.leading, 14)
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Label(AIBriefJob.heardTitle, systemImage: "headphones")
+                    .foregroundStyle(AppColors.text)
+                Spacer(minLength: 8)
+                if let heard {
+                    Text(AIBriefJob.heardLine(items: heard.items))
+                        .font(.subheadline)
+                        .foregroundStyle(AppColors.secondaryText)
+                        .multilineTextAlignment(.trailing)
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 48)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("aiBrief.heard")
+            Divider().padding(.leading, 14)
+            Toggle(AIBriefJob.marginWordsTitle, isOn: $includeMarginWords)
+                .tint(AppColors.evergreen)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 48)
+                .disabled(heard?.items == 0)
+                .accessibilityIdentifier("aiBrief.includeWords")
+        }
+        .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .task(id: answers.tile) {
+            guard answers.tile == .crashCourse else { return }
+            heard = await model.buildListeningReview(includeMarginWords: false, purpose: .research)?.summary
+        }
     }
 
     /// The refusal (ochre, never red) or how a reply with no collection went (neutral).
@@ -512,6 +610,16 @@ struct AIBriefFlow: View {
                         copiedAgain = false
                     }
                 }
+            } else if answers.tile == .crashCourse {
+                // The Crash course sends the brief and what you've heard in one share sheet (#5872); copying is the fallback.
+                primaryButton(AIBriefJob.sendToMyAI, symbol: "paperplane", id: "aiBrief.send", isEnabled: !isPreparingShare) {
+                    shareBrief()
+                }
+                // A reply can be pasted from the start (Design mockup 4); Copy Brief Only is in the toolbar's ⋯.
+                secondaryButton(paste == .reading ? AIBriefJob.readingReply : AIBriefJob.pasteReply, id: "aiBrief.paste") {
+                    pasteFromClipboard()
+                }
+                .disabled(paste == .reading)
             } else {
                 primaryButton(AIBriefJob.copyBrief, symbol: "doc.on.doc", id: "aiBrief.copy", isEnabled: true) {
                     copyBrief()
@@ -542,7 +650,13 @@ struct AIBriefFlow: View {
         let status = model.quickAccess.status()
         let shows = answers.tile == .tidy ? AIBriefJob.tidyShows(from: model.feedSubscriptions) : []
         let job = answers.job(quickFolderName: hasQuickFolder ? status.name : nil, shows: shows)
-        return AssistantSetupPrompt.make(job: job, date: Date(), offersStops: answers.tile.landsInLibrary && GoodPartsLabs.isOn())
+        #if SM_QUOTE_LINKS
+        let teachesQuoteLinks = true // the build opens quote links (#6376)
+        #else
+        let teachesQuoteLinks = false
+        #endif
+        return AssistantSetupPrompt.make(job: job, date: Date(), offersStops: answers.tile.landsInLibrary && GoodPartsLabs.isOn(),
+                                         teachesQuoteLinks: teachesQuoteLinks)
     }
 
     /// Copies the brief and starts expecting the AI's reply, so the brief itself never reads as the reply.
@@ -553,16 +667,22 @@ struct AIBriefFlow: View {
         #endif
     }
 
-    /// Share, with my listening history: the brief and today's signals file in one share sheet (the brief alone, with
-    /// today's line, when nothing is recorded yet). The brief is copied first, so a target that takes only the file still
-    /// leaves it ready to paste. A cancelled sheet changes nothing on this screen.
+    /// Send to My AI (Crash course) and Share, with my listening history (New shows, Tidy): the brief and the
+    /// what-I've-heard file in one share sheet, the brief alone when nothing is heard yet. Since #5872 the file is the
+    /// readable listening file (6 months, instructions that follow the job), not the raw signals log, which is a research
+    /// file in Help & Diagnostics now. The brief is copied first, so a target that takes only the file still leaves it
+    /// ready to paste. A cancelled sheet changes nothing on this screen.
     private func shareBrief() {
         guard !isPreparingShare else { return }
         let prompt = promptText()
         copyBrief()
         isPreparingShare = true
         Task { @MainActor in
-            let url = await model.listeningSignals.exportFileURL()
+            // Only the Crash course shows the Margin-words switch, so only it may send their words (#5872 Default 14).
+            let built = await model.buildListeningReview(
+                includeMarginWords: answers.tile == .crashCourse && includeMarginWords, purpose: .research)
+            var url: URL?
+            if let built, built.summary.items > 0 { url = await model.writeListeningReviewFile(built) }
             isPreparingShare = false
             sharedWithoutSignals = url == nil
             #if canImport(UIKit)
@@ -605,8 +725,8 @@ struct AIBriefFlow: View {
     // MARK: In your Library (#5604)
 
     /// After a paste that filled a Library collection: a check that rises in, "In your Library", the collection row (it
-    /// opens the collection in the Library), its first three entries, and a pinned Play All that plays it as the
-    /// collection row's own Play All does, then closes the sheet.
+    /// opens the collection in the Library), its first three entries, and a pinned Play All that closes the sheet
+    /// and has the screen under it play the collection as the row's own Play All does (#6361).
     private func libraryPage(_ collectionID: String) -> some View {
         let row = model.libraryCollectionRows.first { $0.collectionID == collectionID }
         let titles = (row?.progress.itemIDs ?? []).prefix(3).compactMap { id in model.libraryItems.first { $0.id == id }?.title }
@@ -641,7 +761,7 @@ struct AIBriefFlow: View {
                                 .frame(width: 56, height: 56)
                                 .overlay {
                                     Image(systemName: "square.stack")
-                                        .font(.title3)
+                                        .slotGlyphFont(20)
                                         .foregroundStyle(AppColors.evergreen)
                                 }
                                 .accessibilityHidden(true)
@@ -704,20 +824,15 @@ struct AIBriefFlow: View {
             VStack {
                 primaryButton(AIBriefJob.playAll, symbol: "play.fill", id: "aiBrief.playAll", isEnabled: row?.playPlan != nil) {
                     guard let row, let plan = row.playPlan else { return }
-                    var askedFirst = false
-                    model.playCollection(plan, name: row.name) { request in
-                        pendingNewMarginsOffer = request
-                        askedFirst = true
-                    }
-                    // A friend's new Margins asked first stay on this sheet; otherwise it closes as the collection plays.
-                    if !askedFirst { finish() }
+                    // Closes first; a friend's new Margins are asked about on the screen under it (#6361).
+                    playAfterClose(AIBriefCollectionPlay(plan: plan, name: row.name))
+                    finish()
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .background(.bar)
         }
-        .newMarginsOffer($pendingNewMarginsOffer)
     }
 
     // MARK: Buttons
@@ -772,13 +887,40 @@ private struct ProgressDots: View {
 /// Copy the brief → Ask your AI → Paste the reply: three 40 pt circles on a dashed line. Before Copy, a 9 pt evergreen
 /// dot travels the dashes (none under Reduce Motion); after it, the first circle is filled with a check and the others
 /// get evergreen rings. Hidden from VoiceOver: the buttons carry the meaning.
-private struct RoundTripStrip: View {
+struct RoundTripStrip: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     enum Stage { case ready, copied, shared }
 
     let stage: Stage
     let animates: Bool
 
     var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            // Three columns are narrower than "Copied" at these sizes: one step a line, each beside its circle (#6899).
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(0..<3, id: \.self) { index in
+                    HStack(spacing: 12) {
+                        circle(index: index)
+                        label(words(index: index))
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            columns
+        }
+    }
+
+    private func words(index: Int) -> String {
+        switch index {
+        case 0: stage == .ready ? AIBriefJob.stepCopy : (stage == .shared ? AIBriefJob.stepShared : AIBriefJob.stepCopied)
+        case 1: AIBriefJob.stepAsk
+        default: AIBriefJob.stepPaste
+        }
+    }
+
+    private var columns: some View {
         VStack(spacing: 8) {
             ZStack {
                 GeometryReader { proxy in
@@ -810,12 +952,11 @@ private struct RoundTripStrip: View {
             }
             .frame(height: 40)
             HStack(alignment: .top) {
-                label(stage == .ready ? AIBriefJob.stepCopy : (stage == .shared ? AIBriefJob.stepShared : AIBriefJob.stepCopied))
-                label(AIBriefJob.stepAsk)
-                label(AIBriefJob.stepPaste)
+                label(words(index: 0))
+                label(words(index: 1))
+                label(words(index: 2))
             }
         }
-        .accessibilityHidden(true)
     }
 
     private func circle(index: Int) -> some View {
@@ -825,7 +966,7 @@ private struct RoundTripStrip: View {
             Circle().fill(done ? AppColors.evergreen : AppColors.panel)
             Circle().stroke(done || ringed ? AppColors.evergreen : AppColors.border, lineWidth: 2)
             Image(systemName: done ? "checkmark" : ["doc.on.doc", "text.bubble", "doc.on.clipboard"][index])
-                .font(.subheadline.weight(.semibold))
+                .font(.system(size: 15, weight: .semibold)) // fixed, to stay inside the circle at large sizes (#6886)
                 .foregroundStyle(done ? AppColors.onEvergreen : AppColors.evergreen)
         }
         .frame(width: 40, height: 40)
@@ -835,8 +976,9 @@ private struct RoundTripStrip: View {
         Text(text)
             .font(.caption)
             .foregroundStyle(AppColors.secondaryText)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
+            .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .center)
     }
 }
 
@@ -897,3 +1039,10 @@ private protocol AIBriefChoice: Hashable, RawRepresentable where RawValue == Str
 extension AIBriefJob.Level: AIBriefChoice {}
 extension AIBriefJob.Pace: AIBriefChoice {}
 extension AIBriefJob.FriendTime: AIBriefChoice {}
+
+/// The collection Your AI's "In your Library" Play All chose, played by the screen under the sheet once it has closed
+/// (#6361).
+struct AIBriefCollectionPlay: Equatable {
+    let plan: LibraryCollectionPlayPlan
+    let name: String
+}

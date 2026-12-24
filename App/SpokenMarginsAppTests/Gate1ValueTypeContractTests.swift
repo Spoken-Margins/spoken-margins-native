@@ -71,7 +71,7 @@ final class Gate1ValueTypeContractTests: XCTestCase {
     func testSourceFileImportErrorMessagesAreTheListenerFacingOnes() {
         XCTAssertEqual(
             SourceFileImportError.pdfHasNoExtractableText.errorDescription,
-            "This PDF is only pictures of pages, so there is no text to read aloud. Try a PDF you can select text in.")
+            "No words could be read on this PDF's pages, even from the page pictures.")
         XCTAssertEqual(
             SourceFileImportError.pdfImportUnavailable.errorDescription,
             "PDF text extraction is unavailable in this build.")

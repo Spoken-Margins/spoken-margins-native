@@ -72,7 +72,7 @@ final class LiveSessionPhotoMarginAppTests: XCTestCase {
     }
 
     func testAWrittenMarginWithAPhotoHasItsFileInPlaceAndSurvivesAReload() async throws {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let screen = try await openScreen(files)
         let picture = try await staged()
 
@@ -91,7 +91,7 @@ final class LiveSessionPhotoMarginAppTests: XCTestCase {
     /// #3847: a written Margin with a photo, begun while the session ran, is kept with its picture after the session ended
     /// somewhere else (the Watch's End). On `main` the photo path returned early and deleted the picture.
     func testAWrittenMarginWithAPhotoIsKeptAfterTheSessionEnded() async throws {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         var session = LiveSession(id: "live-photo", kind: .paper, title: "Book", startedAt: Date().addingTimeInterval(-300))
         session.endedAt = Date().addingTimeInterval(-5)
         session.endReason = LiveSessionWatchSessions.EndReason.watch.rawValue
@@ -117,7 +117,7 @@ final class LiveSessionPhotoMarginAppTests: XCTestCase {
     }
 
     func testDeletingTheMarginDeletesItsPhotoFile() async throws {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let screen = try await openScreen(files)
         let picture = try await staged()
         await screen.addMargin(text: "words", whereNote: nil, adjustmentMs: 0, markedAt: Date(), photo: picture)
@@ -132,7 +132,7 @@ final class LiveSessionPhotoMarginAppTests: XCTestCase {
     }
 
     func testAPhotoThatCannotBeKeptSavesTheMarginAndSaysSo() async throws {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let screen = try await openScreen(files)
         let picture = try await staged()
         try FileManager.default.removeItem(at: picture.url) // the system cleared the temporary folder
@@ -146,7 +146,7 @@ final class LiveSessionPhotoMarginAppTests: XCTestCase {
     }
 
     func testCancellingARecordingThrowsItsPhotoAwayButWritingInsteadKeepsIt() async throws {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await files.save(LiveSession(id: "s1", startedAt: Date().addingTimeInterval(-60)), generation: 1)
         // A stand-in recorder, so a recording filed by mistake has a session to land in and can be told apart (#4311):
         // Finish also takes the staged picture away, by moving it into place.
@@ -176,7 +176,7 @@ final class LiveSessionPhotoMarginAppTests: XCTestCase {
     }
 
     func testAPhotoHandedToARecordingThatIsAlreadyGoingIsNotLeftBehind() async throws {
-        let capture = LiveSessionSpokenCapture(files: LiveSessionFileWorker(root: root))
+        let capture = LiveSessionSpokenCapture(files: LiveSessionFileWorker(clock: { .distantPast }, root: root))
         capture.start(sessionId: "s")
         let late = try await staged()
 

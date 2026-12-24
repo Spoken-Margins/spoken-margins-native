@@ -52,6 +52,33 @@ final class PlayerItemMarginTests: XCTestCase {
         XCTAssertEqual(try repo.loadInterjections(sessionId: "session-episode"), [saved])
     }
 
+    /// The audit on bf1e0e2 (#5630): a Watch Margin or a Lock Screen Mark taken while the week's Listen Back played was
+    /// stored on the hidden week item. The redirect the app hands in puts it on the source as a thought.
+    func testAPlacedMarginTheRedirectTakesIsStoredWhereTheRedirectSaysAndNotOnTheItem() throws {
+        for mark in [false, true] {
+            let repo = repository([session()])
+            var asked: [Int?] = []
+            let redirect: (Interjection) -> Interjection? = { draft in
+                asked.append(draft.anchor.mediaTimeMs)
+                var thought = draft
+                thought.id = "lb-thought-\(mark)"
+                thought.itemId = "source"
+                thought.sessionId = "source-session"
+                return thought
+            }
+            let saved = mark
+                ? try PlayerItemMargin.placeMark(atMediaTimeMs: 64_000, markedAt: taken, itemId: "episode", repository: repo,
+                                                 redirect: redirect)
+                : try PlayerItemMargin.placeSpoken(audioPath: "LiveSessions/m1.m4a", atMediaTimeMs: 64_000, markedAt: taken,
+                                                   itemId: "episode", repository: repo, redirect: redirect)
+            XCTAssertEqual(asked, [64_000], "asked once, with the place it was taken")
+            XCTAssertEqual(saved.id, "lb-thought-\(mark)")
+            XCTAssertEqual(saved.sessionId, "source-session")
+            XCTAssertTrue(try repo.loadInterjections(sessionId: "session-episode").isEmpty, "nothing on the item it was taken on")
+            XCTAssertEqual(try repo.loadInterjections(sessionId: "source-session").map(\.id), [saved.id])
+        }
+    }
+
     func testTheEpisodeResumesWhereItWasLeft() throws {
         let before = session()
         let repo = repository([before])

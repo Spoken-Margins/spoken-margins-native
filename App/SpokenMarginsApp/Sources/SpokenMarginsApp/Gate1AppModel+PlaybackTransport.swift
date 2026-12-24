@@ -20,6 +20,7 @@ import PDFKit
 /// Playback transport: skips, seeks and playback rate (#1022).
 extension Gate1AppModel {
     func skipBack() {
+        sleepTimerFade.sourceHold.note(.listener(.command(.skipBack, pausesPlayback: false))) // the app's skip buttons (#6391)
         listenerMovedSource() // a skip over a Margin doesn't play it (#1646)
         recordDeveloperDiagnostic("skip.request", ["direction": "back", "origin": "app_ui", "mediaTimeMs": String(snapshot.currentMediaTimeMs ?? -1)])
         restoreSkimOriginBeforeCanonicalTransport()
@@ -33,6 +34,7 @@ extension Gate1AppModel {
     }
 
     func skipBackMedia() {
+        sleepTimerFade.sourceHold.note(.listener(.command(.skipBack, pausesPlayback: false))) // the app's skip buttons (#6391)
         listenerMovedSource() // a skip over a Margin doesn't play it (#1646)
         recordDeveloperDiagnostic("skip.request", ["direction": "back", "origin": "app_ui", "mediaTimeMs": String(snapshot.currentMediaTimeMs ?? -1)])
         restoreSkimOriginBeforeCanonicalTransport()
@@ -43,6 +45,7 @@ extension Gate1AppModel {
     }
 
     func skipForward() {
+        sleepTimerFade.sourceHold.note(.listener(.command(.skipForward, pausesPlayback: false))) // the app's skip buttons (#6391)
         listenerMovedSource() // a skip over a Margin doesn't play it (#1646)
         recordDeveloperDiagnostic("skip.request", ["direction": "forward", "origin": "app_ui", "mediaTimeMs": String(snapshot.currentMediaTimeMs ?? -1)])
         restoreSkimOriginBeforeCanonicalTransport()
@@ -57,6 +60,7 @@ extension Gate1AppModel {
     }
 
     func skipForwardMedia() {
+        sleepTimerFade.sourceHold.note(.listener(.command(.skipForward, pausesPlayback: false))) // the app's skip buttons (#6391)
         listenerMovedSource() // a skip over a Margin doesn't play it (#1646)
         recordDeveloperDiagnostic("skip.request", ["direction": "forward", "origin": "app_ui", "mediaTimeMs": String(snapshot.currentMediaTimeMs ?? -1)])
         restoreSkimOriginBeforeCanonicalTransport()

@@ -337,6 +337,86 @@ final class SourceLinkShareFallbackTests: XCTestCase {
             + #"\",\"id\":1,\"audio_items\":[{\"post_id\":1,\"voice_id\":\"voiceover\",\"audio_url\":\"https://recordings.example/voiceover.mp3\",\"type\":\"voiceover\",\"status\":\"completed\",\"duration\":752.8751}]}}");</script>"#
     }
 
+    /// #6533: a plain http page on a site with no working https lands in the Import Inbox with words for it and Safari's
+    /// way out, and the page Safari shares back answers that row, by either path, only once its button was tapped.
+    func testAPageSharedBackFromSafariRemovesItsRowByEitherPath() async throws {
+        for openedByURL in [false, true] {
+            for tapped in [false, true] {
+                let store = makePayloadStore()
+                let pages = makePageStore()
+                try store.save(SourceLinkHandoff(
+                    id: "source-link-insecure", inputURL: "https://insecure.example/page", sourceSurface: "share_sheet",
+                    startSession: false, safariAddress: "http://insecure.example/page", sharedAsPlainHTTP: true))
+                let model = Gate1AppModel(
+                    sourceLinkResolver: PublicPodcastLinkResolver(fetch: { _ in throw URLError(.serverCertificateHasBadDate) }),
+                    sourceLinkHandoffStore: store,
+                    browserTextHandoffStore: pages,
+                    audioPlaybackClient: NoopAudioPlaybackClient()
+                )
+                model.resetAndSeed()
+                // The resolver swallows a page's fetch errors, so the certificate failure comes from the article read.
+                model.readablePageExtractor = BadCertificatePageExtractor()
+                model.importPendingSourceLinkHandoffs()
+                try await waitFor("the failed share") { model.importInbox.count == 1 && !model.isImportingPendingSourceLinkHandoffs }
+                let entry = try XCTUnwrap(model.importInbox.first)
+                XCTAssertEqual(entry.reason, SecureWebLink.notSecureReason)
+                XCTAssertEqual(entry.safariAddress, "http://insecure.example/page")
+                if tapped { XCTAssertEqual(model.openingInSafari(entry)?.absoluteString, "http://insecure.example/page") }
+
+                try pages.save(BrowserTextHandoff(
+                    captureMode: .readablePage,
+                    source: BrowserTextSource(url: "http://insecure.example/page", title: "The page"),
+                    text: "Words Safari read from the page.",
+                    contentFormat: .plainText,
+                    requestedContinuation: BrowserTextContinuation(startSession: false, preferredPlaybackOwner: "app")
+                ), payloadID: "payload-page")
+                if openedByURL {
+                    model.importBrowserTextPayload(payloadID: "payload-page")
+                } else {
+                    model.importPendingSourceLinkHandoffs()
+                }
+                try await waitFor("the page") { model.libraryItems.contains { $0.title == "The page" } }
+                if tapped {
+                    try await waitFor("the answered row to go") { model.importInbox.isEmpty }
+                } else {
+                    try await waitFor("the drain to end") { !model.isImportingPendingSourceLinkHandoffs }
+                    XCTAssertEqual(try store.failedHandoffs().map(\.id), ["source-link-insecure"])
+                }
+            }
+        }
+    }
+
+    /// #6533: a direct audio link is added without a fetch, so one shared as plain http is asked for first.
+    func testAPlainHTTPAudioLinkWithNoHTTPSAddsNothing() async throws {
+        let original = SecureAudioProbe.ask
+        defer { SecureAudioProbe.ask = original }
+        SecureAudioProbe.ask = { _ in throw URLError(.secureConnectionFailed) }
+        let store = makePayloadStore()
+        try store.save(SourceLinkHandoff(
+            id: "source-link-audio", inputURL: "https://insecure.example/ep.mp3", sourceSurface: "share_sheet",
+            startSession: false, sharedAsPlainHTTP: true))
+        let model = Gate1AppModel(sourceLinkHandoffStore: store, audioPlaybackClient: NoopAudioPlaybackClient())
+        model.resetAndSeed()
+        let before = model.libraryItems.count
+
+        model.importPendingSourceLinkHandoffs()
+        try await waitFor("the failed share") { model.importInbox.count == 1 && !model.isImportingPendingSourceLinkHandoffs }
+
+        XCTAssertEqual(model.importInbox.first?.reason, SecureWebLink.notSecureReason)
+        XCTAssertNil(model.importInbox.first?.safariAddress)
+        XCTAssertEqual(model.libraryItems.count, before)
+        // Retry keeps what the share recorded.
+        try store.retryFailed(payloadID: "source-link-audio")
+        XCTAssertEqual(try store.handoff(payloadID: "source-link-audio").sharedAsPlainHTTP, true)
+    }
+
+    private func makePageStore() -> Gate5BrowserTextHandoffStore {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("spoken-margins-share-page-\(UUID().uuidString)", isDirectory: true)
+        temporaryDirectories.append(directory)
+        return Gate5BrowserTextHandoffStore(baseDirectory: directory)
+    }
+
     private func makePayloadStore() -> SourceLinkHandoffStore {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("spoken-margins-share-fallback-\(UUID().uuidString)", isDirectory: true)
@@ -388,6 +468,13 @@ private final class RecordedPageExtractor: ReadablePageExtracting {
         lastExtractor = "defuddle"
         return handoff
     }
+}
+
+@MainActor
+private final class BadCertificatePageExtractor: ReadablePageExtracting {
+    let lastExtractor: String? = nil
+    let contactedHosts: [String] = []
+    func extract(url: URL) async throws -> BrowserTextHandoff { throw URLError(.serverCertificateHasBadDate) }
 }
 
 /// WebKit's HTTPS requests bypass URLProtocol. Fetch the fixture through URLProtocol, then run the

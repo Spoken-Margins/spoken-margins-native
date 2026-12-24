@@ -6,6 +6,7 @@ import SessionKit
 extension Gate1AppModel {
     func setImportedCommentaryPaused(_ paused: Bool) {
         guard playingImportedCommentary != nil else { return }
+        if !paused { sleepTimerFade.sourceHold.note(.listener(.resumedVoice)) } // every resume of a paused voice is the listener's (#6391)
         if importedCommentaryPhase.isFailed {
             if !paused { retryImportedCommentary() }
             return

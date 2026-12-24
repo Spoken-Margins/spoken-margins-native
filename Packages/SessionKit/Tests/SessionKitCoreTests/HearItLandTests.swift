@@ -38,6 +38,17 @@ final class HearItLandTests: XCTestCase {
         XCTAssertEqual(plan(heldVoice: true), .none)
     }
 
+    /// #6409: a thought spoken while the week plays is filed on its source, whose place is not on the week's clock.
+    func testASpokenMarginFiledUnderAnotherItemGetsNoPlaybackAndTheAskDoesNotWait() {
+        XCTAssertEqual(HearItLand.plan(kind: .spoken, heardFirstMargin: false, hadSavedMarginBefore: false, savedOverHeldVoice: false,
+                                       sourcePlaysAfterSave: true, savedOnPlayingItem: false), .none)
+        let order = HearItLand.order(kind: .spoken, heardFirstMargin: false, hadSavedMarginBefore: false, savedOverHeldVoice: false,
+                                     sourcePlaysAfterSave: true, savedOnPlayingItem: false)
+        XCTAssertFalse(order.playsBack)
+        XCTAssertNil(order.speechAtPlaybackEnd)
+        XCTAssertEqual(order.speechAtSave, SpeechRecognitionAsk.Moment.forSavedMargin(isWritten: false, hearItLandWillRun: false))
+    }
+
     func testASpokenSaveThatDoesNotResumeTheSourceGetsNoPlayback() {
         XCTAssertEqual(plan(sourcePlays: false), .none)
     }

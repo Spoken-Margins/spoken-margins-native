@@ -143,8 +143,56 @@ public enum NextMarginPillState: Equatable, Sendable {
     case next(NextMarginSkip)
     /// Nothing ahead and a second listen is possible: "Skip to Sam's Margins · 2 min".
     case secondListen(ItemListeningChoices.SecondListen)
+    /// At the item's end, the share callout (#6157): "Share replies with Shanti" or "Share your Margins".
+    case share(EndShare)
+    /// At the end of a friend's item, once nothing is left to share back and no friend's Margin is left unheard: "A good
+    /// part next", which opens one or two of the catalog's tasters (#6490). Last of the end's shapes, so it never comes
+    /// before the reply offer.
+    case taster
     /// Nothing to show.
     case hidden
+
+    /// What the pill offers to share at the item's end (#6157). The owner (2026-12-11): "when you get to the end of
+    /// something, maybe that pill should become the share callout". It offers only something new, so it never nags:
+    /// replies to a friend first, then Margins made on this listen; with neither the pill keeps its other shapes.
+    public enum EndShare: Equatable, Sendable {
+        /// "Share replies with Shanti": the listener has answered a named friend's Margin on this item.
+        case replies(title: String)
+        /// "Share your Margins": the listener made a Margin on this listen.
+        case yourMargins
+        /// "Send the paper back" (#5603): a paper marked as someone else's has Margins not yet sent back
+        /// (`PaperBack.offers`). Unlike the other two it also shows while paused: the owner's "when they finish or stop".
+        case paperBack
+
+        public var title: String {
+            switch self {
+            case .replies(let title): title
+            case .yourMargins: "Share your Margins"
+            case .paperBack: PaperBack.title
+            }
+        }
+
+        /// - Parameters:
+        ///   - replyBack: the item's reply offer (`ReplyBackOffer.make`); only its replies to a named friend count here.
+        ///   - sessionId: this playback session. A reply counts as one the friend hasn't got when it was made on this
+        ///     listen, or was never put in a packet (`sharedAs` empty). `sharedAs` is written when the file is built, so a
+        ///     cancelled Share also retires an older reply; a reply from an earlier listen that went into a packet never
+        ///     takes the end over again (audit on 604a142), and the second listen's pill comes back there.
+        ///   - madeMarginsThisListen: an active Margin of the listener's on the item was made in this playback session.
+        ///   - offersPaperBack: `PaperBack.offers` for the item (#5603). It comes after a friend's replies, which are
+        ///     owed to someone already waiting, and before "Share your Margins": on someone else's paper the copy with
+        ///     comments is what the listener came to make.
+        public static func decide(
+            replyBack: ReplyBackOffer?, sessionId: String?, madeMarginsThisListen: Bool, offersPaperBack: Bool = false
+        ) -> EndShare? {
+            if let replyBack, replyBack.sharesReplies,
+               replyBack.replies.contains(where: { $0.sessionId == sessionId || ($0.sharedAs ?? []).isEmpty }) {
+                return .replies(title: replyBack.title)
+            }
+            if offersPaperBack { return .paperBack }
+            return madeMarginsThisListen ? .yourMargins : nil
+        }
+    }
 
     /// - Parameters:
     ///   - isQuiet: the item is in a quiet listen (`QuietListen.isQuiet`).
@@ -155,18 +203,30 @@ public enum NextMarginPillState: Equatable, Sendable {
     ///   - secondListen: what a second listen would be (`ItemListeningChoices.secondListen`); nil when there is none.
     ///   - canStartSecondListen: some Margin of that second listen can start (placed and offered). Without one the pill
     ///     hides rather than offer a press that does nothing.
+    ///   - endShare: what to share at the end (`EndShare.decide`); shown once `reachedEnd`, and `.paperBack` also while
+    ///     `isPaused` (#5603).
+    ///   - isPaused: the listener stopped on this item (paused, not at the end).
+    ///   - offersTaster: a friend's item with tasters to offer (`FriendEndTasters.pick` not empty); shown only once
+    ///     `reachedEnd`, and only when no share callout and no second listen of a friend's unheard Margins is due (#6490).
     public static func resolve(
         isQuiet: Bool, nextSkip: NextMarginSkip?, hasTimedMargins: Bool, reachedEnd: Bool,
-        secondListen: ItemListeningChoices.SecondListen?, canStartSecondListen: Bool
+        secondListen: ItemListeningChoices.SecondListen?, canStartSecondListen: Bool, endShare: EndShare? = nil,
+        isPaused: Bool = false, offersTaster: Bool = false
     ) -> NextMarginPillState {
         if isQuiet { return .off }
+        if isPaused, endShare == .paperBack { return .share(.paperBack) } // "when they finish or stop" (#5603)
         if let nextSkip { return .next(nextSkip) }
-        guard let secondListen, canStartSecondListen else { return .hidden }
+        if reachedEnd, let endShare { return .share(endShare) } // the end's share callout comes before a second listen (#6157)
+        // What a friend was sent comes first: their unheard Margins, then "A good part next" (#6490). A second listen of
+        // Margins already heard is the listener's own going back; at a friend's item's end the taster takes its place.
+        let taster: NextMarginPillState = reachedEnd && offersTaster ? .taster : .hidden
+        guard let secondListen, canStartSecondListen else { return taster }
+        if taster == .taster, secondListen.whose != .unheardFriends { return taster }
         // Margins already heard (your own, a friend's heard ones) sit behind the playhead once nothing is ahead, so
         // mid-listen they would only send the listener back: they wait for the end (#5794). A friend's unheard ones
         // still show past the last Margin, since the listener hasn't heard them yet.
         let mayShow = secondListen.whose == .unheardFriends ? hasTimedMargins || reachedEnd : reachedEnd
         if mayShow { return .secondListen(secondListen) }
-        return .hidden
+        return taster
     }
 }

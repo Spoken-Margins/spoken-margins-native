@@ -1,0 +1,4 @@
+# Public keys whose signed uploads may make an audience link (#6012), one per line: "ed25519 <base64 of the
+# 32-byte key>". Lines starting with # are ignored. The private key lives only on the owner's Mac
+# (scripts/make-share-link audience-key). With no key here, the server refuses every audience upload.
+ed25519 g35Hft4ao0ZNu4ueMQhr9AC72Bw8JP/Ce4gZpw8mdnk=

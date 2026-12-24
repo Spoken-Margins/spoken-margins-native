@@ -6,6 +6,17 @@ final class HeadphoneDoublePressPolicyTests: XCTestCase {
         HeadphoneDoublePressPolicy.decide(signal: s, setting: a, isRecording: r)
     }
 
+    func testTheSwitchFormRoundTripsBothValuesAndReadsAnUnknownValueAsOff() {
+        // #5877: the toggle on "Without the screen" writes the same stored value as Settings' picker.
+        XCTAssertEqual(HeadphoneDoublePressAction(addsMargin: true).rawValue, "addMargin")
+        XCTAssertEqual(HeadphoneDoublePressAction(addsMargin: false).rawValue, "skipForward")
+        for action in HeadphoneDoublePressAction.allCases {
+            if action != .markPlace { XCTAssertEqual(HeadphoneDoublePressAction(addsMargin: action.addsMargin), action) }
+        }
+        XCTAssertFalse(HeadphoneDoublePressAction(storedValue: "somethingElse").addsMargin)
+        XCTAssertFalse(HeadphoneDoublePressAction(storedValue: nil).addsMargin)
+    }
+
     func testNextTrackAddsMarginWhenIdleAndSettingIsAddMargin() {
         XCTAssertEqual(decide(.nextTrack, .addMargin, false), .startMargin)
     }
@@ -34,6 +45,14 @@ final class HeadphoneDoublePressPolicyTests: XCTestCase {
                 XCTAssertEqual(decide(.other, setting, recording), .passThrough)
             }
         }
+    }
+
+    /// #6854: the third choice marks, and still ends a recording.
+    func testTheMarkChoiceMarksAndStillEndsARecording() {
+        XCTAssertEqual(decide(.nextTrack, .markPlace, false), .markPlace)
+        XCTAssertEqual(decide(.nextTrack, .markPlace, true), .endMargin)
+        XCTAssertTrue(HeadphoneDoublePressAction.markPlace.takesNextTrack)
+        XCTAssertFalse(HeadphoneDoublePressAction.skipForward.takesNextTrack)
     }
 
     func testSignalFromOrigin() {

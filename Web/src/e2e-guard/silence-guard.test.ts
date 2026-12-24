@@ -4,12 +4,11 @@
 // by their names; a new way of setting them needs this file changed with it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SILENT_ENV, SILENT_TAG_ID, e2eSilence } from '../../e2e/silence/silence-plugin.ts';
+import { canBuild, productionBuildLeaks } from '../../e2e/silence/production-build.ts';
 
 const web = fileURLToPath(new URL('../../', import.meta.url));
 const SILENCE_SPEC = 'silence.spec.ts';
@@ -136,18 +135,15 @@ test('the plugin adds the script only when VITE_E2E_SILENT=1', () => {
   }
 });
 
-// The build the deploy runs (research/B4/deploy/deploy-web.sh: `npm run build -- --outDir ... --emptyOutDir`, without the variable).
-test('a normal production build has no silence code', { skip: !existsSync(join(web, 'node_modules/.bin/vite')) && 'Web/node_modules is not installed here; no hosted job installs it, so this runs only where it exists (Mac fast runs, worktrees)' }, () => {
-  const out = mkdtempSync(join(tmpdir(), 'sm-web-prod-'));
-  try {
-    const env = { ...process.env, VITE_RELAY_ORIGIN: 'https://relay.test' };
-    delete env[SILENT_ENV];
-    execFileSync(join(web, 'node_modules/.bin/vite'), ['build', '--outDir', out, '--emptyOutDir', '--logLevel', 'warn'], { cwd: web, env, stdio: 'pipe' });
-    const built = walk(out).filter((path) => /\.(html|js|mjs)$/.test(path));
-    assert.ok(built.some((path) => path.endsWith('index.html')));
-    const leaks = built.filter((path) => /__smSilent|sm-e2e-silent/.test(readFileSync(path, 'utf8'))).map((path) => relative(out, path));
-    assert.deepEqual(leaks, []);
-  } finally {
-    rmSync(out, { recursive: true, force: true });
-  }
+// The build the deploy runs carries no silence code (#6542). The hosted web job runs this in its Playwright suite
+// (e2e/silence.spec.ts), where Web/node_modules is installed; here it runs only where it exists (a Mac fast run, a
+// worktree), and it also shows once that the check fails on a build that does carry the code.
+const NO_VITE = !canBuild() && 'Web/node_modules is not installed here; the hosted web job runs this check in e2e/silence.spec.ts';
+
+test('a normal production build has no silence code', { skip: NO_VITE }, () => {
+  assert.deepEqual(productionBuildLeaks(), []);
+});
+
+test('the production-build check fails on a build that carries the silence code', { skip: NO_VITE }, () => {
+  assert.ok(productionBuildLeaks({ [SILENT_ENV]: '1' }).includes('index.html'));
 });

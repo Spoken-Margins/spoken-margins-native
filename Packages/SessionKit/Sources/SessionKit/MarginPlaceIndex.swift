@@ -36,7 +36,7 @@ public struct MarginPlaceIndex: Equatable, Sendable {
         text: String? = nil,
         readingUpTo limit: Int = .max
     ) {
-        chapterStarts = chapters
+        chapterStarts = TimelineRailSortKey.placedInText(chapters)
             .compactMap { chapter -> Start? in
                 guard let title = MarginPlaceIndex.shortened(chapter.title) else { return nil }
                 return Start(startChar: chapter.startChar, title: title)
@@ -169,8 +169,11 @@ public enum MarginPlaces {
                 let labels = loadOutsideBookPlaces(itemId)
                 for entry in group {
                     // A Margin with no known place in the book (a blank start, a lost record, one moved in) gets an
-                    // empty place, which says only its day: never a percent of the notes.
-                    result[entry.id] = Place(chapterName: nil, paragraph: nil, outsidePlace: labels[entry.interjection.id] ?? "")
+                    // empty place, which says only its day: never a percent of the notes. The record's labels name the
+                    // live-session placer's Margins by bare id, so a Margin in another session of the book never takes
+                    // one (#6435).
+                    let label = LiveSessionMarginPlacer.placed(entry.interjection) ? labels[entry.interjection.id] : nil
+                    result[entry.id] = Place(chapterName: nil, paragraph: nil, outsidePlace: label ?? "")
                 }
                 continue
             }

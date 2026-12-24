@@ -107,9 +107,30 @@ class Groups(unittest.TestCase):
         self.assertEqual(friends['id'], 'g-pub')
 
     def test_zero_or_two_public_external_groups_are_refused_not_guessed(self):
-        for groups in (GROUPS[:2] + [GROUPS[3]], GROUPS + [group('g-pub2', 'Second link', public=True)]):
+        for groups in (GROUPS[:2] + [GROUPS[3]], [group('g-a', 'Link A', public=True), group('g-b', 'Link B', public=True)] + GROUPS[:2]):
             with self.subTest(n=len(groups)), self.assertRaisesRegex(tt.Failure, 'one external group with a public link'):
                 tt.pick_groups(groups)
+
+    def test_two_public_groups_resolve_by_the_friends_beta_name_even_when_no_link_matches(self):
+        other = group('g-pub2', 'Second link', public=True)
+        self.assertEqual(tt.pick_groups(GROUPS + [other])[1]['id'], 'g-pub')
+        self.assertEqual(tt.pick_groups([group('g-x', ' friends BETA ', public=True), other] + GROUPS[:2])[1]['id'], 'g-x')
+        with self.assertRaisesRegex(tt.Failure, 'found 2'):
+            tt.pick_groups(GROUPS + [group('g-dup', 'Friends beta', public=True)])
+
+    def test_two_public_groups_resolve_by_the_join_page_link_and_two_alike_are_refused(self):
+        code = tt.join_code()
+        self.assertTrue(code)  # the real join page carries the invitation
+        def linked(gid, link):
+            g = group(gid, 'x', public=True)
+            g['attributes']['publicLink'] = link
+            return g
+        mine, other = linked('g-mine', f'https://testflight.apple.com/join/{code}'), linked('g-other', 'https://testflight.apple.com/join/zzzz')
+        self.assertEqual(tt.pick_groups(GROUPS[:2] + [other, mine])[1]['id'], 'g-mine')
+        with self.assertRaisesRegex(tt.Failure, 'found 2'):
+            tt.pick_groups(GROUPS[:2] + [other, linked('g-o2', 'https://testflight.apple.com/join/yyyy')])
+        with self.assertRaisesRegex(tt.Failure, 'found 2'):
+            tt.pick_groups(GROUPS[:2] + [mine, linked('g-dup', f'https://testflight.apple.com/join/{code}')])
 
     def test_an_internal_group_with_a_public_link_is_not_the_friends_beta(self):
         groups = [group('g-int', 'Team', internal=True, public=True), GROUPS[2]]
@@ -232,6 +253,23 @@ class Assign(unittest.TestCase):
                                     ('POST', '/v1/betaGroups/g-pub/relationships/builds'),
                                     ('POST', '/v1/betaAppReviewSubmissions')])
         self.assertIn('Build 39', asc.whats_new)
+
+    def test_a_404_adding_the_build_to_a_group_is_tried_again(self):
+        # The same lag as the owner's group of one (#6164): Apple can answer 404 to a build it lists as processed.
+        asc = FakeAsc()
+        real_send, refused = asc.send, {'n': 0}
+
+        def lagging(method, path, payload):
+            if path == '/v1/betaGroups/g-int/relationships/builds' and refused['n'] < 2:
+                refused['n'] += 1
+                asc.sent.append((method, path))
+                raise tt.Failure(f'App Store Connect answered 404 to POST {path}: no resource', status=404)
+            return real_send(method, path, payload)
+        asc.send = lagging
+        code, text = quiet(tt.assign, SimpleNamespace(build=39, expect='g-int,g-pub'), asc=asc,
+                           run=fake_git(FLAGS_OFF), today=TODAY, sleep=lambda s: None, clock=lambda: 0)
+        self.assertEqual(code, 0, text)
+        self.assertEqual(sum(1 for m, p in asc.sent if p == '/v1/betaGroups/g-int/relationships/builds'), 3)
 
     def test_a_rerun_after_everything_is_done_sends_nothing(self):
         asc = FakeAsc(holding={'g-int', 'g-pub'}, whats_new='x', state='IN_BETA_TESTING')

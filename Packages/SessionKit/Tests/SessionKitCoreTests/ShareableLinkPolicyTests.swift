@@ -73,6 +73,37 @@ final class ShareableLinkPolicyTests: XCTestCase {
         }
     }
 
+    /// #6277: a long article slug with a number in it is words, not a token; a token with hyphens is still a token.
+    func testWordSlugsWithNumbersAreShareableButHyphenatedTokensAreNot() {
+        let slugs = [
+            "https://blog.aifutures.org/p/analyzing-sb-27-keeping-human-control",
+            "https://example.com/2026/12/what-we-learned-from-the-2024-election-polls",
+            "https://example.com/posts/the_top_10_things_to_know_about_sb_1047_now",
+            "https://example.com/news/Senate-Passes-SB-27-After-Long-Debate-Today",
+            "https://example.com/p/analyzing-sb-27-keeping-human-control?ref=home#section-2",
+            // A news site's long numeric id, a 10-digit timestamp and a word over 20 letters (audit on 0089d8a).
+            "https://www.yahoo.com/news/biden-says-he-will-not-run-153512345.html",
+            "https://www.wsj.com/articles/some-title-words-here-1449792007",
+            "https://example.com/bundesverfassungsgericht-urteil-2024-zum-klimaschutz"
+        ]
+        for link in slugs {
+            XCTAssertEqual(ShareableLinkPolicy.shareableLink(link), link, link)
+        }
+        let tokens = [
+            "https://example.com/feed/aB3xQ9-zK2mP7-vL4nR8-tY6wE1-uI5oA0.rss",
+            "https://example.com/feed/Zk9xQ2hT_b2tlbjEy-MzQ1Njc4_OTBhYmNk.rss",
+            "https://example.com/feed/deadbeef12-34cafe56-78babe90-12345678ab.rss",
+            "https://example.com/feed.rss?s=Zk9xQ2hT-b2tlbjEy-MzQ1Njc4-OTBhYmNk",
+            "https://example.com/feed/abcdefghij1234567890klmnopqrstuv-wxyz.rss",
+            // A word slug is only exempt in the path: a query value or an anchor of that shape is still refused.
+            "https://example.com/feed.rss?s=analyzing-sb-27-keeping-human-control",
+            "https://example.com/feed.rss#analyzing-sb-27-keeping-human-control"
+        ]
+        for link in tokens {
+            XCTAssertNil(ShareableLinkPolicy.shareableLink(link), link)
+        }
+    }
+
     func testEpisodeGUIDIsKeptUnlessItIsAPrivateLink() {
         XCTAssertEqual(ShareableLinkPolicy.shareableEpisodeGUID("patreon-98765"), "patreon-98765")
         XCTAssertEqual(ShareableLinkPolicy.shareableEpisodeGUID("8f2c1c9e-1a2b-4c3d-9e8f-0a1b2c3d4e5f"), "8f2c1c9e-1a2b-4c3d-9e8f-0a1b2c3d4e5f")

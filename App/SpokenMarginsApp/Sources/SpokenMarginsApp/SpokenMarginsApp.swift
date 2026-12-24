@@ -95,6 +95,7 @@ struct SpokenMarginsApp: App {
             SpeechAskController.installGate()
         }
         let model = Gate1AppModel.makeApplicationModel()
+        DefaultsCache.primeModelPreferences() // read off the main thread before any screen draws (#5741)
         // Memory use and memory kills, in Diagnostics (#122). Unit tests keep nothing on disk.
         let pinnedDiagnostics = PinnedDiagnostics(diagnostics: model.runtimeDiagnostics)
         LaunchRecorder.shared?.attach { key, value in pinnedDiagnostics.set(key, value) }
@@ -131,6 +132,8 @@ struct SpokenMarginsApp: App {
         ListeningEditionShortcutBridge.model = model
         #endif
         OutsideBookBridge.model = model // Resume takes a book session back off its book (#1989)
+        // Before the app delegate files a Watch transfer that woke the app, so an "On this episode" Margin reaches its item (#6522).
+        PlayerRunController.attach(model)
         #if SM_LOCKED_MARGIN_SPIKE
         model.installLockedMarginIntentBridge() // phone builds only (#3086)
         #endif
@@ -158,7 +161,8 @@ struct SpokenMarginsApp: App {
         let arrival = FirstRunArrivalFeed(
             pickSeen: guide.pickSeen || UITestingHooks.suppressesFirstRun || SpokenMarginsTerms.acceptedVersion(in: .standard) != nil
                 || UserDefaults.standard.bool(forKey: CatalogDrawerModel.seenKey)
-                || (UserDefaults.standard.stringArray(forKey: Gate1AppModel.onboardingStepsKey) ?? []).contains(OnboardingStep.heardFirstMargin.rawValue))
+                || (UserDefaults.standard.stringArray(forKey: Gate1AppModel.onboardingStepsKey) ?? []).contains(OnboardingStep.heardFirstMargin.rawValue),
+            probe: FirstRunArrivalFeed.handoffFolders()) // so the pick's first frame knows what was shared (#6147)
         _firstRunArrival = StateObject(wrappedValue: arrival)
         guide.arrival = arrival
         model.firstRunArrivalSink = arrival
@@ -204,7 +208,9 @@ struct SpokenMarginsApp: App {
             ),
             episodes: .live(model),
             guide: guide,
-            guidedListen: { [weak model] sourceId in await model?.startGuidedListen(sourceId: sourceId) ?? false }
+            guidedListen: { [weak model] sourceId in await model?.startGuidedListen(sourceId: sourceId) ?? false },
+            // Listen without following, and the pack tasters (#6005).
+            taste: .live(model)
         )
         model.notForMe.catalog = { [weak drawer] in drawer?.catalog }
         // A closed "Suggested by your AI" preview drops what it settled: what it followed, and what it couldn't offer.
@@ -243,8 +249,9 @@ struct SpokenMarginsApp: App {
         if LiveSessionLinkRouter.shared.handle(url) { return }
         // A list of shows opened from Files or Mail (#4046 PR 5): its import preview, never the Library.
         if OPMLOpenRouter.opens(url), catalogDrawer.openFileImport(url) { return }
-        // A friend's file comes before the first-run drawer (#3291).
-        if ShareLinkURL.isOnShareHost(url)
+        // A friend's file comes before the first-run drawer (#3291). A taster link is on the same hosts but is no
+        // friend's file: it never reports opening or failing to the drawer, so it must not hold the first run back (#6514).
+        if (ShareLinkURL.isOnShareHost(url) && TasterLink(url) == nil)
             || (url.isFileURL && url.pathExtension.lowercased() == SpokenMarginsPackageArchive.fileExtension) {
             catalogDrawer.friendFileArrived()
         }
@@ -261,6 +268,7 @@ struct SpokenMarginsApp: App {
                 .environmentObject(model)
                 .environmentObject(sharingCoordinator)
                 .environmentObject(catalogDrawer)
+                .environment(\.catalogDrawerIfPresent, catalogDrawer)
                 .environmentObject(firstRunGuide)
                 .environment(\.firstRunGuide, firstRunGuide)
                 .environmentObject(bridge)
@@ -268,9 +276,12 @@ struct SpokenMarginsApp: App {
                 .preferredColorScheme(UITestingHooks.appearanceRequest.flatMap { $0 == "dark" ? ColorScheme.dark : ($0 == "light" ? .light : nil) })
                 .onReceive(NotificationCenter.default.publisher(for: ListeningReadyNotifications.opened)) { _ in model.openReadyListeningEdition() }
                 .onOpenURL(perform: open)
+                .screenshotChecksSheet(on: .root)
                 .onCompatibleChange(of: scenePhase) { phase in
                     if phase == .active {
                         MainThreadOperationLabels.shared.scoped("scene.active") { model.handleAppBecameActive() }
+                        // Opening the app takes the mark's choices off the Lock Screen card (#6854).
+                        if MarkLockScreenCard.mark != nil { model.showOnMarkCard(nil) }
                         // #4342: Margins to Zotero, a singleton beside the model (never an environment object). It reads
                         // its kept key off the main thread. PaperSourcesState isn't touched here: the quiet check of a key
                         // kept from before #4342 runs when the Zotero page opens, the only place sending can be turned on.
@@ -279,6 +290,8 @@ struct SpokenMarginsApp: App {
                         }
                         // A decision made in iOS Settings, or Margins that waited through a relaunch, are settled wherever the listener is (#4715).
                         SpeechAskController.shared.reconcile(model: model)
+                        // Pictures a screenshot shortcut asked to have checked are asked about once (#5838).
+                        ScreenshotChecksController.shared.look()
                     } else if phase == .inactive || phase == .background {
                         MainThreadOperationLabels.shared.scoped("scene.inactiveOrBackground") { model.handleAppBecameInactiveOrBackground(entersBackground: phase == .background) }
                         MainThreadOperationLabels.shared.scoped("scene.inactiveOrBackground.zoteroNotes") { ZoteroNoteSync.shared.stop() }
@@ -300,6 +313,10 @@ struct SpokenMarginsApp: App {
                 #endif
                 .task {
                     MainThreadOperationLabels.shared.scoped("launch.sourceLinkHandoffs") { model.importPendingSourceLinkHandoffs() }
+                    // A share sent while the app stays in front, beside Safari on an iPad, arrives without leaving it (#6529).
+                    ExtensionHandoffWatch.shared.start { [weak model] in
+                        MainThreadOperationLabels.shared.scoped("extensionHandoff.signal") { model?.importPendingSourceLinkHandoffs() }
+                    }
                     SpeechAskController.shared.reconcile(model: model)
                     #if DEBUG
                     // The screen tour's packets (#3237) open the way a listener's tap does.

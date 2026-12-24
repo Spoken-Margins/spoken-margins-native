@@ -457,4 +457,12 @@ final class LibraryRowBuilderTests: XCTestCase {
         XCTAssertEqual(LibraryRowBuilder.startupAudioChunkCount, 2)
         XCTAssertEqual(context().startupChunkCount, 2)
     }
+
+    /// #5630: the week's Listen Back episode is the app's own, never a Library row (so never in search, Continue or the queue).
+    func testTheWeeksEpisodeIsNeverARow() {
+        let week = article("listen-back-2026-12-02", media: ItemMedia(sourceType: .nativeMediaFile, url: "file:///w.m4a"),
+                           mediaType: ListenBackItem.mediaType)
+        let snapshot = LibraryReadSnapshot(items: [article("a"), week], sessions: [], manifests: [], jobs: [], downloads: [])
+        XCTAssertEqual(LibraryRowBuilder.rows(from: snapshot, context: context()).map(\.id), ["a"])
+    }
 }

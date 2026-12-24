@@ -62,6 +62,7 @@ extension Gate1AppModel {
         diagnostics["lastBackgroundSourceLinkImport"] = item.id
         markOnboardingSteps([.addedOwnSource, .addedPodcast])
         schedulePodcastDownloadIfNeeded(itemId: item.id)
+        recordImportedArtwork(itemId: item.id, candidate: result.selectedCandidate)
         scheduleSourceTranscriptImportIfAvailable(
             result.selectedCandidate?.transcriptLinks ?? result.candidates.flatMap(\.transcriptLinks),
             itemId: item.id
@@ -69,11 +70,21 @@ extension Gate1AppModel {
         return item
     }
 
+    /// The episode's and the show's pictures the resolved link named go to the new item (#6025), so its row shows them
+    /// whatever the import route and whether or not the show is followed. Nothing is fetched; it runs after the save.
+    /// `fallback`: a feed entry's own pictures, read with the feed, for an import that resolved only its bare audio link.
+    func recordImportedArtwork(itemId: String?, candidate: LinkResolutionCandidate?, fallback: ItemArtworkStore.ImportedArt? = nil) {
+        guard let art = ItemArtworkStore.ImportedArt(candidate, fallback: fallback) else { return }
+        let coordinator = followedSourceCoordinator
+        Task { await ItemArtworkModel.shared.recordImported(itemId: itemId, art: art, using: coordinator) }
+    }
+
     @discardableResult
     /// `listenerAdded: false` only for Following's "Add every new item" (#4178, `SessionEngine.importResolvedSourceLinkInBackground`).
     /// `episodeOnly: true` for an episode found by search (#5449): a link that doesn't resolve to audio fails rather than
     /// importing the Apple page as an article.
-    func importSourceLinkInBackground(_ handoff: SourceLinkHandoff, feedEntry: FeedEntry? = nil, subscription: FeedSubscription? = nil, declaredAudio: Bool = false, listenerAdded: Bool = true, episodeOnly: Bool = false) async throws -> String? {
+    /// `artwork`: the episode's and show's pictures from a feed the caller already read, for a bare audio link (#6025).
+    func importSourceLinkInBackground(_ handoff: SourceLinkHandoff, feedEntry: FeedEntry? = nil, subscription: FeedSubscription? = nil, declaredAudio: Bool = false, listenerAdded: Bool = true, episodeOnly: Bool = false, artwork: ItemArtworkStore.ImportedArt? = nil) async throws -> String? {
         let trimmed = handoff.inputURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if handoff.sourceSurface == "share_sheet_pdf_file",
            let fileURL = URL(string: trimmed),
@@ -82,22 +93,28 @@ extension Gate1AppModel {
             guard handoffStore.isManagedPDFURL(fileURL) else {
                 throw SessionKitError.persistenceFailed("The shared PDF is no longer available to import.")
             }
-            let itemId = try await importLocalSharedPDFInBackground(url: fileURL)
+            let itemId = try await importLocalSharedPDFInBackground(url: fileURL, webAddress: handoff.sourceAddress) // #6520
             // The handed-off folder is removed off the main actor (#2510).
             await Task.detached(priority: .utility) { handoffStore.deleteManagedPDF(at: fileURL) }.value
             return itemId
         }
-        guard let url = URL(string: trimmed).map(ArxivPaperLink.openingURL), // #5049
-              let scheme = url.scheme?.lowercased(),
-              ["http", "https"].contains(scheme) else {
+        // Plain http is fetched over https (#6533); a feed's own entry keeps the address the feed gave.
+        guard let shared = URL(string: trimmed),
+              let scheme = shared.scheme?.lowercased(),
+              ["http", "https"].contains(scheme),
+              let link = SecureWebLink(shared) else {
             throw SessionKitError.persistenceFailed("This share does not contain a valid podcast, RSS, or audio URL.")
         }
+        let url = ArxivPaperLink.openingURL(for: feedEntry == nil ? link.url : shared) // #5049
         if Self.isRemotePDFHandoff(handoff) {
             return try await importRemotePDFInBackground(url: url)
         }
         // A Google Doc is tried once as a Word export (#2998). Never for a feed item or a search result.
-        if feedEntry == nil, !episodeOnly, let doc = GoogleDocLink.parse(trimmed) {
+        if feedEntry == nil, !episodeOnly, let doc = GoogleDocLink.parse(link.url.absoluteString) {
             return try await importGoogleDocInBackground(doc)
+        }
+        if feedEntry == nil {
+            try await SecureAudioProbe.check(link, sharedAsPlainHTTP: handoff.sharedAsPlainHTTP == true)
         }
         let request = LinkResolutionRequest(
             id: handoff.id,
@@ -155,13 +172,17 @@ extension Gate1AppModel {
             identified.sourceURL = subscription?.source.canonicalURL ?? identified.sourceURL
             identified.externalReference = feedEntry.canonicalURL
             identified.author = feedEntry.author ?? identified.author
-            feedEntry.fillEpisodeIdentity(of: &identified, showTitle: subscription?.source.title)
+            let wasBlocked = identified.publisherBlocked == true
+            // An entry's "no block" lifts one only on the listener's own add, never on an automatic add (#6109).
+            feedEntry.fillEpisodeIdentity(of: &identified, showTitle: subscription?.source.title, liftsFeedBlock: listenerAdded)
             let identifiedItem = identified
             try await StoreReader(store).read { try $0.saveItem(identifiedItem) } // off the main actor (#2509)
+            // The playing copy takes a lift too, so no later save of it puts the block back (#6109).
+            if wasBlocked, identifiedItem.publisherBlocked != true { engine.heldItemTookFeedBlockLift(itemId: identifiedItem.id) }
             if item.media?.url == result.selectedCandidate?.audioURL,
                try store.listeningMapId(itemId: item.id) == nil, // whether there is one, not the map (#2506)
-               let summary = feedEntry.summary,
-               let chapters = TimestampedDescriptionChapterParser.parse(summary) {
+               // The notes as the feed wrote them first (#6304); an entry stored before keeps the one-line summary.
+               let chapters = feedEntry.descriptionChapters ?? feedEntry.summary.flatMap(TimestampedDescriptionChapterParser.parse) {
                 try await PublisherChaptersAttach.attach(chapters, itemId: item.id, engine: engine, model: self) // store work off main (#2509)
             }
             diagnostics["sourceEntryImport:\(feedEntry.id)"] = "item:\(item.id),subscription:\(feedEntry.subscriptionId),title:feed_entry"
@@ -170,9 +191,11 @@ extension Gate1AppModel {
         diagnostics["lastBackgroundSourceLinkImport"] = item.id
         markOnboardingSteps([.addedOwnSource, .addedPodcast])
         schedulePodcastDownloadIfNeeded(itemId: item.id)
-        if item.media?.url == result.selectedCandidate?.audioURL, item.transcriptId == nil {
+        recordImportedArtwork(itemId: item.id, candidate: engineResult.selectedCandidate, fallback: artwork) // a friend's packet too (#6025)
+        // `engineResult`: a followed entry's feed transcript links ride on it, not on the bare audio's result (#6159).
+        if item.media?.url == engineResult.selectedCandidate?.audioURL, item.transcriptId == nil {
             scheduleSourceTranscriptImportIfAvailable(
-                result.selectedCandidate?.transcriptLinks ?? result.candidates.flatMap(\.transcriptLinks),
+                engineResult.selectedCandidate?.transcriptLinks ?? engineResult.candidates.flatMap(\.transcriptLinks),
                 itemId: item.id
             )
         }

@@ -4,9 +4,9 @@ import { readPacket } from '../packet/read.ts';
 import { recordVoiceMargin } from '../packet/record.ts';
 import { writePacket } from '../packet/write.ts';
 import { packetShowFor } from './logic/import.ts';
-import { findAppleEpisodeAudio, readFeed, readSubstackVoice, searchPodcasts, searchShowsAndEpisodes } from '../sources/index.ts';
 import { downloadSizeLabel } from '../transcribe/catalog.ts';
 import { createTranscriber } from '../transcribe/client.ts';
+import { NeedsRelayConsent } from './ports.ts';
 import type { PacketPort, RecorderPort, Services, SourcesPort, TranscriberPort } from './ports.ts';
 
 /**
@@ -15,17 +15,20 @@ import type { PacketPort, RecorderPort, Services, SourcesPort, TranscriberPort }
  */
 export const RELAY_ORIGIN: string = ((import.meta.env.VITE_RELAY_ORIGIN as string | undefined) ?? '').trim();
 
+/** Search, feeds and voice lookups only work online, so they load on first use, outside the offline shell (#6248). */
+const online = () => import('./online-sources.ts');
+
 const relayBase = (): { relayBase?: string } => (RELAY_ORIGIN ? { relayBase: RELAY_ORIGIN } : {});
 
 const sources: SourcesPort = {
-  searchPodcasts: (term) => searchPodcasts(term),
-  searchShowsAndEpisodes: (term) => searchShowsAndEpisodes(term),
-  async readFeed(feedUrl, { relayAllowed }) {
-    const { show, episodes } = await readFeed(feedUrl, { consent: relayAllowed, ...relayBase(), reason: 'feed-refresh' });
+  searchPodcasts: async (term) => (await online()).searchPodcasts(term),
+  searchShowsAndEpisodes: async (term) => (await online()).searchShowsAndEpisodes(term),
+  async readFeed(feedUrl, { relayAllowed, fresh }) {
+    const { show, episodes } = await (await online()).readFeed(feedUrl, { consent: relayAllowed, ...relayBase(), reason: 'feed-refresh', fresh });
     return { show, episodes };
   },
   async findPostVoice(pageUrl, { relayAllowed }) {
-    const voice = await readSubstackVoice(pageUrl, { consent: relayAllowed, ...relayBase() });
+    const voice = await (await online()).readSubstackVoice(pageUrl, { consent: relayAllowed, ...relayBase() });
     if (!voice) return null;
     return {
       audioUrl: voice.audioUrl,
@@ -34,15 +37,37 @@ const sources: SourcesPort = {
     };
   },
   async findAppleEpisodeAudio(pageUrl, { relayAllowed, title }) {
-    const found = await findAppleEpisodeAudio(pageUrl, { feed: { title, consent: relayAllowed, ...relayBase() } });
+    const found = await (await online()).findAppleEpisodeAudio(pageUrl, { feed: { title, consent: relayAllowed, ...relayBase() } });
     if (!found) return null;
     return {
       audioUrl: found.audioUrl,
       audioOrigin: found.audioOrigin,
       ...(found.durationSeconds !== undefined && { durationSeconds: found.durationSeconds }),
+      ...(found.title !== undefined && { title: found.title }),
     };
   },
+  async recheckEpisodeAudio(source, episode, { relayAllowed }) {
+    const live = await online();
+    if (source.kind === 'feed') {
+      const identity = { title: episode.title, ...(episode.guid && { guid: episode.guid }), ...(episode.publishedAt && { publishedAt: episode.publishedAt }) };
+      const look = await live.lookInShowFeed(source.feedUrl, identity, { consent: relayAllowed, ...relayBase(), reason: 'listener-tap', timeoutMs: RECHECK_TIMEOUT_MS });
+      return look.kind === 'found'
+        ? { kind: 'found', audioUrl: look.audio.audioUrl, ...(look.audio.durationSeconds !== undefined && { durationSeconds: look.audio.durationSeconds }) }
+        : look;
+    }
+    try {
+      const found = await live.findAppleEpisodeAudio(source.pageUrl, { feed: { title: episode.title, consent: relayAllowed, ...relayBase(), timeoutMs: RECHECK_TIMEOUT_MS } });
+      // Apple's answer and its feed fallback never say "not listed": Apple lists only a show's newest 200.
+      return found ? { kind: 'found', audioUrl: found.audioUrl, ...(found.durationSeconds !== undefined && { durationSeconds: found.durationSeconds }) } : { kind: 'unsure' };
+    } catch (error) {
+      if (error instanceof NeedsRelayConsent) throw error;
+      return { kind: 'failed' };
+    }
+  },
 };
+
+/** How long the look-up after a failed load may take (#6545 Design, 10 s): Play's ring waits on it. */
+const RECHECK_TIMEOUT_MS = 10_000;
 
 const recorder: RecorderPort = {
   start: () => recordVoiceMargin(),
@@ -63,10 +88,10 @@ const packets: PacketPort = {
       pageMargins: read.pageMargins,
     };
   },
-  async writePacket(episode, margins, holder, sender) {
+  async writePacket(episode, margins, holder, sender, purpose) {
     // A "Shared by …" holder is not the episode's show; the packet names the show the friend's packet named (#4689).
     const show = packetShowFor(holder, episode);
-    const written = await writePacket(episode, margins, { ...(show && { show }), ...(sender && { sender }) });
+    const written = await writePacket(episode, margins, { ...(show && { show }), ...(sender && { sender }), ...(purpose && { purpose }) });
     return {
       bytes: written.bytes,
       fileName: written.fileName,

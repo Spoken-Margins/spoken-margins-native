@@ -56,14 +56,6 @@ public struct LiveSessionSetupFields: Equatable, Sendable {
     }
 }
 
-extension ElsewhereKind {
-    /// The short label for a segment of the kind picker: "Other" for `.other`, which as a title stays "Something else"
-    /// (#4678 Design, Default 13).
-    public var pickerLabel: String {
-        self == .other ? "Other" : label
-    }
-}
-
 /// What the ended card's line-up picture shows of the listener's own Margins (#4678 Design, section 5): their earliest
 /// Margin with words, and how many there are. Never made-up words.
 public enum LiveSessionLineUpPreview {

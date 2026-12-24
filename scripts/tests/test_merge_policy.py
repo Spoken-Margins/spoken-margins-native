@@ -113,12 +113,17 @@ class BlockerTests(unittest.TestCase):
     def test_a_workflow_change_waits_for_the_owner_tap_label(self):
         # The rule lane-runner.py enforced by refusing to merge; nothing stopped `gh pr merge` until this check.
         files = {'.github/workflows/x.yml': 'on: push\n'}
-        reasons, _ = self.check(files, FakeGitHub())
+        repo = Repo(files)
+        self.addCleanup(repo.close)
+
+        def held(**kwargs):
+            return policy.blockers(FakeGitHub(comments=[audit(repo.head)], **kwargs), repo.tree, 'main', 7, repo.head,
+                                   classify=scope_of, inherited=lambda comments: [])
+        reasons = held()
         self.assertEqual(len(reasons), 1)
         self.assertIn('`.github/workflows/x.yml`', reasons[0])
         self.assertIn('`owner-tap` label', reasons[0])
-        reasons, _ = self.check(files, FakeGitHub(labels=('owner-tap',)))
-        self.assertEqual(reasons, [])
+        self.assertEqual(held(labels=('owner-tap',)), [])
 
     def test_the_runner_itself_waits_for_the_tap_and_the_audit_helper_labels_do_not_count(self):
         for labels in ((), ('owner-tap-check',), ('needs-owner-tap',)):
@@ -128,7 +133,7 @@ class BlockerTests(unittest.TestCase):
 
     def test_a_lane_change_needs_a_clean_audit_of_its_head(self):
         lane_scope = lambda paths, diffs: scope_of(paths, diffs, lane_paths=paths)  # noqa: E731
-        repo = Repo({'scripts/lane_slots.py': 'x\n'})
+        repo = Repo({'scripts/merge_policy.py': 'x\n'})
         self.addCleanup(repo.close)
         cases = (([], 'has no Codex or Claude audit comment yet'),
                  ([audit('0' * 40)], 'the audit is on `0000000`'),
@@ -305,7 +310,10 @@ class BlockerTests(unittest.TestCase):
     def test_the_real_rules_load_from_this_checkout(self):
         # The default classify and owner-tap rules are test-scope.py's and lane_merge_rules.py's, not copies.
         self.assertTrue(callable(policy.scope_policy().classify))
-        self.assertEqual(policy.rules().OWNER_TAP_FILES, {'scripts/lane_merge_rules.py'})
+        self.assertIn('scripts/lane_merge_rules.py', policy.rules().OWNER_TAP_FILES)
+        self.assertEqual(policy.rules().owner_tap_paths(scope_of(['scripts/verify-tests.py', 'scripts/lane_sim.py',
+                                                                  'scripts/tests/test_lane_sim.py'], {})),
+                         ['scripts/lane_sim.py', 'scripts/verify-tests.py'])
         self.assertEqual(policy.rules().owner_tap_paths(scope_of(['.github/a.yml', 'b.py'], {})), ['.github/a.yml'])
 
 
@@ -359,9 +367,9 @@ class OwnerReviewTapTests(unittest.TestCase):
                     def reviews(self, number):
                         self.review_reads.append(number)
                         return reviews(self.head)
-                github = Lazy(labels=labels)
                 repo = Repo({'.github/workflows/x.yml': 'on: push\n'})
                 self.addCleanup(repo.close)
+                github = Lazy(labels=labels, comments=[audit(repo.head)])
                 github.head = repo.head
                 reasons = policy.blockers(github, repo.tree, 'main', 7, repo.head, classify=scope_of,
                                           inherited=lambda comments: [])
@@ -371,6 +379,10 @@ class OwnerReviewTapTests(unittest.TestCase):
                     self.assertTrue(policy.is_waiting(reasons[0]))  # still a wait, not a failure
                 # The label is read first: with it, no reviews call is made.
                 self.assertEqual(github.review_reads, [] if labels else [7])
+
+    def test_an_owner_tap_pr_also_waits_for_the_audit_the_auditor_gives_it(self):
+        reasons, _ = self.check({'.github/x.yml': 'x\n'}, FakeGitHub(labels=('owner-tap',)))
+        self.assertEqual(reasons, ['it touches a path only the owner merges and has no Codex or Claude audit comment yet'])
 
     def test_no_reviews_call_when_no_tap_path_is_touched(self):
         github = FakeGitHub()
@@ -389,7 +401,8 @@ class OwnerReviewTapTests(unittest.TestCase):
         for name, commit, tapped in (('approval on the PR head', repo.head, True),
                                      ('approval naming the group commit', group_head, False)):
             with self.subTest(name):
-                github = FakeGitHub(reviews={7: [review('APPROVED', commit, '2026-11-24T06:12:29Z')]})
+                github = FakeGitHub(reviews={7: [review('APPROVED', commit, '2026-11-24T06:12:29Z')]},
+                                    comments=[audit(repo.head)])
                 found = policy.evaluate(github, repo.tree, 'main', prs, classify=scope_of, inherited=lambda c: [])
                 self.assertEqual(found[0][2] == [], tapped, found)
                 self.assertEqual(github.review_reads, [7])
@@ -418,7 +431,8 @@ class JudgeTests(unittest.TestCase):
                                       inherited=lambda c: []), 0)
         self.assertEqual(out.getvalue(), f'#1 at {ok.head[:7]} may merge.\n')
         out = io.StringIO()
-        self.assertEqual(policy.judge(FakeGitHub(), tap.tree, 'main', [(2, tap.head)], out=out, classify=scope_of,
+        audited = FakeGitHub(comments=[audit(tap.head)])
+        self.assertEqual(policy.judge(audited, tap.tree, 'main', [(2, tap.head)], out=out, classify=scope_of,
                                       inherited=lambda c: []), 1)
         self.assertTrue(out.getvalue().startswith(f'#2 at {tap.head[:7]} may not merge: it touches `.github/x.yml`'))
 
@@ -707,7 +721,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_one_check_named_merge_policy_on_prs_the_queue_and_by_hand(self):
         on = self.workflow[True]  # YAML reads `on:` as true
-        self.assertEqual(on['pull_request']['types'], ['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled'])
+        self.assertEqual(on['pull_request']['types'], ['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled', 'edited'])
         self.assertEqual(on['pull_request']['branches'], ['main'])
         self.assertEqual(on['merge_group'], {'types': ['checks_requested'], 'branches': ['main']})
         self.assertIn('pr', on['workflow_dispatch']['inputs'])
@@ -878,7 +892,7 @@ class VerdictTests(unittest.TestCase):
     def test_the_wait_words_are_what_the_rules_say(self):
         # is_waiting reads the rules' own words, so a reworded reason can't turn a wait into a failure silently.
         rules = policy.rules()
-        repo = Repo({'scripts/lane_slots.py': 'x\n'})
+        repo = Repo({'scripts/merge_policy.py': 'x\n'})
         self.addCleanup(repo.close)
         lane = lambda paths, diffs: scope_of(paths, diffs, lane_paths=paths)  # noqa: E731
         cases = (([], True), ([audit('0' * 40)], True), ([audit(repo.head, 'One blocking finding: x')], False))
@@ -941,7 +955,7 @@ class ReportTests(unittest.TestCase):
 
     def test_an_owner_tap_wait_stays_pending_and_exits_zero(self):
         repo, statuses = self.make({'.github/x.yml': 'x\n'}), FakeStatusGitHub()
-        code, out = self.run_report(repo, _Both(FakeGitHub(), statuses))
+        code, out = self.run_report(repo, _Both(FakeGitHub(comments=[audit(repo.head)]), statuses))
         self.assertEqual(code, 0)
         self.assertEqual(statuses.shown, 'pending')
         self.assertEqual(len(statuses.calls), 2)  # the wait is posted, with its reason, not left as the start's pending
@@ -964,7 +978,8 @@ class ReportTests(unittest.TestCase):
 
     def test_the_label_that_clears_the_tap_ends_it_as_success(self):
         repo, statuses = self.make({'.github/x.yml': 'x\n'}), FakeStatusGitHub()
-        code, _ = self.run_report(repo, _Both(FakeGitHub(labels=('owner-tap',)), statuses))
+        github = FakeGitHub(labels=('owner-tap',), comments=[audit(repo.head)])
+        code, _ = self.run_report(repo, _Both(github, statuses))
         self.assertEqual((code, statuses.shown), (0, 'success'))
 
     def test_a_failed_read_of_the_prs_fails_rather_than_leaving_it_pending(self):

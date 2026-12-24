@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import SessionKit
 
@@ -12,6 +13,8 @@ struct PlaybackNowView: View {
     /// For a spoken note playing its Shorter pauses version, the map onto that file's clock, read off the main thread
     /// (#5288). Own Margins are saved on the recording's clock (#4779); the playhead is on the file's.
     @State private var noteClock: NoteClock?
+    /// A quote link's card (#6505): its notes list among Nearby Margins as "Link note" rows before Keep.
+    @State private var quoteLinkCard: QuoteLinkArrival.Card?
     private struct NoteClock: Equatable {
         let mediaURL: String
         let map: SpokenNoteCleanMap?
@@ -26,10 +29,17 @@ struct PlaybackNowView: View {
         let clock = clockRead ? noteClock?.map : nil
         // Until the Shorter pauses file's clock is read, own rows wait rather than count down on the recording's clock.
         let ownOnPlayingClock = clockRead || !SpokenNoteCleanFiles.namesCleanAudio(playingURL) ? own : []
+        // A quote link's notes before Keep (#6505); kept ones come with the shared rows and are drawn as link notes below.
+        let arrivingNotes = QuoteLinkArrival.notes(quoteLinkCard, itemId: model.selectedItem.id).filter(\.isListed)
         // A written-over text's missing passages count down to nothing; a moved one at its new place (#5523).
+        let sharedClock = model.engine?.sharedMarginClock(itemId: model.selectedItem.id) ?? .media
         let candidates = model.selectedItem.drafts.placedForPositions(ownOnPlayingClock.map(\.interjection))
             .compactMap { PlaybackNowMargins.Margin(own: $0, itemID: model.selectedItem.id, clock: clock) }
-            + shared.compactMap { PlaybackNowMargins.Margin(shared: $0.interjection, layer: $0.layer, itemID: model.selectedItem.id) }
+            + shared.compactMap {
+                // On an article's narration a friend's text Margin counts down to its passage there (#6459).
+                PlaybackNowMargins.Margin(shared: $0.interjection, layer: $0.layer, itemID: model.selectedItem.id, clock: sharedClock)
+            }
+            + arrivingNotes.compactMap { PlaybackNowMargins.Margin(linkNote: $0) }
         // A generated response has its own clock. Never count down episode Margins against it.
         let isSourceClock = model.snapshot.itemId == model.selectedItem.id
             && (model.snapshot.targetType == TargetType.transcriptBackedMedia.rawValue
@@ -56,6 +66,8 @@ struct PlaybackNowView: View {
                     .accessibilityIdentifier("playback.now.sceneSummary")
                     .padding(.bottom, 12)
             }
+            // A quote link's card (#6376) takes the Nearby Margins slot, above its rows.
+            QuoteLinkCardSlot(arrival: model.quoteLink)
             Text("Nearby Margins")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(AppColors.watchSecondary)
@@ -77,8 +89,15 @@ struct PlaybackNowView: View {
                         thumbnail: photoThumbnail(photoIndex, for: row),
                         star: .ownMargin(row.interjection, place: .now, model: model),
                         showDetails: { selectedMargin = row }, play: { MarginMomentTap.start(row, model: model) })
+                } else if let note = arrivingNotes.first(where: { $0.id == entry.id }) {
+                    QuoteLinkNoteRow(note: note, countdown: entry.countdown, identifier: "playback.now.linkNote.\(note.number)")
+                } else if let row = shared.first(where: { $0.id == entry.id }), entry.origin == .shared,
+                          QuoteLinkNotes.isLinkNoteLayer(row.layer) {
+                    // A quote link's kept note: never read aloud, so its row goes to it rather than offering Play.
+                    QuoteLinkNoteRow(note: QuoteLinkNotes.kept(row.interjection), countdown: entry.countdown,
+                                     identifier: "playback.now.margin.\(row.id)", goTo: { model.goToSharedMargin(row) })
                 } else if let row = shared.first(where: { $0.id == entry.id }), entry.origin == .shared {
-                    PlaybackMarginRowView(title: row.interjection.approvedTranscript,
+                    PlaybackMarginRowView(title: row.interjection.shownTranscript,
                         detail: SilentMarginWords.detail("\(row.collectionLabel) · \(entry.isApproximate && row.layer.itemIdentity.itemType != .podcast ? SharedMarginPlacementWording.approximate : row.positionDescription)", goesTo: row.goesToFromList),
                         countdown: entry.countdown, isShared: true, identifier: "playback.now.margin.\(row.id)",
                         canPlay: row.canPlayFromNearbyList || row.goesToFromList,
@@ -89,6 +108,10 @@ struct PlaybackNowView: View {
             }
             // Margins off for this listen (#5689): the rows stay, dimmed, and a tap on one still starts it (and turns them on).
             .opacity(model.isQuietListen(itemId: model.selectedItem.id) ? 0.55 : 1)
+            if isSourceClock {
+                NearbyMarks(center: model.markCenter, itemId: model.selectedItem.id,
+                            playheadMs: model.snapshot.currentMediaTimeMs ?? 0)
+            }
         }
         // The player paints its own dark green whatever the system appearance,
         // so text that sets no style must default to white here, not `.primary`.
@@ -102,6 +125,7 @@ struct PlaybackNowView: View {
             SharedMarginDetailView(row: row).environmentObject(model)
         }
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
+        .onReceive(model.quoteLink.cardUpdates) { quoteLinkCard = $0 }
         .task(id: model.openSessionMediaURL) { await readNoteClock(for: model.openSessionMediaURL) }
     }
 

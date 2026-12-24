@@ -33,7 +33,8 @@ final class SharedEpisodeRecovery: ObservableObject {
         var fetchFeed: @Sendable (URL) async throws -> ParsedFeed
         /// The Library item that already is this episode and that the packet's item will accept, if there is one.
         var existingEpisode: @MainActor (SharedItemIdentity, FeedEntry, String?) async throws -> String?
-        var addEpisode: @MainActor (FeedEntry, String?) async throws -> String
+        /// The third value is the episode's and the show's pictures from the feed (#6025).
+        var addEpisode: @MainActor (FeedEntry, String?, ItemArtworkStore.ImportedArt?) async throws -> String
         /// Called once the episode is in the Library, so the pending import looks for it again.
         var episodeReady: @MainActor () -> Void
     }
@@ -49,6 +50,8 @@ final class SharedEpisodeRecovery: ObservableObject {
     /// Whether the feed being read holds an access secret in its own address (#5340). Only this yes or no is kept,
     /// never the address.
     private var feedIsPrivate = false
+    /// The pasted feed's show picture, recorded for the episode it adds (#6025).
+    private var feedImageURL: String?
 
     init(services: Services) {
         self.services = services
@@ -82,6 +85,7 @@ final class SharedEpisodeRecovery: ObservableObject {
         }
         guard current == generation else { return }
         feedIsPrivate = ShareableLinkPolicy.shareableLink(url.absoluteString) == nil
+        feedImageURL = feed.imageURL
         let episodes = Self.importableEpisodes(for: shared, in: feed)
         switch episodes.count {
         case 0:
@@ -116,7 +120,8 @@ final class SharedEpisodeRecovery: ObservableObject {
             if let existing = try await services.existingEpisode(shared, entry, showTitle) {
                 itemId = existing
             } else {
-                itemId = try await services.addEpisode(entry, showTitle)
+                itemId = try await services.addEpisode(
+                    entry, showTitle, ItemArtworkStore.ImportedArt(itemImageURL: episode.imageURL, showImageURL: feedImageURL))
             }
             guard current == generation else { return }
             phase = .added(itemId: itemId)
@@ -186,9 +191,9 @@ final class SharedEpisodeRecovery: ObservableObject {
             existingEpisode: { [weak model] shared, entry, showTitle in
                 try await model?.libraryItemID(forRecoveredEpisode: entry, showTitle: showTitle, acceptedBy: shared)
             },
-            addEpisode: { [weak model] entry, showTitle in
+            addEpisode: { [weak model] entry, showTitle, artwork in
                 guard let model else { throw CancellationError() }
-                return try await model.addRecoveredSharedEpisode(entry, showTitle: showTitle)
+                return try await model.addRecoveredSharedEpisode(entry, showTitle: showTitle, artwork: artwork)
             },
             episodeReady: { [weak model] in model?.refreshSpokenMarginsPackageImportAfterAddingSource() }
         )

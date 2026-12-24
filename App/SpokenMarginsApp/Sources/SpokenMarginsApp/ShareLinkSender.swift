@@ -70,6 +70,17 @@ final class ShareLinkSender: ObservableObject {
     @Published private(set) var companionNote: String?
     /// What the background play check says about the link the screen shows (#4454), or nil when there is nothing to say.
     @Published private(set) var playCheckLine: ShareLinkPlayCheck.Line?
+    /// Why the shared item's audio stayed on the phone, read from the item when the check says the episode won't play
+    /// (#6109), and whether its feed can be read again.
+    @Published private(set) var repairCause: ShareLinkRepair.Cause?
+    @Published private(set) var canCheckFeed = false
+    /// What "Check the feed again" found, or that it is running.
+    @Published private(set) var repairResult: ShareLinkRepair.Result?
+    /// "Check the feed again" reads still running. Only a read's own end lowers it: `reset()` clears the line and its
+    /// result while the read goes on, and a send made then must still wait for it (audit on #6681).
+    @Published private(set) var feedReadsInFlight = 0
+    /// Set by the screen: reads the item's cause, and reads its feed again. Neither runs on the main actor's time.
+    var repairLookup: ShareLinkRepairLookup?
     /// A link this install made was taken down after a report (#2239). One line, no button, kept until a screen has
     /// shown it: the server marks it shown the moment it sends it.
     @Published private(set) var showsTakedownNotice: Bool
@@ -96,9 +107,18 @@ final class ShareLinkSender: ObservableObject {
     private var playCheckObservation: AnyCancellable?
     /// The record kept once the share sheet says the link was sent (#5275). A cancelled sheet keeps nothing.
     private(set) var pendingSentLink: SentShareLink?
+    /// The manage secret of that link (#6274), kept with its record only when the share sheet says it was sent.
+    private var pendingManageSecret: ShareLinkManageSecret?
     /// A problem found while the share sheet was open is announced when the sheet closes, once.
     private var announcementWaitsForSheet = false
     private var announcedLinkID: String?
+    /// The shared item's cause for the link on screen (#6109), looked up as soon as the link is made, so it is known
+    /// before the check says the episode won't play and neither the line nor VoiceOver ever says the fallback "no public
+    /// audio link" for a blocked or private episode (audit on #6649). `found` stays nil until `done`, and after it when
+    /// the item couldn't be read.
+    private var causeLookup: (linkID: String, done: Bool, found: ShareLinkRepairLookup.Found?)?
+    /// A missing-audio problem waits for its cause before it is announced.
+    private var announcementWaitsForCause = false
     /// The text the share sheet hands over (#5264): the sentence for this share, then the link. Kept current here, on
     /// the main actor, whenever it could change; the sheet's item source reads it at the moment a destination is
     /// picked, so a finished check reaches the send and nothing ever waits on the check.
@@ -126,6 +146,7 @@ final class ShareLinkSender: ObservableObject {
     /// Whether to show the button at all. The cached config decides; with none, or a stale one, the sender's own
     /// screen asks the server once (our server, no one else's) so a fresh install can offer the button.
     func isOffered() async -> Bool {
+        if ShareLinkUITestSeed.isOn { return true }
         guard let bridge else { return false }
         var links = await bridge.state(of: ServerService.links)
         if links == .off(.noConfig) || links == .off(.staleConfig) {
@@ -175,35 +196,51 @@ final class ShareLinkSender: ObservableObject {
             let preview: ShareLinkPreview
             let packageDigest: String?
             let card: ShareLinkCard
+            let needsCompanionFile: Bool
             switch prepared {
             case .success(let made):
                 (packet, preview, packageDigest, card) = (made.packet, made.preview, made.digest, made.card)
+                needsCompanionFile = made.needsCompanionFile
                 message.prepared(facts: made.facts, isSpokenNote: isSpokenNote)
-                companionNote = preview.needsCompanionFile ? Self.companionLine : nil
+                companionNote = needsCompanionFile ? Self.companionLine : nil
             case .failure(let fallback):
                 state = .useFile(fallback)
                 return
             }
-            var linksState = ServerFeatureState.off(.noConfig)
-            if let bridge {
-                // A fresh switch, not a cached one: the sender is waiting and the request is theirs.
-                await bridge.refreshConfigOnly()
-                linksState = await bridge.state(of: ServerService.links)
-            }
-            guard requests.accepts(ticket) else { return }
-            let client = makeClient()
-            // A build whose links take answers sends a fresh reply box with the link (#4675); any other build sends exactly
-            // today's request. The box is kept only when the server says it made it, and only with the item and the
-            // uploaded package's digest to admit answers by.
-            let replyBox: ReplyBox? = LinkReplies.offered && itemId != nil && packageDigest != nil && replyBoxes != nil
-                ? ReplyBox.random() : nil
-            let made = await client.makeLink(
-                packet: packet, preview: preview, linksState: linksState, faultPolicy: Self.faultPolicy, replyBox: replyBox)
-            let result = made.result
-            // Before the ticket guards: a stale answer still tells the bar the sender's standing (#1728).
-            readStanding(byTap: true)
-            if let itemId, let packageDigest, let record = made.replyBoxRecord(itemId: itemId, sharedPackageDigest: packageDigest) {
-                replyBoxes?.keep(record)
+            let result: ShareLinkResult
+            // A fresh secret per link, so the sender can withdraw it (#6274); only its hash leaves the phone now.
+            var manageSecret: ShareLinkManageSecret?
+            if let seeded = ShareLinkUITestSeed.madeLink() {
+                // The Test Desk's offline link: nothing is sealed, sent or kept (#6109).
+                result = .link(seeded, expiresAt: nil)
+            } else {
+                var linksState = ServerFeatureState.off(.noConfig)
+                if let bridge {
+                    // A fresh switch, not a cached one: the sender is waiting and the request is theirs.
+                    await bridge.refreshConfigOnly()
+                    linksState = await bridge.state(of: ServerService.links)
+                }
+                guard requests.accepts(ticket) else { return }
+                let client = makeClient()
+                // A build whose links take answers sends a fresh reply box with the link (#4675); any other build sends exactly
+                // today's request. The box is kept only when the server says it made it, and only with the item and the
+                // uploaded package's digest to admit answers by.
+                let replyBox: ReplyBox? = LinkReplies.offered && itemId != nil && packageDigest != nil && replyBoxes != nil
+                    ? ReplyBox.random() : nil
+                let made = await client.makeLink(
+                    packet: packet, preview: preview, linksState: linksState, faultPolicy: Self.faultPolicy, replyBox: replyBox,
+                    manageSecret: .random())
+                manageSecret = made.manageSecret
+                // Before the ticket guards: a stale answer still tells the bar the sender's standing (#1728).
+                readStanding(byTap: true)
+                if let itemId, let packageDigest, let record = made.replyBoxRecord(itemId: itemId, sharedPackageDigest: packageDigest) {
+                    // The box's key lives only in this record: the link is offered once it is saved, and not at all if
+                    // the save fails (#6185).
+                    let kept = await replyBoxes?.keep(record) ?? false
+                    result = ReplyBoxKeeping.result(made.result, boxKept: kept)
+                } else {
+                    result = made.result
+                }
             }
             // The listener went back or changed the selection meanwhile: this link is for a packet the screen no
             // longer shows, so no sheet opens for it.
@@ -212,19 +249,27 @@ final class ShareLinkSender: ObservableObject {
             case .link(let url, let expiresAt):
                 // The item's picture link, from the Library's own record (a file read); the picture loads only when Messages asks (#5625).
                 var artworkURL: URL?
-                if let itemId {
+                // The offline seed's card draws no picture, so nothing is fetched from the publisher either.
+                if let itemId, !ShareLinkUITestSeed.isOn {
                     await ItemArtworkModel.shared.loadIfNeeded()
                     artworkURL = ItemArtworkModel.shared.url(forItem: itemId)
                 }
                 guard requests.accepts(ticket) else { return }
                 messageBox.card = ShareLinkMessageCard(card: card, link: url, artworkURL: artworkURL)
                 pendingSentLink = itemId.flatMap { SentShareLink(link: url, serverExpiresAt: expiresAt, itemID: $0, createdAt: Date()) }
+                pendingManageSecret = pendingSentLink == nil ? nil : manageSecret
                 // The check starts first so its id is known, then the text is written, all before the sheet opens:
                 // the sheet never sees an empty or stale text. The check runs beside the sheet and never delays it (#4454).
-                playCheckLinkID = playChecker.check(link: url, title: preview.source.title, packetBytes: packet.count)
+                playCheckLinkID = ShareLinkUITestSeed.isOn
+                    ? playChecker.seed(link: url, outcome: .problem(.noEpisodeAudio))
+                    : playChecker.check(link: url, title: preview.source.title, packetBytes: packet.count)
                 announcedLinkID = nil
+                announcementWaitsForCause = false
+                // A cause or feed-check result belongs to the link it was found for; the new link reads its own.
+                clearRepair()
+                if let playCheckLinkID { startCauseLookup(linkID: playCheckLinkID) }
                 message.linkReady(url, linkID: playCheckLinkID)
-                state = .ready(url, companionFile: preview.needsCompanionFile ? packageURL : nil, packet: packageURL)
+                state = .ready(url, companionFile: needsCompanionFile ? packageURL : nil, packet: packageURL)
                 playOutcomesChanged(playChecker.outcomes)
             case .useFile(let fallback):
                 // No link, so nothing goes with it: the file share beside the button is the way.
@@ -304,6 +349,8 @@ final class ShareLinkSender: ObservableObject {
             companionNote = nil
             playCheckLinkID = nil
             playCheckLine = nil
+            clearRepair()
+            forgetCause()
             announcementWaitsForSheet = false
             return
         }
@@ -311,6 +358,8 @@ final class ShareLinkSender: ObservableObject {
         companionNote = nil
         playCheckLinkID = nil
         playCheckLine = nil
+        clearRepair()
+        forgetCause()
         announcementWaitsForSheet = false
     }
 
@@ -329,9 +378,13 @@ final class ShareLinkSender: ObservableObject {
     private func playOutcomesChanged(_ outcomes: [String: ShareLinkPlayCheck.Outcome]) {
         guard let id = playCheckLinkID, let outcome = outcomes[id] else {
             playCheckLine = nil
+            clearRepair()
             return
         }
-        playCheckLine = ShareLinkPlayCheck.line(for: outcome)
+        let line = ShareLinkPlayCheck.line(for: outcome)
+        if line?.reason.map(ShareLinkRepair.isRepairable) != true { clearRepair() }
+        playCheckLine = line
+        if let line { lookUpRepairCause(for: line, linkID: id) }
         guard playCheckLine?.isAnnounced == true, announcedLinkID != id else { return }
         if case .ready = state {
             announcementWaitsForSheet = true
@@ -340,13 +393,112 @@ final class ShareLinkSender: ObservableObject {
         }
     }
 
+    // MARK: Naming the cause, and "Check the feed again" (#6109)
+
+    /// The line the screen draws: the check's, with its remedy replaced by the cause the app knows, or by what the
+    /// feed check found. A fixed item's line says so plainly, with no warning.
+    var shownPlayCheckLine: ShareLinkPlayCheck.Line? {
+        playCheckLine.map { ShareLinkRepair.shown($0, cause: repairCause, result: repairResult) }
+    }
+
+    /// Whether the line offers "Check the feed again" now.
+    var offersFeedCheck: Bool {
+        guard canCheckFeed, let repairCause, ShareLinkRepair.offersFeedCheck(repairCause) else { return false }
+        guard let repairResult else { return true }
+        return repairResult == .checking || repairResult.offersCheckAgain
+    }
+
+    var isCheckingFeed: Bool { repairResult == .checking }
+
+    /// True from a "Check the feed again" tap until that read returns, whatever happened to the line meanwhile. A lift
+    /// the read saves changes the shared item, so a send waits on this, not on `isCheckingFeed` (audit on #6681).
+    var isReadingFeed: Bool { feedReadsInFlight > 0 }
+
+    func checkFeedAgain() {
+        guard offersFeedCheck, !isCheckingFeed, let itemId, let repairLookup, let linkID = playCheckLinkID else { return }
+        repairResult = .checking
+        feedReadsInFlight += 1
+        Task { @MainActor [weak self] in
+            // A lift is reported to the sheet inside `checkFeed` (packet made again on the next share); this guard
+            // only decides whether the line and the announcement still belong to the link on screen.
+            let result = await repairLookup.checkFeed(itemId)
+            guard let self else { return }
+            // The read is over whether or not its line is still on show: a send held for it may go now.
+            self.feedReadsInFlight = max(0, self.feedReadsInFlight - 1)
+            guard self.playCheckLinkID == linkID, self.repairResult == .checking else { return }
+            self.repairResult = result
+            #if canImport(UIKit)
+            UIAccessibility.post(notification: .announcement, argument: ShareLinkRepair.line(for: result))
+            #endif
+        }
+    }
+
+    private func lookUpRepairCause(for line: ShareLinkPlayCheck.Line, linkID: String) {
+        guard ShareLinkRepair.announcementWaitsForCause(line) else { return }
+        startCauseLookup(linkID: linkID)
+        applyCause()
+    }
+
+    /// Reads the shared item's cause once per link; the line takes it when the check says the episode won't play.
+    private func startCauseLookup(linkID: String) {
+        guard causeLookup?.linkID != linkID else { return }
+        guard let itemId, let repairLookup else {
+            causeLookup = nil
+            return
+        }
+        causeLookup = (linkID, false, nil)
+        Task { @MainActor [weak self] in
+            let found = await repairLookup.cause(itemId)
+            guard let self, self.causeLookup?.linkID == linkID else { return }
+            self.causeLookup = (linkID, true, found)
+            self.applyCause()
+        }
+    }
+
+    /// Gives a missing-audio line its cause once both are in, then says the problem if it waited for the cause.
+    private func applyCause() {
+        guard let id = playCheckLinkID, let lookup = causeLookup, lookup.linkID == id, lookup.done else { return }
+        if let line = playCheckLine, ShareLinkRepair.announcementWaitsForCause(line), repairCause == nil,
+           let found = lookup.found {
+            repairCause = found.cause
+            canCheckFeed = found.canCheckFeed
+        }
+        guard announcementWaitsForCause else { return }
+        announcementWaitsForCause = false
+        if case .ready = state {
+            announcementWaitsForSheet = true
+        } else {
+            announceProblemIfNeeded()
+        }
+    }
+
+    private func forgetCause() {
+        causeLookup = nil
+        announcementWaitsForCause = false
+    }
+
+    private func clearRepair() {
+        repairCause = nil
+        canCheckFeed = false
+        repairResult = nil
+    }
+
     /// Only a problem is announced, once, and only while the line is drawn: with none drawn, the banner says it.
     private func announceProblemIfNeeded() {
         guard let id = playCheckLinkID, announcedLinkID != id, let line = playCheckLine, line.isAnnounced,
               playChecker.isLineDrawn(for: id), !playChecker.bannerWasShown(for: id) else { return }
+        // A missing-audio problem is said with its cause, never the fallback words the screen won't show (audit on
+        // #6649): while the item is still being read, the announcement waits for it.
+        if ShareLinkRepair.announcementWaitsForCause(line), let lookup = causeLookup, lookup.linkID == id, !lookup.done {
+            announcementWaitsForCause = true
+            return
+        }
         announcedLinkID = id
+        let spoken = ShareLinkRepair.shown(line, cause: repairCause, result: repairResult)
         #if canImport(UIKit)
-        UIAccessibility.post(notification: .announcement, argument: line.accessibilityLabel)
+        UIAccessibility.post(notification: .announcement, argument: spoken.accessibilityLabel)
+        #else
+        _ = spoken
         #endif
     }
 
@@ -354,8 +506,10 @@ final class ShareLinkSender: ObservableObject {
     /// (#5275).
     func recordShared() {
         guard let record = pendingSentLink else { return }
+        let secret = pendingManageSecret
         pendingSentLink = nil
-        SentLinkStatus.shared.add(record)
+        pendingManageSecret = nil
+        SentLinkStatus.shared.add(record, secret: secret)
     }
 
     /// The listener tapped the agreeing button on the consent alert: remember it, then make the link they asked for.
@@ -374,6 +528,9 @@ final class ShareLinkSender: ObservableObject {
         let card: ShareLinkCard
         /// The package's content digest, which an answer's parent must name (#4675). Nil when the manifest has none.
         let digest: String?
+        /// Whether the file goes in the same message as the link: only when the friend has no page and no public audio
+        /// to play from the link (#6206).
+        let needsCompanionFile: Bool
     }
 
     /// The packet's bytes, the preview read from it, the facts the sentence needs and its digest, from one read of the
@@ -388,7 +545,8 @@ final class ShareLinkSender: ObservableObject {
             return .success(PreparedPacket(
                 packet: packet, preview: preview, facts: ShareLinkPacketPreview.facts(of: package, preview: preview),
                 card: ShareLinkPacketPreview.card(of: package, preview: preview),
-                digest: package.manifest.contentDigest))
+                digest: package.manifest.contentDigest,
+                needsCompanionFile: ShareLinkPacketPreview.needsCompanionFile(of: package, preview: preview)))
         } catch ShareLinkPreviewBuilder.Failure.nothingToSay {
             return .failure(.nothingToSay)
         } catch {
@@ -521,6 +679,10 @@ struct ShareLinkStatusLines: View {
     var playCheckLine: ShareLinkPlayCheck.Line?
     /// The link that line is about, so the checker knows which link's line is on screen.
     var playCheckLinkID: String?
+    /// "Check the feed again" under the play check's line (#6109): shown when the item's feed blocked its audio.
+    var offersFeedCheck = false
+    var isCheckingFeed = false
+    var onCheckFeed: () -> Void = {}
     /// Drawn in scrolling content (#5411): the takedown line and the play check's line count as on screen only once they
     /// are scrolled into view. The takedown line is cleared for good once seen, and a play-check problem that arrives
     /// while the sender has scrolled away still goes to the banner.
@@ -567,9 +729,56 @@ struct ShareLinkStatusLines: View {
             if let playCheckLine {
                 ShareLinkPlayCheckLineView(line: playCheckLine, linkID: playCheckLinkID, inScrollingContent: inScrollingContent)
             }
+            if offersFeedCheck {
+                ShareLinkFeedCheckButton(isChecking: isCheckingFeed, action: onCheckFeed)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
+
+/// "Check the feed again" (#6109): under the line that names the feed block, full width on the bar's own axis, so it
+/// lines up with Share link. A bordered capsule, not filled: Share link stays the screen's one filled button. While the
+/// feed is read it says so and can't be tapped twice.
+struct ShareLinkFeedCheckButton: View {
+    let isChecking: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if isChecking {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: ShareLinkRepair.checkSystemImage).accessibilityHidden(true)
+                }
+                Text(isChecking ? ShareLinkRepair.checkingTitle : ShareLinkRepair.checkTitle)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .tint(AppColors.evergreen)
+        .disabled(isChecking)
+        .accessibilityHint(ShareLinkRepair.checkHint)
+        .accessibilityIdentifier("build23.sender.share.link.repair")
+    }
+}
+
+/// What the sender needs from the app to name a cause and read a feed again (#6109). The screen builds it from the
+/// model; a test can hand in its own.
+@MainActor
+struct ShareLinkRepairLookup {
+    struct Found: Equatable {
+        let cause: ShareLinkRepair.Cause
+        let canCheckFeed: Bool
+    }
+
+    let cause: (String) async -> Found?
+    /// Reads the feed again. When it takes the block off, it also tells the sheet at once (the next share makes the
+    /// packet again), even if the link it was asked for is no longer on screen.
+    let checkFeed: (String) async -> ShareLinkRepair.Result
 }
 
 /// Reports a line as seen (#5411). In the pinned bar a line on screen is seen, so it reports on appearing. In scrolling
@@ -1008,7 +1217,18 @@ final class ShareLinkPlayChecker: ObservableObject {
     }
 
     private func publish() {
-        outcomes = queue.sessions.mapValues(\.outcome)
+        outcomes = queue.sessions.mapValues(\.outcome).merging(seededOutcomes) { checked, _ in checked }
+    }
+
+    /// Outcomes set by `ShareLinkUITestSeed` for its made links, which no check reads (#6109). Empty in every real use.
+    private var seededOutcomes: [String: ShareLinkPlayCheck.Outcome] = [:]
+
+    /// Gives a seeded link its outcome at once, without loading anything. Returns the link's key, as `check` does.
+    func seed(link: URL, outcome: ShareLinkPlayCheck.Outcome) -> String? {
+        guard let id = ShareLinkPlayCheck.linkID(for: link) else { return nil }
+        seededOutcomes[id] = outcome
+        publish()
+        return id
     }
 
     private func begin(_ id: String) {

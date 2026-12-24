@@ -82,7 +82,7 @@ final class SiriMarginRouteTests: XCTestCase {
     // MARK: The worker
 
     func testAWrittenMarginLandsInTheRunningSessionAtThatMoment() async throws {
-        let worker = LiveSessionFileWorker(root: root, makeId: { "x" })
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root, makeId: { "x" })
         try await worker.save(session(), generation: 1)
         let filed = await worker.addWrittenMargin(text: "  first thought \n", markedAt: t0.addingTimeInterval(90))
         let margin = try XCTUnwrap(filed?.margins.first)
@@ -95,7 +95,7 @@ final class SiriMarginRouteTests: XCTestCase {
     }
 
     func testAnOpenScreensStaleSaveKeepsTheMargin() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let screen = session()
         try await worker.save(screen, generation: 1)
         await worker.addWrittenMargin(text: "kept", markedAt: t0.addingTimeInterval(5))
@@ -105,7 +105,7 @@ final class SiriMarginRouteTests: XCTestCase {
     }
 
     func testTwoMarginsInARowAreBothKept() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await worker.save(session(), generation: 1)
         await worker.addWrittenMargin(text: "one", markedAt: t0.addingTimeInterval(5))
         await worker.addWrittenMargin(text: "two", markedAt: t0.addingTimeInterval(6))
@@ -114,7 +114,7 @@ final class SiriMarginRouteTests: XCTestCase {
     }
 
     func testADeletedSessionRefusesIt() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await worker.save(session(), generation: 1)
         await worker.discard(sessionId: "live", generation: 2)
         let filed = await worker.addWrittenMargin(text: "late", markedAt: t0.addingTimeInterval(5))
@@ -124,7 +124,7 @@ final class SiriMarginRouteTests: XCTestCase {
     }
 
     func testAnEndedSessionAndNoSessionRefuseIt() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let none = await worker.addWrittenMargin(text: "nowhere", markedAt: t0)
         XCTAssertNil(none)
         var ended = session()
@@ -137,14 +137,14 @@ final class SiriMarginRouteTests: XCTestCase {
     }
 
     func testEmptyTextIsNotSaved() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await worker.save(session(), generation: 1)
         let filed = await worker.addWrittenMargin(text: " \n ", markedAt: t0.addingTimeInterval(5))
         XCTAssertNil(filed)
     }
 
     func testItNeverGoesIntoAQuickSession() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let quick = LiveSession(id: "q", title: "", startedAt: t0, isQuick: true)
         try await worker.save(quick, generation: 1)
         let filed = await worker.addWrittenMargin(text: "no", markedAt: t0)
@@ -154,7 +154,7 @@ final class SiriMarginRouteTests: XCTestCase {
     // MARK: Nothing running: a quick session (#3880 slice 2)
 
     func testWithNothingRunningAWrittenMarginStartsAQuickSessionAtThatMoment() async throws {
-        let worker = LiveSessionFileWorker(root: root, makeId: { "x" })
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root, makeId: { "x" })
         let filed = await worker.fileWrittenMarginAsQuick(text: "  while the audiobook plays \n", markedAt: t0.addingTimeInterval(90), now: t0.addingTimeInterval(90))
         let session = try XCTUnwrap(filed)
         XCTAssertEqual(session.isQuick, true)
@@ -169,7 +169,7 @@ final class SiriMarginRouteTests: XCTestCase {
     }
 
     func testASecondMarginSoonAfterJoinsTheSameQuickSession() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let first = await worker.fileWrittenMarginAsQuick(text: "one", markedAt: t0, now: t0)
         let second = await worker.fileWrittenMarginAsQuick(text: "two", markedAt: t0.addingTimeInterval(20), now: t0.addingTimeInterval(20))
         XCTAssertEqual(first?.id, second?.id)
@@ -178,7 +178,7 @@ final class SiriMarginRouteTests: XCTestCase {
     }
 
     func testEmptyTextStartsNoQuickSession() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let filed = await worker.fileWrittenMarginAsQuick(text: " \n ", markedAt: t0, now: t0)
         XCTAssertNil(filed)
         let all = await worker.allSessions()
@@ -186,7 +186,7 @@ final class SiriMarginRouteTests: XCTestCase {
     }
 
     func testAnOpenScreensStaleSaveKeepsAMarginThatJoinedItsQuickSession() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let filed = await worker.fileWrittenMarginAsQuick(text: "first", markedAt: t0, now: t0)
         let first = try XCTUnwrap(filed)
         try await worker.save(first, generation: 1) // the Library's Live row opened the session with its first Margin
@@ -198,7 +198,7 @@ final class SiriMarginRouteTests: XCTestCase {
     }
 
     func testTheQuickRouteDoesNotWriteIntoAnEndedNamedSession() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         var ended = session()
         ended.endedAt = t0.addingTimeInterval(60)
         try await worker.save(ended, generation: 1)
@@ -234,5 +234,20 @@ final class SiriMarginRouteTests: XCTestCase {
             SiriMarginRoute.confirmation(named: "Night read", picture: .kept),
             "Margin added to Night read. The picture is kept with it on this phone."
         )
+    }
+
+    /// #4814: a note Siri files becomes a Margin in the listener's words, not the title Siri made up.
+    func testANoteBecomesTheWordsThatWereSaid() {
+        let cases: [(title: String, body: String?, words: String?)] = [
+            ("1970s data", "Check the 1970s chart", "Check the 1970s chart"),
+            ("Check the 1970s chart", nil, "Check the 1970s chart"),
+            ("Check the 1970s chart", "  \n", "Check the 1970s chart"),
+            ("", " Check it \n", "Check it"),
+            (" ", nil, nil),
+            ("", "", nil),
+        ]
+        for row in cases {
+            XCTAssertEqual(SiriMarginRoute.noteWords(title: row.title, body: row.body), row.words, "\(row)")
+        }
     }
 }

@@ -66,6 +66,8 @@ extension Gate1AppModel {
         HearItLandState.shared.aftermath.keptInApp(itemId: itemId, atMs: atMs, at: Date())
         objectWillChange.send()
         if savedCardIsOnScreen, case .savedHere(_, .keptInApp)? = pinnedMarginCard?.stage { return }
+        // An assistant's question is on the card and the banner would cover its title: the kept card says it later (#6345).
+        if pinnedMarginCard?.decision != nil { return }
         let banner = UserFeedbackEvent(
             kind: .success, message: PinnedMarginCard.keptInAppDetail,
             action: .init(title: "Change", accessibilityLabel: "Change where your Margins go",
@@ -85,7 +87,10 @@ extension Gate1AppModel {
     }
 
     /// An answer's root-level screen, run after the sheet has gone (a sheet can't present over another root sheet).
-    func runMarginDestinationAction(_ action: MarginDestinationAction, drawer: CatalogDrawerModel) {
+    /// `offer` asks about a friend's new Margins before a handed Play All, as the Library row does (#474, #6361).
+    func runMarginDestinationAction(
+        _ action: MarginDestinationAction, drawer: CatalogDrawerModel, offer: (NewMarginsOfferRequest) -> Void
+    ) {
         switch action {
         case .keepHere:
             // The first-run presenter shows the kept news itself (`showsKeptNews`); from Settings the row's value is the
@@ -95,12 +100,27 @@ extension Gate1AppModel {
             drawer.present()
         case .sendMargin(let margin):
             openMarginShare(margin)
+            // "A person" is the answer once its Send this Margin opened the share; a refusal (recording, a Margin that
+            // can't be shared) records nothing (#6339).
+            if isSharingInterjectionsPresented { MarginDestinationQuestion().record(.person) }
         case .club:
-            // With a club already, Following; else the New book club sheet (#1799).
-            if clubs.records.isEmpty { clubs.isStartSheetPresented = true } else { requestedExperienceRoot = .sources }
+            // With a club already, Following; else the New book club sheet (#1799). "A book club" is recorded by a club
+            // the listener is in: an open one now, or the one the New book club sheet starts. Closing that sheet, or
+            // having only ended clubs, records nothing (#6339).
+            if clubs.records.isEmpty {
+                clubs.marginDestinationAwaitsStart = true
+                clubs.isStartSheetPresented = true
+            } else {
+                clubs.marginDestinationAwaitsStart = false
+                if clubs.records.contains(where: \.isOpenForChecks) { MarginDestinationQuestion().record(.club) }
+                requestedExperienceRoot = .sources
+            }
         case .meetings:
             // The meetings door (#4678): Live session's setup, with the 30-second practice. A running session opens instead.
             LiveSessionLinkRouter.shared.openSetup()
+        case .playCollection(let play):
+            // Your AI's Play All, from inside this sheet: played only now that the sheet has gone (#6361).
+            playCollection(play.plan, name: play.name, offer: offer)
         }
     }
 }
@@ -113,6 +133,8 @@ enum MarginDestinationAction: Equatable {
     case club
     /// "Meetings and calls" (#4678).
     case meetings
+    /// Play All on a Your AI job's "In your Library" page, opened from this sheet's Your AI step (#6361).
+    case playCollection(AIBriefCollectionPlay)
 }
 
 /// Whether the playback screen and its Now pane are showing (#5554). `selectedPane` is the screen's view state, so the
@@ -137,9 +159,20 @@ final class MarginDestinationReopen: ObservableObject {
 extension MarginOutputCoordinator {
     /// A notes app takes the listener's Margins: a delivery destination, a grown-notes folder (#5554 Design, Screen 5), or
     /// Readwise, which My notes also connects (#5554 audit on bd41be3: Readwise then read "Kept in your Margins tab."), or
-    /// Zotero sending notes (#4342 audit on e10e4ac: Settings read "In the app" under a Zotero row).
+    /// Zotero sending notes (#4342 audit on e10e4ac: Settings read "In the app" under a Zotero row). A project is not one:
+    /// unfiled Margins stay in the app, so the kept news still shows (#6061).
     var hasNotesFolder: Bool {
-        !destinations.isEmpty || !grownDestinations.isEmpty || ReadwiseHighlightSync.isEnabledStored
+        !destinations.isEmpty || !everyMarginFolders.isEmpty || ReadwiseHighlightSync.isEnabledStored
             || ZoteroNoteSync.isSendingStored()
+    }
+
+    /// Each notes place set up now, the same places `hasNotesFolder` counts. "Where should your Margins go?" compares it
+    /// before and after its My notes step: only a place added there records My notes (#6339).
+    var notesPlaces: Set<String> {
+        var places = Set(destinations.map { "output:\($0.id)" })
+        places.formUnion(grownDestinations.map { "grown:\($0.id)" })
+        if ReadwiseHighlightSync.isEnabledStored { places.insert("readwise") }
+        if ZoteroNoteSync.isSendingStored() { places.insert("zotero") }
+        return places
     }
 }

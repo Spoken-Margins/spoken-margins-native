@@ -58,7 +58,7 @@ public enum LibraryFolderMerge {
 
     /// - Parameters:
     ///   - existing: the folder `sameFolder` found, or nil for a new one (then `folderID` is its new ID).
-    ///   - makeItemID: gives the ID for each new text, PDF, EPUB and audio member, so it is in the record before the item exists.
+    ///   - makeItemID: gives the ID for each new text, PDF, Word, EPUB and audio member, so it is in the record before the item exists.
     public static func merge(
         walk: LibraryFolderWalk.Result,
         pickedPath: String,
@@ -74,6 +74,7 @@ public enum LibraryFolderMerge {
         record.skippedOtherCount = walk.skippedOtherCount
         record.capped = walk.filesCapped || walk.entriesCapped || walk.hasDeeperFolders
         record.notAdded = walk.notAdded.map { LibraryFolderRecord.NotAdded(key: $0.key, name: $0.name, reason: $0.reason) }
+        record.leftOut = walk.leftOut.map { LibraryFolderRecord.NotAdded(key: $0.key, name: $0.name, reason: $0.reason) }
 
         var jobs: [Job] = []
         var skipped: [Skip] = []
@@ -282,11 +283,11 @@ public enum LibraryFolderMerge {
         return current.key
     }
 
-    /// Text, PDF, EPUB and audio get their item ID before the item is saved; an edition's is its content hash and a link's
+    /// Text, PDF, Word, EPUB and audio get their item ID before the item is saved; an edition's is its content hash and a link's
     /// is known when the link import returns.
     private static func needsPreassignedID(_ kind: LibraryFolderWalk.Kind) -> Bool {
         switch kind {
-        case .pdf, .text, .markdown, .epub, .audio: return true
+        case .pdf, .text, .markdown, .epub, .audio, .word: return true
         case .edition, .link: return false
         }
     }

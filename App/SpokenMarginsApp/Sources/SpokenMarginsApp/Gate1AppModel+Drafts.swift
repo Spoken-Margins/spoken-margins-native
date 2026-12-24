@@ -21,17 +21,46 @@ extension Gate1AppModel {
                 title: "Keep separate",
                 accessibilityLabel: "Keep separate, make \(title) its own document",
                 identifier: "app.feedback.keepSeparate",
-                perform: { [weak self] in self?.keepDraftSeparate(itemId: itemId) })
+                perform: { [weak self] in self?.keepDraftSeparate(itemId: itemId) },
+                isDone: { [weak self] in
+                    guard let self else { return true }
+                    return FeedbackBannerSurroundings.isDone(.keepSeparate, itemId: itemId, context: feedbackSurroundings)
+                })
         case .open:
             action = UserFeedbackEvent.Action(
                 title: "Open", accessibilityLabel: "Open \(title)", identifier: "app.feedback.openItem",
-                perform: { [weak self] in self?.openItem(id: itemId) })
+                perform: { [weak self] in self?.openItem(id: itemId) },
+                isDone: { [weak self] in
+                    guard let self else { return true }
+                    return FeedbackBannerSurroundings.isDone(.open, itemId: itemId, context: feedbackSurroundings)
+                })
         case nil:
             action = nil
         }
         reportSuccess(message)
         presentFeedback(UserFeedbackEvent(
             kind: .success, message: message, action: action, symbol: AddedToLibraryConfirmation.symbol(for: outcome)))
+    }
+
+    /// A pasted text is matched after it is saved (#6006), off the main thread. Only a link or a question is written: a
+    /// paste whose words are already here stays the item it is. A match shows the import banner in place of "Added".
+    func checkPastedDraft(_ item: Item) {
+        guard let store else { return }
+        Task {
+            let found = try? await Self.offMain { () -> DraftImportResult? in
+                guard case .add(_, let draft) = try DraftImportPlanner.plan(
+                    item, fileNameStem: nil, repository: store, excluding: item.id), let link = draft.link
+                else { return nil }
+                try store.saveDraftLink(link)
+                return draft
+            }
+            guard let draft = found ?? nil else { return }
+            hangTelemetry.labels.scoped("checkPastedDraft") {
+                refreshLibraryRowsInBackground(mustPublish: true)
+                if selectedItem.id == item.id { refreshSelectedItemInBackground() }
+                reportImportOutcome(draft.outcome, title: item.title, itemId: item.id)
+            }
+        }
     }
 
     /// Takes a draft out of its document: it becomes its own document, and a later draft follows the one before it.
@@ -64,12 +93,17 @@ extension Gate1AppModel {
         }
     }
 
+    /// The Library rows `DraftMatch.takesPart` would take: file text and PDFs, and pasted text (#6006).
+    nonisolated static func takesPartInDrafts(_ row: LibraryItemRow) -> Bool {
+        DraftMatch.takesPart(referenceType: row.sourceReferenceType, mediaType: row.mediaType, reference: row.sourceReference)
+    }
+
     /// The documents "Make it a draft of…" offers: text imported from a file, newest drafts only, not this one's own.
     /// The links and the Library's summaries are read off the main thread; the rows come from the Library already shown.
     func draftLinkTargets(for itemId: String) async -> [LibraryItemRow] {
         guard let store else { return [] }
         let candidates = libraryItems.filter { row in
-            row.id != itemId && row.sourceReferenceType == "file" && row.mediaType == "text" && !row.isOlderDraft
+            row.id != itemId && Self.takesPartInDrafts(row) && !row.isOlderDraft
         }
         let candidateIds = candidates.map(\.id)
         let otherDocuments = (try? await Self.offMain { () -> Set<String> in

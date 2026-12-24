@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import SessionKit
+import SwiftUI
 
 /// Drives the live session screen (#1989, #2481): Margins on a clock while something plays or is read outside
 /// the app, with nothing recorded. The session is kept in the session store (`LiveSessionCollection`) so closing the app never loses
@@ -30,6 +31,12 @@ final class LiveSessionController: ObservableObject {
     private var clockStartTask: Task<Void, Never>?
     /// Removes the "Ended · Resume" card when its window closes (#2883), if the app is still running then.
     private var endedCardExpiry: Task<Void, Never>?
+    /// The 8-hour read is on its way, so the poll doesn't start another (#5628).
+    private var autoEndReadInFlight = false
+    /// After a read that found the session still running (the store's clock disagreed), the poll waits this long.
+    private var autoEndRetryAfter: Date?
+    /// The session ended itself while a spoken Margin recorded: the card turns once that Margin is done.
+    private var autoEndCardPending = false
     private let spokenCapture: LiveSessionSpokenCapture
     private var captureObservers: Set<AnyCancellable> = []
     private var diskObserver: NSObjectProtocol?
@@ -71,6 +78,10 @@ final class LiveSessionController: ObservableObject {
             // A session started or discarded while the file was read is newer than the file.
             if saveGeneration == generation { session = stored }
             didLoad = true
+            // A session that ended itself while no screen was open: a running card left on the Lock Screen says so (#5628).
+            if let stored, LiveSessionAutoEnd.endedAutomatically(stored) {
+                await LiveSessionActivities.showAutoEnded(sessionId: stored.id, stoppedAt: stored.endedAt ?? stored.startedAt)
+            }
             readPagesFromPhotos()
             // A card left on "Recording" by an earlier screen or run goes back to Mark (#3499).
             if let id = session?.id { spokenCapture.syncCard(for: id) }
@@ -102,10 +113,10 @@ final class LiveSessionController: ObservableObject {
     }
 
     /// `bookItemId` files the session under an outside book when it ends (#1989): a book on Pick up, or a new one that End
-    /// creates with `bookAuthor`.
+    /// creates with `bookAuthor`. `sessionDescription` and `statedStartedAt` come from a calendar meeting (#6059).
     func start(
         kind: ElsewhereKind, title: String, startPositionMs: Int?, startWhere: String?, startPlace: LiveSessionPlace? = nil,
-        bookItemId: String? = nil, bookAuthor: String? = nil
+        bookItemId: String? = nil, bookAuthor: String? = nil, sessionDescription: String? = nil, statedStartedAt: Date? = nil
     ) {
         // One session per screen: a second tap on Start or Try It for 30 Seconds starts nothing (#4678 Design, burst).
         guard session == nil else { return }
@@ -119,6 +130,8 @@ final class LiveSessionController: ObservableObject {
         started.startPlace = startPlace
         started.bookItemId = bookItemId
         started.bookAuthor = bookAuthor
+        if let sessionDescription { LiveSessionEdit.setDescription(sessionDescription, on: &started) }
+        if let statedStartedAt, statedStartedAt <= started.startedAt { started.statedStartedAt = statedStartedAt }
         session = started
         save()
         LiveSessionActivities.start(for: started)
@@ -181,6 +194,20 @@ final class LiveSessionController: ObservableObject {
     var resumeUntil: Date? {
         guard let session else { return nil }
         return LiveSessionWatchSessions.resumableUntil(id: session.id, sessions: [session.id: session])
+    }
+
+    /// Starts a meeting from the listener's calendar (#6059): named for it, its people, call links and notes in the
+    /// description, and for a meeting joined late its start and the meeting clock. False when a session already runs.
+    @discardableResult
+    func start(meeting: CalendarMeeting, now: Date = Date()) -> Bool {
+        guard session == nil else { return false }
+        let late = CalendarMeetingPrefill.joinedLate(meeting, now: now)
+        start(
+            kind: .meeting, title: meeting.title, startPositionMs: late?.clockMs, startWhere: nil,
+            sessionDescription: CalendarMeetingPrefill.sessionDescription(for: meeting), statedStartedAt: late?.statedStart
+        )
+        CalendarLink.shared.meetingStarted(meeting)
+        return session != nil
     }
 
     // MARK: Editing while it runs (#2832)
@@ -352,8 +379,8 @@ final class LiveSessionController: ObservableObject {
 
     private func finishPageRead(_ outcome: LiveSessionPagePhotoReader.Outcome, sessionId: String, marginId: String) {
         // The session may have been closed, discarded or replaced, or the Margin deleted, while the picture was read.
-        guard case let .read(page) = outcome, session?.id == sessionId,
-              session?.recordPageRead(page, forMarginId: marginId) == true else { return }
+        guard case let .read(found) = outcome, session?.id == sessionId,
+              session?.recordPhotoRead(found, forMarginId: marginId) == true else { return }
         save()
     }
 
@@ -392,6 +419,23 @@ final class LiveSessionController: ObservableObject {
             LiveSessionPhotoImages.forget(photo)
             Task { [files] in await files.removePhoto(photo) }
         }
+    }
+
+    /// A picture dropped on "Keep these screenshots?" (#5838) while this session is open: removed from the copy in
+    /// memory and saved, so the next save can't write it back. A Margin with neither words nor a voice goes with it.
+    func removeScreenshotPicture(marginId: String) -> Bool {
+        guard let margin = session?.margins.first(where: { $0.id == marginId }), let photo = margin.photo else { return false }
+        switch ScreenshotPictureChecks.removal(for: margin) {
+        case .margin:
+            removeMargin(id: marginId) // also deletes the photo file
+        case .picture:
+            guard let index = session?.margins.firstIndex(where: { $0.id == marginId }) else { return false }
+            session?.margins[index].photo = nil
+            save()
+            LiveSessionPhotoImages.forget(photo)
+            Task { [files] in await files.removePhoto(photo) }
+        }
+        return true
     }
 
     /// Margins moved onto an item (#4233): the file worker has already taken them out of the stored session (and removed a
@@ -496,6 +540,13 @@ final class LiveSessionController: ObservableObject {
     private func takeIn(_ stored: LiveSession) {
         guard stored.id == session?.id else { return }
         var changed = takeInLifecycle(stored)
+        // "Your place" set on the Watch (#6527): the store's clock is newer than this screen's, so take it in, or this
+        // screen's next save would put the old clock back.
+        if let storedSet = stored.sourceClockSetAt, storedSet > (session?.sourceClockSetAt ?? .distantPast) {
+            session?.startPositionMs = stored.startPositionMs
+            session?.sourceClockSetAt = storedSet
+            changed = true
+        }
         for margin in stored.margins {
             if let index = session?.margins.firstIndex(where: { $0.id == margin.id }) {
                 if let text = margin.spokenTranscript, session?.margins[index].spokenTranscript == nil {
@@ -537,7 +588,12 @@ final class LiveSessionController: ObservableObject {
             }
             session = updated
         }
-        if endedByWatch, let ended = session { showEndedActivity(for: ended) }
+        if endedByWatch, let ended = session {
+            showEndedActivity(for: ended)
+            if LiveSessionAutoEnd.endedAutomatically(ended) {
+                AccessibilityNotification.Announcement("Session ended automatically.").post()
+            }
+        }
         if resumedByWatch, let resumed = session {
             endedCardExpiry?.cancel()
             endedCardExpiry = nil
@@ -571,6 +627,7 @@ final class LiveSessionController: ObservableObject {
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 if self?.isRunning == true { WatchMarginReceiver.shared.fileWaitingMarks() }
+                self?.checkAutoEnd(now: Date())
                 try? await Task.sleep(for: .milliseconds(500))
             }
         }
@@ -631,9 +688,52 @@ final class LiveSessionController: ObservableObject {
         Task { await LiveSessionActivities.endAll() }
     }
 
+    /// The screen is open at the session's 8-hour mark (#5628): reading the session from the store applies the rule, and
+    /// `takeIn` ends it here as for an End from the Watch. Once it has ended itself, a card held back while a spoken
+    /// Margin recorded turns into "Ended automatically" when that Margin is done.
+    private func checkAutoEnd(now: Date) {
+        guard let current = session else { return }
+        if current.endedAt == nil {
+            // The rule's own limits: quick and saved sessions never end themselves.
+            guard current.isQuick != true, current.savedItemId == nil, now >= LiveSessionAutoEnd.deadline(for: current),
+                  !autoEndReadInFlight, autoEndRetryAfter.map({ now >= $0 }) ?? true else { return }
+            autoEndReadInFlight = true
+            let id = current.id
+            Task { [weak self, files] in
+                let stored = await files.session(id: id)
+                guard let self else { return }
+                autoEndReadInFlight = false
+                if stored?.endedAt == nil { autoEndRetryAfter = Date().addingTimeInterval(60) }
+                if let stored { takeIn(stored) }
+            }
+        } else if autoEndCardPending, !isRecordingSpoken {
+            showAutoEndedActivity(for: current)
+        }
+    }
+
+    /// "Ended automatically" on the Lock Screen, unless a spoken Margin is recording: that card keeps its Finish button
+    /// until the Margin is saved (#5628 Design, starting state 7).
+    private func showAutoEndedActivity(for ended: LiveSession) {
+        LiveSessionStillGoingReminder.cancel()
+        clockStartTask?.cancel()
+        endedCardExpiry?.cancel()
+        endedCardExpiry = nil
+        guard !isRecordingSpoken else {
+            autoEndCardPending = true
+            return
+        }
+        autoEndCardPending = false
+        let stoppedAt = ended.endedAt ?? ended.startedAt
+        Task { await LiveSessionActivities.showAutoEnded(sessionId: ended.id, stoppedAt: stoppedAt) }
+    }
+
     /// After End the card stays as "Ended 14:05 · Resume" for the Resume window (#2883), then goes. With nothing to
     /// resume (a quick session, one already saved) it goes at once.
     private func showEndedActivity(for ended: LiveSession) {
+        if LiveSessionAutoEnd.endedAutomatically(ended) {
+            showAutoEndedActivity(for: ended)
+            return
+        }
         guard let plan = LiveSessionEndedActivity.plan(for: ended, now: Date()) else {
             endActivities()
             return

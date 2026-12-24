@@ -15,6 +15,7 @@ import json
 import re
 import sys
 import unittest
+import unittest.mock
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -99,6 +100,26 @@ def routes_for(*bundles, tip=HEAD):
                        f'issues/{n}/events': b['events'], f'pulls/{n}/files': b['files'],
                        f'commits/{sha}/check-runs': b['check_runs'], f'commits/{sha}/statuses': b.get('statuses', [])})
     return routes
+
+
+class ScopeLoadsTestScopeOnce(unittest.TestCase):
+    """#6444: scope_of loaded test-scope.py afresh for every PR, which threw away its cache of stripped Swift sources,
+    so one snapshot rescanned every Swift file once per open PR."""
+
+    def test_two_prs_share_one_test_scope_module(self):
+        loads = []
+        real = status.importlib.util.module_from_spec
+
+        def counted(spec):
+            loads.append(spec.name)
+            return real(spec)
+        status._TEST_SCOPE.clear()
+        self.addCleanup(status._TEST_SCOPE.clear)
+        with unittest.mock.patch.object(status.importlib.util, 'module_from_spec', counted):
+            first = status.scope_of(['scripts/sm_sweep.py'])
+            second = status.scope_of(['docs/areas.md'])
+        self.assertTrue(first['known'] and second['known'], (first, second))
+        self.assertEqual(loads, ['sm_status_test_scope'])
 
 
 class RecordedPullRequests(unittest.TestCase):
@@ -643,10 +664,10 @@ class LaneFormatsStayInStep(unittest.TestCase):
         cls.rules = (SCRIPTS / 'lane_merge_rules.py').read_text()  # moved out of the runner (#4769)
 
     def test_the_owner_tap_paths_match_the_runners(self):
-        self.assertIn("OWNER_TAP_FILES = {'scripts/lane_merge_rules.py'}", self.rules)
-        self.assertIn("OWNER_TAP_PREFIXES = ('.github/',)", self.rules)
-        self.assertEqual(status.OWNER_TAP_FILES, {'scripts/lane_merge_rules.py'})
-        self.assertEqual(status.OWNER_TAP_PREFIXES, ('.github/',))
+        # Both read scripts/owner_tap_paths.py (#6113), so a snapshot shows the paths merge policy holds.
+        self.assertIn('import owner_tap_paths', self.rules)
+        self.assertEqual(status.owner_tap_list.owner_tap_paths(['scripts/verify-tests.py', 'App/x.swift']),
+                         ['scripts/verify-tests.py'])
 
     def test_the_audited_kinds_match_the_runners(self):
         runner = re.search(r"AUDITED = \{(.*?)\}", self.rules).group(1)

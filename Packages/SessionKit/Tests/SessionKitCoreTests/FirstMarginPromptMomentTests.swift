@@ -73,4 +73,18 @@ final class FirstMarginPromptMomentTests: XCTestCase {
         XCTAssertTrue(Moment.isDue(.media(positionMs: 20_000, chapterStartsMs: []), isFinished: true))
         XCTAssertFalse(Moment.isDue(.media(positionMs: nil, chapterStartsMs: []), isFinished: false))
     }
+
+    // MARK: Placement (#5694)
+
+    func testATextSceneKeepsThePromptOutOfWhatFollowScrolls() {
+        // Reading follow scrolls the page to the playing sentence; a card inside the page went with it.
+        XCTAssertEqual(FirstMarginPromptPlacement.choose(for: .text), .pinnedAbovePage, "articles, PDFs, the tour")
+        XCTAssertEqual(FirstMarginPromptPlacement.choose(for: .noteWords), .pinnedAbovePage, "a spoken note's words follow too")
+    }
+
+    func testAudioKeepsThePromptInThePageAsBefore() {
+        XCTAssertEqual(FirstMarginPromptPlacement.choose(for: .audio), .inPage)
+        XCTAssertEqual(FirstMarginPromptPlacement.choose(for: .noteNoWords), .inPage)
+        XCTAssertEqual(FirstMarginPromptPlacement.choose(for: .noteLoading), .inPage)
+    }
 }

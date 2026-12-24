@@ -28,6 +28,7 @@ import lane_conditions
 import lane_sim
 import sm_build_cache
 import sessionkit_pass
+from simulator_arch import simulator_arch_settings
 import slow_tier
 import swift_scan_tests
 import lane_sim_pool
@@ -167,10 +168,9 @@ OPTIMIZED_SETTINGS = (
     *[f'SM_SWIFT_COMPILATION_MODE_{name}=singlefile' for name in OPTIMIZED_TEST_BUNDLES],
 )
 # The optimised app compiles in about the time the Release build takes (38 to 40 minutes on a hosted Mac, #6050);
-# the Debug-mode test bundle adds minutes. The limit is a ceiling, not the plan: release-launch's 120-minute job holds
-# about 4 minutes of setup, 40 of Release build, this build, the screen tests and the launch, so it has room while this
-# build stays near 50 minutes. Its measured minutes are in each run's release-launch.json; one near the limit is the
-# signal to move the screen tests to their own job.
+# the Debug-mode test bundle adds minutes. The limit is a ceiling, not the plan. Since #6176 this build runs in
+# release-launch's `screens` part, on its own hosted Mac beside the Release build, so the two compiles no longer add up;
+# each part's measured minutes are in its release-launch-<part>.json and the run's summary.
 OPTIMIZED_BUILD_TIMEOUT = 3600
 
 
@@ -933,11 +933,14 @@ PR_QUICK_LEFT_OUT = {
 }
 PORTABLE_OPS_LEFT_OUT = {'ops/disk': 'measures macOS volumes, Time Machine snapshots and the Mac-only caches'}
 # --plan fast-hosted-sessionkit and --plan fast-mac-rest (#1389): the fast plan split three ways once the repo is
-# public. hosted-portable.yml runs fast-portable on Linux and fast-hosted-sessionkit (SessionKit's build and
-# SessionKitCoreTests) on a GitHub-hosted Mac, on GitHub's merge commit of the PR. The lane runner accepts those two
-# PASSes for the commit it would push (lane-runner.py hosted_fast_checks) and runs only fast-mac-rest on the lane
-# Mac: the runner and ops tests that drive Apple tools or measure the Mac, and the SessionKitTests and
+# public. hosted-portable.yml runs fast-portable on hosted Linux in every PR push and merge group. Its `mac-rest` job
+# runs fast-hosted-sessionkit (SessionKit's build and SessionKitCoreTests) and then fast-mac-rest on one GitHub-hosted
+# Mac with BlackHole as its sound output only on a dispatch: in a merge group it runs --plan mac-build instead, and
+# main-slow.yml runs these Mac tests on main in --plan main-mac (#5281; the workflow's header says which repository
+# variables choose this).
+# fast-mac-rest is the runner and ops tests that drive Apple tools or measure the Mac, and the SessionKitTests and
 # SessionKitTraceTests targets, whose real-time AVFoundation tests need a sound output (PORTABLE_LEFT_OUT 'package').
+# The lane Mac that once ran fast-mac-rest after the two hosted PASSes is retired (#4769, #5866).
 # Between them the three plans run every fast-plan step (test_fast_split.py checks it).
 FAST_SPLIT_PLANS = ('fast-portable', 'fast-hosted-sessionkit', 'fast-mac-rest')
 # Plans that run only host steps (no Xcode scheme).
@@ -1118,6 +1121,11 @@ HANG_PROBE_TIMING_TESTS = frozenset(f'SessionKitCoreTests/MainThreadHangProbeTes
     'testNestedLabelsReadOutermostFirstAndAnUnlabelledHangHasNone',
     'testALongStallSaysWhereItsSamplesFellAsWellAsWhatItEndedIn',
     'testAStoppedProbeRecordsNothingAndASecondHangAfterAFirstIsCounted',
+    'testAStallWithNoLabelNamesItsRunLoopPhaseAndCarriesTheThreadsFramesOnce',
+    'testAStallACodeLabelNamesTakesNoStack',
+    'testAPhaseSeenAfterACodeLabelInTheSameStallDoesNotReplaceIt',
+    'testAnUnnamedStallAtTheBackgroundPaceReadsTheStackOnItsFirstTick',
+    'testAOneTickGapBetweenCodeLabelsTakesNoStack',
 ))
 
 # StoreReadMeterTests skip by design (#2258): the cost table builds the large fixtures only when asked for. The Library
@@ -1285,9 +1293,9 @@ PACKAGE_TEST_TIMEOUT = 600  # the SessionKit tests alone (#844)
 # runs out may go on until the ceiling, and one that has printed nothing for the stall time is a hang and stops.
 PACKAGE_TEST_CEILING = STEP_BUDGETS['PACKAGE_TEST_CEILING']['seconds']
 PACKAGE_STALL_SECONDS = 240
-# The lane (scripts/lane-runner.py FAST_TIMEOUT, 2400 s) starts its clock before this process, so the plan's wait for
-# a host-test slot counts there. A step's ceiling is cut to fit what is left of it, so the step ends itself with its
-# own note instead of the lane interrupting the whole plan without one.
+# The retired lane (scripts/lane-runner.py FAST_TIMEOUT, 2400 s, deleted in #4769) started its clock before this
+# process, so the plan's wait for a host-test slot counted there. A step's ceiling is still cut to fit what is left of
+# this budget, so the step ends itself with its own note instead of an outer timeout stopping the plan without one.
 FAST_PLAN_SECONDS = 2340
 # SessionKitCoreTests run in parallel (#1328); the other two targets hold the real-time AVFoundation tests and
 # stay serial. A parallel run that fails for any reason is run again serially, and that result decides.
@@ -2092,8 +2100,10 @@ class Run:
         self.command('tools', [*PACKAGE_RUNNER, '--tools'], timeout=TOOLS_TEST_TIMEOUT, expected=expected, tests=True)
 
     def hosted_sessionkit(self):
-        """SessionKit's build and SessionKitCoreTests on a GitHub-hosted Mac (#1389), for hosted-portable.yml. No
-        sound output there, so SessionKitTests and SessionKitTraceTests are left to the lane Mac (fast-mac-rest)."""
+        """SessionKit's build and SessionKitCoreTests on a GitHub-hosted Mac (#1389), for hosted-portable.yml.
+        SessionKitTests and SessionKitTraceTests need a sound output and are left to --plan fast-mac-rest, which the
+        same hosted job runs next with BlackHole installed on a dispatch, and --plan main-mac runs on main (#5281);
+        the skip note's "lane Mac" means those runs since the lane retired (#5866)."""
         core = {f'SessionKitCoreTests/{test}' for test in swift_tests(ROOT / 'Packages/SessionKit/Tests/SessionKitCoreTests')}
         if not core:
             raise RuntimeError('fast-hosted-sessionkit found no SessionKitCoreTests to run')
@@ -2475,13 +2485,15 @@ class Run:
         identity = input_identity()
         toolchain = capture(['xcodebuild', '-version']) + '\n' + platform.machine() + '\nSDK ' + capture(['xcrun', '--sdk', 'iphonesimulator', '--show-sdk-version'])
         optimized = optimization_settings()
+        # Only the slice the simulator runs: a generic destination also compiled every package for x86_64 (#6176).
+        arch = simulator_arch_settings()
         cache_key = hashlib.sha256(('all-test-plans-v1' + identity + toolchain + runtime + scheme + ' '.join(optimized)
-                                    ).encode()).hexdigest()
+                                    + ' '.join(arch)).encode()).hexdigest()
         derived = ROOT / '.build/verification' / (f'{scheme}-optimized' if optimized else scheme)
         derived.mkdir(parents=True, exist_ok=True)
         stamp = derived / 'scheme.build.json'
         base = ['xcodebuild', '-configuration', 'Debug', '-project', 'SpokenMarginsNative.xcodeproj', '-scheme', scheme,
-                '-destination', 'generic/platform=iOS Simulator', '-derivedDataPath', str(derived), *optimized]
+                '-destination', 'generic/platform=iOS Simulator', '-derivedDataPath', str(derived), *optimized, *arch]
         self.manifest.update(input_sha256=identity, toolchain=toolchain, build_key=cache_key)
         try:
             reused = not rebuild and json.loads(stamp.read_text()).get('key') == cache_key

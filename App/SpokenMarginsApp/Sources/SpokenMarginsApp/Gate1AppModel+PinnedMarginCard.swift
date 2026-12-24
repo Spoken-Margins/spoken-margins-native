@@ -32,6 +32,24 @@ extension Gate1AppModel {
     /// The card, or nil when the slot is free. The slot is held for the whole of a friend's listen: a review or moment
     /// keeps its card between Margins, and with auto-play on the card shows the Margin still ahead, so the title below
     /// never moves when a Margin starts or ends.
+    /// Whose card it is: a stop reached in play names its stop set (owner, 2026-12-18), a friend's Margin its friend.
+    private static func cardSubject(_ prompt: ImportedCommentaryPrompt) -> PinnedMarginCard.Subject {
+        prompt.layer.isStopLayer ? SilentMarginLanding.subject(for: prompt.layer) : .friend(SharedPacketArrival.senderName(prompt.senderLabel))
+    }
+
+    /// Whether a card holds the pinned slot above the title: the slot's own cards, never one that floats over the pane (a
+    /// link note's, `Subject.floatsOverPane`, #6653 audit). The title's compact mode and the slot's other cards (the
+    /// footnote card, the speech ask, "Hear what changed") give way only to a card in the slot: a floating card that made
+    /// the title shrink or hid the speech ask would move Now's buttons all the same. `scripts/tests/test_floating_card_slot.py`
+    /// keeps every such check on this.
+    var marginCardHoldsSlot: Bool { pinnedMarginCard.map { !$0.subject.floatsOverPane } ?? false }
+
+    /// A crossed Margin's count, "3 of 5"; an end mark of a stop set says "Good part ends here" instead (#6468).
+    private static func cardPosition(_ prompt: ImportedCommentaryPrompt) -> String? {
+        prompt.layer.isStopLayer && prompt.interjection.isEndStop
+            ? CollectionStopTrail.endTag : PinnedMarginCard.position(prompt.index, of: prompt.count)
+    }
+
     var pinnedMarginCard: PinnedMarginCard? {
         if let playing = playingImportedCommentary {
             let stage: PinnedMarginCard.Stage
@@ -41,16 +59,23 @@ extension Gate1AppModel {
             case .paused: stage = .voicePaused
             case .failed: stage = .failed
             }
+            let trailCard = crossedTrailCard(for: playing.interjection.id)
             return PinnedMarginCard(
-                subject: .friend(SharedPacketArrival.senderName(playing.senderLabel)), stage: stage,
-                position: PinnedMarginCard.position(playing.index, of: playing.count), voiceTime: playingVoiceTime,
-                noun: sourceNoun, nextPress: nextMarginPress, canStartEarlier: stage == .speaking && startEarlierPlanForPlayingSharedMargin != nil)
+                subject: Self.cardSubject(playing), stage: stage,
+                position: trailCard?.position ?? Self.cardPosition(playing), voiceTime: playingVoiceTime,
+                noun: sourceNoun, nextPress: nextMarginPress, canStartEarlier: stage == .speaking && startEarlierPlanForPlayingSharedMargin != nil,
+                decision: cardDecision(playing.interjection, in: playing.layer))
         }
         if let pending = pendingImportedCommentary {
+            // A stop crossed on a collection's stop trail counts the trail and offers Next Stop (#5872).
+            let trailCard = crossedTrailCard(for: pending.interjection.id)
             return PinnedMarginCard(
-                subject: .friend(SharedPacketArrival.senderName(pending.senderLabel)), stage: .waitingForTap,
-                position: PinnedMarginCard.position(pending.index, of: pending.count), noun: sourceNoun)
+                subject: Self.cardSubject(pending), stage: .waitingForTap,
+                position: trailCard?.position ?? Self.cardPosition(pending), noun: sourceNoun,
+                stopTrailNext: trailCard?.next, decision: cardDecision(pending.interjection, in: pending.layer))
         }
+        // A choice just tapped: the card that asked stays 5 s with what was answered and Undo (#6345).
+        if let answered = decisionAnsweredCard { return answered }
         if let moment = marginMoment {
             let current = moment.playing ?? moment.target
             let run: PinnedMarginCard.Run = moment.isReview ? .review : hearItLandRun(forMomentTarget: moment.target.marginId)
@@ -68,7 +93,7 @@ extension Gate1AppModel {
             // A plain moment that has played its Margin keeps listening for the others: the slot stays, saying so. A silent Margin
             // the listener has just gone to comes first, so a Skim to a note after a spoken Margin still shows its card (#4938).
             if !moment.isReview, moment.phase == .listening {
-                if let landing = shownSilentMarginLanding { return silentLandingCard(landing) }
+                if let landing = slotSilentMarginLanding { return silentLandingCard(landing) }
                 return PinnedMarginCard(subject: .yours, stage: .upNext(msRemaining: nil, arrival: .playsByItself), position: nil, noun: sourceNoun, run: run)
             }
             // On the moment's own clock: an article read aloud counts a review in narration time too (#5409).
@@ -81,7 +106,7 @@ extension Gate1AppModel {
         // for above (a Margin playing, waiting or in its moment) only comes from a start that turned Margins back on.
         guard allowsAutomaticMargin(itemId: selectedItem.id) else { return nil }
         // A friend's Margin the listener went to that is never read aloud: its words, while the source is still near it (#4934).
-        if let landing = shownSilentMarginLanding { return silentLandingCard(landing) }
+        if let landing = slotSilentMarginLanding { return silentLandingCard(landing) }
         if let saved = friendAnswerSavedCard ?? hearItLandWrittenCard { return saved }
         // After a catch-up run, the card that says no answer is owed, ahead of any heard Margin still ahead (#4785).
         if let caughtUp = caughtUpCard { return caughtUp }
@@ -95,9 +120,40 @@ extension Gate1AppModel {
             targetLeadInMs: next.prompt.interjection.senderLeadInMs)
     }
 
+    /// The silent landing whose card takes the slot: never one that floats (a link note's). Play raises that one by itself,
+    /// so it must not take the place of the countdown, saved, caught-up or last-Margin card (#6849 audit, #6478).
+    private var slotSilentMarginLanding: SilentMarginLanding? {
+        shownSilentMarginLanding.flatMap { $0.subject.floatsOverPane ? nil : $0 }
+    }
+
+    /// The card that floats over Now, beside whatever the slot holds: a link note's. A friend's Margin waiting, sounding
+    /// or in its moment hides it, as does Margins off for this listen (#5689).
+    var floatingMarginCard: PinnedMarginCard? {
+        guard playingImportedCommentary == nil, pendingImportedCommentary == nil,
+              marginMoment.map({ !$0.isReview && $0.phase == .listening }) ?? true,
+              allowsAutomaticMargin(itemId: selectedItem.id),
+              let landing = shownSilentMarginLanding, landing.subject.floatsOverPane else { return nil }
+        return silentLandingCard(landing)
+    }
+
     /// The card for a silent landing: the words of the note the source has reached (a burst of your own notes shows each in turn, #4938).
     private func silentLandingCard(_ landing: SilentMarginLanding) -> PinnedMarginCard {
-        landing.card(noun: sourceNoun, playhead: silentMarginLandingPlayhead ?? landing.position)
+        let playhead = silentMarginLandingPlayhead ?? landing.position
+        var card = landing.card(noun: sourceNoun, playhead: playhead)
+        // A decision Skim landed on shows its question and choices (#6345).
+        let shownId = landing.shownNote(playhead: playhead).marginId
+        if let row = sharedMarginRows.first(where: { $0.interjection.id == shownId && $0.layer.isStopLayer }) {
+            card.decision = cardDecision(row.interjection, in: row.layer)
+        }
+        return card
+    }
+
+    /// An assistant's question for the card, with the answer the listener already gave (#6345). Nil for any other Margin.
+    private func cardDecision(_ record: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer) -> PinnedMarginCard.Decision? {
+        guard layer.isStopLayer, record.decision != nil else { return nil }
+        let related = DecisionAnswers.related(
+            to: layer, layers: selectedItem.importedCommentaryLayers, records: selectedItem.importedCommentaryInterjections)
+        return DecisionAnswers.cardDecision(for: record, in: layer, margins: decisionAnswerMargins, related: related)
     }
 
     /// The friend's Margin an ordinary countdown card is about (no Margin moment), so the card's line can say how its
@@ -160,6 +216,7 @@ extension Gate1AppModel {
     /// Margin (#460).
     func goToNextMargin() {
         guard !recordingNavigationIsLocked else { return }
+        sleepTimerFade.sourceHold.note(.listener(.leftVoice)) // the card's Next Margin (#6391)
         if marginMoment == nil, !isMediaPlaybackSnapshot {
             guard let next = nextSharedMargin else { return }
             playSharedMarginNow(next.prompt)

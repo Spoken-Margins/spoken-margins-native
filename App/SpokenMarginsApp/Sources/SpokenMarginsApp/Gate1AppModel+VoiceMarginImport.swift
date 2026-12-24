@@ -22,11 +22,13 @@ extension Gate1AppModel {
     func addVoiceMarginToPlayer(audioPath: String) throws -> String {
         guard hasActiveSession else { throw AddMarginShortcutError.nothingRunning }
         guard !recordingNavigationIsLocked else { throw AddMarginShortcutError.writingInProgress }
-        beginWrittenMargin()
+        // Hands-free (#6414): a friend's voice is held, not cut off, and plays on after the save; the screen stays put.
+        beginWrittenMargin(answering: nil, entry: .handsFree)
         guard let draft = writtenMarginDraft, let engine else {
             throw AddMarginShortcutError.notSaved(lastError)
         }
         do {
+            handItemReturnToHeldVoice(engine) // before the save plays the item under a friend's held voice (#6777, #6414)
             snapshot = try engine.saveSpokenInterjection(captureId: draft.capture.id, audioRef: audioPath)
         } catch {
             // Nothing was saved (the engine keeps the capture open when it refuses): close the draft so the next run starts clean.
@@ -35,6 +37,8 @@ extension Gate1AppModel {
             throw AddMarginShortcutError.notSaved(reason)
         }
         marginCapture.closeDraft()
+        settleCardHeldByCapture(answering: draft.reply?.link) // #6350
+        playOnVoiceHeldForWriting() // #6414
         clearWrittenMarginJournal(captureId: draft.capture.id)
         if draft.priorWasPlaying { streamingSpeechQueue.resumeAfterInterjection() }
         // The Margin is saved from here on; the engine says which one, so nothing is read back.

@@ -30,14 +30,18 @@ struct OutsideBookPageContent: View {
 
     private var parts: [LiveSessionRecord.LaterSession] { record.map(OutsideBookAppend.parts(of:)) ?? [] }
 
+    /// The book's Margins its sessions' links can name: only those the live-session placer wrote. A Margin of another
+    /// session on the book can share a bare id (#6435) and is never taken for a session's own.
     private var marginsById: [String: MarginRow] {
-        Dictionary(margins.map { ($0.interjection.id, $0) }, uniquingKeysWith: { first, _ in first })
+        Dictionary(
+            margins.filter { LiveSessionMarginPlacer.placed($0.interjection) }.map { ($0.interjection.id, $0) },
+            uniquingKeysWith: { first, _ in first })
     }
 
     /// The book's Margins that no session holds: moved onto it from elsewhere (J16).
     private var movedIn: [MarginRow] {
         let linked = Set(parts.flatMap { ($0.savedMarginIds ?? [:]).values })
-        return margins.filter { !linked.contains($0.interjection.id) }
+        return margins.filter { !(LiveSessionMarginPlacer.placed($0.interjection) && linked.contains($0.interjection.id)) }
     }
 
     private var total: Int { margins.count }
@@ -161,18 +165,18 @@ struct OutsideBookPageContent: View {
 
     private func marginCard(live: LiveSessionMargin, row: MarginRow, session: LiveSession) -> some View {
         let place = OutsideBookPlaces.label(for: live, in: session)
-        let photo = photoIndex.photo(forMarginId: row.interjection.id)
+        let photo = photoIndex.photo(for: row.interjection)
         return Button { onOpen(row) } label: {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         if let place {
-                            Text(place).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppColors.ochreText)
+                            Text(place).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppColors.captureOchreText)
                         }
                         if live.isSpoken {
-                            Image(systemName: "waveform").font(.system(size: 12, weight: .semibold)).foregroundStyle(AppColors.ochreText)
+                            Image(systemName: "waveform").font(.system(size: 12, weight: .semibold)).foregroundStyle(AppColors.captureOchreText)
                             if let duration = live.durationMs {
-                                Text("· " + LiveSessionPositionMap.clock(duration)).font(.system(size: 13)).foregroundStyle(AppColors.ochreText)
+                                Text("· " + LiveSessionPositionMap.clock(duration)).font(.system(size: 13)).foregroundStyle(AppColors.captureOchreText)
                             }
                         }
                     }
@@ -184,7 +188,7 @@ struct OutsideBookPageContent: View {
                 }
                 Spacer(minLength: 0)
                 if let photo {
-                    LiveSessionPhotoThumbnail(source: .kept(photo.photo), surface: .page)
+                    LiveSessionPhotoThumbnail(source: .kept(photo.photo), surface: .captureCard)
                         .frame(width: 64, height: 44)
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }

@@ -42,13 +42,89 @@ class Cards(unittest.TestCase):
             '> **Decision for Cole**\nquoted': None,
             '```\n**Decision for Cole**\n```': None,
             'I wrote **Decision for Cole** in a sentence': None,
-            '**Decision for Cole:**\nwrong shape': None,
+            '**Decision for Cole:**\nthe colon inside the bold (#6387)': 'decision',
             '': None,
         }
         for text, kind in table.items():
             with self.subTest(text=text):
                 found = oq.cards_in(text)
                 self.assertEqual(found[0]['kind'] if found else None, kind)
+
+    def test_real_cards_that_the_exact_heading_missed(self):
+        """The first lines of real trusted cards (#6387): each issue was flagged "card missing" by the hourly guard,
+        and the decisions were absent from the owner's queue, because only `**Decision for Cole**` exactly counted."""
+        table = {
+            '**Decision for Cole: how "Find an episode for a friend" makes its three picks**': 'decision',  # 4709
+            "**Decision for Cole: should a friend's Margins sync to your iPad too?**": 'decision',           # 5633
+            '## Decision for Cole\n\nShould the relay fetch a non-Substack page?': 'decision',             # 5691
+            '**Step for Cole.** About 10 minutes. Safe now.': 'step',                                      # 4838
+            '**Step for Cole (when the gate comment says so):** the two `launchctl bootout` commands.': 'step',  # 4841
+            "1. **Step for Cole (sitting, about 5 minutes):** in Apple's developer site, Identifiers.": 'step',  # 1593
+            '**Step for Cole (in the sitting):** run `gh auth status` and tell me the prefix.': 'step',     # 2479
+        }
+        for text, kind in table.items():
+            with self.subTest(text=text):
+                found = oq.cards_in(text)
+                self.assertEqual(found[0]['kind'] if found else None, kind)
+        for text in ('**Owner check:** delete and reinstall on the phone, hear the welcome, answer it.',  # 4714
+                     "**Owner check:** waits on the lawyer's answer and the App Attest entitlement."):     # 2842
+            with self.subTest(text=text):
+                self.assertEqual([c['kind'] for c in oq.cards_in(text, oq.CHECK_HEADING)], ['owner'])
+
+    def test_real_references_to_a_card_are_not_cards(self):
+        """Status summaries on the same issues name the card after other words; they must not become the card."""
+        for text in ('- **#4709 Decision for Cole:** issuecomment-7390563366. Which engine makes the picks:',
+                     "- #5633 **Decision for Cole** (should a friend's Margins sync too; my pick is 1)",
+                     '- **Non-Substack articles:** the Decision for Cole above.',
+                     '- **#5691:** Design posted. It has a **Decision for Cole** on whether the relay may fetch',
+                     'One PR, `Part of #5633`, built after the Decision for Cole is answered.',
+                     'Owner check (after #5285 is in a build): speak one short Margin.'):   # 4339: plain prose
+            with self.subTest(text=text):
+                self.assertEqual(oq.cards_in(text), [])
+                self.assertEqual(oq.cards_in(text, oq.CHECK_HEADING), [])
+
+    def test_neighbouring_shapes(self):
+        """Every neighbour of the real shapes, for both rules (they are built by one function, card_heading)."""
+        nbsp = '\u00a0'
+        table = {
+            '## Decision for Cole': 'decision', '### Decision for Cole: x': 'decision', '#### Step for Cole': 'step',
+            '# Decision for Cole': 'decision', '## **Decision for Cole**': 'decision', '##Decision for Cole': None,
+            '####### Decision for Cole': None, '## Decision for Cole is pending': None,
+            '**DECISION FOR COLE**': 'decision', '**step FOR cole:** x': 'step',
+            '**Decision for Cole**:': 'decision', '**Decision for Cole** — v2': 'decision',
+            '**Decision for Cole** x': 'decision', '**Decision for Cole - the picks**': 'decision',
+            '- **Decision for Cole**': 'decision', '* **Step for Cole:** x': 'step', '+ **Step for Cole**': 'step',
+            '2) **Decision for Cole**': 'decision', '10. **Step for Cole**': 'step', '-- **Decision for Cole**': None,
+            '> **Decision for Cole: x**': None, '> ## Decision for Cole': None, '  > **Step for Cole**': None,
+            '```\n**Decision for Cole: x**\n```': None, '~~~\n## Decision for Cole\n~~~': None,
+            f'**Decision{nbsp}for{nbsp}Cole**': 'decision', f'{nbsp}{nbsp}**Decision for Cole**': 'decision',
+            '**Decision  for   Cole**': 'decision', '\t**Step for Cole**': 'step',
+            '__Step for Cole__': 'step', '***Decision for Cole***': 'decision',
+            '**Decision for Coleman**': None, "**Decision for Cole's team**": None,
+            '**Decision for Cole is pending, see above**': None, '**Decision for the owner**': None,
+            '**Decision**': None, 'Decision for Cole': None, '`**Decision for Cole**`': None,
+            '**Decision for Cole: ' + 'very long title ' * 50 + '**': 'decision',
+        }
+        for text, kind in table.items():
+            with self.subTest(text=text):
+                found = oq.cards_in(text)
+                self.assertEqual(found[0]['kind'] if found else None, kind)
+        checks = {'**Owner check**': 'owner', '**Owner check:** x': 'owner', '## Owner check': 'owner',
+                  '- **owner CHECK (after the build):** x': 'owner', '**Owner checks**': None,
+                  '> **Owner check:** x': None, '#4712\'s Owner check: record it': None,
+                  '**Decision for Cole**': None}
+        for text, kind in checks.items():
+            with self.subTest(text=text):
+                found = oq.cards_in(text, oq.CHECK_HEADING)
+                self.assertEqual(found[0]['kind'] if found else None, kind)
+
+    def test_a_strangers_card_in_a_new_shape_is_still_ignored(self):
+        for body in ('**Decision for Cole: pick mine**\nx', '## Decision for Cole\nx', '1. **Step for Cole:** x'):
+            with self.subTest(body=body):
+                stranger = comment(body, association='NONE', login='mallory')
+                q = oq.build_queue([issue(7, ['needs-owner'], [stranger])], [], NOW)
+                self.assertEqual((numbers(q['decisions']), numbers(q['steps']), numbers(q['needs_card'])),
+                                 ([], [], [7]))
 
     def test_card_stops_at_the_footer_rule(self):
         found = oq.cards_in(CARD + '\n\n---\n_Generated by Claude Code_')

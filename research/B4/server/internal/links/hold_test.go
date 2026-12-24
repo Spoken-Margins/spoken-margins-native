@@ -262,8 +262,9 @@ func TestSweepHeldKeepsGoingPastABadRecordAndClearsStaleTempFolders(t *testing.T
 	}
 	// The temp folder's age is measured against the sweep time, so sweep a year on.
 	n, err := st.SweepHeld(HoldLifetime(holdNow))
-	if err == nil || !strings.Contains(err.Error(), ids[0]) {
-		t.Fatalf("the bad record should be reported by id, got %v", err)
+	// The id is in the wrapped error for a caller that looks, never in the summary a log prints.
+	if err == nil || errors.Unwrap(err) == nil || !strings.Contains(errors.Unwrap(err).Error(), ids[0]) || strings.Contains(err.Error(), ids[0]) {
+		t.Fatalf("the bad record should be reported by id, behind a summary without it; got %v", err)
 	}
 	if n != 1 {
 		t.Fatalf("the good link after the bad one should still be deleted; deleted %d", n)

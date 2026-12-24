@@ -435,6 +435,24 @@ struct ZoteroFlowPicture: View {
 
     private enum SamplePhase: CaseIterable { case hidden, shown, fading }
 
+    /// The card fades in, holds, fades out, and drops back down unseen.
+    private static func sampleAnimation(into phase: SamplePhase) -> Animation {
+        switch phase {
+        case .shown: Animation.easeOut(duration: 0.5)
+        case .fading: Animation.easeIn(duration: 0.4).delay(2.1)
+        case .hidden: Animation.linear(duration: 0.2)
+        }
+    }
+
+    /// Each phase lasts as long as its animation, delay included, as it did under PhaseAnimator.
+    private static func sampleDuration(_ phase: SamplePhase) -> Duration {
+        switch phase {
+        case .shown: .milliseconds(500)
+        case .fading: .milliseconds(2500)
+        case .hidden: .milliseconds(200)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             step(symbol: "tray.and.arrow.up", title: "Margins go out", detail: "as notes on each paper")
@@ -459,16 +477,14 @@ struct ZoteroFlowPicture: View {
         if reduceMotion {
             card
         } else {
-            PhaseAnimator(SamplePhase.allCases) { phase in
+            // Not PhaseAnimator, which animates the screen's own layout changes into the card's position too (#5991).
+            LoopingPhases(SamplePhase.allCases, duration: Self.sampleDuration) { phase in
                 card
-                    .opacity(phase == .shown ? 1 : 0)
-                    .offset(y: phase == .hidden ? 8 : 0)
-            } animation: { phase in
-                switch phase {
-                case .shown: Animation.easeOut(duration: 0.5)
-                case .fading: Animation.easeIn(duration: 0.4).delay(2.1)
-                case .hidden: Animation.linear(duration: 0.2)
-                }
+                    .phaseStep(Self.sampleAnimation(into: phase)) { sample in
+                        sample
+                            .opacity(phase == .shown ? 1 : 0)
+                            .offset(y: phase == .hidden ? 8 : 0)
+                    }
             }
         }
     }

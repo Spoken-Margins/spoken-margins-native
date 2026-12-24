@@ -6,15 +6,34 @@ import Foundation
 /// A heading (`<h1>` to `<h6>`) is the one structure kept: it becomes a Markdown heading line of its own (level 2 to 6), because
 /// the text is imported as Markdown and the importer makes one chapter per heading (#4461). Everything else is
 /// flattened as before. Without this a followed Substack post, whose body comes from its feed, had no chapters.
+///
+/// A feed body (`keepingLinks`) also keeps its web links as Markdown links, `[words](address)`, which the importer
+/// stores as the item's links and Timeline draws as link rows (#6382). Before, the tags were stripped like any other,
+/// so a followed post had its scenes on Timeline but none of its links, while the same post shared from Safari had
+/// them all. The words read and spoken are the same either way: the importer keeps a link's words and drops its
+/// address. `FeedBodyMarkdown.plainText` gives the words for anything that shows or counts the body.
 enum FeedArticleBodyText {
     /// A heading longer than this is a styled paragraph, not a title, and stays running text.
     static let maximumHeadingCharacters = 200
     /// Private-use marks put around a heading's line while the tags are stripped, so the whitespace collapse that
     /// follows cannot join the heading to the text on either side. They never reach the result.
     private static let headingBreak: Character = "\u{E000}"
+    /// Private-use marks put around a kept link while the tags are stripped and references decoded: before its words,
+    /// between its words and its address, and after the address. They never reach the result.
+    private static let linkOpen: Character = "\u{E001}"
+    private static let linkMiddle: Character = "\u{E002}"
+    private static let linkClose: Character = "\u{E003}"
 
-    static func html(_ value: String) -> String {
-        let withoutTags = markingHeadings(in: value.replacingOccurrences(of: String(headingBreak), with: ""))
+    static func html(_ value: String, keepingLinks: Bool = false) -> String {
+        var input = value
+        for mark in [headingBreak, linkOpen, linkMiddle, linkClose] {
+            input = input.replacingOccurrences(of: String(mark), with: "")
+        }
+        var marked = markingHeadings(in: input)
+        // Addresses wait aside, by number, so the reference decoding below never decodes one a second time.
+        var addresses: [String] = []
+        if keepingLinks { marked = markingLinks(in: marked, addresses: &addresses) }
+        let withoutTags = marked
             .replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
         let source = withoutTags as NSString
         let matches = references.matches(in: withoutTags, range: NSRange(location: 0, length: source.length))
@@ -27,7 +46,13 @@ enum FeedArticleBodyText {
             cursor = match.range.location + match.range.length
         }
         result += source.substring(from: cursor)
-        let flat = result.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        var flat = result.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        if keepingLinks {
+            flat = writingLinks(in: flat, addresses: addresses)
+            // A mark the writing left (a link around a heading), or its address's number, is never spoken.
+            flat = flat.replacingOccurrences(of: "\u{E002}[0-9]*\u{E003}", with: "", options: .regularExpression)
+            for mark in [linkOpen, linkMiddle, linkClose] { flat = flat.replacingOccurrences(of: String(mark), with: "") }
+        }
         // Text and headings alternate between the breaks; each is a paragraph of its own.
         return flat.split(separator: headingBreak)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -51,11 +76,88 @@ enum FeedArticleBodyText {
             // `<h1>` is the post's own title, and a `# ` line in the text would rename the item (and move its id), so
             // it is kept as a section heading like the rest.
             let level = max(2, Int(source.substring(with: match.range(at: 1))) ?? 2)
-            result += "\(headingBreak)\(String(repeating: "#", count: level)) \(inner)\(headingBreak)"
+            // The words, not the inner HTML: a heading is a chapter title, so a link in it keeps only its words.
+            result += "\(headingBreak)\(String(repeating: "#", count: level)) \(words)\(headingBreak)"
             cursor = match.range.location + match.range.length
         }
         return result + source.substring(from: cursor)
     }
+
+    /// `value` with each `<a href>` to a web address wrapped in the link marks, its inner HTML left for the tag stripping.
+    /// An in-page anchor (a footnote's `#footnote-1`), mail or any other address keeps only its words, as before.
+    private static func markingLinks(in value: String, addresses: inout [String]) -> String {
+        let source = value as NSString
+        var result = ""
+        var cursor = 0
+        for match in anchorPattern.matches(in: value, range: NSRange(location: 0, length: source.length)) {
+            let quoted = source.substring(with: match.range(at: 1))
+            let href = decodingReferences(String(quoted.dropFirst().dropLast())).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let address = webAddress(href) else { continue }
+            result += source.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+            result += "\(linkOpen)\(source.substring(with: match.range(at: 2)))\(linkMiddle)\(addresses.count)\(linkClose)"
+            addresses.append(address)
+            cursor = match.range.location + match.range.length
+        }
+        return result + source.substring(from: cursor)
+    }
+
+    /// The marked links as Markdown links. A link with no words, or with a bracket in them, which a Markdown link
+    /// can't hold, keeps only its words.
+    private static func writingLinks(in value: String, addresses: [String]) -> String {
+        let source = value as NSString
+        var result = ""
+        var cursor = 0
+        for match in markedLink.matches(in: value, range: NSRange(location: 0, length: source.length)) {
+            result += source.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+            let raw = source.substring(with: match.range(at: 1))
+            let words = raw.trimmingCharacters(in: .whitespaces)
+            let number = Int(source.substring(with: match.range(at: 2))) ?? -1
+            if words.isEmpty || words.contains("[") || words.contains("]") || !addresses.indices.contains(number) {
+                result += raw
+            } else {
+                // Spaces the tags left at the edges stay outside the brackets.
+                let leading = raw.prefix { $0 == " " }, trailing = String(raw.reversed().prefix { $0 == " " })
+                result += "\(leading)[\(words)](\(addresses[number]))\(trailing)"
+            }
+            cursor = match.range.location + match.range.length
+        }
+        return result + source.substring(from: cursor)
+    }
+
+    /// An http or https address with a host, written so a Markdown link holds it: whitespace, control characters and
+    /// parentheses escaped.
+    private static func webAddress(_ href: String) -> String? {
+        guard let scheme = href.range(of: #"^[A-Za-z][A-Za-z0-9+.\-]*:"#, options: .regularExpression),
+              ["http:", "https:"].contains(href[scheme].lowercased()) else { return nil }
+        var written = ""
+        for scalar in href.unicodeScalars {
+            if CharacterSet.whitespacesAndNewlines.contains(scalar) || CharacterSet.controlCharacters.contains(scalar)
+                || scalar == "(" || scalar == ")" || (0xE000...0xE003).contains(scalar.value) {
+                written += String(scalar).utf8.map { String(format: "%%%02X", $0) }.joined()
+            } else {
+                written.unicodeScalars.append(scalar)
+            }
+        }
+        guard let host = URLComponents(string: written)?.host, !host.isEmpty else { return nil }
+        return written
+    }
+
+    private static func decodingReferences(_ value: String) -> String {
+        let source = value as NSString
+        var result = ""
+        var cursor = 0
+        for match in references.matches(in: value, range: NSRange(location: 0, length: source.length)) {
+            result += source.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+            result += decoded(source.substring(with: match.range(at: 1))) ?? source.substring(with: match.range)
+            cursor = match.range.location + match.range.length
+        }
+        return result + source.substring(from: cursor)
+    }
+
+    /// `<a ... href="…">words</a>`, href in double or single quotes. Anchors don't nest, so the first `</a>` closes it.
+    private static let anchorPattern = try! NSRegularExpression(
+        pattern: #"<a\b[^>]*?\shref\s*=\s*("[^"]*"|'[^']*')[^>]*>([\s\S]*?)</a\s*>"#, options: [.caseInsensitive])
+    private static let markedLink = try! NSRegularExpression(pattern: "\u{E001}([^\u{E000}\u{E001}\u{E002}\u{E003}]*)\u{E002}([0-9]+)\u{E003}")
 
     private static let references = try! NSRegularExpression(pattern: #"&(#(?:[xX][0-9A-Fa-f]+|[0-9]+)|[A-Za-z][A-Za-z0-9]*);"#)
 

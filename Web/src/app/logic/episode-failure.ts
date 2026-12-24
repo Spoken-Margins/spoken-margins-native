@@ -44,6 +44,12 @@ export function nextFailure(failed: boolean, event: FailureEvent): FailureStep {
 export const EPISODE_FAILED = 'This episode’s audio couldn’t be loaded.';
 
 /**
+ * The episode failed to load, and the show's whole feed was read once more and no longer has it (#6545): nothing can play
+ * it, so Play and the scrubber fade. "Lists" rather than "is gone": the page only knows the show stopped listing it.
+ */
+export const EPISODE_NOT_LISTED = 'The show no longer lists this episode.';
+
+/**
  * Whether the standing problem notice is on screen. A pure function of what is true now, never of what happened when:
  * the failure may land before the cue card has mounted (the arrival page stores the Margins first), and the listener
  * may close Now Playing to the mini player or open it later. The card says the sentence by rendering it; the notice

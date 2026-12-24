@@ -59,7 +59,30 @@
      "title": "The Marginalian",
      "feed": "https://www.themarginalian.org/feed/"
     }
-   ]
+   ],
+   "taster": {
+    "url": "https://www.experimental-history.com/p/incentives-are-for-losers",
+    "title": "Incentives are for losers",
+    "source": "Experimental History",
+    "quote": "So how does anyone ever develop a value system that’s more than a few bullet points? I think, in short, that they look at a fish and they go insane.",
+    "note": "Why most people's values stay thin, and the odd experience that makes some go deep.",
+    "minutes": 20,
+    "startPercent": 49
+   },
+   "podcastTaster": {
+    "url": "https://omny.fm/shows/cautionary-tales-with-tim-harford/vasa-historys-least-successful-warship",
+    "title": "Vasa: History's Least Successful Warship",
+    "source": "Cautionary Tales",
+    "quote": "Let's go back to that crucial moment when Vice Admiral Fleming and Captain Surfering Hansen stood in front of the palace watching 30 sailors run back and forth on the deck of Vossa.",
+    "note": "Why the Vasa's officers let a ship they knew was unsafe sail, and what that says about teams.",
+    "minutes": 36,
+    "startPercent": 78,
+    "episode": {
+     "feedURL": "https://omny.fm/shows/cautionary-tales-with-tim-harford/playlists/podcast.rss",
+     "guid": "0f180214-8ebf-45fd-a75b-b507015e56c4",
+     "adsShiftTimes": true
+    }
+   }
   },
   {
    "id": "science-no-dumbing",
@@ -116,7 +139,16 @@
     {
      "title": "In the Pipeline"
     }
-   ]
+   ],
+   "taster": {
+    "url": "https://www.theintrinsicperspective.com/p/culture-becomes-a-dark-forest",
+    "title": "Culture Becomes a Dark Forest",
+    "source": "The Intrinsic Perspective",
+    "quote": "But why stop at math? All subjects are subject to the rules of the dark forest. It used to be possible to, say, go to a scientific conference",
+    "note": "What happens to creative work when AI can copy half-finished ideas faster than you can finish them.",
+    "minutes": 11,
+    "startPercent": 59
+   }
   },
   {
    "id": "other-side",
@@ -174,7 +206,16 @@
      "title": "The Honest Broker",
      "feed": "https://www.honest-broker.com/feed"
     }
-   ]
+   ],
+   "taster": {
+    "url": "https://www.noahpinion.blog/p/humanity-was-hitting-a-wall-before",
+    "title": "Humanity was hitting a wall before AI came",
+    "source": "Noahpinion",
+    "quote": "But even more ominously, the physical dwindling of humanity promised to sap the power of our most powerful tool: science.",
+    "note": "A story of how falling birth rates and slowing science boxed us in, and the risky bet that followed.",
+    "minutes": 15,
+    "startPercent": 42
+   }
   },
   {
    "id": "tech-skeptic",
@@ -231,7 +272,30 @@
      "title": "Platformer",
      "feed": "https://www.platformer.news/rss/"
     }
-   ]
+   ],
+   "taster": {
+    "url": "https://pluralistic.net/2026/11/27/taylor-made/",
+    "title": "Taylorism and AI’s shared sales-pitch",
+    "source": "Pluralistic",
+    "quote": "Bosses are such easy marks for AI pitchmen for the same reason their predecessors were easy marks for Taylor's salesforce.",
+    "note": "Why bosses fall for AI pitches the way they once fell for efficiency expert Frederick Taylor.",
+    "minutes": 14,
+    "startPercent": 49
+   },
+   "podcastTaster": {
+    "url": "https://www.buzzsprout.com/1004689/episodes/20244999",
+    "title": "Why the Internet Feels Like It’s Falling Apart w/ Tim Maughan",
+    "source": "Tech Won't Save Us",
+    "quote": "So I like one day I was sat on the bridge of this ship talking to the captain. I think we were interviewing him for some films we were shooting",
+    "note": "A container ship's captain slows his vessel on an email and can't say why: automation up close.",
+    "minutes": 71,
+    "startPercent": 61,
+    "episode": {
+     "feedURL": "https://feeds.buzzsprout.com/1004689.rss",
+     "guid": "Buzzsprout-20244999",
+     "adsShiftTimes": false
+    }
+   }
   },
   {
    "id": "history-argues",
@@ -289,7 +353,16 @@
      "title": "The Marginalian",
      "feed": "https://www.themarginalian.org/feed/"
     }
-   ]
+   ],
+   "taster": {
+    "url": "https://acoup.blog/2026/12/11/fireside-friday-december-11-2026-on-western-civilization/",
+    "title": "On ‘Western Civilization’",
+    "source": "A Collection of Unmitigated Pedantry",
+    "quote": "When we talk about civilization, we are (supposed to be) talking about the emergence of agriculture, cities",
+    "note": "A historian asks what 'Western civilization' can honestly mean, and why the usual answer falls apart.",
+    "minutes": 16,
+    "startPercent": 26
+   }
   },
   {
    "id": "money-works",
@@ -348,7 +421,30 @@
      "title": "Noahpinion",
      "feed": "https://www.noahpinion.blog/feed"
     }
-   ]
+   ],
+   "taster": {
+    "url": "https://www.construction-physics.com/p/how-do-building-codes-affect-the",
+    "title": "How Do Building Codes Affect the Price of Housing?",
+    "source": "Construction Physics",
+    "quote": "One drawback with these examinations is that they’re all only looking at one side of the ledger: the costs of code requirements.",
+    "note": "Building rules add to the price of a home, but the cost side is only half the ledger.",
+    "minutes": 15,
+    "startPercent": 67
+   },
+   "podcastTaster": {
+    "url": "https://omny.fm/shows/odd-lots/marc-levinson-on-how-ups-created-modern-logistics",
+    "title": "Marc Levinson on How UPS Created Modern Logistics",
+    "source": "Odd Lots",
+    "quote": "It seems ridiculously simple. But remember, these were messenger services in their origins. And so a messenger company would get a call, pick up this or carry this message, and a messenger would do that.",
+    "note": "The simple-sounding idea of a central sorting station that turned messenger runs into parcel delivery.",
+    "minutes": 50,
+    "startPercent": 24,
+    "episode": {
+     "feedURL": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/8a94442e-5a74-4fa2-8b8d-ae27003a8d6b/982f5071-765c-403d-969d-ae27003a8d83/podcast.rss",
+     "guid": "84bd57a3-7784-4f39-9716-b50d01106c9e",
+     "adsShiftTimes": true
+    }
+   }
   },
   {
    "id": "big-questions",
@@ -407,7 +503,16 @@
      "title": "Experimental History",
      "feed": "https://www.experimental-history.com/feed"
     }
-   ]
+   ],
+   "taster": {
+    "url": "https://www.themarginalian.org/2026/12/16/wollstonecraft-godwin-semmelweis/",
+    "title": "The Madman Who Saved Mothers",
+    "source": "The Marginalian",
+    "quote": "The young doctor realized that the men’s hands transferred some particle of death to the vulnerable living.",
+    "note": "The moment a Vienna doctor worked out why new mothers kept dying, and why nobody believed him.",
+    "minutes": 16,
+    "startPercent": 64
+   }
   },
   {
    "id": "health-argued",
@@ -465,7 +570,30 @@
     {
      "title": "In the Pipeline"
     }
-   ]
+   ],
+   "taster": {
+    "url": "https://yourlocalepidemiologist.substack.com/p/the-viral-78-stat-we-wanted-to-believe",
+    "title": "The viral 78% stat we wanted to believe",
+    "source": "Your Local Epidemiologist",
+    "quote": "A single statistic can make the internet look like it has a ton of falsehoods, or not very much at all.",
+    "note": "Why one scary statistic about online health claims can mislead, and how to read numbers like it.",
+    "minutes": 8,
+    "startPercent": 49
+   },
+   "podcastTaster": {
+    "url": "https://www.sensible-med.com/p/of-foxes-hedgehogs-generalists-and",
+    "title": "Friday Reflection 63: Foxes, Hedgehogs, Generalists, and Specialists",
+    "source": "Sensible Medicine",
+    "quote": "Different populations lead to differences in clinical reasoning. While quizzing a medical student, a generalist will frequently mention a diagnosis and then say, but you never see that.",
+    "note": "Why generalists and specialists reason differently: they see different patients and weigh rare diseases differently.",
+    "minutes": 10,
+    "startPercent": 53,
+    "episode": {
+     "feedURL": "https://api.substack.com/feed/podcast/1000397.rss",
+     "guid": "substack:post:211482439",
+     "adsShiftTimes": false
+    }
+   }
   }
  ]
 }

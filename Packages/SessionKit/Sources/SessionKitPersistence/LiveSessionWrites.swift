@@ -90,10 +90,11 @@ public enum LiveSessionWrites {
     }
 
     /// The links whose saved Margin the listener has changed since it was placed: deleted, edited, starred, given a
-    /// note, shared or tidied. Transcription filling in words is not a change.
+    /// note, shared or tidied. Transcription filling in words is not a change. A link's saved id is looked up only in the
+    /// item's live-session session, where the placer put it (#6435).
     static func changedSince(links: [String: String], itemId: String, in store: SQLiteSessionStore) throws -> [String: String] {
         guard !links.isEmpty else { return [:] }
-        let byId = Dictionary(try store.loadInterjections(itemId: itemId).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let byId = Dictionary(try placedMargins(itemId: itemId, in: store).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return links.filter { _, savedId in
             guard let margin = byId[savedId] else { return true } // gone for good: never re-created
             return listenerChanged(margin)
@@ -108,12 +109,20 @@ public enum LiveSessionWrites {
         return false
     }
 
+    /// Takes off the live session's own saved Margins. Ids are numbered per session, so a Margin in another session of
+    /// the book that shares a bare id (`ij-001`) is never touched (#6435).
     private static func deleteMargins(ids: [String], itemId: String, in store: SQLiteSessionStore) throws {
         guard !ids.isEmpty else { return }
         let wanted = Set(ids)
-        for margin in try store.loadInterjections(itemId: itemId) where wanted.contains(margin.id) {
+        for margin in try placedMargins(itemId: itemId, in: store) where wanted.contains(margin.id) {
             try store.updateInterjection(id: margin.id, sessionId: margin.sessionId, itemId: itemId) { $0.status = "deleted" }
         }
+    }
+
+    /// The saved Margins the live-session placer wrote on `itemId`: the only ones a book record's links name.
+    private static func placedMargins(itemId: String, in store: SQLiteSessionStore) throws -> [Interjection] {
+        let sessionId = LiveSessionMarginPlacer.sessionId(itemId: itemId)
+        return try store.loadInterjections(itemId: itemId).filter { $0.sessionId == sessionId }
     }
 
     /// The saved spoken Margins that still have no words (#4715): said while Speech Recognition was undecided, or before

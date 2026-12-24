@@ -50,8 +50,9 @@ final class MarginDestinationPresenter: ObservableObject {
     }
 
     /// A grown-notes folder connected in Settings before the first Margin: the sheet still rises once, on the note (#6004).
+    /// A project doesn't count: it takes only filed Margins, so the first Margin is not in it (#6061, audit on 6b28604).
     private static func grownNotesConnected(_ model: Gate1AppModel) -> Bool {
-        model.marginOutput.grownDestinations.contains { $0.isEnabled }
+        model.marginOutput.everyMarginFolders.contains { $0.isEnabled }
     }
 
     /// Whether the sheet is still owed at all. Cheap: a few UserDefaults reads and the model's stored progress.
@@ -92,13 +93,15 @@ final class MarginDestinationPresenter: ObservableObject {
 
     /// Swipe-down records "skipped"; after an answer `skip` changes nothing. With nothing handed to the root but In the
     /// app, and the Margins left in the app, the card (or a banner) says where they are kept (#5554 Design, Screen 3).
-    func dismissed(model: Gate1AppModel, drawer: CatalogDrawerModel) {
+    func dismissed(model: Gate1AppModel, drawer: CatalogDrawerModel, offer: (NewMarginsOfferRequest) -> Void) {
+        // A step left unfinished records nothing (#6339); My notes counts once a notes place was added in it.
+        question.settleStep(notesPlaces: model.marginOutput.notesPlaces)
         question.skip(context: context)
         let handed = pendingAction.map { $0 != .keepHere } ?? false
         if question.showsKeptNews(handedAction: handed, hasNotesFolder: model.marginOutput.hasNotesFolder) {
             model.showKeptInApp()
         }
-        if let action = pendingAction { model.runMarginDestinationAction(action, drawer: drawer) }
+        if let action = pendingAction { model.runMarginDestinationAction(action, drawer: drawer, offer: offer) }
         pendingAction = nil
     }
 }
@@ -113,6 +116,8 @@ struct MarginDestinationQuestionPresentation: ViewModifier {
     @StateObject private var changeSheet = MarginDestinationSettingsSheet()
     @ObservedObject private var reopen = MarginDestinationReopen.shared
     @Environment(\.scenePhase) private var scenePhase
+    /// A friend's new Margins in a collection Your AI's Play All handed over, asked about here once the sheet has gone.
+    @State private var pendingNewMarginsOffer: NewMarginsOfferRequest?
 
     /// Read from published state, so the loop below starts when the first Margin is heard and stops once asked.
     private var owed: Bool { presenter.isOwed(model: model) && !presenter.isPresented }
@@ -139,7 +144,7 @@ struct MarginDestinationQuestionPresentation: ViewModifier {
                 check()
             }
             .trackedSheet(isPresented: $presenter.isPresented, onDismiss: {
-                presenter.dismissed(model: model, drawer: catalogDrawer)
+                presenter.dismissed(model: model, drawer: catalogDrawer) { pendingNewMarginsOffer = $0 }
             }) {
                 MarginDestinationSheet(
                     question: presenter.question,
@@ -149,6 +154,7 @@ struct MarginDestinationQuestionPresentation: ViewModifier {
                     open: { presenter.pendingAction = $0 }
                 )
             }
+            .newMarginsOffer($pendingNewMarginsOffer)
             .modifier(MarginDestinationSettingsPresentation(model: model, sheet: changeSheet, followsGrowNotesRequests: false))
             .onChange(of: reopen.request) { _, _ in
                 guard !presenter.isPresented, !changeSheet.isPresented else { return }
@@ -216,12 +222,22 @@ final class MarginDestinationSettingsSheet: ObservableObject {
         isPresented = true
     }
 
-    /// The sheet went: the row shows the stored answer, and an answer's root-level screen opens.
-    func dismissed(model: Gate1AppModel, drawer: CatalogDrawerModel) {
-        value = MarginDestinationQuestion(defaults: defaults).morePlacesValue(hasNotesFolder: model.marginOutput.hasNotesFolder)
+    /// The sheet went: an answer's root-level screen opens, and then the row shows the stored answer.
+    ///
+    /// The action runs first because it can record the answer itself: "A person" is recorded once Send this Margin
+    /// opened the share, "A book club" by an open club (#6339). Read before it, the row kept "In the app" after A person,
+    /// Send this Margin, Cancel until the page was opened again (Test Desk on 5b2b6fa13, step 4). `runAction` is the
+    /// model's, replaced only by a test.
+    func dismissed(model: Gate1AppModel, drawer: CatalogDrawerModel, offer: (NewMarginsOfferRequest) -> Void,
+                   runAction: ((MarginDestinationAction) -> Void)? = nil) {
+        // Cancel, a swipe or Back out of a step leaves the answer as it was (#6339).
+        question.settleStep(notesPlaces: model.marginOutput.notesPlaces)
         // In the app from Settings shows nothing: the row's value is the confirmation (`runMarginDestinationAction`).
-        if let action = pendingAction { model.runMarginDestinationAction(action, drawer: drawer) }
+        if let action = pendingAction {
+            if let runAction { runAction(action) } else { model.runMarginDestinationAction(action, drawer: drawer, offer: offer) }
+        }
         pendingAction = nil
+        value = MarginDestinationQuestion(defaults: defaults).morePlacesValue(hasNotesFolder: model.marginOutput.hasNotesFolder)
     }
 }
 
@@ -249,6 +265,11 @@ struct MarginDestinationSettingsRow: View {
         .onReceive(model.marginOutput.$destinations.combineLatest(model.marginOutput.$grownDestinations).dropFirst()) { _ in
             sheet.refresh(hasNotesFolder: model.marginOutput.hasNotesFolder)
         }
+        // An answer recorded after the sheet has gone: the club the New book club sheet starts records "A book club"
+        // (`ClubCoordinator`, #6339). `refresh` publishes only a changed value, so other settings writes redraw nothing.
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
+            sheet.refresh(hasNotesFolder: model.marginOutput.hasNotesFolder)
+        }
     }
 }
 
@@ -258,11 +279,13 @@ private struct MarginDestinationSettingsPresentation: ViewModifier {
     /// Settings' copy opens on Choose Notes Folder; the root's copy, for the kept card's Change (#5554), never does.
     var followsGrowNotesRequests = true
     @EnvironmentObject private var catalogDrawer: CatalogDrawerModel
+    /// A friend's new Margins in a collection Your AI's Play All handed over, asked about here once the sheet has gone.
+    @State private var pendingNewMarginsOffer: NewMarginsOfferRequest?
 
     func body(content: Content) -> some View {
         content
             .trackedSheet(isPresented: $sheet.isPresented, onDismiss: {
-                sheet.dismissed(model: model, drawer: catalogDrawer)
+                sheet.dismissed(model: model, drawer: catalogDrawer) { pendingNewMarginsOffer = $0 }
             }) {
                 MarginDestinationSheet(
                     question: sheet.question,
@@ -273,6 +296,7 @@ private struct MarginDestinationSettingsPresentation: ViewModifier {
                     open: { sheet.pendingAction = $0 }
                 )
             }
+            .newMarginsOffer($pendingNewMarginsOffer)
             // Settings' Choose Notes Folder / Add Destination open the "Grow your notes" screens (#6004).
             .onReceive(model.marginOutput.$growNotesRequest.dropFirst()) { _ in
                 guard followsGrowNotesRequests, !sheet.isPresented else { return }
@@ -309,7 +333,7 @@ struct MarginDestinationSheet: View {
         self.marginOutput = marginOutput
         self.open = open
         // Connected first, then the first Margin heard: the sheet rises once with no question (#6004).
-        let landed = !context.fromSettings && marginOutput.grownDestinations.contains { $0.isEnabled }
+        let landed = !context.fromSettings && marginOutput.everyMarginFolders.contains { $0.isEnabled }
         opensOnNotes = startAt == .note || landed
         _path = State(initialValue: opensOnNotes ? [.notes] : [])
         _detent = State(initialValue: opensOnNotes ? .large : .fraction(0.62))
@@ -380,6 +404,8 @@ struct MarginDestinationSheet: View {
                 if now.contains(.notes) { detent = .large } // "Your note" on is `.large` (#6004)
                 guard now.isEmpty, answered else { return }
                 answered = false
+                // Back from a step: My notes counts if a place was set up in it; any other step records nothing (#6339).
+                question.settleStep(notesPlaces: marginOutput.notesPlaces)
                 question.backToList()
             }
             .navigationDestination(for: Step.self) { step in
@@ -388,11 +414,13 @@ struct MarginDestinationSheet: View {
                     GrowNotesFlow(model: model, marginOutput: marginOutput, fromSettings: context.fromSettings,
                                   hidesBack: opensOnNotes, done: { dismiss() })
                 case .yourAI:
-                    // The same screen as Settings › Your AI, so the answer sets the listener's AI up (#5610).
-                    YourAISettingsScreen(model: model)
+                    // The same screen as Settings › Your AI, so the answer sets the listener's AI up (#5610). A job's
+                    // Play All closes this sheet too and plays once it has gone (#6361).
+                    YourAISettingsScreen(model: model, playsAfterHostCloses: { hand(.playCollection($0)) })
                 case .person(let send, let findSomething, let note):
                     MarginDestinationPersonStep(
                         sendThisMargin: send, findSomething: findSomething, note: note,
+                        // "A person" is recorded once the share opens (`runMarginDestinationAction`, #6339).
                         send: { if let margin = model.marginDestinationMargin { hand(.sendMargin(margin)) } }
                     )
                 }
@@ -414,7 +442,7 @@ struct MarginDestinationSheet: View {
         // One answer per sheet: a double tap opens one setup (Design section 5, burst). The question refuses a
         // second answer too; this keeps Keep it here, whose setup is `.none`, from closing twice.
         guard !answered else { return }
-        let setup = question.answer(answer, context: context)
+        let setup = question.answer(answer, context: context, notesPlaces: marginOutput.notesPlaces)
         guard setup != .none || answer == .keepHere else { return }
         answered = true
         switch setup {
@@ -427,6 +455,7 @@ struct MarginDestinationSheet: View {
         case .yourAIStep:
             path.append(.yourAI)
         case .clubStep:
+            // Recorded only by a club the listener is in (`runMarginDestinationAction`, #6339).
             hand(.club)
         }
     }
@@ -504,157 +533,6 @@ struct MarginDestinationRow: View {
         .accessibilityHint(hint ?? "")
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(identifier)
-    }
-}
-
-// MARK: - My notes (Design 2b)
-
-/// "Where are your notes?": a folder (an Obsidian vault or any folder), Readwise or Zotero (#4342). Readwise and Zotero
-/// also have their own pages in Settings; from here each shows only its connect step.
-struct MarginDestinationNotesStep: View {
-    let model: Gate1AppModel
-    @ObservedObject var marginOutput: MarginOutputCoordinator
-    let fromSettings: Bool
-    let done: () -> Void
-
-    @State private var choosingFolder = false
-    @State private var folderPick = MarginDestinationFolderPick()
-    @State private var failure: String?
-
-    static let folderDetail = "Each Margin becomes a Markdown note, in an Obsidian vault or any folder."
-
-    var body: some View {
-        List {
-            Section {
-                MarginDestinationRow(symbol: "folder", title: "A folder", detail: Self.folderDetail,
-                                     identifier: "marginDestination.notes.folder") {
-                    failure = nil
-                    choosingFolder = true
-                }
-                if let pickedLine = folderPick.pickedLine(fromSettings: fromSettings) {
-                    Text(pickedLine)
-                        .accessibilityIdentifier("marginDestination.notes.folderPicked")
-                    Button("Done") {
-                        folderPick.confirm(marginOutput, fromSettings: fromSettings)
-                        done()
-                    }
-                    .accessibilityIdentifier("marginDestination.notes.done")
-                }
-                if let failure { FailureMessageLabel(failure).font(.footnote) }
-            }
-            Section {
-                NavigationLink {
-                    ReadwiseConnectStep(sync: model.readwiseHighlightSync, done: done)
-                } label: {
-                    linkLabel(symbol: "book.closed", title: "Readwise", detail: "Send Margins to your Readwise Reader account.")
-                }
-                .accessibilityIdentifier("marginDestination.notes.readwise")
-                // #4342: Zotero's page in destination mode: connect, or its "Margins go out" section, then Done.
-                NavigationLink {
-                    ZoteroSettingsScreen(destinationDone: done)
-                } label: {
-                    linkLabel(symbol: "text.book.closed", title: "Zotero", detail: "Each Margin becomes a note on its paper.")
-                }
-                .accessibilityIdentifier("marginDestination.notes.zotero")
-            }
-        }
-        .navigationTitle("Where are your notes?")
-        .navigationBarTitleDisplayMode(.inline)
-        .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
-            switch result {
-            case .success(let url):
-                if !folderPick.pick(url, in: marginOutput) {
-                    failure = marginOutput.notice?.message ?? "Couldn't use that folder."
-                }
-            case .failure(let error):
-                marginOutput.reportFolderPickFailure(error)
-                failure = marginOutput.notice?.message
-            }
-        }
-    }
-}
-
-extension MarginDestinationNotesStep {
-    /// Readwise's and Zotero's rows, lined up with the folder row's glyph (`MarginDestinationRow`); the link adds the
-    /// chevron.
-    func linkLabel(symbol: String, title: String, detail: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Image(systemName: symbol)
-                .foregroundStyle(AppColors.accent)
-                .frame(minWidth: 28)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                Text(detail).font(.footnote).foregroundStyle(AppColors.secondaryText)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// The notes step's folder: what a pick and Done do (#5550), apart from the view so a test drives the same calls.
-///
-/// A pick adds the folder the way Settings' Notes Folder does, paused, so it writes nothing. On first run the listener
-/// chose "My notes, a folder" to have their Margins written there, so Done starts delivery (Default taken on #4672,
-/// moved from the pick to Done by #5550: the Test Desk saw the note land before Done). From Settings it stays paused as
-/// Notes Folder does: "All Margins" would write a whole Library at one tap. Leaving the sheet without Done leaves the
-/// folder paused in Settings › Notes Folder, where Start Delivery starts it.
-///
-/// A folder that already is a notes destination adds nothing (#5641): the pick names that destination, and Done leaves it
-/// as it was, delivering or paused, since the listener set it up before (Default taken on #5641).
-@MainActor
-struct MarginDestinationFolderPick {
-    /// The destination the latest pick added, paused until Done. Nil when the pick found an existing destination.
-    private(set) var destinationID: String?
-    private(set) var folderName: String?
-    /// The folder already was a destination's: true when it delivers now, false when it is paused. Nil for a new pick.
-    private(set) var existingDelivers: Bool?
-
-    /// Adds the picked folder, replacing an earlier pick in this sheet that hasn't started. False when it couldn't be added.
-    mutating func pick(_ url: URL, in marginOutput: MarginOutputCoordinator) -> Bool {
-        guard let outcome = marginOutput.pickFolder(url, replacingUnstarted: destinationID) else {
-            // An earlier pick may have been replaced already: offer no Done for a folder that isn't set up.
-            destinationID = nil
-            folderName = nil
-            existingDelivers = nil
-            return false
-        }
-        switch outcome {
-        case .added(let destination):
-            destinationID = destination.id
-            folderName = url.lastPathComponent
-            existingDelivers = nil
-        case .existing(let use):
-            destinationID = nil
-            switch use {
-            case .old(let destination):
-                folderName = destination.name
-                existingDelivers = destination.isEnabled
-            case .grown(let destination):
-                folderName = destination.name
-                existingDelivers = destination.isEnabled
-            }
-        }
-        return true
-    }
-
-    /// The line under the pick.
-    func pickedLine(fromSettings: Bool) -> String? {
-        guard let folderName else { return nil }
-        switch existingDelivers {
-        case true?: return "Margins already go to \(folderName)."
-        case false?: return "\(folderName) is already in Notes Folder, paused. Start delivery there to have Margins written."
-        case nil:
-            return fromSettings
-                ? "\(folderName) is added. Send a test note from Notes Folder, then start delivery."
-                : "Margins will go to \(folderName)."
-        }
-    }
-
-    /// Done: on first run, the listener confirming the folder this sheet added, so delivery starts now.
-    func confirm(_ marginOutput: MarginOutputCoordinator, fromSettings: Bool) {
-        guard !fromSettings, let destinationID else { return }
-        marginOutput.setEnabled(destinationID, true)
     }
 }
 

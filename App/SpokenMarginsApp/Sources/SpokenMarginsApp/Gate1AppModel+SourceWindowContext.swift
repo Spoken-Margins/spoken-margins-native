@@ -19,12 +19,6 @@ import PDFKit
 
 /// A Margin's source-window context and its voice transcription (#966).
 extension Gate1AppModel {
-    func latestInterjectionNeedingTranscription() -> Interjection? {
-        guard let sessionId = snapshot.sessionId,
-              let interjections = try? store?.loadInterjections(sessionId: sessionId) else { return nil }
-        return interjections.last { $0.transcriptionStatus == "pending" && $0.audioPath != nil }
-    }
-
     /// The tap hands over what was heard around a Margin: write it to temporary files, then transcribe if the
     /// Margin's own note transcription has finished (otherwise that completion schedules this). The files, up to two
     /// minutes of audio, are written and removed off the main thread (#2510).
@@ -69,6 +63,8 @@ extension Gate1AppModel {
     private func awaitHeardSourceWindow(for interjection: Interjection) {
         let key = Self.marginIdentity(interjection)
         diagnostics[Self.marginDiagnosticKey("sourceWindowTranscription", interjection)] = "waiting:heard_audio"
+        // A mark keeps no heard audio (#6854): it stays pending for a transcript instead of giving up after four minutes.
+        if interjection.isUnansweredMark { return }
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(240))
             guard let self, self.heardSourceWindows.segments(for: key) == nil,
@@ -240,10 +236,28 @@ extension Gate1AppModel {
         anchorMediaTimeMs: Int,
         reportsResult: Bool
     ) {
+        // A silent mark never raises the speech-recognition question (#3793, #6854): without an answer already given,
+        // its words wait for a transcript.
+        if interjection.mark != nil, !SpeechRecognitionAccess.isAuthorized { return }
+        // A written Margin never asks either; with no answer yet its row says there are no words, not "coming".
+        if interjection.keepsSourceWords == true, !reportsResult, !SpeechRecognitionAccess.isAuthorized {
+            markSourceWindowUnavailable(interjection, diagnostic: "skipped:speech_not_authorized")
+            return
+        }
         let transcriptionURL = (item.media?.sourceType == .nativeMediaFile ? resolvedOwnedAudiobookURL(for: item) : nil)
             ?? importedPodcastRecipientLocalURLs[item.id]
             ?? podcastDownloadCoordinator?.validatedLocalURL(for: item.id)
             ?? canonicalSourceURL
+        // Retry on a typed Margin while the question has never been answered: transcription would only hold, and a source
+        // window's hold raises no card (`HeldTranscription.makesAskOwed`), so the listener's own tap asks (#6854).
+        if reportsResult, interjection.keepsSourceWords == true, SpeechRecognitionAccess.state == .notDetermined,
+           transcriptionURL.isFileURL || heardSourceWindows.segments(for: Self.marginIdentity(interjection)) != nil {
+            SpeechAskController.shared.heldRetries.hold(.sourceWindow, key: Self.marginIdentity(interjection)) { [weak self] in
+                self?.scheduleSourceWindowContextIfNeeded(for: interjection)
+            }
+            SpeechAskController.shared.getTranscript(on: .detail, model: self)
+            return
+        }
         if !transcriptionURL.isFileURL {
             // #156: a window can't be cut from a stream after the fact (AVFoundation stops the export). Use the minute
             // either side of the Margin that the player's tap kept, once handed over.

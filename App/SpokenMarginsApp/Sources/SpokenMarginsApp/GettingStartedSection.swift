@@ -41,7 +41,7 @@ enum GettingStartedActions {
 }
 
 /// #5873, #5836: the Library's Getting started rows for a new install. Up to three rows, each one tap to its action;
-/// a row ticks when done, shows ticked on the next Library appearance, then leaves. The section goes with its last row,
+/// a row ticks when done, shows ticked through one Library appearance (the one it ticked in, or the next), then leaves. The section goes with its last row,
 /// or with the ✕ (Help keeps the open rows). The Library works out the appearance's `rows` and places this only when
 /// there is one, so no empty List cell is left behind.
 struct GettingStartedSection: View {

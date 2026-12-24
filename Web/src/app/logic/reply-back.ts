@@ -19,7 +19,7 @@ import { LIMITS } from '../../packet/format.ts';
 import { TOO_MANY_MARGINS } from '../../packet/write.ts';
 import { senderName, type MarginCue } from './arrival.ts';
 import { canStar, isStarred } from './star.ts';
-import { savedCardWithBox } from './reply-send.ts';
+import { isSent, savedCardWithBox } from './reply-send.ts';
 
 /** The link this item came from carried a reply part (#4675): the saved card says "Send to <sender>". `sender` is the link's sender's name, if any. */
 export interface ReplyBoxSender {
@@ -184,9 +184,34 @@ export function pickedFromList(list: readonly Margin[], picked: ReadonlySet<stri
 export type SharedList = ReplyBackOffer | readonly Margin[];
 
 /** Why Send and Save are greyed, in words. Undefined when something is picked. */
-export function nothingPickedReason(offer: SharedList | undefined, toWriteCount: number): string | undefined {
+export function nothingPickedReason(offer: SharedList | undefined, toWriteCount: number, margins: readonly Margin[] = []): string | undefined {
   if (toWriteCount > 0) return undefined;
-  return offer ? 'Tick at least one Margin above to send it.' : 'There is nothing to share yet.';
+  if (offer) return 'Tick at least one Margin above to send it.';
+  // Only a friend's Margins on the episode: say why nothing goes, in the app's words (#6183).
+  return margins.some(isFriends) ? ONLY_FRIEND_MARGINS : 'There is nothing to share yet.';
+}
+
+/**
+ * Why Share writes nothing when every Margin on the episode is a friend's: the iPhone app's
+ * `ItemShareStart.onlyFriendMarginsMessage`, word for word (#6183).
+ */
+export const ONLY_FRIEND_MARGINS =
+  'Share sends your own Margins, not the ones a friend sent you. Add a Margin of your own while you listen, then share it from here.';
+
+/**
+ * The Margins Share writes (#6183). Authorship decides before any pick: the offer's picks, the starred list's picks, or,
+ * with neither, every Margin of the listener's own. A friend's Margin is never written, so a file never carries a
+ * friend's voice under the listener's name (the packet has one sender for all its Margins).
+ */
+export function marginsToShare(
+  margins: readonly Margin[],
+  offer: ReplyBackOffer | undefined,
+  starredList: readonly Margin[] | undefined,
+  picked: ReadonlySet<string>,
+): Margin[] {
+  if (offer) return pickedMargins(offer, picked);
+  if (starredList) return pickedFromList(starredList, picked);
+  return margins.filter((m) => !isFriends(m));
 }
 
 /** The words on the button above the reply list: what the next tap does (#4093). */
@@ -241,8 +266,8 @@ export function tooManyReason(pickedCount: number): string | undefined {
  * Why Send and Save are greyed, in words: nothing ticked, or too many ticked. The too-many sentence is said only where
  * a list lets the listener untick (an offer); with no list the writer's own error toast stays the only notice.
  */
-export function whyNotShared(offer: SharedList | undefined, toWriteCount: number): string | undefined {
-  return nothingPickedReason(offer, toWriteCount) ?? (offer ? tooManyReason(toWriteCount) : undefined);
+export function whyNotShared(offer: SharedList | undefined, toWriteCount: number, margins: readonly Margin[] = []): string | undefined {
+  return nothingPickedReason(offer, toWriteCount, margins) ?? (offer ? tooManyReason(toWriteCount) : undefined);
 }
 
 /**
@@ -276,13 +301,15 @@ export function pickedMargins(offer: ReplyBackOffer, picked: ReadonlySet<string>
  * It shows only where there is a reply-back offer (a friend's Margins and one of the listener's), so an item of the
  * listener's own gets nothing. It replaces the "That was X's last Margin" card but never the countdown (`nowCard`), until
  * a friend's Margin plays (the screen clears it then); an episode that can't play keeps its own card. No button: Share is on the screen.
+ * Once all of them went through the link's reply box it is gone (#6851).
  */
 export function savedMarginCard(
   margins: readonly Margin[], cue: MarginCue | undefined, box?: ReplyBoxSender,
 ): { sentence: string } | undefined {
   if (cue && (cue.kind === 'unplayable' || cue.kind === 'unplayable-done')) return undefined;
   const offer = replyBackOffer(margins);
-  if (!offer) return undefined;
+  // Every Margin it offers has already gone back through a link's reply box (#6851): nothing is left to tell them to send.
+  if (!offer || offer.candidates.every(isSent)) return undefined;
   if (offer.intro) return { sentence: 'Your Margin is saved in this browser. It stays here unless you share it.' };
   // The link carried a reply part (#4675): Share's primary button is "Send to <sender>", so the card names that.
   if (box) return { sentence: savedCardWithBox(box.sender) };

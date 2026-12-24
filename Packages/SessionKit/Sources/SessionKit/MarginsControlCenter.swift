@@ -46,6 +46,8 @@ public enum MarginsControlCenter {
         }
         return nil
     }
+    /// The line under a friend's words that this phone wrote out from their voice (#6155).
+    public static let wordsWrittenHereLine = "Written out on this device"
     /// How much of the source text before a Margin the row quotes, in characters.
     public static let leadInExcerptCharacters = 110
 
@@ -80,6 +82,18 @@ public enum MarginsControlCenter {
         public let note: String?
         /// A stop from a stop set (#5475): the row shows ✦ before the name.
         public var isStop = false
+        /// The words are this phone's, written out from a friend's voice Margin that arrived without words (#6155):
+        /// the row says so under them.
+        public var wordsWrittenHere = false
+        /// A quote link's kept note (#6505): the row is a "Link note" with the hollow diamond, the note in SF Body and the
+        /// quote's first words (`linkNoteQuote`) in italic under it.
+        public var isLinkNote = false
+        /// The quote's opening, in curly quotes, on a link note's row (`QuoteLinkNotes.opening`).
+        public var linkNoteQuote: String?
+        /// Where the Margin starts in the listener's text, in characters, timed or not: a friend's or an assistant's matched
+        /// there (`SharedMarginSessionPlace` on `.text`), or your own placed on the text. Nil when it has no passage there.
+        /// On an article read aloud on the device it is the row's place on the Margin clock (`clockMs(on:)`, #6775).
+        public var textPlace: Int? = nil
 
         public var id: String {
             switch reference {
@@ -92,17 +106,53 @@ public enum MarginsControlCenter {
 
         /// Where the row's start control ("Start with this Margin" / "Jump to this Margin") puts the listener: the lead-in before the Margin, never before the start.
         public var startHereMs: Int? { timeMs.map { max(0, $0 - MarginsControlCenter.leadInMs) } }
+
+        /// The row's place on the source's Margin clock (#6775): its time on a media clock; on an article read aloud on the
+        /// device, where its passage is read, in narration time at 1x (the clock the friend card's countdown and "Play this
+        /// moment" count on, `MarginMomentClock`). Nil when it has no place on that clock, so it is never "next" and never 0.
+        public func clockMs(on clock: MarginMomentClock) -> Int? {
+            guard clock.isNarratedText else { return timeMs }
+            return textPlace.map(clock.position(forTextOffset:))
+        }
+
+        /// `startHereMs` on `clock`: the lead-in before the row's place there, never before the start.
+        public func startHereMs(on clock: MarginMomentClock) -> Int? {
+            clockMs(on: clock).map { max(0, $0 - MarginsControlCenter.leadInMs) }
+        }
+    }
+
+    /// The rows with your own Margins at the places a written-over article plays them (#5523): a moved passage's new
+    /// offset (`DraftDetail.startChar(of:)`), none for a missing one. The moment a press starts plays there
+    /// (`placedForPositions`), so the pill and the pane's arrows count to the same place (audit on f139d25, #6775).
+    public static func placingOwnRows(_ rows: [Row], localMargins: [Interjection], drafts: DraftDetail) -> [Row] {
+        guard !drafts.placements.isEmpty else { return rows }
+        let own = ownIndex(localMargins) { $0 }
+        return rows.map { row in
+            guard case .local(let id) = row.reference, row.textPlace != nil, let margin = own[id] else { return row }
+            var placed = row
+            placed.textPlace = drafts.placement(of: margin.id) == .missing ? nil : drafts.startChar(of: margin)
+            return placed
+        }
+    }
+
+    /// Whether some row has a place on `clock`, so "nothing ahead" means the playhead is past the last Margin
+    /// (`NextMarginPillState.resolve`'s `hasTimedMargins`, #6775).
+    public static func hasClockPlaces(_ rows: [Row], on clock: MarginMomentClock) -> Bool {
+        rows.contains { $0.clockMs(on: clock) != nil }
     }
 
     /// The rows for an open item, from the item's own state (its Margins, its friends' layers and their Margins): what the
     /// item screen holds before the Margins list has read the item (#3216). A hidden sender's layer and a hidden Margin are
     /// left out, as the Margins list leaves them out, so the arrival preview never opens for them. The listener's own
     /// Margins come from every listen (#5533), so the heading doesn't start at the open listen's count and then jump.
-    public static func rows(item: ItemDetailState, hiddenSenders: HiddenSenders = HiddenSenders()) -> [Row] {
+    public static func rows(
+        item: ItemDetailState, hiddenSenders: HiddenSenders = HiddenSenders(), sharedClock: SharedMarginClock? = nil
+    ) -> [Row] {
         let layers = hiddenSenders.visible(item.importedCommentaryLayers.filter { $0.deletedAt == nil })
         return rows(
             itemId: item.id, localMargins: item.everyListenOwnMargins, layers: layers,
-            importedMargins: layers.flatMap { hiddenSenders.visible(item.importedCommentaryInterjections[$0.id] ?? []) })
+            importedMargins: layers.flatMap { hiddenSenders.visible(item.importedCommentaryInterjections[$0.id] ?? []) },
+            sharedClock: sharedClock)
     }
 
     /// The id a `.local` row reference carries for one of the listener's own Margins: its session-scoped id, because a
@@ -116,17 +166,21 @@ public enum MarginsControlCenter {
     }
 
     /// Every active Margin of the item, own and friends', in thread order (see `MarginThreadPresentation.rows`).
+    /// `sharedClock` is the session's when it plays this item, so a friend's text Margin on an article's narration has
+    /// its time there (#6459).
     public static func rows(
         itemId: String,
         localMargins: [Interjection],
         layers: [ImportedCommentaryLayer],
-        importedMargins: [ImportedCommentaryInterjection]
+        importedMargins: [ImportedCommentaryInterjection],
+        sharedClock: SharedMarginClock? = nil
     ) -> [Row] {
         let thread = MarginThreadPresentation.rows(
-            itemId: itemId, localMargins: localMargins, layers: layers, importedMargins: importedMargins)
+            itemId: itemId, localMargins: localMargins, layers: layers, importedMargins: importedMargins, sharedClock: sharedClock)
         let local = ownIndex(localMargins) { $0 }
         let imported = Dictionary(importedMargins.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let stopLayerIds = Set(layers.filter(\.isStopLayer).map(\.id))
+        let linkNoteLayerIds = Set(layers.filter(QuoteLinkNotes.isLinkNoteLayer).map(\.id))
         return thread.compactMap { row in
             switch row.reference {
             case .local(let id):
@@ -134,14 +188,18 @@ public enum MarginsControlCenter {
                 return Row(
                     reference: row.reference, depth: row.depth, senderLabel: row.senderLabel, hearing: .yours,
                     words: words(row.text), leadIn: leadInExcerpt(margin.anchor.anchorBefore),
-                    timeMs: row.timeMs, isStarred: margin.isStarredForSharing == true, note: row.note)
+                    timeMs: row.timeMs, isStarred: margin.isStarredForSharing == true, note: row.note, textPlace: row.textPlace)
             case .imported(let id):
                 guard let margin = imported[id] else { return nil }
+                let isLinkNote = linkNoteLayerIds.contains(margin.layerId)
                 return Row(
                     reference: row.reference, depth: row.depth, senderLabel: row.senderLabel,
                     hearing: margin.isNewToListener ? .unheard : .heard,
-                    words: words(margin.approvedTranscript), leadIn: leadInExcerpt(margin.anchorEvidence.prefix),
-                    timeMs: row.timeMs, isStarred: false, note: row.note, isStop: stopLayerIds.contains(margin.layerId))
+                    words: words(margin.shownTranscript), leadIn: isLinkNote ? nil : leadInExcerpt(margin.anchorEvidence.prefix),
+                    timeMs: row.timeMs, isStarred: false, note: row.note, isStop: stopLayerIds.contains(margin.layerId),
+                    wordsWrittenHere: margin.showsWordsWrittenHere, isLinkNote: isLinkNote,
+                    linkNoteQuote: isLinkNote ? QuoteLinkNotes.opening(of: margin.anchorEvidence.exactText) : nil,
+                    textPlace: row.textPlace)
             }
         }
     }
@@ -287,16 +345,29 @@ public struct NextMarginSkip: Equatable, Sendable {
     /// Next Margin on the list (prototype v3's `nextTarget`): it stops only at a thread's first Margin, never at a
     /// reply. Under Unheard it goes to the next thread holding an unheard friend's Margin, or the next thread when none
     /// is ahead. The lead-in and countdown are measured to the thread's first Margin; `firstToPlay` names what plays.
+    ///
+    /// `clock` is the source's Margin clock and `playheadMs` the playhead on it (#6775). On `.media` a row's place is its
+    /// time, as before. On an article read aloud on the device it is where its passage is read, in narration time
+    /// (`Row.clockMs(on:)`), so Margins placed in the text with no time count down too; every field is then on that clock,
+    /// and `press` keeps its never-go-back rule (#5680). There the nearest thread ahead wins, ties by list order.
     public static func next(
         playheadMs: Int, rows: [MarginsControlCenter.Row], autoplay: MarginsControlCenter.Autoplay,
-        leadInMs: Int = MarginsControlCenter.leadInMs
+        leadInMs: Int = MarginsControlCenter.leadInMs, clock: MarginMomentClock = .media
     ) -> NextMarginSkip? {
-        let ahead = MarginsControlCenter.threads(rows).filter { thread in
-            guard let time = thread.first?.timeMs else { return false }
+        var ahead = MarginsControlCenter.threads(rows).filter { thread in
+            guard let time = thread.first?.clockMs(on: clock) else { return false }
             return time > playheadMs
         }
+        // The list is in time order on a media clock; on text its untimed rows follow their timed ones, so sort by place
+        // (a stable sort keeps list order on ties).
+        if clock.isNarratedText {
+            ahead = ahead.enumerated().sorted { a, b in
+                let x = a.element.first?.clockMs(on: clock) ?? .max, y = b.element.first?.clockMs(on: clock) ?? .max
+                return x != y ? x < y : a.offset < b.offset
+            }.map(\.element)
+        }
         let preferred = autoplay == .unheard ? ahead.first { $0.contains { $0.hearing == .unheard } } : nil
-        guard let thread = preferred ?? ahead.first, let rootTime = thread.first?.timeMs,
+        guard let thread = preferred ?? ahead.first, let rootTime = thread.first?.clockMs(on: clock),
               let skip = next(playheadMs: playheadMs, marginTimesMs: [rootTime], leadInMs: leadInMs) else { return nil }
         return NextMarginSkip(
             marginTimeMs: skip.marginTimeMs, leadInStartMs: skip.leadInStartMs, msUntilMargin: skip.msUntilMargin,

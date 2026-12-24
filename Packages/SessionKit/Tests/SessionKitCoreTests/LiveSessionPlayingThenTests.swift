@@ -43,7 +43,7 @@ final class LiveSessionPlayingThenTests: XCTestCase {
     // MARK: 1. A named session took it while a run held its time
 
     func testANamedSessionCoveringARunKeepsTheRunsItemAndPosition() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await worker.save(LiveSession(id: "meet", startedAt: at(0), endedAt: at(600)), generation: 1)
         let transfer = try dropInInbox(worker, id: "talk", at: 100)
 
@@ -56,7 +56,7 @@ final class LiveSessionPlayingThenTests: XCTestCase {
     }
 
     func testARunThatEndedWithinTheGraceStillCountsAtItsLastPosition() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await worker.save(LiveSession(id: "meet", startedAt: at(0), endedAt: at(600)), generation: 1)
         let transfer = try dropInInbox(worker, id: "paused", at: 205)
 
@@ -67,7 +67,7 @@ final class LiveSessionPlayingThenTests: XCTestCase {
     }
 
     func testARunThatEndedBeyondTheGraceIsNotKept() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await worker.save(LiveSession(id: "meet", startedAt: at(0), endedAt: at(600)), generation: 1)
         let transfer = try dropInInbox(worker, id: "later", at: 200 + LiveSessionFiling.itemRunGrace + 1)
 
@@ -79,7 +79,7 @@ final class LiveSessionPlayingThenTests: XCTestCase {
     }
 
     func testALockScreenMarkInANamedSessionKeepsTheRun() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await worker.save(LiveSession(id: "meet", startedAt: at(0), endedAt: at(600)), generation: 1)
 
         _ = await worker.fileMarks([at(50)], playerRuns: [episodeRun], now: at(700))
@@ -92,7 +92,7 @@ final class LiveSessionPlayingThenTests: XCTestCase {
     func testAMarkJustAfterARunEndedGoesToAQuickSessionAndKeepsTheRunsLastPosition() async throws {
         // Filing's step 5 takes only a run that holds the time exactly, so this Mark goes to a quick session; the hint
         // uses the 10-second grace the Design names for case 1, at the run's last position.
-        let worker = LiveSessionFileWorker(root: root, makeId: { "q" })
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root, makeId: { "q" })
         let pass = await worker.fileMarks([at(205)], playerRuns: [episodeRun], now: at(300))
 
         XCTAssertEqual(pass.placements, [])
@@ -103,7 +103,7 @@ final class LiveSessionPlayingThenTests: XCTestCase {
     // MARK: 2. The playing item refused it
 
     func testARefusedPlacementKeepsItsItemAndPositionInTheQuickSession() async throws {
-        let worker = LiveSessionFileWorker(root: root, makeId: { "q" })
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root, makeId: { "q" })
         let transfer = try dropInInbox(worker, id: "pod", at: 100)
         let pass = await worker.fileWatchInbox(playerRuns: [episodeRun], now: at(200))
         let placement = try XCTUnwrap(pass.placements.first)
@@ -117,7 +117,7 @@ final class LiveSessionPlayingThenTests: XCTestCase {
     }
 
     func testARefusedMarginAimedAtAnItemKeepsTheWatchsPositionAndSaysSo() async throws {
-        let worker = LiveSessionFileWorker(root: root, makeId: { "q" })
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root, makeId: { "q" })
         let transfer = try dropInInbox(worker, id: "aimed", at: 100, target: WatchItemTarget(itemId: "ep", positionMs: 7_000))
         let pass = await worker.fileWatchInbox(playerRuns: [], now: at(105))
         let placement = try XCTUnwrap(pass.placements.first)
@@ -129,7 +129,7 @@ final class LiveSessionPlayingThenTests: XCTestCase {
     }
 
     func testARefusedLockScreenMarkKeepsItsItemAndPosition() async throws {
-        let worker = LiveSessionFileWorker(root: root, makeId: { "q" })
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root, makeId: { "q" })
         let pass = await worker.fileMarks([at(50)], playerRuns: [episodeRun], now: at(200))
         let placement = try XCTUnwrap(pass.placements.first)
 
@@ -143,7 +143,7 @@ final class LiveSessionPlayingThenTests: XCTestCase {
     // MARK: 3. A Watch target with no position
 
     func testAWatchTargetWithNoPositionKeepsTheItemWithNoPosition() async throws {
-        let worker = LiveSessionFileWorker(root: root, makeId: { "q" })
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root, makeId: { "q" })
         let transfer = try dropInInbox(worker, id: "aimed", at: 100, target: WatchItemTarget(itemId: "ep", positionMs: nil))
 
         let pass = await worker.fileWatchInbox(playerRuns: [], now: at(105))
@@ -154,7 +154,7 @@ final class LiveSessionPlayingThenTests: XCTestCase {
     }
 
     func testAWatchTargetIsKeptOverARunOfAnotherItem() async throws {
-        let worker = LiveSessionFileWorker(root: root, makeId: { "q" })
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root, makeId: { "q" })
         let transfer = try dropInInbox(worker, id: "aimed", at: 100, target: WatchItemTarget(itemId: "book", positionMs: nil))
 
         _ = await worker.fileWatchInbox(playerRuns: [episodeRun], now: at(105))
@@ -166,7 +166,7 @@ final class LiveSessionPlayingThenTests: XCTestCase {
     // MARK: 4. Nothing playing, nothing aimed at: no hint
 
     func testNoRunAndNoTargetKeepsNothing() async throws {
-        let worker = LiveSessionFileWorker(root: root, makeId: { "q" })
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root, makeId: { "q" })
         let transfer = try dropInInbox(worker, id: "plain", at: 100)
 
         _ = await worker.fileWatchInbox(playerRuns: [], now: at(105))
@@ -177,7 +177,7 @@ final class LiveSessionPlayingThenTests: XCTestCase {
     }
 
     func testSirisWrittenMarginsKeepNothing() async throws {
-        let worker = LiveSessionFileWorker(root: root, makeId: { "q" })
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root, makeId: { "q" })
         let quick = await worker.fileWrittenMarginAsQuick(text: "remember this", markedAt: at(100), now: at(100))
         XCTAssertNil(quick?.margins.first?.playingThen)
 
@@ -226,20 +226,20 @@ final class LiveSessionPlayingThenTests: XCTestCase {
     // MARK: 6. It survives a relaunch
 
     func testARebuiltWorkerKeepsTheHint() async throws {
-        let first = LiveSessionFileWorker(root: root)
+        let first = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await first.save(LiveSession(id: "meet", startedAt: at(0), endedAt: at(600)), generation: 1)
         let transfer = try dropInInbox(first, id: "talk", at: 100)
         _ = await first.fileWatchInbox(playerRuns: [episodeRun], now: at(700))
 
         // The app ends; the player's runs are gone with it.
-        let relaunched = LiveSessionFileWorker(root: root)
+        let relaunched = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let kept = await margin(transfer.marginId, in: relaunched)
 
         XCTAssertEqual(kept?.playingThen, LiveSessionPlayingThen(itemId: "ep", positionMs: 105_000, source: .playerRun))
     }
 
     func testAScreenSaveOfTheSessionKeepsTheHint() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await worker.save(LiveSession(id: "meet", startedAt: at(0), endedAt: at(600)), generation: 1)
         let transfer = try dropInInbox(worker, id: "talk", at: 100)
         _ = await worker.fileWatchInbox(playerRuns: [episodeRun], now: at(700))
@@ -250,7 +250,7 @@ final class LiveSessionPlayingThenTests: XCTestCase {
         shown.title = "Standup"
         _ = try await worker.save(shown, generation: 2)
 
-        let kept = await margin(transfer.marginId, in: LiveSessionFileWorker(root: root))
+        let kept = await margin(transfer.marginId, in: LiveSessionFileWorker(clock: { .distantPast }, root: root))
         XCTAssertEqual(kept?.playingThen?.itemId, "ep")
     }
 

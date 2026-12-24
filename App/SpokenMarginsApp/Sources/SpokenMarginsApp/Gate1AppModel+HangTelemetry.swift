@@ -12,6 +12,7 @@ extension Gate1AppModel {
         hangTelemetry.hangObserver = { LaunchRecorder.shared?.noteHang($0) } // a launch's first minute (#3752)
         let stuckLog = Self.stuckMainThreadLog
         let mainThread = MainThreadHandle()
+        MainRunLoopPhaseObserver.install(labels: hangTelemetry.labels) // a hang no label covers names its phase (#5741)
         hangTelemetry.start(
             record: { [weak self] kind, fields in self?.recordDeveloperDiagnostic(kind, fields) },
             context: { [weak self] in
@@ -25,7 +26,10 @@ extension Gate1AppModel {
                 stuckLog.append(StuckMainThreadReport(
                     waitedMs: stuck.waitedMs, operation: stuck.operation, report: stuck.report,
                     frames: MainThreadStackSampler.sample(mainThread.thread, maxFrames: 64)))
-            }
+            },
+            // A hang no code label names carries the frames it was in, read once while it lasts (#5741). Deep: a start
+            // hang's stack runs 64 frames and more in SwiftUI and the Swift runtime before it reaches the app's own.
+            stackSampler: { MainThreadStackSampler.sample(mainThread.thread, maxFrames: 256) }
         )
     }
 
@@ -110,9 +114,16 @@ extension Gate1AppModel {
         if oldValue.sessionId != snapshot.sessionId {
             resumeDeferredPodcastPlacements()
             streamedPodcastLandmarks.sessionChanged(itemId: snapshot.itemId, sessionId: snapshot.sessionId) // #6017
+            mixSessionChanged() // a session's Mix choice ends with it (#6326)
+            sleepTimerFade.sourceHold.note(.sessionChanged(to: snapshot.sessionId)) // another item or session isn't held (#6391)
         }
         if oldValue.sessionId != snapshot.sessionId || oldValue.itemId != snapshot.itemId {
             NowPlayingArtworkFeeder.shared.playingItemChanged(activePlaybackItemId, coordinator: followedSourceCoordinator) // the card's picture (#3864)
+        }
+        if oldValue.itemId != snapshot.itemId { lineUpUntimedTranscriptIfNeeded(itemId: snapshot.itemId) } // any way it started (#6800)
+        if snapshot.status.isPlaybackActive, !oldValue.status.isPlaybackActive || oldValue.itemId != snapshot.itemId,
+           let itemId = snapshot.itemId, let store {
+            resumeSubstackFeedTranscript(itemId: itemId, store: store) // only once it plays: a restored session asks nothing (#6856)
         }
         compactBeginContext.snapshotChanged(from: oldValue, to: snapshot, at: Date())
         labels.scoped("snapshot.captureWatch") {
@@ -121,6 +132,7 @@ extension Gate1AppModel {
                 endMarginEndPhraseListening() // every way a recording ends, not only the ones that clear its screen (#3940)
             }
             if !oldValue.isRecording, snapshot.isRecording {
+                sleepTimerFade.sourceHold.note(.listener(.startedMargin)) // a recording is the listener's own act (#6391)
                 startCaptureWatch()
                 beginMarginEndPhraseListening() // every way a recording starts (in-app, Lock Screen, headset, Live Activity), as the end above (#3940)
             }
@@ -143,6 +155,7 @@ extension Gate1AppModel {
         }
         if snapshot.status.isPlaybackActive {
             releaseOwnMarginReturn(); libraryAudioLoop.renderPolicy.noteListenerEngaged()
+            sleepTimerFade.sourceHold.note(.sourcePlayed) // the listener took the source back after a sleep timer ended
             // The source is playing, so nothing is owed: a retry still waiting must not start it again after a Play and a
             // Pause in the same place, which the retry's own position check can't tell from "never touched" (#4110).
             Self.marginReturnResume.cancel()

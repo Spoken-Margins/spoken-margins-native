@@ -42,7 +42,7 @@ public struct LibraryFolderRecord: Codable, Equatable, Sendable, Identifiable {
         public var sha256: String?
         /// A link entry's https address, which is its identity.
         public var address: String?
-        /// The Library item. Known before the item is saved for text, PDF, EPUB and audio; recorded when the importer
+        /// The Library item. Known before the item is saved for text, PDF, Word, EPUB and audio; recorded when the importer
         /// returns for an edition (its content hash) and for a link. Nil for a member that failed before it was known.
         public var itemID: String?
         /// When the folder first listed it.
@@ -72,6 +72,62 @@ public struct LibraryFolderRecord: Codable, Equatable, Sendable, Identifiable {
             self.retryable = retryable
             self.updatedCopyOf = updatedCopyOf
         }
+
+        /// A `fileKind` this build does not know, from a newer build, written back as it was read.
+        private var laterFileKind: String?
+
+        // MARK: Stored form (#6407)
+
+        // `kind` holds only kinds every build since #3769 decodes (`Kind.storedKind`); a newer kind goes in `fileKind`
+        // beside it. A build before #6407 decodes `kind` and ignores `fileKind`. Were a Word member's `kind` "word", that
+        // build's decode of the whole record would fail and its store would set the folder record aside as corrupt.
+        // A record that build saves again loses `fileKind`, so its Word members read back as text: the record tells a link
+        // from a file by `kind`, never a Word file from a text file, so that changes nothing a listener sees.
+        private enum CodingKeys: String, CodingKey {
+            case key, kind, fileKind, name, sha256, address, itemID, addedAt, state, reason, retryable, updatedCopyOf
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            key = try container.decode(String.self, forKey: .key)
+            let stored = try container.decode(LibraryFolderWalk.Kind.self, forKey: .kind)
+            let fileKind = try container.decodeIfPresent(String.self, forKey: .fileKind)
+            if let fileKind, let known = LibraryFolderWalk.Kind(rawValue: fileKind) {
+                kind = known
+            } else {
+                kind = stored
+                laterFileKind = fileKind
+            }
+            name = try container.decode(String.self, forKey: .name)
+            sha256 = try container.decodeIfPresent(String.self, forKey: .sha256)
+            address = try container.decodeIfPresent(String.self, forKey: .address)
+            itemID = try container.decodeIfPresent(String.self, forKey: .itemID)
+            addedAt = try container.decode(Date.self, forKey: .addedAt)
+            state = try container.decode(MemberState.self, forKey: .state)
+            reason = try container.decodeIfPresent(String.self, forKey: .reason)
+            retryable = try container.decode(Bool.self, forKey: .retryable)
+            updatedCopyOf = try container.decodeIfPresent(String.self, forKey: .updatedCopyOf)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(key, forKey: .key)
+            try container.encode(kind.storedKind, forKey: .kind)
+            if kind.storedKind != kind {
+                try container.encode(kind.rawValue, forKey: .fileKind)
+            } else {
+                try container.encodeIfPresent(laterFileKind, forKey: .fileKind)
+            }
+            try container.encode(name, forKey: .name)
+            try container.encodeIfPresent(sha256, forKey: .sha256)
+            try container.encodeIfPresent(address, forKey: .address)
+            try container.encodeIfPresent(itemID, forKey: .itemID)
+            try container.encode(addedAt, forKey: .addedAt)
+            try container.encode(state, forKey: .state)
+            try container.encodeIfPresent(reason, forKey: .reason)
+            try container.encode(retryable, forKey: .retryable)
+            try container.encodeIfPresent(updatedCopyOf, forKey: .updatedCopyOf)
+        }
     }
 
     /// Something in the picked folder that is not a member and will not become one, such as a Margins packet. Replaced
@@ -99,7 +155,8 @@ public struct LibraryFolderRecord: Codable, Equatable, Sendable, Identifiable {
     /// Set when the listener deletes the folder. A deleted folder never matches a new pick, and its name still counts
     /// when a new folder is named.
     public var trashedAt: Date?
-    /// Files of kinds the app can't read (images and the like): counted, not named.
+    /// Files of kinds the app can't read and nothing can fix (pictures and the like). Since #6518 it equals
+    /// `leftOut.count` for a record this build wrote; an older build wrote only the count.
     public var skippedOtherCount: Int
     /// Loose items that already were in the Library and moved into the folder instead of being copied.
     public var adoptedCount: Int
@@ -108,11 +165,24 @@ public struct LibraryFolderRecord: Codable, Equatable, Sendable, Identifiable {
     public var notAdded: [NotAdded]
     /// In folder order.
     public var members: [Member]
+    /// The files `skippedOtherCount` counts, by name (#6518). Saved only when there are any, under `leftOut`; a record
+    /// without the key reads as none. A build before #6518 ignores the key, and drops it if it saves the record again:
+    /// the next pick of the folder walks it again.
+    public var leftOut: [NotAdded] {
+        get { storedLeftOut ?? [] }
+        set { storedLeftOut = newValue.isEmpty ? nil : newValue }
+    }
+    private var storedLeftOut: [NotAdded]?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, sourcePath, bookmark, source, importedAt, trashedAt, skippedOtherCount, adoptedCount, capped, notAdded, members
+        case storedLeftOut = "leftOut"
+    }
 
     public init(
         id: String, sourcePath: String, bookmark: Data? = nil, source: Source = .files, importedAt: Date,
         trashedAt: Date? = nil, skippedOtherCount: Int = 0, adoptedCount: Int = 0, capped: Bool = false,
-        notAdded: [NotAdded] = [], members: [Member] = []
+        notAdded: [NotAdded] = [], members: [Member] = [], leftOut: [NotAdded] = []
     ) {
         self.id = id
         self.sourcePath = sourcePath
@@ -125,6 +195,7 @@ public struct LibraryFolderRecord: Codable, Equatable, Sendable, Identifiable {
         self.capped = capped
         self.notAdded = notAdded
         self.members = members
+        self.storedLeftOut = leftOut.isEmpty ? nil : leftOut
     }
 
     public var isTrashed: Bool { trashedAt != nil }

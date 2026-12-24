@@ -219,6 +219,11 @@ public class InMemorySessionRepository: SessionRepository, @unchecked Sendable {
         // Once heard, a stale copy can't make it new again (#469).
         if interjection.firstHeardAt == nil { interjection.firstHeardAt = importedCommentaryInterjections[interjection.id]?.firstHeardAt }
         if interjection.listenerReadAloud == nil { interjection.listenerReadAloud = importedCommentaryInterjections[interjection.id]?.listenerReadAloud }
+        if interjection.localTranscript == nil { interjection.localTranscript = importedCommentaryInterjections[interjection.id]?.localTranscript } // #6155
+        if interjection.decision != nil, interjection.decision?.reachedAt == nil { // #6345
+            let storedReachedAt = importedCommentaryInterjections[interjection.id]?.decision?.reachedAt
+            interjection.decision?.reachedAt = storedReachedAt
+        }
         interjection.keepNewerSenderReadAloud(from: importedCommentaryInterjections[interjection.id])
         interjection.keepNewerSenderLeadIn(from: importedCommentaryInterjections[interjection.id])
         var aliases = importedCommentaryInterjections[interjection.id]?.alsoSharedAs ?? []
@@ -522,4 +527,10 @@ extension InMemorySessionRepository: SessionRecordCounting {
 
 extension InMemorySessionRepository: ItemRevisionReading {
     public func itemRevision(id: String) -> Int { itemWrites }
+}
+
+extension InMemorySessionRepository: UnansweredMarkListing {
+    public func loadUnansweredMarks() throws -> [Interjection] {
+        interjections.values.filter { $0.isUnansweredMark && items[$0.itemId]?.deletedAt == nil }.sorted { $0.createdAt < $1.createdAt }
+    }
 }

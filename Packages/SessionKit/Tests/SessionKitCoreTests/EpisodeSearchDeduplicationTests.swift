@@ -88,6 +88,20 @@ final class EpisodeSearchDeduplicationTests: XCTestCase {
         SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// #6555: the row keeps the audio it was added with, so a paid copy stays marked when the public show is followed.
+    func testAPaidCopyReusedByAFollowedPublicShowStaysMarkedPrivate() throws {
+        let paid = LinkResolutionCandidate(
+            sourceLink: SourceLink(url: "https://api.substack.com/feed/podcast/424242/private/0f9e8d7c6b5a49382716051423324150.rss", role: "canonical_feed"),
+            title: Self.title, showTitle: "Hard Fork", episodeGUID: Self.guid,
+            audioURL: "https://api.substack.com/feed/podcast/171717/5b2d8e0c9a7f4e1d8c3b6a5f2e9d0c7b.mp3", confidence: 1)
+        let first = try addFromSearch(paid)
+        var followed = try addFromFollowing()
+        XCTAssertEqual(followed.id, first.id)
+        XCTAssertEqual(followed.media?.url, paid.audioURL)
+        followed.sourceURL = "https://feeds.simplecast.com/6HKOhNgS" // what the app then writes from the subscription
+        XCTAssertNil(AutomaticSourceAccess.sendableAudioLink(of: followed))
+    }
+
     // 5a
     func testSearchThenFollowingIsOneItem() throws {
         let searched = try addFromSearch()
@@ -179,6 +193,30 @@ final class EpisodeSearchDeduplicationTests: XCTestCase {
         XCTAssertNotEqual(tuesday.id, monday.id)
         let mondayAgain = try addFromSearch(candidate(audio: latest, guid: nil, title: "Monday’s Briefing"))
         XCTAssertEqual(mondayAgain.id, tuesday.id, "a second link to one address keeps that address's own id, as before")
+    }
+
+    /// A long title (over the packet's 500) spelled with "\u{2026}" by search and "..." by the feed, same GUID under the
+    /// same show: the whole titles fold to the same words, so it is one episode, as it was before packet titles were cut.
+    func testALongTitleSpelledWithOtherPunctuationIsOneEpisode() throws {
+        let words = String(repeating: "abcde ", count: 100)
+        let searched = try addFromSearch(candidate(audio: "https://cdn.example.com/apple-copy.mp3", title: "Part 1\u{2026} " + words))
+        let followed = try addFromFollowing(candidate(audio: "https://cdn.example.com/feed-copy.mp3", title: "Part 1... " + words))
+        XCTAssertEqual(followed.id, searched.id)
+        XCTAssertEqual(try podcastItems().count, 1)
+    }
+
+    /// An item added from a packet holds the packet's cut title; the same episode from the feed, with its full title,
+    /// same GUID and show, is that item, whichever came first.
+    func testACutTitleAndTheFullTitleAreOneEpisode() throws {
+        let full = "Episode 12: " + String(repeating: "a long description in the title ", count: 20)
+        let cut = SharedItemTitle.packetTitle(full)
+        XCTAssertLessThan(cut.count, full.count)
+        let fromPacket = try addFromSearch(candidate(audio: "https://cdn.example.com/apple-copy.mp3", title: cut))
+        let followed = try addFromFollowing(candidate(audio: "https://cdn.example.com/feed-copy.mp3", title: full))
+        XCTAssertEqual(followed.id, fromPacket.id)
+        let again = try addFromSearch(candidate(audio: "https://cdn.example.com/third-copy.mp3", title: full))
+        XCTAssertEqual(again.id, fromPacket.id)
+        XCTAssertEqual(try podcastItems().count, 1)
     }
 
     /// Following's import of a bare audio address carries the entry's own title, GUID and show (#5449), which is what

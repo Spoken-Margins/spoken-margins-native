@@ -1,8 +1,8 @@
 import Foundation
 
-/// The buttons on the pinned Margin card (#3597): one row, one button per job, and none that has nowhere to go. Titles
-/// and VoiceOver hints come from the stage and the press the Next Margin button would make, so a button never says
-/// something its tap does not do. The view maps each `Job` to the model call it already had.
+/// The buttons on the pinned Margin card (#3597): one button per job, none that has nowhere to go, in the flattest rows
+/// that keep every title whole (#5707). Titles and VoiceOver hints come from the stage and the press the Next Margin
+/// button would make, so a button never says something its tap does not do. The view maps each `Job` to the model call it already had.
 extension PinnedMarginCard {
     public struct Action: Equatable, Sendable {
         /// What the tap does. The app carries it out.
@@ -26,6 +26,9 @@ extension PinnedMarginCard {
             case dismiss
             /// Hides the card for a Margin the listener went to that is never spoken; the source keeps playing (#4934).
             case dismissSilentMargin
+            /// Next Stop on a research collection's stop card (#5872): to the next AI stop, into the next source after a
+            /// source's last stop. Only a tap moves on; doing nothing keeps the source playing.
+            case nextStop
             /// "Start a minute earlier" (#4171): plays this Margin again after one more minute of the source
             /// (`StartEarlier`). Shown in a friend's run-up and while a friend's voice plays, never at AX3 and above.
             case startEarlier
@@ -36,6 +39,10 @@ extension PinnedMarginCard {
             /// "Change" on the kept card (#5554): reopens "Where should your Margins go?" in its Settings form over Now
             /// Playing. The view draws it on the headline row, never in the button row.
             case changeMarginDestination
+            /// One of an assistant's choices on its decision's card (#6345): saves a written answer of those words.
+            case answer(String)
+            /// Deletes the answer just saved from a decision's card (`Decision.undoMarginId`), within its 5 s.
+            case undoAnswer
 
             /// Held while a Margin is being recorded (`recordingNavigationIsLocked`): drawn dimmed, not hidden.
             public var followsNavigationLock: Bool { self == .goToNextMargin || self == .startEarlier }
@@ -65,6 +72,28 @@ extension PinnedMarginCard {
         actions.first { $0.job == .changeMarginDestination }
     }
 
+    /// The ways the card may lay out `shownActions` in rows, flattest first (#5707). The view draws the first one in which
+    /// every button's whole title fits on one line, and the last one from `.xLarge` up, so no button is ever cut:
+    /// 1. one row, every button;
+    /// 2. the first non-quiet button with every quiet button, then each other button on a row of its own;
+    /// 3. each non-quiet button on a row of its own, then the quiet buttons on the last row.
+    /// A card with no non-quiet button has only the first. Repeats are dropped (a main button and its quiet exit make
+    /// the first two the same). Empty when the card draws no buttons.
+    public func buttonArrangements(atAccessibility3OrLarger large: Bool) -> [[[Action]]] {
+        let shown = shownActions(atAccessibility3OrLarger: large)
+        guard !shown.isEmpty else { return [] }
+        let loud = shown.filter { $0.prominence != .quiet }
+        let quiet = shown.filter { $0.prominence == .quiet }
+        var candidates = [[shown]]
+        if let first = loud.first {
+            candidates.append([[first] + quiet] + loud.dropFirst().map { [$0] })
+            candidates.append(loud.map { [$0] } + (quiet.isEmpty ? [] : [quiet]))
+        }
+        return candidates.reduce(into: []) { kept, rows in
+            if !kept.contains(rows) { kept.append(rows) }
+        }
+    }
+
     /// "Start a minute earlier", where the card offers it: a friend's Margin (never the listener's own), a listening with a
     /// run-up to lengthen (never a can't-play one, which has none), and a plan the model found.
     private var startEarlier: Action? {
@@ -74,9 +103,39 @@ extension PinnedMarginCard {
             hint: "Plays one more minute of the \(noun.inSentence) before this Margin.", prominence: .secondary)
     }
 
+    /// A decision's card (#6345): its choices, the default first and primary, then the card's one way out. Nil for every
+    /// other card, and for a decision once a choice is tapped (then only the way out stays).
+    private func decisionActions(ahead: String) -> [Action]? {
+        guard let decision, subject.isStop else { return nil }
+        let exit: Action
+        switch stage {
+        case .waitingForTap:
+            exit = Action(job: .dismiss, title: "Dismiss", hint: "Leaves this question unanswered.", prominence: .quiet)
+        case .silentHere:
+            exit = Action(job: .dismissSilentMargin, title: "Dismiss", hint: "Hides this card. The \(ahead) keeps playing.", prominence: .quiet)
+        case .speaking, .reading, .voicePaused, .loading:
+            exit = Action(job: .skipThisMargin, title: "Skip", hint: "Stops reading the question and carries on with the \(ahead).", prominence: .quiet)
+        default:
+            return nil
+        }
+        guard decision.answeredWith == nil else {
+            guard decision.undoMarginId != nil else { return [exit] }
+            return [Action(job: .undoAnswer, title: "Undo", hint: "Deletes this answer.", prominence: .secondary), exit]
+        }
+        let ordered = decision.options.filter { $0 == decision.defaultOption } + decision.options.filter { $0 != decision.defaultOption }
+        let choices = ordered.map { option in
+            Action(
+                job: .answer(option), title: option,
+                hint: option == decision.defaultOption ? "The default. Answers with these words." : "Answers with these words.",
+                prominence: option == decision.defaultOption ? .primary : .secondary)
+        }
+        return choices + [exit]
+    }
+
     /// The card's buttons, left to right. Empty when nothing on the card has anywhere to go.
     public var actions: [Action] {
         let ahead = noun.inSentence
+        if let decisionActions = decisionActions(ahead: ahead) { return decisionActions }
         let skip = Action(job: .skipThisMargin, title: "Skip this Margin", hint: "Stops this Margin and carries on with the \(ahead).", prominence: .secondary)
         let stop = Action(
             job: .stopReview, title: "Stop Margins",
@@ -101,10 +160,11 @@ extension PinnedMarginCard {
         case .comingUp:
             return comingUpActions(ahead: ahead, stop: stop)
         case .waitingForTap:
-            return [
-                Action(job: .listen, title: "Listen", hint: "Plays this Margin.", prominence: .primary),
-                Action(job: .dismiss, title: "Dismiss", hint: "Leaves this Margin unplayed.", prominence: .quiet),
-            ]
+            let listen = Action(job: .listen, title: "Listen", hint: "Plays this Margin.", prominence: .primary)
+            let dismiss = Action(job: .dismiss, title: "Dismiss", hint: "Leaves this Margin unplayed.", prominence: .quiet)
+            // A stop crossed on a collection's stop trail also offers the next stop (#5872); none on the last stop.
+            guard let next = stopTrailNext else { return [listen, dismiss] }
+            return [listen, Action(job: .nextStop, title: next, hint: "Goes to the next stop. Nothing skips unless you tap.", prominence: .secondary), dismiss]
         case .upNext(_, let arrival):
             if case .yours = subject {
                 return [Action(job: .stopPlayingMine, title: "Stop playing my Margins", hint: "Your other Margins stop playing by themselves.", prominence: .secondary)]
@@ -112,7 +172,10 @@ extension PinnedMarginCard {
             return upNextAction(arrival: arrival, ahead: ahead).map { [$0] } ?? []
         case .silentHere:
             // No Next Margin: the Skim arrows sit right under the card.
-            return [Action(job: .dismissSilentMargin, title: "Dismiss", hint: "Hides this card. The \(ahead) keeps playing.", prominence: .quiet)]
+            let dismiss = Action(job: .dismissSilentMargin, title: "Dismiss", hint: "Hides this card. The \(ahead) keeps playing.", prominence: .quiet)
+            // On a collection's stop trail the card offers the next stop (#5872); none on the last stop.
+            guard let next = stopTrailNext else { return [dismiss] }
+            return [Action(job: .nextStop, title: next, hint: "Goes to the next stop. Nothing skips unless you tap.", prominence: .primary), dismiss]
         case .savedHere(_, .keptInApp):
             return [Action(
                 job: .changeMarginDestination, title: "Change",

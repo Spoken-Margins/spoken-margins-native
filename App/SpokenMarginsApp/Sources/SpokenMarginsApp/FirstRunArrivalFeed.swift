@@ -40,10 +40,16 @@ final class FirstRunArrivalFeed: ObservableObject, FirstRunArrivalSink {
 
     enum Claim: Equatable { case undecided, claiming, off }
 
+    /// What the share extension left waiting, as arrival ids (`link:<id>`, `text:<id>`) with each handoff's file date.
+    typealias WaitingProbe = @Sendable () async -> (ids: [String], fileDates: [String: Date])
+
     @Published private(set) var arrival = FirstRunArrival()
     /// "Pick something else" was tapped: the four tiles show instead, until something new arrives.
     @Published private(set) var tilesAsked = false
     @Published private(set) var claim: Claim
+    /// The launch has looked in the handoff folders (#6147). Until then the pick draws neither its question nor its
+    /// tiles: a page shared before the first open would replace them a moment later.
+    @Published private(set) var probed: Bool
 
     private let defaults: UserDefaults
     private var heldBanners: [(ids: [String], carriesOwnAction: Bool, post: @MainActor () -> Void, dropped: (@MainActor () -> Void)?)] = []
@@ -53,13 +59,67 @@ final class FirstRunArrivalFeed: ObservableObject, FirstRunArrivalSink {
     /// Whether a "Save pages from Safari" coach is up. Its practice share is the coach's to confirm: fed to the
     /// arrival, the card's appearance would close the article sheet the coach sits on (#5837, J11 step 5).
     private let coachIsOpen: @MainActor () -> Bool
+    /// The ids the probe found, until a drain pass has ended after them: that pass drops any still loading, as it
+    /// drops its own listed ids, so a handoff no drain gives an outcome never keeps the card loading.
+    private var expectedIds: [String] = []
+    /// A drain pass has ended: it listed the folders itself and reported what it found, so a later look adds nothing
+    /// (it would bring back a card the drain settled or dropped).
+    private var drainPassEnded = false
 
+    /// `probe`: lists the handoff folders off the main thread, at once, so the pick's first frame already says what
+    /// was shared (#6147). Nil (a test of the claim alone) skips the look. `probeCeiling` is a backstop, not the wait:
+    /// a look that never answers must not keep the pick from drawing.
     init(defaults: UserDefaults = .standard, pickSeen: Bool,
-         coachIsOpen: @escaping @MainActor () -> Bool = { ShareSetupWatch.shared.isCoachOpen }) {
+         coachIsOpen: @escaping @MainActor () -> Bool = { ShareSetupWatch.shared.isCoachOpen },
+         probe: WaitingProbe? = nil, probeCeiling: Duration = .seconds(1)) {
         self.defaults = defaults
         self.coachIsOpen = coachIsOpen
         previouslyHeld = defaults.stringArray(forKey: Self.heldItemIdsKey) ?? []
         claim = pickSeen ? .off : .undecided
+        probed = pickSeen || probe == nil
+        guard !probed, let probe else { return }
+        Task { @MainActor [weak self] in
+            let found = await probe()
+            self?.probeAnswered(found.ids, fileDates: found.fileDates)
+        }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: probeCeiling)
+            self?.probed = true
+        }
+    }
+
+    /// The pick waits for the launch's look in the handoff folders before it draws its question and tiles (#6147).
+    var holdsPick: Bool { !probed && claim != .off }
+
+    /// The share extension's handoff folders, as the drain lists them (`Gate1AppModel+ImportInbox`), read off the
+    /// main thread. A folder that can't be read lists nothing: the drain says why.
+    nonisolated static func handoffFolders(
+        sourceLinks: @escaping @Sendable () throws -> SourceLinkHandoffStore = { try SourceLinkHandoffStore.appGroup() },
+        browserText: @escaping @Sendable () throws -> Gate5BrowserTextHandoffStore = { try Gate5BrowserTextHandoffStore.appGroup() }
+    ) -> WaitingProbe {
+        {
+            await Task.detached(priority: .userInitiated) {
+                var ids: [String] = []
+                var fileDates: [String: Date] = [:]
+                let links = (try? sourceLinks().pendingPayloads()) ?? []
+                let texts = (try? browserText().pendingPayloads()) ?? []
+                for (prefix, listing) in [("link:", links), ("text:", texts)] {
+                    for entry in listing {
+                        ids.append(prefix + entry.id)
+                        fileDates[prefix + entry.id] = entry.fileDate
+                    }
+                }
+                return (ids: ids, fileDates: fileDates)
+            }.value
+        }
+    }
+
+    private func probeAnswered(_ ids: [String], fileDates: [String: Date]) {
+        defer { probed = true }
+        guard isClaiming, !drainPassEnded, !ids.isEmpty else { return }
+        noteNew(ids)
+        expectedIds += ids.filter { !expectedIds.contains($0) }
+        arrival.expected(ids, fileDates: fileDates)
     }
 
     var isClaiming: Bool { claim != .off && !coachIsOpen() }
@@ -150,8 +210,11 @@ final class FirstRunArrivalFeed: ObservableObject, FirstRunArrivalSink {
     }
 
     func arrivalEndPass(listed: [String], settled: Set<String>) {
+        drainPassEnded = true
         guard isClaiming else { return }
-        arrival.endPass(listed: listed, settled: settled)
+        let expected = expectedIds.filter { !listed.contains($0) }
+        expectedIds = []
+        arrival.endPass(listed: listed + expected, settled: settled)
     }
 
     func holdsBanner(about ids: [String], carriesOwnAction: Bool, post: @escaping @MainActor () -> Void,
@@ -175,6 +238,7 @@ final class FirstRunArrivalFeed: ObservableObject, FirstRunArrivalSink {
         let banners = heldBanners
         let shown = arrival
         heldBanners = []
+        expectedIds = []
         arrival = FirstRunArrival()
         tilesAsked = false
         defaults.removeObject(forKey: Self.heldItemIdsKey)

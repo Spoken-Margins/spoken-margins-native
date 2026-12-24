@@ -45,6 +45,14 @@ enum UITestingHooks {
         environment: ProcessInfo.processInfo.environment
     )
 
+    /// Seconds the cold launch waits between the early pill's read and the Library read (#6181), so a Test Desk run on a
+    /// small Library can see and tap the early pill. `SPOKEN_MARGINS_UI_TEST_LIBRARY_READ_DELAY=4`; at most 30. Read
+    /// without `--ui-testing`, so a plain relaunch keeps the listener's own Library.
+    static var launchLibraryReadDelaySeconds: Double? {
+        guard let value = environment("SPOKEN_MARGINS_UI_TEST_LIBRARY_READ_DELAY").flatMap(Double.init), value > 0 else { return nil }
+        return min(value, 30)
+    }
+
     /// The launch swaps the microphone and speech recognition for stand-ins.
     static var usesStandInAudioServices: Bool {
         UITestingLaunchSeed.usesStandInAudioServices(
@@ -72,6 +80,12 @@ enum UITestingHooks {
     static var seedsMarginsTab: Bool {
         guard case .offlinePodcast = seed else { return false }
         return ProcessInfo.processInfo.environment["SPOKEN_MARGINS_UI_TEST_MARGINS_TAB"] == "1"
+    }
+
+    /// With the Margins tab fixture, also an article with three written Margins made one and two days ago
+    /// (`ListenBackUITestSeed`), so the "Your week" card shows with two sources (#5630).
+    static var seedsListenBackWeek: Bool {
+        seedsMarginsTab && ProcessInfo.processInfo.environment["SPOKEN_MARGINS_UI_TEST_LISTEN_BACK_WEEK"] == "1"
     }
 
     /// The Margin that relaunch imports is the written one that is never read aloud (J9, #4934).
@@ -204,8 +218,16 @@ enum UITestingHooks {
         guard CommandLine.arguments.contains("-SMFailPauseAnalysis") else { return handler }
         return { _, _ in throw CocoaError(.featureUnsupported) }
     }
+    /// Recognised words for a podcast's spot checks, from a file (#6800): a simulator's recogniser fails, so the Test
+    /// Desk can still see the live transcript line up and follow. The value is the file's path; read once.
+    static let spotCheckWordsFixture: SpotCheckWordsFixture? = {
+        guard let path = environment("SPOKEN_MARGINS_UI_TEST_SPOT_CHECK_WORDS"),
+              let data = FileManager.default.contents(atPath: path) else { return nil }
+        return try? SpotCheckWordsFixture(data: data)
+    }()
     #else
     static var isActive: Bool { false }
+    static let spotCheckWordsFixture: SpotCheckWordsFixture? = nil
     static var keepsFirstRun: Bool { false }
     static var suppressesFirstRun: Bool { false }
     static func prepareFirstRunIfRequested() {}
@@ -213,8 +235,10 @@ enum UITestingHooks {
     static func seedLinkStandingIfRequested() {}
     static let seed = UITestingLaunchSeed.none
     static var usesStandInAudioServices: Bool { false }
+    static var launchLibraryReadDelaySeconds: Double? { nil }
     static var importsCoopLayer: Bool { false }
     static var seedsMarginsTab: Bool { false }
+    static var seedsListenBackWeek: Bool { false }
     static var importsSilentCoopMargin: Bool { false }
     static var seedsFollowedShow: Bool { false }
     static var podcastPlaceSeconds: Int? { nil }

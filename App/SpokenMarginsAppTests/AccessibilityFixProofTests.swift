@@ -22,6 +22,7 @@ import XCTest
 /// - #3723: the share review's Cancel preparation button stacks under its progress line at accessibility sizes.
 /// - #3724: the Supertonic download notice keeps Open Voices and Not Now on screen at accessibility5.
 /// - #3726: the stop mark in a pending play button's spinner grows with the text size, to a limit.
+/// - #5754 (with #5876): the Add sheet's paste-or-type bar stays one row, and every tile scrolls clear of it on an SE.
 /// - #5695: the first-run pick screen hides the Library behind it from accessibility, and a root sheet stays readable.
 ///
 /// SwiftUI builds its accessibility tree only when an assistive client is running, and an app-hosted test has none:
@@ -59,14 +60,21 @@ final class AccessibilityFixProofTests: XCTestCase {
 
     // MARK: - #1919 catalog controls name the show
 
+    /// The drawer's one show row (#6005): + and Listen.
+    private static func showRow(_ entry: SourceCatalogEntry, followState: CatalogDrawerFollowState?) -> CatalogGuidedRow {
+        CatalogGuidedRow(
+            id: entry.id, title: entry.title, detail: entry.author, artworkURL: nil, state: nil, isWaiting: false,
+            canListen: true, followState: followState, canFollow: true) {}
+    }
+
     func testCatalogRowInProgressAndRetryControlsNameTheShow() async throws {
         let entry = Self.catalogEntry(title: "The Daily Example")
-        let following = try mount(AnyView(CatalogDrawerRow(entry: entry, state: .following, toggleFollow: {})))
+        let following = try mount(AnyView(Self.showRow(entry, followState: .following)))
         let spinner = try await following.waitForNode("the Following spinner") { $0.label == "Following The Daily Example" }
         XCTAssertNotNil(spinner)
         following.close()
 
-        let failed = try mount(AnyView(CatalogDrawerRow(entry: entry, state: .failed("Couldn’t reach the feed"), toggleFollow: {})))
+        let failed = try mount(AnyView(Self.showRow(entry, followState: .failed("Couldn’t reach the feed"))))
         defer { failed.close() }
         let retry = try await failed.waitForNode("the Retry button") {
             $0.identifier == "catalog.follow.\(entry.id)" || $0.label?.hasPrefix("Retry") == true
@@ -156,6 +164,61 @@ final class AccessibilityFixProofTests: XCTestCase {
         }
     }
 
+    /// The whole Add sheet on an SE (#5754): at accessibility sizes the bar stays one row in the real sheet, the first tile
+    /// starts above it, and scrolled to the end the last tile, Spoken Note, stops above the field instead of under the bar.
+    /// 647 pt is an SE's 667 less the status bar, which the large sheet leaves.
+    func testTheAddSheetKeepsEveryTileClearOfTheBarOnAnSE() async throws {
+        for size in [DynamicTypeSize.accessibility3, .accessibility5] {
+            let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+            let mounted = try mount(
+                AnyView(ExperienceAddSourceFlow(initialRoute: .importFromFiles, onSearchPodcasts: {}).environmentObject(model)),
+                textSize: size, width: 375, height: 647)
+            defer { mounted.close() }
+            let first = try await mounted.waitForNode("the Find a Podcast tile") {
+                $0.identifier == "addSource.route.findPodcast" || $0.label?.hasPrefix("Find a Podcast,") == true
+            }
+            let field = try await mounted.waitForNode("the link field") {
+                $0.identifier == "sourceLink.url.field" || $0.label == "Link to add"
+            }
+            let paste = try await mounted.waitForNode("the Paste button") {
+                $0.identifier == "addSource.pasteAndGo.button" || $0.label == "Paste"
+            }
+            XCTAssertGreaterThanOrEqual(paste.frame.minX, field.frame.maxX - 1, "\(size): Paste is not beside the field")
+            XCTAssertLessThan(paste.frame.minY, field.frame.maxY, "\(size): Paste sits under the field, not in its row")
+            XCTAssertLessThan(paste.frame.height, 80, "\(size): Paste grew to \(paste.frame.height) pt; the cap is gone")
+            XCTAssertLessThanOrEqual(first.frame.maxY, field.frame.minY,
+                                     "\(size): the first tile, ending at \(first.frame.maxY), runs under the bar's field at \(field.frame.minY)")
+
+            // Scroll to the end the way a listener's drag does: to the end of the content as it is now, again until the
+            // content stops growing and the last tile holds still, so a list that grows as it lays out is followed.
+            let scroll = try XCTUnwrap(largestVerticalScrollView(in: mounted.window), "\(size): no scroll view in the sheet")
+            let isNote: (AccessibilityNode) -> Bool = {
+                $0.identifier == "addSource.route.spokenNote" || $0.label?.hasPrefix("Spoken Note,") == true
+            }
+            var note = try await mounted.waitForNode("the Spoken Note tile", isNote)
+            var steady = 0
+            let pollDeadline = ContinuousClock.now + .seconds(30)
+            while ContinuousClock.now < pollDeadline, steady < 3 {
+                let end = max(-scroll.adjustedContentInset.top,
+                              scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+                let moved = abs(scroll.contentOffset.y - end) > 0.5
+                if moved { scroll.contentOffset.y = end }
+                try await Task.sleep(for: .milliseconds(50))
+                let now = try XCTUnwrap(mounted.nodes().first(where: isNote), "\(size): Spoken Note left the tree")
+                steady = !moved && abs(now.frame.maxY - note.frame.maxY) < 0.5 ? steady + 1 : 0
+                note = now
+            }
+            XCTAssertEqual(steady, 3, "\(size): the sheet never came to rest at the end of its tiles")
+            let fieldAtEnd = try XCTUnwrap(mounted.nodes().first {
+                $0.identifier == "sourceLink.url.field" || $0.label == "Link to add"
+            }, "\(size): the link field left the tree at the end")
+            XCTAssertLessThanOrEqual(note.frame.maxY, fieldAtEnd.frame.minY - 8,
+                                     "\(size): scrolled to the end, Spoken Note ends at \(note.frame.maxY), under the bar's field "
+                                     + "at \(fieldAtEnd.frame.minY); content \(scroll.contentSize.height), "
+                                     + "bottom inset \(scroll.adjustedContentInset.bottom), offset \(scroll.contentOffset.y)")
+        }
+    }
+
     // MARK: - #3723 share-review button rows stack at accessibility sizes
 
     /// The Library's Live row: a session that can be resumed shows its line and a Resume button. Side by side by default,
@@ -224,7 +287,7 @@ final class AccessibilityFixProofTests: XCTestCase {
     func testCatalogRowFollowControlSitsUnderTheTitleAtAccessibilitySizes() async throws {
         let entry = Self.catalogEntry(title: "The Daily Example")
         for (size, stacked) in [(DynamicTypeSize.large, false), (.accessibility3, true)] {
-            let mounted = try mount(AnyView(CatalogDrawerRow(entry: entry, state: nil, toggleFollow: {})), textSize: size)
+            let mounted = try mount(AnyView(Self.showRow(entry, followState: nil)), textSize: size)
             defer { mounted.close() }
             let title = try await mounted.waitForNode("the show title") { $0.label == entry.title }
             let follow = try await mounted.waitForNode("the Follow button") {
@@ -389,8 +452,11 @@ final class AccessibilityFixProofTests: XCTestCase {
         }
         _ = try await mounted.waitForNode("Skip") { $0.identifier == "firstRun.skip" }
         _ = try await mounted.waitForNode("the pick's heading") { $0.label == "What do you want to hear first?" }
-        XCTAssertFalse(mounted.nodes().contains { $0.identifier == Self.libraryProbe },
-                       "The Library behind the pick screen is still in the accessibility tree")
+        let behind = mounted.nodes().filter {
+            $0.identifier == Self.libraryProbe || $0.identifier == Self.libraryTabProbe || $0.label == "Settings"
+        }
+        XCTAssertTrue(behind.isEmpty, "The Library behind the pick screen is still in the accessibility tree: "
+                      + "\(behind.map { "\($0.label ?? "")[\($0.identifier ?? "")]" })")
 
         guide.skip()
         _ = try await mounted.waitForNode("the Library after Skip") { $0.identifier == Self.libraryProbe }
@@ -407,6 +473,7 @@ final class AccessibilityFixProofTests: XCTestCase {
 
     private static let libraryProbe = "probe5695.library"
     private static let sheetProbe = "probe5695.sheet"
+    private static let libraryTabProbe = "probe5695.libraryTab"
 
     private static func firstRunPickRoot(presentsSheetFromLibrary: Bool) throws -> (FirstRunGuideModel, AnyView) {
         let name = "AccessibilityFixProofTests-5695-\(UUID().uuidString)"
@@ -415,14 +482,25 @@ final class AccessibilityFixProofTests: XCTestCase {
         let guide = FirstRunGuideModel(defaults: defaults)
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
         let drawer = CatalogDrawerModel(store: nil, subscriptions: { [] }, follow: { _ in "" })
-        let library = VStack {
-            Button("Library row") {}.accessibilityIdentifier(libraryProbe)
-            Spacer()
+        // The real Library sits in `ExperienceRootTabs`: a `.sidebarAdaptable` TabView, which UIKit hosts in its own tab
+        // controller, with a NavigationStack in each tab. A plain SwiftUI stack here let the first fix pass this test
+        // while the app's tree still listed the Library and its tab bar (the Test Desk's proof on #5695, 2026-12-18).
+        let library = TabView {
+            NavigationStack {
+                VStack {
+                    Button("Library row") {}.accessibilityIdentifier(libraryProbe)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .sheet(isPresented: .constant(presentsSheetFromLibrary)) {
+                    Button("Sheet row") {}.accessibilityIdentifier(sheetProbe)
+                }
+            }
+            .tabItem { Label("Library", systemImage: "books.vertical").accessibilityIdentifier(libraryTabProbe) }
+            NavigationStack { Text("Settings") }
+                .tabItem { Label("Settings", systemImage: "gear") }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .sheet(isPresented: .constant(presentsSheetFromLibrary)) {
-            Button("Sheet row") {}.accessibilityIdentifier(sheetProbe)
-        }
+        .tabViewStyle(.sidebarAdaptable)
         let root = library
             .firstRunPick(model: model)
             .environmentObject(guide)
@@ -464,6 +542,16 @@ final class AccessibilityFixProofTests: XCTestCase {
         window.rootViewController = host
         window.makeKeyAndVisible()
         return MountedTree(window: window, previousKeyWindow: previousKeyWindow)
+    }
+
+    private func largestVerticalScrollView(in view: UIView) -> UIScrollView? {
+        var found: [UIScrollView] = []
+        func walk(_ view: UIView) {
+            if let scroll = view as? UIScrollView, scroll.isScrollEnabled, scroll.bounds.height > 200 { found.append(scroll) }
+            view.subviews.forEach(walk)
+        }
+        walk(view)
+        return found.max { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
     }
 }
 
@@ -533,7 +621,8 @@ struct MountedTree {
         previousKeyWindow?.makeKeyAndVisible()
     }
 
-    /// Every labelled or identified node: views, and the elements SwiftUI vends, which are not always views.
+    /// Every labelled or identified node: views, and the elements SwiftUI vends, which are not always views. A subtree
+    /// marked `accessibilityElementsHidden` is skipped, as VoiceOver skips it (#5695: the hidden tab controller).
     func nodes() -> [AccessibilityNode] {
         window.layoutIfNeeded()
         var found: [AccessibilityNode] = []
@@ -614,14 +703,14 @@ struct MountedTree {
     }
 
     private static func collect(_ node: NSObject, into found: inout [AccessibilityNode], visited: inout Set<ObjectIdentifier>) {
-        guard visited.insert(ObjectIdentifier(node)).inserted else { return }
+        guard visited.insert(ObjectIdentifier(node)).inserted, !node.accessibilityElementsHidden else { return }
         if let described = Self.node(for: node) { found.append(described) }
         for child in children(of: node) { collect(child, into: &found, visited: &visited) }
     }
 
     private static func firstElement(in node: NSObject, matching matches: (AccessibilityNode) -> Bool,
                                      visited: inout Set<ObjectIdentifier>) -> NSObject? {
-        guard visited.insert(ObjectIdentifier(node)).inserted else { return nil }
+        guard visited.insert(ObjectIdentifier(node)).inserted, !node.accessibilityElementsHidden else { return nil }
         if let described = Self.node(for: node), matches(described) { return node }
         for child in children(of: node) {
             if let found = firstElement(in: child, matching: matches, visited: &visited) { return found }

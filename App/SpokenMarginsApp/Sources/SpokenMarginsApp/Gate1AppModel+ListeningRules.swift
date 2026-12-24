@@ -79,8 +79,10 @@ extension Gate1AppModel {
         }
     }
 
+    /// `listenerMessage` replaces the "context: error" banner with fixed words (Hear less's "Couldn't save that. Nothing
+    /// changed.", #5875); Diagnostics still keeps the context and the raw error.
     func changeListeningRules(
-        context: String, _ change: (ListeningRulesStore) async throws -> ListeningRulesStore.Change
+        context: String, listenerMessage: String? = nil, _ change: (ListeningRulesStore) async throws -> ListeningRulesStore.Change
     ) async -> ListeningRulesStore.Change? {
         guard let store else {
             reportFailure("The Library isn't ready yet.")
@@ -95,7 +97,12 @@ extension Gate1AppModel {
             await reloadRuleSuggestions()
             return result
         } catch {
-            reportFailure(error, context: context)
+            if let listenerMessage {
+                reportFailure(listenerMessage)
+                diagnostics["recentFailure"] = "\(context): \(SafeErrorText.describe(error))"
+            } else {
+                reportFailure(error, context: context)
+            }
             return nil
         }
     }

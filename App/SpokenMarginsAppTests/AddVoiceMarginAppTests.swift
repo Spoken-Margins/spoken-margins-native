@@ -52,7 +52,7 @@ final class AddVoiceMarginAppTests: XCTestCase {
 
     func testARunningLiveSessionTakesTheRecordingAsASpokenMargin() async throws {
         let model = makeModel()
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await files.save(LiveSession(id: "live", kind: .audiobook, title: "Night read", startedAt: t0), generation: 1)
         let name = try await add(try recording(), model: model, files: files)
         XCTAssertEqual(name, "Night read")
@@ -69,7 +69,7 @@ final class AddVoiceMarginAppTests: XCTestCase {
         let model = makeModel()
         model.startItem(id: "item-pill")
         let sessionId = try XCTUnwrap(model.snapshot.sessionId)
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await files.save(LiveSession(id: "live", kind: .meeting, title: "", startedAt: t0), generation: 1)
         let name = try await add(try recording(), model: model, files: files)
         XCTAssertEqual(name, "your meeting session")
@@ -82,7 +82,7 @@ final class AddVoiceMarginAppTests: XCTestCase {
         model.startItem(id: "item-pill")
         let sessionId = try XCTUnwrap(model.snapshot.sessionId)
         XCTAssertEqual(model.snapshot.status, .playing)
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let name = try await add(try recording(), model: model, files: files)
         XCTAssertFalse(name.isEmpty)
         let saved = try XCTUnwrap(model.store).loadInterjections(sessionId: sessionId)
@@ -108,7 +108,7 @@ final class AddVoiceMarginAppTests: XCTestCase {
         var saved = try XCTUnwrap(store.loadSession(id: sampleSessionId))
         saved.position.charOffset = 120
         try store.saveSession(saved)
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
 
         _ = try await add(try recording(), item: sampleId, model: model, files: files)
 
@@ -127,7 +127,7 @@ final class AddVoiceMarginAppTests: XCTestCase {
         let model = makeModel()
         model.startItem(id: "item-pill")
         let sessionId = try XCTUnwrap(model.snapshot.sessionId)
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         _ = try await add(try recording(), item: "item-pill", model: model, files: files)
         XCTAssertEqual(try XCTUnwrap(model.store).loadInterjections(sessionId: sessionId).count, 1)
         XCTAssertEqual(model.snapshot.status, .playing)
@@ -139,7 +139,7 @@ final class AddVoiceMarginAppTests: XCTestCase {
         let model = makeModel()
         model.startItem(id: "item-pill")
         let sessionId = try XCTUnwrap(model.snapshot.sessionId)
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await files.save(LiveSession(id: "live", kind: .audiobook, title: "Night read", startedAt: t0), generation: 1)
         let name = try await add(try recording(), item: "item-pill", model: model, files: files)
         XCTAssertNotEqual(name, "Night read")
@@ -152,7 +152,7 @@ final class AddVoiceMarginAppTests: XCTestCase {
         let model = makeModel()
         model.addSampleItem()
         model.startItem(id: "item-pill")
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         do {
             _ = try await add(try recording(), item: sampleId, model: model, files: files)
             XCTFail("An item with no session can't take a Margin.")
@@ -166,7 +166,7 @@ final class AddVoiceMarginAppTests: XCTestCase {
     func testNothingRunningKeepsItInAQuickSession() async throws {
         let model = makeModel()
         XCTAssertFalse(model.hasActiveSession)
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let name = try await add(try recording(), model: model, files: files)
         XCTAssertEqual(name, "a quick session in your Library")
         let sessions = await files.allSessions()
@@ -181,7 +181,7 @@ final class AddVoiceMarginAppTests: XCTestCase {
 
     func testEveryRefusalSavesNothingAndKeepsNoFile() async throws {
         let model = makeModel()
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await files.save(LiveSession(id: "live", kind: .audiobook, title: "", startedAt: t0), generation: 1)
         let table: [(String, URL, Int?, VoiceMarginImport.Refusal)] = [
             ("not an M4A", try recording("song.mp3"), 5_000, .notM4A),
@@ -206,7 +206,7 @@ final class AddVoiceMarginAppTests: XCTestCase {
 
     func testTheShortcutsOwnFileIsNeverRemoved() async throws {
         let model = makeModel()
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let url = try recording()
         _ = try await add(url, model: model, files: files)
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))

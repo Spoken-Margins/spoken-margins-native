@@ -64,6 +64,7 @@ import comment_trust  # noqa: E402  (#1822: who may be believed)
 import merge_audit  # noqa: E402  (the lane's report and audit formats live there; reused so they can't drift)
 from runner_report_id import RUNNER_ID  # noqa: E402  (#3951: the same runner-id rule desk-batch.py uses)
 from trunk import trunk_branch  # noqa: E402  (#1492: the branch whose PRs it lists)
+import owner_tap_paths as owner_tap_list  # noqa: E402  (#6113: the one owner-tap list)
 
 REPO = os.environ.get('SM_STATUS_REPO', 'Spoken-Margins/spoken-margins-native')
 OPS_REPO = os.environ.get('SM_OPS_REPO', 'Spoken-Margins/ops-private')   # every merge there is the owner's tap (#5696)
@@ -84,10 +85,8 @@ CLOSING = re.compile(r'\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)
 BRANCH_ISSUE = re.compile(r'^ws/(\d+)-')
 
 SHOWN_LABELS = ('automerge', 'needs-mac', 'lane:queued', 'lane:running', 'merge-audit', 'priority')
-# Mirrors lane_merge_rules.py AUDITED, OWNER_TAP_FILES and OWNER_TAP_PREFIXES; a test keeps them equal.
+# Mirrors lane_merge_rules.py AUDITED; a test keeps them equal. The owner-tap paths are scripts/owner_tap_paths.py.
 AUDITED_CATEGORIES = {'audio': 'audio', 'persistence': 'persistence', 'packet': 'packets'}
-OWNER_TAP_FILES = {'scripts/lane_merge_rules.py'}
-OWNER_TAP_PREFIXES = ('.github/',)
 FAILING = {'failure', 'timed_out', 'startup_failure', 'action_required'}
 NO_VERDICT = {'skipped', 'neutral', 'cancelled', 'stale', None, ''}
 RED, LOOK = 'red', 'look'
@@ -372,6 +371,16 @@ def closing_issues(pull: dict) -> list[int]:
     return list(dict.fromkeys(int(n) for n in CLOSING.findall(text)))
 
 
+PART_OF = re.compile(r'\bpart\s+of\s+#(\d+)', re.I)
+
+
+def built_issues(pull: dict) -> list[int]:
+    """The issues the PR's body names as its work: a closing word or "Part of #n" (#6616). Narrower than
+    linked_issues: a branch, a title "(#n)" or "refs/see/for #n" can mention an issue the PR doesn't build."""
+    body = pull.get('body') or ''
+    return list(dict.fromkeys(int(n) for n in CLOSING.findall(body) + PART_OF.findall(body)))
+
+
 def check_summary(check_runs: list[dict]) -> dict:
     """Failing and still-running checks on the head. Per check name only the newest run that gave a verdict counts,
     so a later green run of a check clears its earlier failure; skipped and cancelled runs say nothing."""
@@ -397,6 +406,20 @@ def status_rows(statuses: list[dict]) -> list[dict]:
              'conclusion': conclusion.get(s.get('state'))} for s in statuses]
 
 
+_TEST_SCOPE = []  # test-scope.py, loaded once per process
+
+
+def test_scope_module():
+    """scripts/test-scope.py as a module, loaded once: a fresh load per PR threw away its cache of stripped Swift
+    sources, so a snapshot rescanned every Swift file once per open PR (#6444)."""
+    if not _TEST_SCOPE:
+        spec = importlib.util.spec_from_file_location('sm_status_test_scope', PUBLIC / 'scripts' / 'test-scope.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _TEST_SCOPE.append(module)
+    return _TEST_SCOPE[0]
+
+
 def scope_of(paths: list[str], classify=None) -> dict:
     """What scripts/test-scope.py says about the changed paths: tier, audit kinds, lane paths. Path-based only.
 
@@ -405,17 +428,14 @@ def scope_of(paths: list[str], classify=None) -> dict:
     """
     try:
         if classify is None:
-            spec = importlib.util.spec_from_file_location('sm_status_test_scope', PUBLIC / 'scripts' / 'test-scope.py')
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            classify = module.classify
+            classify = test_scope_module().classify
         result = classify(paths)
     except Exception as error:  # noqa: BLE001 - an unknown scope must not break the snapshot
         return {'known': False, 'why': f'{type(error).__name__}: {error}'}
     kinds = sorted({AUDITED_CATEGORIES[f['category']] for f in result['files'] if f['category'] in AUDITED_CATEGORIES})
     if result.get('lane_paths'):
         kinds.append('the lane')
-    taps = sorted(p for p in paths if p in OWNER_TAP_FILES or p.startswith(OWNER_TAP_PREFIXES))
+    taps = owner_tap_list.owner_tap_paths(paths)
     return {'known': True, 'tier': result['tier'], 'audit_kinds': kinds,
             'owner_tap': taps}
 
@@ -563,7 +583,7 @@ def analyse(bundle: dict, classify=None) -> dict:
             'tapped': 'owner-tap' in labels, 'tap_listed': 'needs-owner-tap' in labels,
             'created_at': pull.get('created_at') or '',
             'labels': [label for label in SHOWN_LABELS if label in labels], 'issue': linked_issue(pull),
-            'issues': linked_issues(pull), 'closes': closing_issues(pull),
+            'issues': linked_issues(pull), 'closes': closing_issues(pull), 'builds': built_issues(pull),
             'lane': short(lane), 't3': short(t3),
             'lane_elsewhere': short(reports[-1]) if reports and not on_head else None,
             'audit': ({'verdict': 'clean' if audit['clean'] else 'blocking', 'who': audit['who'], 'at': audit['at']}

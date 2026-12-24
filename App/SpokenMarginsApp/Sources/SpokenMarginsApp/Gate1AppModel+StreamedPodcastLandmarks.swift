@@ -18,6 +18,7 @@ extension Gate1AppModel {
             sessionPlays: { [weak self] itemId, url in
                 self?.engine?.mediaSessionPlays(itemId: itemId, playbackURL: url.absoluteString) == true
             },
+            sessionStreams: { [weak self] itemId in self?.engine?.mediaSessionStreams(itemId: itemId) == true },
             applicationSupportDirectory: { [weak self] in try? self?.applicationSupportDirectory() },
             refresh: { [weak self] itemId in
                 guard let self else { return }

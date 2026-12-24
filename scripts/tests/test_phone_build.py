@@ -28,6 +28,13 @@ import sm_paths  # noqa: E402
 INSTALLER = SCRIPTS / 'install-phone-build.command'
 
 
+# #3792's Owner check, word for word: the 2026-12-16 plan handed it to the owner as check 5 (#6351).
+HARBOUR_LIGHTS_CHECK = ('open the Harbour Lights fixture as a friend, answer once, tap Share, look at the sheet, '
+                        'tap Share link. Expect "Send replies to <friend>", one row for your Margin with no editor '
+                        'open, and no cleanup question; the first link still shows "Share as a link?". A failed '
+                        'check reopens this with `regression`.')
+
+
 def load_phone_build():
     loader = importlib.machinery.SourceFileLoader('phone_build', str(SCRIPTS / 'phone-build'))
     spec = importlib.util.spec_from_loader('phone_build', loader)
@@ -263,12 +270,12 @@ class InstallerTests(unittest.TestCase):
         self.assertNotIn("main's newest commit", done.stdout)
         self.assertNotIn('no record of main', done.stdout)
 
-    def test_a_phone_build_job_that_stopped_looking_at_main_is_named(self):
+    def test_a_build_that_last_looked_at_main_long_ago_says_builds_are_by_hand(self):
         self.make_build()
         self.write_trunk(self.sha, '2026-09-30T11:00:00', '2026-09-30T12:30:00')
         done, _ = self.run_installer([iphone('PHONE-1')], SM_PHONE_NOW='2026-10-02T09:00:00')
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertIn('The phone-build job last looked at main Sep 30 at 12:30, so it may have stopped.', done.stdout)
+        self.assertIn('scripts/phone-build last looked at main Sep 30 at 12:30. Phone builds are by hand', done.stdout)
 
     def test_done_names_the_commit_the_phone_should_now_show(self):
         self.make_build()
@@ -637,6 +644,10 @@ elif args[:2] == ["api", "graphql"] and any("main-t3" in a for a in args):
         status = (node or {}).get("status")
         if isinstance(status, dict) and "context" in status:
             node["status"] = {"t3": status["context"], "launch": status["context"]}
+    # #6721: a node with no parent links of its own takes the next one listed as its first parent.
+    real = [n for n in nodes if isinstance(n, dict) and n.get("oid")]
+    for here, parent in zip(real, real[1:] + [None]):
+        here.setdefault("parents", {"nodes": [{"oid": parent["oid"]}] if parent else []})
     print(json.dumps({"data": {"repository": {"object": {"history": {"nodes": nodes}}}}}))
 elif args[:2] == ["workflow", "run"]:
     # #4575: starting a main-t3 run on a refused commit.
@@ -647,6 +658,9 @@ elif args[:2] == ["api", "graphql"] and any("main-slow" in a for a in args):
     state = os.environ.get("FAKE_SLOW_STATE", "success")
     nodes = json.loads(os.environ["FAKE_SLOW_HISTORY"]) if os.environ.get("FAKE_SLOW_HISTORY") else [
         {"oid": tip, "status": None if state == "none" else {"context": {"state": state.upper()}}}]
+    real = [n for n in nodes if isinstance(n, dict) and n.get("oid")]  # #6721: as above
+    for here, parent in zip(real, real[1:] + [None]):
+        here.setdefault("parents", {"nodes": [{"oid": parent["oid"]}] if parent else []})
     print(json.dumps({"data": {"repository": {"object": {"history": {"nodes": nodes}}}}}))
 elif args[:1] == ["api"] and args[1].endswith("/issues/12/comments"):
     if os.environ.get("FAKE_SAFE_REMERGE"):
@@ -1238,6 +1252,14 @@ class PhoneBuildT3GateTests(unittest.TestCase):
         self.assertIn('could not start a main-t3 run on it', done.stdout)
 
 
+def link_parents(nodes):
+    """#6721: the gate walks first-parent links; with none given, each node's parent is the next one listed."""
+    real = [n for n in nodes if isinstance(n, dict) and n.get("oid")]
+    for here, parent in zip(real, real[1:] + [None]):
+        here.setdefault("parents", {"nodes": [{"oid": parent["oid"]}] if parent else []})
+    return nodes
+
+
 class TrunkT3PickTests(unittest.TestCase):
     """#4575: a trunk build takes the newest commit in the tip's history that main-t3 passed."""
 
@@ -1249,7 +1271,7 @@ class TrunkT3PickTests(unittest.TestCase):
         def gh(*args):
             if down:
                 return None
-            return json.dumps({'data': {'repository': {'object': {'history': {'nodes': nodes}}}}})
+            return json.dumps({'data': {'repository': {'object': {'history': {'nodes': link_parents(nodes)}}}}})
         with unittest.mock.patch.object(self.module, 'gh', side_effect=gh):
             return self.module.t3_pick(self.tip, explicit=False)
 
@@ -1315,9 +1337,9 @@ class NoTestsBuildTests(unittest.TestCase):
         self.phone = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.phone)
 
-    def run_take(self, guard=None, pick_result=None):
+    def run_take(self, guard=None, pick_result=None, siri_test=False):
         module = self.module
-        args = unittest.mock.Mock(source='hosted', commit=None, if_changed=False, no_tests=True)
+        args = unittest.mock.Mock(source='hosted', commit=None, if_changed=False, no_tests=True, siri_test=siri_test)
         with unittest.mock.patch.dict(os.environ, {'SM_PHONE_DIR': str(self.phone)}), \
                 unittest.mock.patch.object(module, 'guard_reason', return_value=guard), \
                 unittest.mock.patch.object(module, 't3_pick', return_value=pick_result or ('a' * 40, '')) as pick, \
@@ -1326,6 +1348,14 @@ class NoTestsBuildTests(unittest.TestCase):
                 unittest.mock.patch.object(module, 'build', return_value=0) as build:
             code = module.take_or_build(args, 'a' * 40, 'a' * 40)
         return code, pick, hosted, build
+
+    def test_the_siri_test_keeps_the_main_t3_gate_and_passes_the_switch(self):
+        """#4814: --siri-test is --no-tests with one setting more, never a way past the gate."""
+        self.assertEqual(self.run_take(pick_result=(None, 'nothing green'), siri_test=True)[0], 1)
+        code, pick, _, build = self.run_take(siri_test=True)
+        self.assertEqual(code, 0)
+        pick.assert_called_once()
+        build.assert_called_once_with('a' * 40, no_tests=True, siri_test=True)
 
     def test_builds_a_green_tip_here_even_when_the_source_is_hosted(self):
         code, pick, hosted, build = self.run_take()
@@ -1481,13 +1511,19 @@ class NearestSlowResultTests(unittest.TestCase):
     def test_the_nearest_pass_or_failure_wins_and_pending_or_error_is_passed_over(self):
         module = load_phone_build()
         node = lambda oid, state: {'oid': oid, 'status': {'context': {'state': state}} if state else None}
-        self.assertEqual(module.nearest_slow_result([node('a', None), node('b', 'PENDING'), node('c', 'ERROR'),
-                                                     node('d', 'FAILURE'), node('e', 'SUCCESS')]), ('failure', 'd'))
-        self.assertEqual(module.nearest_slow_result([node('a', 'SUCCESS'), node('b', 'FAILURE')]), ('success', 'a'))
-        self.assertEqual(module.nearest_slow_result([node('a', None), {'oid': 'b', 'status': {'context': None}}]),
+        self.assertEqual(module.nearest_slow_result(link_parents([node('a', None), node('b', 'PENDING'), node('c', 'ERROR'),
+                                                     node('d', 'FAILURE'), node('e', 'SUCCESS')])), ('failure', 'd'))
+        self.assertEqual(module.nearest_slow_result(link_parents([node('a', 'SUCCESS'), node('b', 'FAILURE')])), ('success', 'a'))
+        self.assertEqual(module.nearest_slow_result(link_parents([node('a', None), {'oid': 'b', 'status': {'context': None}}])),
                          (None, None))
         self.assertEqual(module.nearest_slow_result([]), (None, None))
         self.assertIn('"main-slow"', module.SLOW_HISTORY_QUERY)
+        self.assertIn('parents(first: 1)', module.SLOW_HISTORY_QUERY)
+        # #6721: by ancestry, not listing order: 'b' is listed first (its clock ran ahead) but is 'c''s parent.
+        skewed = [{'oid': 'a', 'parents': {'nodes': [{'oid': 'c'}]}, 'status': None},
+                  {'oid': 'b', 'parents': {'nodes': []}, 'status': {'context': {'state': 'FAILURE'}}},
+                  {'oid': 'c', 'parents': {'nodes': [{'oid': 'b'}]}, 'status': {'context': {'state': 'SUCCESS'}}}]
+        self.assertEqual(module.nearest_slow_result(skewed), ('success', 'c'))
 
 
 @unittest.skipUnless(shutil.which('ditto') and shutil.which('codesign'), 'needs the Mac\'s ditto and codesign')
@@ -3028,6 +3064,16 @@ class PlanFaultTests(unittest.TestCase):
              'or memory reason.', True),
             ('Look for `playback.stall_count` in the export.', True),
             ('Search diagnostics for the stall.', True),
+            # #6351: the 2026-12-16 plan's check 5, #3792's, named a fixture that exists only in tests
+            (HARBOUR_LIGHTS_CHECK, True),
+            ('Open the seeded Library and play the first item.', True),
+            ('Seed two friends, then open Following.', True),
+            ('Launch with the `-uiTestSeedLibrary` launch argument.', True),
+            ('Start the app with the launch-arguments from the journey.', True),
+            ('Run the UI test for the Share journey.', True),
+            ('Watch the J17 UI-tests pass.', True),
+            ('Open the Fixtures folder and import both.', True),
+            ('Open the friend fixture packet in Files.', True),
             # fdda29c: #391's check only pointed at another step
             ('yes, the phone step above.', True),
             ('See the steps below.', True),
@@ -3050,6 +3096,11 @@ class PlanFaultTests(unittest.TestCase):
             ('Look for the Waiting label on the second row.', False),
             ('Yes: play an article and hear the voice above the music.', False),
             ('Scroll to the row above and tap it.', False),
+            # a repo file or link the plan supplies is no test setup, whatever its path says
+            ('Open `Contracts/fixtures/two-margins.spokenmargins` from Files; both Margins import.', False),
+            ('Open https://example.com/fixtures/talk.mp3 and play it.', False),
+            ("Open the link a friend sent you, answer once, tap Share.", False),
+            ('Settings > Privacy > Analytics: send the newest crash log.', False),
             ('', False),
         ]
         for check, refused in rows:
@@ -3068,12 +3119,48 @@ class PlanFaultTests(unittest.TestCase):
         self.assertIn('1. **Library wording**', ten_minutes)
         for text in ('xcodebuild', '--plan', 'simulator', '929b5ce'):
             self.assertNotIn(text, ten_minutes)
-        unchecked = plan.split('## Also changed (no phone check written)')[1]
-        self.assertIn('- Release builds compile the share extension (', unchecked)
-        self.assertIn('- Credit a followed source mid-playback (', unchecked)
-        self.assertIn('rewrite its "Owner check:" line: #1453 (', self.printed)
+        # #6351: a lane procedure is the lane's or the Test Desk's to run, and the plan says so.
+        self.assertNotIn('## Also changed (no phone check written)', plan)
+        owed = plan.split('## Owed by an agent or the Test Desk (not yours)')[1].split('\n## ')[0]
+        self.assertIn('- Release builds compile the share extension (', owed)
+        self.assertIn('- Credit a followed source mid-playback (', owed)
+        self.assertIn('not handed to the owner: #1453 (', self.printed)
         self.assertIn('#1340 (', self.printed)
         self.assertNotIn('#1401', self.printed)
+
+    def test_a_check_that_needs_a_test_fixture_is_owed_by_the_desk_not_handed_to_the_owner(self):
+        # #6351: #3792's check reached "Still waiting on your check" in the d9e81d5 plan (2026-12-16) and the
+        # 35abf02 one (2026-12-08); the owner had no way to open a fixture that lives only in tests.
+        reply = {'number': 3792, 'title': 'Answering a friend goes through the full share review',
+                 'url': 'https://example/issue/3792', 'state': 'CLOSED', 'createdAt': '2026-11-08T00:00:00Z',
+                 'milestone': None,
+                 'labels': {'nodes': [{'name': 'status: needs-human-validation'}, {'name': 'found-on-phone'}]},
+                 'body': 'The written Margin asks "What do you want to remember?".\n',
+                 'comments': {'nodes': [{'authorAssociation': 'OWNER', 'body': 'Merged in #3982.\n\n'
+                                         '**Owner check (taste and hands, not by ear):** ' + HARBOUR_LIGHTS_CHECK}]},
+                 'timelineItems': {'nodes': []}}
+        new = self.pr(6400, 'Seed a friend for the arrival journey', [self.issue(
+            6401, 'Launch with the seeded friend and open the arrival.')])
+        fine = self.pr(1400, 'Library wording', [self.issue(1401, 'Read the Library rows.')])
+        plan = self.write({6400: new, 1400: fine}, waiting=[reply], built_prs={3982})
+        heading = '## Owed by an agent or the Test Desk (not yours)'
+        before, owed = plan.split(heading)
+        owed = owed.split('\n## ')[0]
+        self.assertNotIn('Harbour Lights', plan)
+        self.assertNotIn('Answering a friend', before, 'not in Try these, Still waiting or no-steps sections')
+        self.assertNotIn('Seed a friend', before)
+        self.assertIn('- Answering a friend goes through the full share review (found on your phone) (', owed)
+        self.assertIn('- Seed a friend for the arrival journey (', owed)
+        self.assertIn('1. **Library wording**', plan.split('## Try these')[1].split('\n## ')[0])
+        self.assertIn('#3792 (it needs a test fixture', self.printed)
+        self.assertNotIn("can't be run on the phone", self.printed)
+
+    def test_a_build_whose_only_change_is_owed_by_the_desk_does_not_say_nothing_changed(self):
+        new = self.pr(6400, 'Seed a friend for the arrival journey', [self.issue(
+            6401, 'Launch with the seeded friend and open the arrival.')])
+        plan = self.write({6400: new})
+        self.assertNotIn('Nothing a listener would notice changed', plan)
+        self.assertIn('Nothing is ready to check on the phone yet', plan)
 
     def test_a_usable_check_in_the_pr_body_stands_in_for_a_refused_one_in_the_issue(self):
         pr = self.pr(1500, 'Library wording', [self.issue(1501, 'Run --plan app at 929b5ce.')],
@@ -3090,8 +3177,10 @@ class PlanFaultTests(unittest.TestCase):
                  'body': '**Owner check:** Run --plan app at 929b5ce on simulator F1E6BBFE.\n',
                  'comments': {'nodes': [{'authorAssociation': 'OWNER', 'body': 'Merged in #1352.'}]}, 'timelineItems': {'nodes': []}}
         plan = self.write({}, waiting=[stuck], built_prs={1352})
-        self.assertNotIn('Credit a followed source', plan)
-        self.assertIn("can't be run on the phone", self.printed)
+        self.assertNotIn('Credit a followed source', plan.split('## Owed by an agent or the Test Desk')[0])
+        self.assertIn('- Credit a followed source (', plan.split('## Owed by an agent or the Test Desk')[1])
+        self.assertIn('a check an agent or the Test Desk owes', self.printed)
+        self.assertNotIn("can't be run on the phone", self.printed)
         self.assertIn('#1340 (', self.printed)
         self.assertNotIn('no "Owner check:" written', self.printed)
 

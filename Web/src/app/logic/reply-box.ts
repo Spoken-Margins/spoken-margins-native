@@ -10,6 +10,7 @@
 //   additional data the header then the 16 box id bytes, posted raw to `POST <origin>/api/v1/clubs/<box>/posts` with
 //   `Authorization: Bearer <post proof>`.
 import { PART, openPart } from '../../packet/share-link.ts';
+import type { Margin } from '../../shared/model.ts';
 import type { ShareLinkRef } from './share-link.ts';
 
 /** The share-link part numbers with the reply part, which the landing page's own module doesn't know about. */
@@ -27,6 +28,20 @@ export interface ReplyBox {
   post: string;
   /** The 32-byte AES-256-GCM key an answer is sealed with. */
   seal: Uint8Array;
+  /**
+   * An owner's audience link (#6012): answers reach the creator through Spoken Margins, which hears them too, so the
+   * words say so. Only the link server sets it (the `X-SM-Link-Audience` header on the reply part's answer, after it
+   * checked the owner's signature); nothing in the sealed part can.
+   */
+  audience?: true;
+}
+
+/** The header an audience link's reply part is served with (research/B4/server/internal/api/audience_upload.go). */
+export const LINK_AUDIENCE_HEADER = 'X-SM-Link-Audience';
+
+/** Whether a reply answer's audience header marks an audience link: a report count of 2 or more, and nothing else. */
+export function isAudienceHeader(value: string | null): boolean {
+  return value !== null && /^[1-9][0-9]?$/.test(value) && Number(value) >= 2;
 }
 
 /** A reply fetch that hasn't answered in this long counts as none, so the friend can always act (Default taken 16). */
@@ -102,13 +117,14 @@ export function replyBoxRowValue(kept: KeptReplyBox): Record<string, unknown> {
     seal: bytesBase64Url(box.seal),
     ...(kept.sender === undefined ? {} : { sender: kept.sender }),
     packetDigest: kept.packetDigest,
+    ...(box.audience ? { audience: true } : {}),
   };
 }
 
 /** Reads a stored reply box value back. Undefined for anything `replyBoxRowValue` wouldn't write, so a bad row is ignored. */
 export function readReplyBoxRow(value: unknown): KeptReplyBox | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const { v, origin, linkId, box, post, seal, sender, packetDigest } = value as Record<string, unknown>;
+  const { v, origin, linkId, box, post, seal, sender, packetDigest, audience } = value as Record<string, unknown>;
   if (v !== 1 || typeof origin !== 'string' || typeof linkId !== 'string' || linkId === '') return undefined;
   if (typeof box !== 'string' || typeof post !== 'string' || typeof seal !== 'string') return undefined;
   if (!BOX_ID.test(box) || !POST_PROOF.test(post) || !SEAL_KEY.test(seal)) return undefined;
@@ -123,7 +139,7 @@ export function readReplyBoxRow(value: unknown): KeptReplyBox | undefined {
   if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== origin) return undefined;
   const key = base64UrlBytes(seal);
   if (!key || key.length !== KEY_LENGTH) return undefined;
-  return { box: { origin, linkId, box, post, seal: key }, sender, packetDigest };
+  return { box: { origin, linkId, box, post, seal: key, ...(audience === true && { audience: true as const }) }, sender, packetDigest };
 }
 
 /** Opens a sealed reply part under the link key. Undefined when it doesn't open or isn't a reply part. */
@@ -183,8 +199,11 @@ export function fetchReplyOutcome(
       });
       if (response.status === 404 || response.status === 410) return GONE;
       if (response.status !== 200) return UNREACHABLE;
+      const audience = isAudienceHeader(response.headers.get(LINK_AUDIENCE_HEADER));
       const opened = await openReplyPart(new Uint8Array(await response.arrayBuffer()), link.key);
-      return opened ? { kind: 'box', box: { origin: link.origin, linkId: link.id, ...opened } } : UNREACHABLE;
+      return opened
+        ? { kind: 'box', box: { origin: link.origin, linkId: link.id, ...opened, ...(audience && { audience: true as const }) } }
+        : UNREACHABLE;
     },
     ceilingMs,
     UNREACHABLE,
@@ -258,21 +277,56 @@ async function errorCode(response: Response): Promise<string | undefined> {
 }
 
 /**
+ * What makes two tries the same answer (#6538): the Margins it holds, as the packet writes them, and the name it is
+ * signed with. A friend who changes a tick, a word or their name is sending a new answer. Ids alone would not do: a
+ * Margin edited between tries must go as it now reads.
+ */
+export function answerRetryKey(
+  margins: ReadonlyArray<Pick<Margin, 'id' | 'atSeconds' | 'text' | 'replyToId' | 'readAloud' | 'voice'>>,
+  senderName: string,
+): string {
+  const rows = [...margins]
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((m) => [m.id, m.atSeconds, m.text ?? null, m.replyToId ?? null, m.readAloud ?? null, m.voice ? [m.voice.blob.size, m.voice.durationSeconds] : null]);
+  return JSON.stringify([senderName, rows]);
+}
+
+/**
+ * Sealed answers kept after a try whose outcome this page never learnt (#6538), by box and answer: a network failure,
+ * no answer by the ceiling, or a server error. The post may have been stored all the same, so "Try again" sends these
+ * very bytes, and the server answers a byte-equal post with the number it already gave instead of keeping it twice
+ * (research/B4/server/internal/clubs/clubs.go, samePost): the seal's fresh nonce is the client-made id. Only this
+ * page's memory holds them; a reload writes the answer afresh.
+ */
+const unconfirmedSeals = new Map<string, Uint8Array>();
+
+/**
  * Seals `packet` and posts it into the box. Any 2xx is sent (the body's fields are not relied on); a network failure or
- * no answer within `ceilingMs` is `retry`. Never throws.
+ * no answer within `ceilingMs` is `retry`. Never throws. With `retryKey` (see `answerRetryKey`), a try after a `retry`
+ * for the same box and key sends the first try's sealed bytes instead of sealing `packet` again.
  */
 export async function postAnswer(
   box: ReplyBox,
   packet: Uint8Array,
   fetchImpl: typeof fetch = fetch,
   ceilingMs: number = REPLY_POST_CEILING_MS,
+  retryKey?: string,
 ): Promise<ReplyPostResult> {
+  const kept = retryKey === undefined ? undefined : `${box.origin} ${box.box} ${retryKey}`;
   let sealed: Uint8Array;
   try {
-    sealed = await sealAnswer(packet, box);
+    sealed = (kept !== undefined ? unconfirmedSeals.get(kept) : undefined) ?? (await sealAnswer(packet, box));
   } catch {
     return { kind: 'failed', failure: 'retry' };
   }
+  if (kept !== undefined) unconfirmedSeals.set(kept, sealed);
+  const result = await postSealed(box, sealed, fetchImpl, ceilingMs);
+  // Kept only while the box may hold it unconfirmed; an answer the server took or refused is settled.
+  if (kept !== undefined && !(result.kind === 'failed' && result.failure === 'retry')) unconfirmedSeals.delete(kept);
+  return result;
+}
+
+function postSealed(box: ReplyBox, sealed: Uint8Array, fetchImpl: typeof fetch, ceilingMs: number): Promise<ReplyPostResult> {
   const retry: ReplyPostResult = { kind: 'failed', failure: 'retry' };
   return withCeiling(
     async (signal) => {

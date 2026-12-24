@@ -46,18 +46,13 @@ public enum SharedTextIntake {
         plainTextIdentifiers.contains(identifier)
     }
 
-    /// What shared text becomes, decided as Paste & go decides for the clipboard: a lone link is
-    /// that link, and anything else is text whose title is its first words. Nil for empty text or
-    /// for a link the share extension can't hand off (only https links go to the app).
+    /// What shared text becomes, decided as Paste & go decides for the clipboard: a lone link, or one with a short
+    /// note, is that link (an `http` one too, which the app opens over https, #6533), and anything else is text whose
+    /// title is its first words. Nil for empty text or a link with an unsupported scheme.
     public static func route(_ text: String) -> Route? {
         switch ClipboardIntakeClassifier.classify(text) {
         case .link(let url):
-            if url.scheme?.lowercased() == "https" { return .link(url) }
-            // A lone http link has nothing to import, as before, even with punctuation or brackets around it; text with
-            // words around one is still the listener's text.
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard trimmed.split(whereSeparator: \.isWhitespace).count > 1 else { return nil }
-            return .text(title: ClipboardIntakeClassifier.title(for: trimmed), body: trimmed)
+            return .link(url)
         case .text(let title, let body):
             return .text(title: title, body: body)
         case .unusable:

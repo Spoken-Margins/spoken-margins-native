@@ -34,6 +34,14 @@ extension Gate1AppModel {
         reportConfirmation(message, action: nextStepAction(confirmation.nextStep, title: title, itemId: itemId))
     }
 
+    /// Whether the banner's next step is done: the listener opened or started the item, something else started (Play now),
+    /// or the show is followed. The banner then leaves (#6208).
+    private func nextStepIsDone(_ step: AddedToLibraryConfirmation.NextStep, itemId: String) -> Bool {
+        let followed: Bool
+        if case .follow(let show) = step { followed = isFollowing(show) } else { followed = false }
+        return FeedbackBannerSurroundings.isDone(step, itemId: itemId, showIsFollowed: followed, context: feedbackSurroundings)
+    }
+
     /// The banner's one action for the next step (#5876).
     private func nextStepAction(_ step: AddedToLibraryConfirmation.NextStep, title: String, itemId: String) -> UserFeedbackEvent.Action {
         switch step {
@@ -42,14 +50,16 @@ extension Gate1AppModel {
                 title: "Play now",
                 accessibilityLabel: AddedToLibraryConfirmation.playNowAccessibilityLabel(title: title),
                 identifier: "app.feedback.playNow",
-                perform: { [weak self] in self?.playNowAfterAdding(itemId: itemId) })
+                perform: { [weak self] in self?.playNowAfterAdding(itemId: itemId) },
+                isDone: { [weak self] in self?.nextStepIsDone(step, itemId: itemId) ?? true })
         case .playNext:
             // Its own "<title> plays next." replaces this banner.
             UserFeedbackEvent.Action(
                 title: "Play next",
                 accessibilityLabel: AddedToLibraryConfirmation.playNextAccessibilityLabel(title: title),
                 identifier: "app.feedback.playNext",
-                perform: { [weak self] in self?.queuePlayNext(itemId: itemId, onBanner: true) })
+                perform: { [weak self] in self?.queuePlayNext(itemId: itemId, onBanner: true) },
+                isDone: { [weak self] in self?.nextStepIsDone(step, itemId: itemId) ?? true })
         case .follow(let show):
             // The Follow sheet's follow-by-link path, with its "Following <Show>." line and Undo.
             UserFeedbackEvent.Action(
@@ -58,7 +68,8 @@ extension Gate1AppModel {
                 identifier: "app.feedback.follow",
                 perform: { [weak self] in
                     Task { @MainActor [weak self] in _ = await self?.followLinkWithUndo(show.feedURL.absoluteString) }
-                })
+                },
+                isDone: { [weak self] in self?.nextStepIsDone(step, itemId: itemId) ?? true })
         }
     }
 

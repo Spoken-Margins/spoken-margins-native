@@ -3,3 +3,4 @@
 research/B4/server/internal/appattest/apple_app_attestation_root_ca.pem: Apple's public App Attest root certificate
 research/B4/server/cmd/smserver/main_test.go: dummy sk-ant-test key constant used as a redaction test input
 docs/scheduled-jobs.md: prose names the dummy sk-ant-test value from the 2026-10-16 audit
+research/B4/server/internal/storekit/AppleRootCA-G3.pem: Apple Root CA - G3, the public root App Store signing chains to (#851)

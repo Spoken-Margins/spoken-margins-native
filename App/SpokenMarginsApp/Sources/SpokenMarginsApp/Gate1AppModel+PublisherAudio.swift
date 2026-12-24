@@ -81,6 +81,13 @@ extension Gate1AppModel {
     /// `trigger` is the listener's open or play: only those may take the article feed route (#4640).
     func retryVoiceoverLookupIfNeeded(itemId: String, trigger: VoiceoverLookupDecision.Trigger) {
         guard let store else { return }
+        if trigger == .open || trigger == .play { // an older podcast's picture, on the listener's own open or play (#6025)
+            // A test's injected resolver means no network: look nothing up then.
+            var resolve: (@Sendable (LinkResolutionRequest) async throws -> LinkResolutionResult)?
+            if sourceLinkResolver == nil { resolve = { try await PublicPodcastLinkResolver().resolveAsync($0) } }
+            ItemArtworkModel.shared.recoverIfNeeded(
+                itemId: itemId, store: store, coordinator: followedSourceCoordinator, resolve: resolve)
+        }
         listenForPublisherMaps()
         let alreadyLookedUp = !sharedLinkVoiceover.mayLookUp(itemId: itemId)
         let subscriptions = feedSubscriptions

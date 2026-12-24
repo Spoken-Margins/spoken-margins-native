@@ -71,27 +71,28 @@ struct OlderFolderSwitchCard: View {
 }
 
 /// A switched folder's page (#5551): its older `Margin-<digest>.md` notes, and "Rename N Notes".
+///
+/// The page counts them (`load`), on its Destination row, which is always there: a `.task` here, on a `Group` whose
+/// children were all hidden until the count came, never ran, so the card never came (#6255).
 struct OlderNotesSection: View {
     @ObservedObject var coordinator: MarginOutputCoordinator
     let id: String
-    /// Re-counts when the page flips after a switch or the folder's record changes.
-    let revision: String
-    @State private var count: OlderNotesCount?
+    let count: OlderNotesCount?
     @Environment(\.listRowPresenter) private var presenter
 
+    /// The folder's older notes, or nil once they were renamed (the result shows instead). The page re-counts when it
+    /// flips after a switch or the folder's record changes.
+    static func load(coordinator: MarginOutputCoordinator, id: String) async -> OlderNotesCount? {
+        guard coordinator.olderNotesResults[id] == nil else { return nil }
+        return await coordinator.olderNotesCount(id)
+    }
+
     var body: some View {
-        Group {
-            if let result = coordinator.olderNotesResults[id] {
-                Section { resultView(result) }
-            } else if let count, count.renamable > 0 {
-                Section { card(count) }
-                    .transition(.opacity.combined(with: .offset(y: 8)))
-            }
-        }
-        .task(id: revision) {
-            guard coordinator.olderNotesResults[id] == nil else { return }
-            let counted = await coordinator.olderNotesCount(id)
-            withMotion { count = counted }
+        if let result = coordinator.olderNotesResults[id] {
+            Section { resultView(result) }
+        } else if let count, count.renamable > 0 {
+            Section { card(count) }
+                .transition(.opacity.combined(with: .offset(y: 8)))
         }
     }
 

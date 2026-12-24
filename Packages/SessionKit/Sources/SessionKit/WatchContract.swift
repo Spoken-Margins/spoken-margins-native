@@ -26,6 +26,14 @@ public enum WatchContract {
     public static let waitingAfter: TimeInterval = 15
     /// An unanswered Margin that WatchConnectivity no longer holds is sent again after this (DESIGN default 14).
     public static let retryAfter: TimeInterval = 10 * 60
+    /// The longest wait between sends of a Margin the phone never answers (#6551).
+    public static let longestRetryAfter: TimeInterval = 2 * 60 * 60
+
+    /// How long to wait after the `unansweredSends`th send with no answer: 10, 20, 40, 80, then 120 minutes (#6551).
+    public static func retryDelay(unansweredSends: Int) -> TimeInterval {
+        let doublings = min(max(unansweredSends, 1) - 1, 8)
+        return min(retryAfter * TimeInterval(1 << doublings), longestRetryAfter)
+    }
     /// Resume undoes an End for this long (DESIGN section 2 point 6).
     public static let resumeWindow: TimeInterval = 10 * 60
     /// With the phone out of reach, a board older than this is shown "as of" its time (WATCH.md 2.3).
@@ -48,6 +56,20 @@ public enum WatchContract {
     public static let filedIsNewsFor: TimeInterval = 30
     /// With the phone out of reach, a now-playing line older than this is not shown (#3494).
     public static let nowPlayingStaleAfter: TimeInterval = 60
+    /// A paused item stops being the Watch's item this long after the phone paused it, reachable phone or not (#6708): the
+    /// Watch drops "On this episode" and its player, and Record and the complication's tap go to the session. The same
+    /// time as the phone's card for a pause the listener made (`LiveActivityLifecycle.pausedIdleLimit`), so the two go
+    /// together; the Watch works it out from the board itself because a suspended phone sends nothing when its card goes.
+    /// A pause a call caused keeps the phone's card thirty minutes, but the board doesn't say why the item paused, so the
+    /// Watch drops it after five all the same: the risk here is a Margin recorded by accident, and the listener resumes
+    /// from the phone after a call.
+    public static let pausedItemShownFor: TimeInterval = 5 * 60
+    /// With the phone in reach, a "playing" board older than this, by when the phone made it, is asked about again before
+    /// Record aims a Margin by it, and while the Watch app is in front: the phone sends a board only when something changes,
+    /// so an old one may come from a phone app that has since crashed or been ended (#6523).
+    public static let playingBoardRecheckAfter: TimeInterval = 30
+    /// How long Record waits for the phone's answer to that question before treating the old board as unknown (#6523).
+    public static let playingBoardRecheckWait: TimeInterval = 2
     /// A named session nobody ends closes itself this long after its start (DESIGN section 2 point 8).
     public static let autoEndAfter: TimeInterval = 8 * 60 * 60
 }
@@ -59,14 +81,23 @@ public enum WatchSessionKind: String, Codable, CaseIterable, Sendable {
     case paper
     case other
 
-    /// The name a session started on the Watch gets, and the kind button's label.
+    /// The kind button's label, and the kind's name in a title the listener didn't type.
     public var label: String {
         switch self {
         case .meeting: "Meeting"
         case .audiobook: "Audiobook"
         case .paper: "Paper book"
-        case .other: "Other"
+        case .other: "Lecture, video or something else"
         }
+    }
+
+    /// The order the Watch lists the kinds in: the phone's start screen's (`ElsewhereKind.shownOrder`, #5628).
+    public static let shownOrder: [WatchSessionKind] = [.audiobook, .paper, .meeting, .other]
+
+    /// The name a session started on the Watch gets: the kind's name, and "Live session" for the fourth kind, whose full
+    /// name is too long for a title (#5628 Design, Default 8).
+    public var sessionTitle: String {
+        self == .other ? "Live session" : label
     }
 
     /// The placing hint shown while recording (DESIGN section 2 point 9, Watch short forms).
@@ -78,6 +109,39 @@ public enum WatchSessionKind: String, Codable, CaseIterable, Sendable {
         case .other: "What was just said?"
         }
     }
+
+    /// The two lines under the recording clock while a Margin for the session records (#6527). A meeting asks about the
+    /// call's mute first, because a Watch Margin spoken into an open call is heard by everyone in it; the example name
+    /// stays on the phone. On the first meeting Margin on this Watch both lines are the one-time note about other voices
+    /// instead (DESIGN Default 12; the owner's own call, 2026-11-12, held only his voice because it played through his
+    /// headphones). The other kinds keep their hint, as one line with no second.
+    public func hintLines(firstMeetingMargin: Bool) -> (first: String, second: String?) {
+        switch self {
+        case .meeting:
+            firstMeetingMargin ? (Self.voicesNoteFirst, Self.voicesNoteSecond) : (Self.mutedQuestion, "Who, or what about?")
+        case .audiobook, .paper, .other:
+            (hint, nil)
+        }
+    }
+
+    /// The meeting hint's first line (#6527, DESIGN Default 13).
+    public static let mutedQuestion = "Muted in the call?"
+    /// The one-time note about other voices (#6527, DESIGN Default 12).
+    public static let voicesNoteFirst = "Others may be heard."
+    public static let voicesNoteSecond = "Use headphones on calls."
+
+    /// True when the session kind's hint lines are the voices note: shown only for a meeting, and only until the first
+    /// meeting Margin on this Watch has ended while the note was on screen.
+    public func showsVoicesNote(alreadyShown: Bool) -> Bool {
+        self == .meeting && !alreadyShown
+    }
+
+    /// Paper books have no time to set from the Watch: the phone's place field sets only the start page, and the app has
+    /// no mid-session page checkpoint (#6527, item 4, struck in part).
+    public var hasWatchPlaceField: Bool { self != .paper }
+
+    /// The Your place row's and screen's name: a meeting's place is its clock.
+    public var placeFieldTitle: String { self == .meeting ? "Meeting clock" : "Your place" }
 }
 
 /// The device that started a session, which decides its start and kind (WATCH.md 3.1).
@@ -151,7 +215,7 @@ public struct WatchSessionInfo: Codable, Equatable, Sendable {
     /// "Budget meeting", or the kind's name when it has no title.
     public var displayTitle: String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? kind.label : trimmed
+        return trimmed.isEmpty ? kind.sessionTitle : trimmed
     }
 }
 
@@ -198,6 +262,8 @@ public enum WatchTransport: String, Codable, CaseIterable, Sendable {
     case pause
     case skipBack
     case skipForward
+    /// A silent mark on what the phone plays (#6854). A phone that predates it drops the message.
+    case markPlace
 }
 
 /// A Watch Margin the listener aimed at the item the phone is playing, not at the running session (#3494). Optional in
@@ -243,6 +309,22 @@ public struct WatchBoard: Codable, Equatable, Sendable {
         self.endNotes = endNotes
         self.phoneTime = phoneTime
         self.nowPlaying = nowPlaying
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case running, recentlyEnded, endNotes, phoneTime, nowPlaying
+    }
+
+    /// `endNotes` reads as empty when absent (#6549): a board without notes means none, not an unreadable board.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            running: try container.decodeIfPresent(WatchSessionInfo.self, forKey: .running),
+            recentlyEnded: try container.decodeIfPresent(WatchSessionInfo.self, forKey: .recentlyEnded),
+            endNotes: try container.decodeIfPresent([String: String].self, forKey: .endNotes) ?? [:],
+            phoneTime: try container.decode(Date.self, forKey: .phoneTime),
+            nowPlaying: try container.decodeIfPresent(WatchNowPlaying.self, forKey: .nowPlaying)
+        )
     }
 }
 
@@ -297,6 +379,8 @@ public struct WatchMarginTransfer: Codable, Equatable, Sendable {
         public static let targetItemId = "targetItemId"
         public static let targetPositionMs = "targetPositionMs"
         public static let targetMediaFile = "targetMediaFile"
+        // #6695. Absent unless the Watch paused the phone's item for this Margin and the listener tapped Done.
+        public static let resumesItemId = "resumesItemId"
     }
 
     public var id: String
@@ -313,10 +397,14 @@ public struct WatchMarginTransfer: Codable, Equatable, Sendable {
     public var attempt: Int
     /// Set when the listener chose "On this episode": the Margin belongs on that item, not in the running session (#3494).
     public var itemTarget: WatchItemTarget?
+    /// The item the Watch paused when this Margin began, set when the listener tapped Done: the phone plays it again
+    /// when it hears the Margin ended, if nothing moved since (#6695, `WatchMarginResumeHold`). Nil after Discard, when
+    /// the Watch paused nothing, and from every Watch build before it.
+    public var resumesItemId: String?
 
     public init(
         id: String, wallStart: Date, durationMs: Int, sessionId: String? = nil, clock: WatchClockStamp? = nil, sha256: String = "",
-        attempt: Int = 1, itemTarget: WatchItemTarget? = nil
+        attempt: Int = 1, itemTarget: WatchItemTarget? = nil, resumesItemId: String? = nil
     ) {
         self.id = id
         self.wallStart = wallStart
@@ -326,10 +414,11 @@ public struct WatchMarginTransfer: Codable, Equatable, Sendable {
         self.sha256 = sha256
         self.attempt = attempt
         self.itemTarget = itemTarget
+        self.resumesItemId = resumesItemId
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, wallStart, durationMs, sessionId, clock, sha256, attempt, itemTarget
+        case id, wallStart, durationMs, sessionId, clock, sha256, attempt, itemTarget, resumesItemId
     }
 
     /// Reads what slice 1a wrote beside a landed file too, which had only the first three fields.
@@ -343,7 +432,8 @@ public struct WatchMarginTransfer: Codable, Equatable, Sendable {
             clock: try container.decodeIfPresent(WatchClockStamp.self, forKey: .clock),
             sha256: try container.decodeIfPresent(String.self, forKey: .sha256) ?? "",
             attempt: try container.decodeIfPresent(Int.self, forKey: .attempt) ?? 1,
-            itemTarget: try container.decodeIfPresent(WatchItemTarget.self, forKey: .itemTarget)
+            itemTarget: try container.decodeIfPresent(WatchItemTarget.self, forKey: .itemTarget),
+            resumesItemId: try container.decodeIfPresent(String.self, forKey: .resumesItemId)
         )
     }
 
@@ -374,7 +464,9 @@ public struct WatchMarginTransfer: Codable, Equatable, Sendable {
             clock: clock,
             sha256: (metadata[Key.sha256] as? String) ?? "",
             attempt: max(1, (metadata[Key.attempt] as? NSNumber)?.intValue ?? 1),
-            itemTarget: itemTarget
+            itemTarget: itemTarget,
+            resumesItemId: (metadata[Key.resumesItemId] as? String)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
         )
     }
 
@@ -398,6 +490,7 @@ public struct WatchMarginTransfer: Codable, Equatable, Sendable {
             if let position = itemTarget.positionMs { metadata[Key.targetPositionMs] = position }
             if let file = itemTarget.mediaFile { metadata[Key.targetMediaFile] = file }
         }
+        if let resumesItemId { metadata[Key.resumesItemId] = resumesItemId }
         return metadata
     }
 
@@ -462,7 +555,8 @@ public struct WatchMarginAnswer: Codable, Equatable, Sendable {
     public var receipt: WatchMarginReceipt
     public var outcome: Outcome
     public var sessionId: String?
-    /// "Budget meeting", "a quick session", or "what was playing".
+    /// "Budget meeting", "a quick session", or "this episode" (a Margin written onto the item the phone was playing;
+    /// phones before #6552 also said "what was playing").
     public var filedIn: String?
     /// How far into the session it was taken.
     public var positionMs: Int?
@@ -477,7 +571,27 @@ public struct WatchMarginAnswer: Codable, Equatable, Sendable {
         self.reason = reason
     }
 
-    /// The Watch may delete its copy only after this.
+    /// `filedIn` for a Margin the phone wrote onto the item its player was playing, the words of the Watch's own
+    /// "On this episode" button (#3494, #6552).
+    public static let thisEpisode = "this episode"
+    /// `filedIn` for a quick session.
+    public static let quickSession = "a quick session"
+
+    /// The phone has no room to keep the recording (#6551). The Watch keeps it, with Retry and Delete.
+    public static let notStoredWords = "iPhone full. Free space, then Retry."
+    /// The phone has a recording by this id with other bytes; the Watch keeps its own.
+    public static let differentCopyWords = "Your iPhone has a different copy of this Margin."
+    /// The phone filed this Margin once but no longer has its recording, and filing it again could bring back a Margin
+    /// the listener deleted (#6532). The Watch keeps its copy, with Retry and Delete.
+    public static let notOnIPhoneWords = "Your iPhone no longer has this Margin."
+    /// The phone recorded this Margin's id as gone from its session. That happens when the listener deletes it, deletes
+    /// its session, or moves it onto an item (`LiveSessionFileWorker.removeMovedMargins`), and the phone's session store
+    /// cannot tell which: the item's copy lives only in the app's database, under a new id. So the words are true for all
+    /// three, and the Watch keeps its copy, with Retry and Delete (#6532).
+    public static let deletedOrMovedWords = "This Margin was deleted or moved on your iPhone."
+
+    /// The Watch may delete its copy only after this. The phone says "filed" or "already filed" only when it holds
+    /// these exact bytes in its recordings folder (#6532).
     public var confirmsFiled: Bool { receipt.confirmsDelivery && outcome != .rejected }
 
     /// "Filed in Budget meeting, about 1:10". Only ever built from the phone's answer.
@@ -485,7 +599,7 @@ public struct WatchMarginAnswer: Codable, Equatable, Sendable {
         guard confirmsFiled else { return nil }
         let place = filedIn?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         var words = "Filed in \(place.isEmpty ? "your iPhone" : place)"
-        if let positionMs, filedIn != "a quick session" { words += ", about \(WatchContractFormat.clock(ms: positionMs))" }
+        if let positionMs, filedIn != Self.quickSession { words += ", about \(WatchContractFormat.clock(ms: positionMs))" }
         return words
     }
 }
@@ -510,6 +624,15 @@ public enum WatchMessage: Codable, Equatable, Sendable {
     /// The Watch's record of launches, failures and unclean endings (#3506), for the phone's Diagnostics export. A
     /// phone build before this one can't decode the case and drops the whole message, which is harmless.
     case diagnostics(WatchDiagnosticsReport)
+    /// A Mark: a moment with no words, tapped on the Watch while a session runs (#6527). It carries the id, the time,
+    /// the session and the clock like a spoken Margin, with no recording (`durationMs` 0, no checksum). The phone files
+    /// it into the session as a blind Margin and answers as for a Margin. A phone build before this one can't decode the
+    /// case and drops it: the Watch keeps it waiting, with Retry and Delete.
+    case mark(WatchMarginTransfer)
+    /// "Your place" set on the Watch (#6527): the session's source was at `clockMs` at `at` (the Watch's clock, the first
+    /// crown turn). The phone sets the session's clock from it as the Session pane's Set does. A phone build before this
+    /// one drops it, and the clock is simply not set.
+    case sessionClock(id: String, at: Date, clockMs: Int)
 }
 
 /// What travels: the message, the contract version, the Watch's clock at sending, and a counter that only rises.
@@ -555,6 +678,25 @@ public struct WatchPhoneReply: Codable, Equatable, Sendable {
     public var dictionary: [String: Any] {
         guard let data = try? WatchContractCoding.encoder.encode(self) else { return [:] }
         return [WatchContract.replyKey: data]
+    }
+
+    /// The reply with the answers a filing pass just made added (#6552): the fast lane then carries an episode
+    /// placement's own "filed", not only what `applyWatch` read back. A pass answer replaces a reply answer for the
+    /// same capture, since it was made first-hand; the rest keep their order.
+    public func adding(_ passAnswers: [WatchMarginAnswer]) -> WatchPhoneReply {
+        guard !passAnswers.isEmpty else { return self }
+        var latest: [String: WatchMarginAnswer] = [:]
+        for answer in passAnswers { latest[answer.receipt.captureId] = answer }
+        var merged: [WatchMarginAnswer] = []
+        var seen = Set<String>()
+        for answer in answers + passAnswers {
+            let id = answer.receipt.captureId
+            guard seen.insert(id).inserted else { continue }
+            merged.append(latest[id] ?? answer)
+        }
+        var reply = self
+        reply.answers = merged
+        return reply
     }
 
     public init?(dictionary: [String: Any]) {
@@ -633,11 +775,157 @@ public enum WatchContractFormat {
             : String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 
+    /// "12 minutes 30 seconds", for VoiceOver (#6552).
+    public static func spokenClock(ms: Int) -> String {
+        let seconds = max(0, ms) / 1_000
+        func unit(_ count: Int, _ name: String) -> String { "\(count) \(name)\(count == 1 ? "" : "s")" }
+        var parts: [String] = []
+        if seconds >= 3_600 { parts.append(unit(seconds / 3_600, "hour")) }
+        if seconds >= 60 { parts.append(unit(seconds / 60 % 60, "minute")) }
+        parts.append(unit(seconds % 60, "second"))
+        return parts.joined(separator: " ")
+    }
+
     /// "14:05", in the device's time zone.
     public static func timeOfDay(_ date: Date, timeZone: TimeZone = .current) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let parts = calendar.dateComponents([.hour, .minute], from: date)
         return String(format: "%d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+    }
+}
+
+// MARK: The Watch recording screen (#6527)
+
+/// How much room the Watch has left for recordings, and what Home says about it (#6527, item 1). A pure function of
+/// the free bytes the Watch app reads, so the thresholds and the words are host-tested.
+///
+/// The estimate of time left assumes the recorder's settings (AAC, 22.05 kHz mono, medium quality) come to about
+/// 32 kbit/s, 4 KB a second. That is a calculation, not a measurement; the Owner check on the issue can move it.
+public enum WatchStorage {
+    /// Below this, Home warns in the status slot: about 3.5 hours of recording at the estimated rate.
+    public static let warnBelowBytes: Int64 = 50_000_000
+    /// Below this, Record draws dimmed and a tap records nothing: about 20 minutes at the estimated rate.
+    public static let refuseBelowBytes: Int64 = 5_000_000
+    /// The recorder's estimated bytes per second.
+    public static let bytesPerSecond: Int64 = 4_000
+    /// How often Home's once-a-second redraw may read the free space again, besides activation and each Stop.
+    public static let rereadAfter: TimeInterval = 60
+
+    public enum Level: Equatable, Sendable {
+        /// Room enough, or the free space couldn't be read (nothing is said on a guess).
+        case fine
+        /// Under `warnBelowBytes`: warn, and say about how long is left.
+        case low(secondsLeft: Int64)
+        /// Under `refuseBelowBytes`: Record is dimmed and a tap records nothing.
+        case full
+    }
+
+    public static func level(freeBytes: Int64?) -> Level {
+        guard let freeBytes else { return .fine }
+        if freeBytes < refuseBelowBytes { return .full }
+        if freeBytes < warnBelowBytes { return .low(secondsLeft: max(0, freeBytes) / bytesPerSecond) }
+        return .fine
+    }
+
+    /// True when a tap on Record must not start a recording.
+    public static func refusesRecording(freeBytes: Int64?) -> Bool { level(freeBytes: freeBytes) == .full }
+
+    /// "about 3 h left.": whole hours, rounded down, above an hour; below it, minutes rounded down to ten.
+    public static func leftWords(secondsLeft: Int64) -> String {
+        let minutes = max(0, secondsLeft) / 60
+        if minutes >= 60 { return "about \(minutes / 60) h left." }
+        if minutes < 10 { return "under 10 min left." }
+        return "about \(minutes / 10 * 10) min left."
+    }
+
+    /// The warning in two parts, the first drawn bold: "Watch almost full:" and " about 3 h left.". Nil when there is
+    /// nothing to warn about. A full Watch says it only when Record is tapped (`fullWords`).
+    public static func warning(freeBytes: Int64?) -> (bold: String, rest: String)? {
+        guard case let .low(secondsLeft) = level(freeBytes: freeBytes) else { return nil }
+        return ("Watch almost full:", " " + leftWords(secondsLeft: secondsLeft))
+    }
+
+    /// What Record says when tapped on a full Watch, through the same failed line any start failure uses.
+    public static let fullWords = "Watch full. Remove music or apps to record."
+    /// A shape that differs from the warning's triangle, so "full" is not told apart by colour.
+    public static let fullSymbol = "xmark.octagon"
+    public static let warningSymbol = "exclamationmark.triangle"
+}
+
+/// What the status slot under Record, or the room kept under the player, shows (#6527 item 1, after #6552). One slot,
+/// one line of priority, so a warning never pushes a control: the slot's room is always kept.
+public enum WatchStatusSlot: Equatable, Sendable {
+    /// Why a recording failed, or a notice (#6707).
+    case problem
+    /// Where the last Margin is going while that is news. Under the player this is drawn empty: the line above the
+    /// buttons already says it.
+    case news
+    /// The low-storage warning.
+    case storage
+    /// The last filed sentence, once it is no longer news.
+    case lastFiled
+    case nothing
+
+    /// The one call both slots make, under Record and under the player, so they can't rank a refusal differently: a
+    /// refused last Margin (`.couldNotFile`) outranks the storage warning wherever it stands, as do news and the last
+    /// filed sentence in their turn. A start failure or a notice is the recorder's state and is drawn before this.
+    public static func pick(display: WatchMarginLedger.Display?, news: Bool, storageLow: Bool) -> WatchStatusSlot {
+        if case .couldNotFile = display { return .problem }
+        return pick(problem: false, news: news && display != nil, storageLow: storageLow, lastFiled: display != nil)
+    }
+
+    /// Whether a recorder notice leaves the room under Record to the last Margin's refusal (#6551). Only the cut-short
+    /// note does: "What you said is kept" alone could read as saved. A discarded silent take, the complication's note
+    /// and a start failure keep their place.
+    public static func noticeGivesWay(_ notice: String, to display: WatchMarginLedger.Display?) -> Bool {
+        guard notice == WatchRecordingCut.note, case .couldNotFile = display else { return false }
+        return true
+    }
+
+    public static func pick(problem: Bool, news: Bool, storageLow: Bool, lastFiled: Bool) -> WatchStatusSlot {
+        if problem { return .problem }
+        if news { return .news }
+        if storageLow { return .storage }
+        if lastFiled { return .lastFiled }
+        return .nothing
+    }
+}
+
+/// The value the Watch's "Your place" screen sets (#6527 item 4): hours 0 to 99 and minutes 0 to 59, no seconds.
+public struct WatchPlaceValue: Equatable, Sendable {
+    public static let maxHours = 99
+
+    public var hours: Int
+    public var minutes: Int
+
+    public init(hours: Int, minutes: Int) {
+        self.hours = min(Self.maxHours, max(0, hours))
+        self.minutes = min(59, max(0, minutes))
+    }
+
+    /// From a position in milliseconds, clamped to 0:00 to 99:59 and rounded down to the minute.
+    public init(ms: Int) {
+        let totalMinutes = max(0, ms) / 60_000
+        self.init(hours: min(Self.maxHours, totalMinutes / 60), minutes: totalMinutes >= (Self.maxHours + 1) * 60 ? 59 : totalMinutes % 60)
+    }
+
+    /// Where the screen starts: the session's current estimate (its start position plus the time since it started),
+    /// else 0 h 0 m.
+    public static func starting(session: WatchSessionInfo?, now: Date) -> WatchPlaceValue {
+        guard let session, let start = session.startPositionMs else { return WatchPlaceValue(hours: 0, minutes: 0) }
+        let elapsed = WatchContract.milliseconds(seconds: max(0, now.timeIntervalSince(session.startedAt)))
+        let (sum, overflow) = start.addingReportingOverflow(elapsed)
+        return WatchPlaceValue(ms: overflow ? Int.max : sum)
+    }
+
+    public var ms: Int { (hours * 60 + minutes) * 60_000 }
+
+    /// "1h 23m", the value trailing the row.
+    public var short: String { "\(hours)h \(minutes)m" }
+
+    /// "1 hour 23 minutes", for VoiceOver.
+    public var spoken: String {
+        "\(hours) hour\(hours == 1 ? "" : "s") \(minutes) minute\(minutes == 1 ? "" : "s")"
     }
 }

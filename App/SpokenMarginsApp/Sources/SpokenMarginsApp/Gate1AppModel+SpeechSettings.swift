@@ -215,6 +215,39 @@ extension Gate1AppModel {
             || (marginVoicePlayer.sharedMargin != nil && !marginVoicePlayer.sharedIsPaused)
     }
 
+    /// What a rebuild of the engine would interrupt: the item, a recording or written Margin, a Margin's voice (loaded
+    /// or in a Margin moment, paused or not), a Skim summary or a friend's Margin card, since the item returns after
+    /// each. See `RuntimeRebuildTiming`.
+    var runtimeRebuildActivity: RuntimeRebuildTiming.Activity {
+        RuntimeRebuildTiming.Activity(
+            isPlaybackActive: snapshot.status.isPlaybackActive,
+            isRecording: snapshot.isRecording || isRequestingRecordingPermission,
+            hasOpenWrittenMargin: engine?.hasOpenWrittenCapture ?? false,
+            isMarginVoicePlaying: marginVoicePlayer.ownMarginID != nil || marginVoicePlayer.sharedMargin != nil || marginMoment != nil,
+            isSkimSummaryPlaying: snapshot.skimBridgeState != nil,
+            hasPendingFriendMargin: pendingImportedCommentary != nil
+        )
+    }
+
+    /// How a change in Apple's on-device model reaches the engine (#6384). The running engine takes the new profile in
+    /// place, so nothing stops; with no engine yet the caller only records the new availability, which the engine built
+    /// later reads. Nil means wait: the caller keeps the old availability, so the next return to the app reads it again.
+    func onDeviceModelAvailabilityChange(to availability: LocalFoundationModelAvailability) -> (() -> Void)? {
+        let replacement = try? loadProfile(id: selectedProfileId).limitedToOnDeviceAI(foundationModelAvailable: availability.isAvailable)
+        switch RuntimeRebuildTiming.decide(
+            cause: .onDeviceModelAvailabilityChanged, activity: runtimeRebuildActivity, current: engine?.profile, replacement: replacement
+        ) {
+        case .adoptInPlace:
+            return { [engine] in if let replacement { engine?.adoptProfileChangingOnlyAI(replacement) } }
+        case .recordOnly:
+            return {}
+        case .rebuildNow:
+            return { _ = self.rebuildEngineForCurrentSettings() }
+        case .waitUntilIdle:
+            return nil
+        }
+    }
+
     func verifyCurrentTermsForOnDeviceVoice() throws {
         guard SpokenMarginsTerms.hasBundledText() else {
             throw SpokenMarginsTermsError.bundledTermsUnavailable

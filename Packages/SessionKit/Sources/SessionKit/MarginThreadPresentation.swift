@@ -21,6 +21,8 @@ public enum MarginThreadPresentation {
         public let note: String?
         /// The reply names more than one parent. It shows under the first one that is here.
         public let isFork: Bool
+        /// Where the Margin starts in the listener's text, timed or not (`MarginsControlCenter.Row.textPlace`, #6775).
+        public var textPlace: Int? = nil
 
         public var id: String {
             switch reference {
@@ -50,15 +52,18 @@ public enum MarginThreadPresentation {
     }
 
     /// Every active Margin of the item in thread order: threads by the time of their first Margin
-    /// (unplaced last), then creation time; replies directly under their parent, oldest first.
+    /// (unplaced last), then, among Margins with no time, those on the listener's text by their passage there (#6752),
+    /// then creation time; replies directly under their parent, oldest first.
     public static func rows(
         itemId: String,
         localMargins: [Interjection],
         layers: [ImportedCommentaryLayer],
-        importedMargins: [ImportedCommentaryInterjection]
+        importedMargins: [ImportedCommentaryInterjection],
+        sharedClock: SharedMarginClock? = nil
     ) -> [Row] {
         let graph = MarginReplyGraph.build(localMargins: localMargins, layers: layers, importedMargins: importedMargins)
-        let nodes = self.nodes(itemId: itemId, localMargins: localMargins, layers: layers, importedMargins: importedMargins)
+        let nodes = self.nodes(
+            itemId: itemId, localMargins: localMargins, layers: layers, importedMargins: importedMargins, sharedClock: sharedClock)
 
         var children: [MarginReference: [MarginReference]] = [:]
         var roots: [MarginReference] = []
@@ -96,6 +101,15 @@ public enum MarginThreadPresentation {
             case (nil, .some): return false
             default: break
             }
+            // No clock times a Margin on an article's text with no narration yet: it sits at its passage, so untimed
+            // Margins follow the text, ahead of any with no passage (#6752). Without this, Margins
+            // sharing a `createdAt` (a sender's packet, or the sharing kit's) fell to the random `imported-<UUID>` key.
+            switch (x.textOffset, y.textOffset) {
+            case let (l?, r?) where l != r: return l < r
+            case (.some, nil): return true
+            case (nil, .some): return false
+            default: break
+            }
             if x.createdAt != y.createdAt { return x.createdAt < y.createdAt }
             return x.sortKey < y.sortKey
         }
@@ -115,7 +129,7 @@ public enum MarginThreadPresentation {
             let note = orphans.contains(reference) ? missingParentNote : nil
             rows.append(Row(
                 reference: reference, depth: depth, senderLabel: node.senderLabel, text: node.text,
-                createdAt: node.createdAt, timeMs: node.timeMs, note: note, isFork: isFork
+                createdAt: node.createdAt, timeMs: node.timeMs, note: note, isFork: isFork, textPlace: node.textPlace
             ))
             for child in (children[reference] ?? []).sorted(by: byCreation) { walk(child, depth: depth + 1) }
         }
@@ -174,6 +188,12 @@ public enum MarginThreadPresentation {
         let createdAt: Date
         let timeMs: Int?
         let place: ParentContext.Place?
+        /// Where an untimed Margin starts in the listener's text, in characters: a friend's matched there, or your own
+        /// on the text. Nil for a timed Margin, so it only orders Margins with no time (#6752).
+        var textOffset: Int? = nil
+        /// Where the Margin starts in the listener's text, timed or not, for the Margin clock on text read aloud (#6775).
+        /// Not the sort key above, which is set for untimed Margins only.
+        var textPlace: Int? = nil
         var sortKey: String {
             switch reference {
             case .local(let id): return "local-\(id)"
@@ -187,7 +207,8 @@ public enum MarginThreadPresentation {
         localMargins: [Interjection],
         layers: [ImportedCommentaryLayer],
         importedMargins: [ImportedCommentaryInterjection],
-        localPlaces: [String: MarginPlaces.Place] = [:]
+        localPlaces: [String: MarginPlaces.Place] = [:],
+        sharedClock: SharedMarginClock? = nil
     ) -> [MarginReference: Node] {
         let liveLayers = Dictionary(
             layers.filter { $0.itemId == itemId && $0.deletedAt == nil }.map { ($0.id, $0) },
@@ -196,26 +217,36 @@ public enum MarginThreadPresentation {
         var result: [MarginReference: Node] = [:]
         for margin in localMargins where margin.itemId == itemId && margin.status == "active" {
             let reference = MarginReference.local(MarginsControlCenter.localReferenceId(margin))
+            // A Margin with no place (#4233) stores a 0 that is not a time: it follows the timed ones, by creation.
+            let timeMs = margin.hasPlace ? margin.anchor.mediaTimeMs.flatMap { $0 >= 0 ? $0 : nil } : nil
+            let textPlace = margin.hasPlace && margin.anchor.anchorType == .text && margin.anchor.startChar >= 0
+                ? margin.anchor.startChar : nil
             result[reference] = Node(
                 reference: reference,
                 senderLabel: MarginLayerSynthesis.ownSenderLabel,
                 text: margin.displayText ?? margin.cleanedTranscript ?? margin.transcript ?? "",
                 createdAt: margin.createdAt,
-                // A Margin with no place (#4233) stores a 0 that is not a time: it follows the timed ones, by creation.
-                timeMs: margin.hasPlace ? margin.anchor.mediaTimeMs.flatMap { $0 >= 0 ? $0 : nil } : nil,
-                place: localPlace(of: margin, row: localPlaces[margin.sessionScopedId])
+                timeMs: timeMs,
+                place: localPlace(of: margin, row: localPlaces[margin.sessionScopedId]),
+                // Your own Margin on the text, untimed, sits at its passage among a friend's (#6752).
+                textOffset: timeMs == nil ? textPlace : nil,
+                textPlace: textPlace
             )
         }
         for margin in importedMargins {
             guard let layer = liveLayers[margin.layerId] else { continue }
             let reference = MarginReference.imported(margin.id)
+            let timeMs = playsAtMs(margin, in: layer, clock: sharedClock)
+            let textPlace = SharedMarginSessionPlace(margin, clock: .text)?.position
             result[reference] = Node(
                 reference: reference,
                 senderLabel: MarginLayerSynthesis.label(layer.displayLabel),
-                text: margin.approvedTranscript,
+                text: margin.shownTranscript, // a friend's words, or this phone's when they sent none (#6155)
                 createdAt: margin.createdAt,
-                timeMs: playsAtMs(margin, in: layer),
-                place: importedPlace(of: margin)
+                timeMs: timeMs,
+                place: importedPlace(of: margin),
+                textOffset: timeMs == nil ? SharedMarginSessionPlace.localText(margin)?.offset : nil,
+                textPlace: textPlace
             )
         }
         return result
@@ -235,7 +266,7 @@ public enum MarginThreadPresentation {
     /// reads "about"; a Margin placed by its text only has no clock, so no place.
     private static func importedPlace(of margin: ImportedCommentaryInterjection) -> ParentContext.Place? {
         guard let time = MarginLayerSynthesis.placedTime(margin.resolution) else { return nil }
-        let approximate = [.mapInterpolated, .timestampFallback].contains(margin.resolution.evidenceClass)
+        let approximate = margin.resolution.isApproximatePlacement
         return .clock(ms: time, approximate: approximate)
     }
 
@@ -244,7 +275,14 @@ public enum MarginThreadPresentation {
     /// (`SharedMarginPrompts.plan`), so it takes that time here too. Without it the row had no time, sorted after every
     /// timed Margin, and "Start with unheard Margins" and Next Margin passed over a Margin the playhead would cross
     /// first (#5705). A Margin that plays after the others, or isn't offered, still has no time and goes last.
-    private static func playsAtMs(_ margin: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer) -> Int? {
+    ///
+    /// On an article's narration (`clock`, #6459) a Margin matched in the listener's text plays at its passage on that
+    /// narration, so it takes that time: it threads among the listener's own Margins by where it is heard, instead of
+    /// after every timed one.
+    private static func playsAtMs(
+        _ margin: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, clock: SharedMarginClock? = nil
+    ) -> Int? {
+        if let clock, case .narration = clock { return SharedMarginSessionPlace(margin, clock: clock)?.position }
         if let placed = MarginLayerSynthesis.placedTime(margin.resolution) { return placed }
         guard !SharedMarginPlacementStatus.isPlaced(margin.resolution),
               case .roughly(let senderMs?) = SharedMarginPrompts.plan(margin, in: layer, durationMs: nil),
@@ -272,18 +310,32 @@ public struct MarginReplyDraft: Equatable, Sendable {
     /// Where the sender was in their source when they left the Margin, for naming one that has no words (#3890).
     public let parentTimeMs: Int?
 
-    /// Nil for a stop (#5475): it came from no one's packet, so nothing answers it, from any route (the reply button, a
-    /// moment's or the shared player's 20 s window, a reopened draft).
-    public init?(parent: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer) {
-        guard !layer.isStopLayer else { return nil }
+    /// Whether the parent is one of an assistant's decisions (#6345): the answer goes back to the assistant, never in a packet.
+    public let answersDecision: Bool
+    /// The decision's place among its set's decisions, in reading order ("2 of 3"); nil for a reply, or a set of one.
+    public let decisionPlace: DecisionAnswers.Place?
+    /// Who asks the decision, as its card names them: the set's `by`, or "your AI" (`stopContributorName`). Nil for a reply.
+    public let decisionAsker: String?
+
+    /// Nil for a plain stop (#5475): it came from no one's packet, so nothing answers it, from any route (the reply button,
+    /// a moment's or the shared player's 20 s window, a reopened draft). A decision is the one stop that takes an answer
+    /// (#6345); its link names the stop and is stored apart from friend replies (`Interjection.answersStop`). `siblings`
+    /// are the stops of the parent's set, for the decision's "2 of 3".
+    public init?(parent: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, siblings: [ImportedCommentaryInterjection] = []) {
+        guard !layer.isStopLayer || parent.decision != nil else { return nil }
+        answersDecision = layer.isStopLayer
+        decisionPlace = layer.isStopLayer ? DecisionAnswers.place(of: parent, among: siblings) : nil
+        decisionAsker = layer.isStopLayer ? layer.stopContributorName : nil
         link = parent.replyLink(in: layer)
         parentSenderLabel = MarginLayerSynthesis.label(layer.displayLabel)
         parentText = parent.approvedTranscript
         parentTimeMs = parent.anchorEvidence.mediaTimeMs.flatMap { $0 >= 0 ? $0 : nil }
     }
 
-    /// One line for the recording and writing screens (`MarginReplyWords.replyingCaption`).
+    /// One line for the recording and writing screens (`MarginReplyWords.replyingCaption`); for a decision, the Design's
+    /// caption "✦ Answering Claude · 2 of 3", with the question on a line of its own.
     public var caption: String {
-        MarginReplyWords.replyingCaption(senderLabel: parentSenderLabel, parentText: parentText, parentTimeMs: parentTimeMs)
+        if answersDecision, let decisionAsker { return MarginReplyWords.answeringCaption(asker: decisionAsker, place: decisionPlace) }
+        return MarginReplyWords.replyingCaption(senderLabel: parentSenderLabel, parentText: parentText, parentTimeMs: parentTimeMs)
     }
 }

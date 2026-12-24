@@ -6,15 +6,36 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatClock } from '../../shared/clock.ts';
 import type { Margin } from '../../shared/model.ts';
+import { answerAsFile, answerFileLabel, answerFitsBox, sendAnswer } from '../answer-send.ts';
 import { useData } from '../data.tsx';
 import { answerWords } from '../logic/answer-prompt.ts';
-import { cardAnswerMargin } from '../logic/card-answer.ts';
+import { cardAnswerEpisode, cardAnswerMargin, cardBox, type CardBox } from '../logic/card-answer.ts';
 import { plainError } from '../logic/messages.ts';
 import { REPLY_SEND_WORDS } from '../logic/reply-send.ts';
-import type { VoiceRecording } from '../ports.ts';
+import type { PacketRead, VoiceRecording } from '../ports.ts';
 import { services } from '../services.ts';
 import { LevelWave } from './AnswerOffer.tsx';
-import { AnswerFailure, AnswerNameField, useSendAnswer, type SendTo } from './AnswerSend.tsx';
+import { AnswerFailure, AnswerNameField, WhoHears, useSendAnswer, type SendTo } from './AnswerSend.tsx';
+
+// The card reads these too, through the same hand-over (ArrivalListen.tsx, CardAnswering).
+export { cardBox };
+
+/** Nothing about an answer from the card is stored: the card keeps no Library item for a text (answer-send.ts asks). */
+const NOTHING_KEPT = { markSentThrough: () => Promise.resolve(), addSharedAs: () => Promise.resolve() };
+
+/** How an answer from the card goes out, through the link's box or as a file. */
+export function cardSendTo(read: PacketRead, box: CardBox, who: string, then: Pick<SendTo, 'onSent' | 'onFiled'>): SendTo {
+  const episodeFor = (margin: Margin) => cardAnswerEpisode(read, margin.episodeId);
+  return {
+    who,
+    ...(box.box.audience && { audience: true }),
+    fits: (m) => answerFitsBox(m, box),
+    send: (m, name) => sendAnswer(NOTHING_KEPT, episodeFor(m), undefined, m, box, name),
+    fileLabel: answerFileLabel(),
+    asFile: (m, name) => answerAsFile(NOTHING_KEPT, episodeFor(m), undefined, m, name),
+    ...then,
+  };
+}
 
 function newId(): string {
   return crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -112,7 +133,8 @@ function CardWrite({ parent, sendTo, onClose, onSendTap }: CardAnswerProps) {
         }}
       />
       {!data.settings.senderName && built.current === undefined && <AnswerNameField who={who} value={typedName ?? ''} onChange={setTypedName} />}
-      <AnswerFailure failure={built.current ? sender.failure : undefined} who={who} />
+      <WhoHears sendTo={sendTo} />
+      <AnswerFailure failure={built.current ? sender.failure : undefined} who={who} audience={sendTo.audience} />
       {failed ? (
         <FailedActions
           who={who}
@@ -245,7 +267,7 @@ function CardRecord({ parent, sendTo, onClose, onWriteInstead, onSendTap }: Card
         <p className="recording-line" role="status">
           {phase === 'sending' ? REPLY_SEND_WORDS.sending : words.panelTitle}
         </p>
-        <AnswerFailure failure={phase === 'failed' ? sender.failure : undefined} who={who} />
+        <AnswerFailure failure={phase === 'failed' ? sender.failure : undefined} who={who} audience={sendTo.audience} />
         {phase === 'failed' && (
           <FailedActions
             who={who}
@@ -274,6 +296,7 @@ function CardRecord({ parent, sendTo, onClose, onWriteInstead, onSendTap }: Card
       </p>
       {recording && <LevelWave level={recording.level} />}
       {!data.settings.senderName && <AnswerNameField who={who} value={typedName ?? ''} onChange={setTypedName} />}
+      <WhoHears sendTo={sendTo} />
       <div className="composer-actions">
         <button type="button" className="button" onClick={cancel}>
           Cancel

@@ -50,6 +50,33 @@ final class GettingStartedTests: XCTestCase {
         XCTAssertEqual(appearance.shownTicked, shown, "an untick never removes a row from the shown set")
     }
 
+    /// #5966: a follow made in the catalog drawer over the Library ticks its row while the Library is still on screen.
+    /// The row is stored as shown at the tick, so it is gone from the very next appearance, not the one after. The
+    /// visit's rows don't change: a second tick in the same visit keeps the first ticked row drawn (audit on PR #6236,
+    /// where working the appearance out again dropped it).
+    func testARowTickedDuringAnAppearanceIsGoneFromTheNextOne() {
+        let order = GettingStarted.rows(pickedTile: nil)
+        let opened = GettingStarted.appearance(eligible: true, dismissed: false, order: order, ticks: [], shownTickedOnce: [])
+        XCTAssertEqual(opened.rows, [.margin, .follow, .safari])
+        XCTAssertEqual(opened.shownTicked, [])
+
+        let firstTick = GettingStarted.shownTickedDuringAppearance(drawnRows: opened.rows, previous: opened.shownTicked, ticks: [.follow])
+        XCTAssertEqual(firstTick, [.follow])
+        let secondTick = GettingStarted.shownTickedDuringAppearance(drawnRows: opened.rows, previous: firstTick, ticks: [.follow, .margin])
+        XCTAssertEqual(secondTick, [.follow, .margin])
+
+        let nextVisit = GettingStarted.appearance(
+            eligible: true, dismissed: false, order: order, ticks: [.follow, .margin], shownTickedOnce: secondTick)
+        XCTAssertEqual(nextVisit.rows, [.safari], "one visit with each row ticked, never two")
+    }
+
+    /// A row the visit doesn't draw (gone already, or never placed) isn't marked by a tick during the visit.
+    func testATickDuringAVisitMarksOnlyDrawnRows() {
+        XCTAssertEqual(GettingStarted.shownTickedDuringAppearance(drawnRows: [.follow, .safari], previous: [.margin], ticks: [.safari]),
+                       [.margin, .safari])
+        XCTAssertEqual(GettingStarted.shownTickedDuringAppearance(drawnRows: [.follow], previous: [], ticks: [.safari]), [])
+    }
+
     func testIsVisible() {
         XCTAssertTrue(GettingStarted.isVisible(eligible: true, dismissed: false, visibleRows: [.margin]))
         XCTAssertFalse(GettingStarted.isVisible(eligible: true, dismissed: true, visibleRows: [.margin]), "a dismissed section stays dismissed")

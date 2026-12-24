@@ -19,21 +19,28 @@ public enum FeedbackBannerPolicy {
     /// fixed timers allow, and a warning can carry an instruction ("Tap Play to resume"). So a banner
     /// that offers an action stays until the listener dismisses it or a newer banner replaces it, and
     /// the others stay about twice as long (#1927).
+    ///
+    /// Speak Screen, Speak Selection and AssistiveTouch report the setting being on, not in use, and many sighted
+    /// listeners leave them on, so they don't make a banner stay: every timed banner gets twice its usual time
+    /// instead (`longerTimers`, `AssistiveReadingSettings.needsLongerTimers`, #6577).
     public static func autoDismissSeconds(
         for kind: Kind,
         offersAction: Bool = false,
-        assistiveTechnologyRunning: Bool = false
+        assistiveTechnologyRunning: Bool = false,
+        longerTimers: Bool = false
     ) -> Double? {
+        let usual: Double?
         switch kind {
         case .error:
             return nil
         case .success:
             if assistiveTechnologyRunning { return offersAction ? nil : 6 }
-            return offersAction ? 8 : 3
+            usual = offersAction ? 8 : 3
         case .warning:
             if assistiveTechnologyRunning { return offersAction ? nil : 12 }
-            return 6
+            usual = 6
         }
+        return usual.map { ReadingTime.seconds(usual: $0, needsMoreTimeToRead: longerTimers) }
     }
 
     /// Whether the listener is on the banner, by touch or by VoiceOver or Switch Control focus. The
@@ -65,6 +72,17 @@ public enum FeedbackBannerPolicy {
         guard currentKind == .error, currentOffersRetry else { return true }
         if newKind == .error || newAnswersRetryTap { return true }
         return currentIsMarginTranscription && newSavesMargin
+    }
+
+    /// Whether a button may join the banner on screen after it was posted, in the same main-actor stretch, before it is
+    /// drawn (#6406: a shared batch's Keep together, known only once the import has said what it added). Only a banner
+    /// with no button and no Retry, saying what the report just recorded (`reported`: the status line for a confirmation
+    /// or warning, the last error for a failure), takes one; an older banner that refused the report keeps its own.
+    public static func mayTakeButton(
+        kind: Kind, message: String, offersRetry: Bool, offersAction: Bool, reported: (status: String, error: String?)
+    ) -> Bool {
+        guard !offersRetry, !offersAction else { return false }
+        return message == (kind == .error ? reported.error : reported.status)
     }
 }
 

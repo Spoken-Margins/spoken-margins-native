@@ -95,12 +95,14 @@ final class LeadInPreviewPlayer: NSObject, ObservableObject, AVAudioPlayerDelega
         // Never on an AirPlay screen's Now Playing: this is a sample, not the listener's episode.
         player.allowsExternalPlayback = false
         episodePlayer = player
-        statusObservation = item.observe(\.status) { [weak self] item, _ in
+        // KVO calls these on the queue that changed the value, not always the main one. @Sendable keeps them off this class's
+        // main-actor isolation, whose check would stop the app there (#2964, #6524); each hops back itself.
+        statusObservation = item.observe(\.status) { @Sendable [weak self] item, _ in
             guard item.status == .failed else { return }
             Task { @MainActor in self?.fail(run) }
         }
         // The output went away, or the system paused it: a stopped run-up is a stopped preview.
-        timeControlObservation = player.observe(\.timeControlStatus, options: [.old, .new]) { [weak self] _, change in
+        timeControlObservation = player.observe(\.timeControlStatus, options: [.old, .new]) { @Sendable [weak self] _, change in
             guard change.oldValue == .playing, change.newValue == .paused else { return }
             Task { @MainActor in
                 MainThreadOperationLabels.shared.scoped("leadInPreview.runUpPaused") { self?.runUpWasPaused(run) }
@@ -118,7 +120,8 @@ final class LeadInPreviewPlayer: NSObject, ObservableObject, AVAudioPlayerDelega
             MainActor.assumeIsolated { self?.runUpEnded(run) }
         }
         let start = CMTime(value: CMTimeValue(plan.startMs), timescale: 1_000)
-        player.seek(to: start, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+        // AVPlayer may call a seek's completion off the main queue: @Sendable, as for the observations above (#6524).
+        player.seek(to: start, toleranceBefore: .zero, toleranceAfter: .zero) { @Sendable [weak self] finished in
             Task { @MainActor in
                 guard let self, finished, self.generation == run, self.phase == .runUp else { return }
                 self.episodePlayer?.play()

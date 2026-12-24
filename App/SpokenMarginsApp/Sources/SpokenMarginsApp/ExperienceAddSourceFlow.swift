@@ -157,15 +157,13 @@ struct ExperienceAddSourceFlow: View {
             }
             if FirstSession.shows(.spokenNote, isOn: firstSession, ownMarginCount: 0) {
                 // Spoken Note sits in a slim row of its own under the grid, so the tiles above keep their rows and
-                // every way in still fits on screen (#3217, #3108).
+                // every way in still fits on screen (#3217, #3108). At accessibility sizes the list is one column, so it
+                // takes the tiles' shape, icon above its words, and the column has one shape (#5754).
+                let stacked = dynamicTypeSize.isAccessibilitySize
+                let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
                 Button { choose(.spokenNote) } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: AddSourceTile.spokenNote.systemImage)
-                            .font(.title3)
-                            .foregroundStyle(AppColors.evergreen)
-                            .frame(width: 40, height: 40)
-                            .background(AppColors.softGreen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .accessibilityHidden(true)
+                    layout {
+                        AddSourceTileIcon(systemImage: AddSourceTile.spokenNote.systemImage)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(AddSourceTile.spokenNote.title)
                                 .font(.headline)
@@ -175,9 +173,9 @@ struct ExperienceAddSourceFlow: View {
                                 .foregroundStyle(AppColors.secondaryText)
                         }
                         .multilineTextAlignment(.leading)
-                        Spacer(minLength: 0)
+                        if !stacked { Spacer(minLength: 0) }
                     }
-                    .padding(12)
+                    .padding(stacked ? 14 : 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay { RoundedRectangle(cornerRadius: 18).stroke(AppColors.border) }
@@ -195,12 +193,7 @@ struct ExperienceAddSourceFlow: View {
     private func routeTile(_ tile: AddSourceTile, firstSession: Bool) -> some View {
         Button { choose(tile) } label: {
             VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: tile.systemImage)
-                    .font(.title3)
-                    .foregroundStyle(AppColors.evergreen)
-                    .frame(width: 40, height: 40)
-                    .background(AppColors.softGreen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .accessibilityHidden(true)
+                AddSourceTileIcon(systemImage: tile.systemImage)
                 Text(tile.title)
                     .font(.headline)
                     .foregroundStyle(AppColors.text)
@@ -462,20 +455,13 @@ struct ExperienceAddSourceFlow: View {
             // A `.json` file that says it is a structured link list (#3767) adds its links, or becomes a collection
             // when it has a title; any other `.json` file goes to the edition import as before. Only the file's own
             // `schemaVersion` decides, never its name.
-            let split = await model.splitLinkLists(from: editionURLs).splittingCollections()
-            let picks = split.rest
-            let editionImportRuns = picks.needsEditionImport(foldersPicked: false)
-            var linkResult: (allImported: Bool, message: String?) = (true, nil)
-            if !picks.isEmpty { linkResult = await model.importLinkLists(picks, noteFolderTruncation: !editionImportRuns) }
-            var editionsImported = true
-            if editionImportRuns {
-                editionsImported = await model.importListeningEditionFiles(picks.others)
-            }
-            let allImported = linkResult.allImported && editionsImported
-            if !allImported { fileImportError = editionsImported ? linkResult.message : (model.lastError ?? linkResult.message) }
+            // The same one JSON route as a file opened from Files, AirDrop or Mail (#6439).
+            let result = await model.importJSONFiles(editionURLs)
+            let allImported = result.allImported
+            if !allImported { fileImportError = result.message }
             model.hangTelemetry.labels.scoped("addSheet.documentImport") { importDocuments(urls, closes: allImported) }
             // Outside the sheet's life: the model runs the imports, and the sheet may already be gone.
-            let lists = split.collections
+            let lists = result.collections
             let app = model
             Task { @MainActor in
                 for folder in folders { await app.importFolderAsCollection(folder) }
@@ -492,7 +478,14 @@ struct ExperienceAddSourceFlow: View {
         let epubURLs = urls.filter { $0.pathExtension.lowercased() == "epub" }
         if epubURLs.isEmpty, !urls.isEmpty {
             // A transcript file is read by its own rule first; the rest of the pick is imported as before (#2997).
-            model.importFilesWithTranscriptRule(urls: urls, route: .init(securityScopedURLs: urls))
+            // Two or more documents picked at once may be an assignment and its readings: offer to keep them
+            // together (#6007). Outside the sheet's life, which closes as the import starts.
+            let app = model
+            model.importFilesWithTranscriptRule(urls: urls, route: .init(
+                securityScopedURLs: urls,
+                onFinished: urls.count < 2 ? nil : { outcome in
+                    AssignmentKeepTogetherState.shared.offer(itemIds: outcome.itemIds, urls: urls, model: app)
+                }))
         } else if urls.count == 1, let epubURL = epubURLs.first {
             model.importEPUBFile(url: epubURL, openWhenFinished: false)
         } else if !urls.isEmpty {
@@ -520,6 +513,25 @@ struct ExperienceAddSourceFlow: View {
         case .failure(let error):
             model.reportImportFailure(error)
         }
+    }
+}
+
+/// A tile's icon in its green square. At accessibility sizes the square grows to 56 pt and the glyph stops at
+/// accessibility1 (about 31 pt), so the glyph keeps its share of the square instead of outgrowing it; below
+/// accessibility1 it is the 40 pt square it always was (#5754). Not `@ScaledMetric`, which would also grow it at xLarge.
+private struct AddSourceTileIcon: View {
+    let systemImage: String
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let side: CGFloat = dynamicTypeSize.isAccessibilitySize ? 56 : 40
+        Image(systemName: systemImage)
+            .font(.title3)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .foregroundStyle(AppColors.evergreen)
+            .frame(width: side, height: side)
+            .background(AppColors.softGreen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .accessibilityHidden(true)
     }
 }
 

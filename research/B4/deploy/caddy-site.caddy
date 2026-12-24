@@ -1,5 +1,11 @@
 spokenmargins.com {
 	# managed-by: spokenmargins-server (research/B4/deploy/deploy.sh)
+	# Browsers that have been here once refuse plain http for this host for a
+	# year (#6194). Host only: no includeSubDomains, because the box serves
+	# other subdomains not all checked for https, and no preload, which is
+	# hard to undo and the owner's call. Every site block here sends it, on
+	# every answer; test-edit-caddyfile.sh fails if one doesn't.
+	header Strict-Transport-Security "max-age=31536000"
 	encode gzip
 
 	# The kill switch and the bridge manifest are static, identical for every
@@ -23,7 +29,22 @@ spokenmargins.com {
 		handle /api/* {
 			reverse_proxy 127.0.0.1:@PORT@
 		}
+		# A quote link (#6376): the web listener answers it, on its own host, so the page and the quote route share an
+		# origin. A browser keeps the # part (episode, quote, notes) across this 302, and never sends it here.
+		@quote path /q /q/
+		handle @quote {
+			header Referrer-Policy "no-referrer"
+			redir https://app.spokenmargins.com/q 302
+		}
 		handle {
+			# The static pages (Site/) may run only their own scripts and the
+			# quiz page's one inline fallback (by hash), and no other site may
+			# frame them (#6272). connect-src is open to https because the
+			# quiz's "Check links" asks each link the listener pasted; the
+			# voices page takes its stylesheet from the old host. /l/ and /c/
+			# above get smserver's own stricter policy. test-edit-caddyfile.sh
+			# fails if an inline script in Site/ has no hash here.
+			header Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-+7vx4NvLKPCTy8b3PclHbDNrITvmFMfQ9v+hlNW6aA0='; style-src 'self' 'unsafe-inline' https://spokenmargins.proximitytoprogress.com; img-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 			root * /srv/www/spokenmargins
 			# Apple fetches this extensionless file and wants application/json (#488).
 			@aasa path /.well-known/apple-app-site-association

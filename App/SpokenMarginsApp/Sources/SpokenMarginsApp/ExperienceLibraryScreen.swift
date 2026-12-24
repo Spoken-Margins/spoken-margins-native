@@ -56,9 +56,13 @@ struct ExperienceLibraryScreen: View {
     /// A spoken note opened from its row, here or on a pushed collection's screen: it has its own screen, not the text
     /// item screen (#3108).
     @State private var openedNote: SpokenNoteOpening?
-    /// This appearance's Getting started rows (#5873): worked out once as the Library appears, so a row ticked now shows
-    /// ticked until the next appearance.
+    /// This appearance's Getting started rows (#5873): worked out once as the Library appears and kept for the visit. A
+    /// row that ticks while the Library is on screen shows ticked and is stored as shown, so it is gone from the next
+    /// appearance (#5966).
     @State private var gettingStartedRows: [GettingStarted.Row] = []
+    /// Between this screen's `onAppear` and `onDisappear`. A sheet over the Library (the catalog drawer) fires neither,
+    /// so the Library still counts as on screen under it (#5966).
+    @State private var isLibraryAppeared = false
     /// How item rows are built and what their actions open: a note's export, rename and play, Add to Collection (#5473).
     @StateObject private var rowFlows = LibraryItemRowFlows()
     @Environment(\.scenePhase) private var scenePhase
@@ -102,7 +106,21 @@ struct ExperienceLibraryScreen: View {
     /// One identity per row, the Continue row included, so completing the top row removes that row (#585). In the
     /// Collections view a collection is one row standing for its items (#3769).
     private var listEntries: [LibraryCollectionEntry] {
-        model.libraryListing(currentItemID: continueItem?.id)
+        model.libraryListing(currentItemID: continueSlot.shownID)
+    }
+
+    /// What the Continue row stands for while the Library is on screen (#6129): deleting that item never moves another
+    /// row to the top in the same update, which aborted the app inside UIKit's list on Build 39.
+    @State private var continueSlot = LibraryContinueSlot()
+
+    private struct ContinueInputs: Equatable {
+        let candidate: String?
+        let active: String?
+        let rowIDs: Set<String>
+    }
+
+    private var continueInputs: ContinueInputs {
+        ContinueInputs(candidate: continueItem?.id, active: model.activePlaybackItemId, rowIDs: Set(model.libraryItems.map(\.id)))
     }
 
     /// The item rows Select can tick, in the list's order; collection rows are not ticked.
@@ -120,10 +138,15 @@ struct ExperienceLibraryScreen: View {
             List {
                 if clipboardLink.showsCard {
                     ClipboardLinkOfferCard(clipboard: clipboardLink)
+                        .feedbackBannerKeepClear() // an "Added …" banner sits above the card, never on its Paste (#6208)
                         .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
                 }
 
                 LiveSessionLiveRows() // a running or quick live session, on top (#2487 slice 1a)
+                    .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
+
+                // A meeting about to start on the linked calendar (#6059); nothing while the Live row shows a session.
+                MeetingSuggestionCard()
                     .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
 
                 // One row, always in the list, so the queue's entry can come and go without moving the items below it
@@ -187,7 +210,13 @@ struct ExperienceLibraryScreen: View {
                 restoreScroll(in: ids, using: proxy)
                 selection.keepOnly(selectableIDs)
             }
-            .onAppear { if restoredScroll { scrollTracker.thaw() } }
+            .onAppear {
+                if restoredScroll { scrollTracker.thaw() }
+                continueSlot.appeared(candidate: continueItem?.id)
+            }
+            .onChange(of: continueInputs) { _, inputs in
+                continueSlot.update(candidate: inputs.candidate, activeItemID: inputs.active, rowIDs: inputs.rowIDs)
+            }
             .onDisappear { rememberScroll() }
             .background(AppColors.bone)
             .scrollContentBackground(.hidden)
@@ -217,12 +246,27 @@ struct ExperienceLibraryScreen: View {
         }
         .playQueueSheet(isPresented: $isPlayQueuePresented, model: model)
         .onAppear {
+            isLibraryAppeared = true
             model.loadPlayQueue()
             gettingStartedRows = model.gettingStartedRowsForAppearance(allowsAddingContent: screenState.allowsAddingContent)
         }
-        // A fresh install's launch can draw the Library before its first read marks it eligible.
+        .onDisappear { isLibraryAppeared = false }
+        // #5966: a row that ticks during this appearance (a follow made in the catalog drawer over the Library, a count
+        // read after the first draw) is drawn ticked now, so it is stored as shown now and is gone from the next
+        // appearance. Stored only at `onAppear`, it was shown ticked for one extra visit. This visit's rows stay as they
+        // are: working them out again read the saved set back and dropped a row ticked earlier in the visit (audit on
+        // #6236). A tick while another tab or a pushed screen is showing waits for the next `onAppear`, which draws it
+        // ticked first.
+        .onChange(of: model.gettingStartedTicks) { _, _ in
+            guard isLibraryAppeared else { return }
+            model.recordGettingStartedTicksShown(drawnRows: gettingStartedRows)
+        }
+        // A fresh install's launch can draw the Library before its first read marks it eligible. Only while this visit
+        // has drawn no rows, so a visit's rows are never worked out twice.
         .onChange(of: model.isFirstSessionEligible && screenState.allowsAddingContent) { _, draws in
-            if draws { gettingStartedRows = model.gettingStartedRowsForAppearance(allowsAddingContent: true) }
+            if draws, gettingStartedRows.isEmpty {
+                gettingStartedRows = model.gettingStartedRowsForAppearance(allowsAddingContent: true)
+            }
         }
         .trackedFullScreenCover(item: $openedNote) { opening in
             SpokenNoteRecordingView(opening: opening).environmentObject(model)
@@ -260,20 +304,22 @@ struct ExperienceLibraryScreen: View {
         // Following's "In your Library" line opens this collection's screen here (#4343). Not in the swipe's preview copy.
         .onReceive(CollectionLinkRouter.shared.$pending) { target in openLinkedCollection(target) }
         .onAppear { openLinkedCollection(CollectionLinkRouter.shared.pending) }
+        // Under an edge swipe this is the Library the swipe lands on (#6276): what the preview skipped runs at the landing.
+        .onChange(of: isEdgeSwipePreview) { _, isPreview in if !isPreview { openLinkedCollection(CollectionLinkRouter.shared.pending) } }
         // A collection row's rename and delete need Following's parts on a cold launch, so their words and the pair are
         // right before Following was ever built (#4343).
-        .task { if !isEdgeSwipePreview { await model.reloadFollowLists() } }
+        .task(id: isEdgeSwipePreview) { if !isEdgeSwipePreview { await model.reloadFollowLists() } }
         .newMarginsOffer($pendingNewMarginsOffer)
-        .task { if !isEdgeSwipePreview { await clipboardLink.refresh() } } // the swipe's preview reads nothing (#106)
+        .task(id: isEdgeSwipePreview) { if !isEdgeSwipePreview { await clipboardLink.refresh() } } // the swipe's preview reads nothing (#106)
         // Which items are saved episodes of followed shows, so Following's collections hold them here (#5583): read when
         // the Library appears and again when its items or the followed shows change.
-        .task(id: FollowingMembersKey(
+        .task(id: isEdgeSwipePreview ? nil : FollowingMembersKey(
             itemIDs: model.libraryItems.map(\.id), followed: model.feedSubscriptions.map(\.id),
             lists: followLists.hasRead ? followLists.lists.map(\.id) : nil)) {
             if !isEdgeSwipePreview { await model.refreshFollowingCollectionMembers() }
         }
         // Pictures of items from followed feeds: recorded off the main thread, and again whenever the Library's items change (#3864).
-        .task(id: model.libraryItems.map(\.id)) { if !isEdgeSwipePreview { await itemArtwork.refresh(using: model.followedSourceCoordinator) } }
+        .task(id: isEdgeSwipePreview ? nil : model.libraryItems.map(\.id)) { if !isEdgeSwipePreview { await itemArtwork.refresh(using: model.followedSourceCoordinator) } }
         .onCompatibleChange(of: scenePhase) { phase in
             if phase == .active { Task { await clipboardLink.refresh() } }
         }
@@ -860,6 +906,18 @@ struct ExperienceLibraryCompactRow: View {
     /// "out of this collection" never takes the item out of the whole Library, and a menu item above Move to Recently
     /// Deleted. Nil in the Library.
     var onRemoveFromCollection: (() -> Void)?
+    /// Lines that belong to this row on a collection's screen: the source's stop dots (#5872) and the AI's line on why it
+    /// chose it (#6467). They sit under the row's top line, at the title's inset (under the ▶ line at accessibility sizes),
+    /// above the row's divider, so each reads as its own row's and never as a caption of the next, and no control moves
+    /// when they arrive. Nil draws nothing. Kept out of the open button, so VoiceOver reads them on their own.
+    var footer: AnyView?
+
+    /// The same row with `footer` under its title.
+    func withFooter(_ footer: AnyView?) -> Self {
+        var row = self
+        row.footer = footer
+        return row
+    }
 
     /// At accessibility sizes the title gets its own full-width line, with the icon and the play button together on a line
     /// below it. Beside them the title was left about half the row and broke letter by letter (#2056). The open button
@@ -873,21 +931,36 @@ struct ExperienceLibraryCompactRow: View {
                     Spacer(minLength: 0)
                     playButton
                 }
+                // Last, under the ▶ line: lines that arrive on their own never push a control (#6467, #6478).
+                footer
             }
         } else {
-            HStack(alignment: .center, spacing: 12) {
-                iconTile
-                openButton
-                playButton
+            VStack(alignment: .leading, spacing: 4) {
+                // The top line keeps the row's own height and centring, footer or not, so ▶ and the title stay put while
+                // a footer arrives, grows or goes (#6467, #6478).
+                HStack(alignment: .center, spacing: 12) {
+                    iconTile
+                    openButton
+                    playButton
+                }
+                .frame(minHeight: Self.minimumHeight - 2 * Self.verticalPadding, alignment: .leading)
+                if let footer {
+                    footer.padding(.leading, tileWidth + 12) // at the title's inset
+                }
             }
         }
     }
+
+    private static let minimumHeight: CGFloat = 68
+    private static let verticalPadding: CGFloat = 10
+    /// The icon tile's width, which the title's inset follows.
+    private var tileWidth: CGFloat { min(max(iconWidth, 38), 76) }
 
     /// The tile, with the Margins tag hanging off its bottom edge, the unread dot on its top corner and, where the list
     /// shows finished items on purpose, a check on the other top corner (#4698). Nothing here adds a line to the row.
     /// The tile stays hidden from VoiceOver; the open button reads the count and who the new ones are from.
     private var iconTile: some View {
-        let width = min(max(iconWidth, 38), 76)
+        let width = tileWidth
         let height = min(max(iconHeight, 44), 88)
         let scale = width / 38
         // The artwork is a square centred in the tile; the symbol tile fills it. The badges sit on the picture's corners.
@@ -946,7 +1019,7 @@ struct ExperienceLibraryCompactRow: View {
     private var bookKind: ElsewhereKind? { OutsideBook.kind(referenceType: row.sourceReferenceType) }
 
     @ViewBuilder private var iconTileArtwork: some View {
-        let width = min(max(iconWidth, 38), 76)
+        let width = tileWidth
         let height = min(max(iconHeight, 44), 88)
         if let bookKind {
             // The generated cover, in the same column as other rows' thumbnails, so the titles align.
@@ -961,7 +1034,10 @@ struct ExperienceLibraryCompactRow: View {
                 .frame(width: width, height: height)
                 .accessibilityHidden(true)
         } else {
-            symbolTile(width: width, height: height)
+            // No picture: the same square and corners as a picture, so every row's left column is one shape (#6025).
+            symbolTile(width: width, height: width)
+                .clipShape(RoundedRectangle(cornerRadius: width * 0.22, style: .continuous))
+                .frame(width: width, height: height)
         }
     }
 
@@ -1033,8 +1109,8 @@ struct ExperienceLibraryCompactRow: View {
         rowLayout
         .task(id: bookKind != nil) { if bookKind != nil { OutsideBookBridge.model?.loadOutsideBookShelf() } }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
+        .padding(.vertical, Self.verticalPadding)
+        .frame(maxWidth: .infinity, minHeight: Self.minimumHeight, alignment: .leading)
         .contentShape(Rectangle())
         .background(AppColors.bone)
         .overlay(alignment: .bottom) {

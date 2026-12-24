@@ -7,11 +7,19 @@ extension FeedEntry {
     /// no GUID, so any item with the same title passes when the entry has a GUID, and the caller loads just those
     /// items to compare the GUID. Never leaves out an item the full rule keeps.
     public func recoveryCandidateItemIDs(among summaries: [LibraryItemSummary]) -> [String] {
-        let wantedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return summaries.filter { summary in
+        summaries.filter { summary in
             if let audioURL, summary.media?.url == audioURL { return true }
             guard episodeGUID != nil else { return false }
-            return summary.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == wantedTitle
+            return Self.recoveryTitlesAgree(summary.title, title)
         }.map(\.id)
+    }
+
+    /// Recovery's title rule: the same title, trimmed and lowercased, whole or as a packet cuts it (`SharedItemTitle`),
+    /// so an item added from a packet with a cut title is the feed entry with the full one.
+    public static func recoveryTitlesAgree(_ first: String, _ second: String) -> Bool {
+        SharedItemTitle.agree(first, second) { one, other in
+            one.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                == other.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }
     }
 }

@@ -127,7 +127,7 @@ struct GrowNotesFlow: View {
             started = true
             if !fromSettings { margin = model.marginDestinationMargin.map(currentMargin) }
             if !fromSettings, margin != nil {
-                landed = marginOutput.grownDestinations.first { $0.isEnabled }
+                landed = marginOutput.everyMarginFolders.first { $0.isEnabled }  // never a project (#6061)
             }
             await followPaper()
         }
@@ -203,7 +203,8 @@ struct GrowNotesFlow: View {
         }
         let watchdog = Task { @MainActor in
             do { try await Task.sleep(for: .seconds(10)) } catch { return }
-            marginOutput.startGrownDelivery(pick.destinationID)
+            // Only a folder this pick made: a folder picked again stays as the listener left it (#5641).
+            if pick.created { marginOutput.startGrownDelivery(pick.destinationID) }
             withMotion(.easeOut(duration: 0.3)) { phase = .written(Written(pick: pick, onItsWay: true)) }
         }
         let result = await marginOutput.writeFirstGrownNote(pick, itemID: margin.itemId, marginID: margin.id)
@@ -503,7 +504,7 @@ struct GrowNotesPlaceRowLabel: View {
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: symbol)
-                .font(.title3)
+                .slotGlyphFont(20)
                 .foregroundStyle(AppColors.evergreen)
                 .frame(width: 26)
                 .accessibilityHidden(true)
@@ -581,7 +582,18 @@ struct GrowNotesWrittenScreen: View {
         return destination.linksNotes && MarginOutputCoordinator.obsidianInstalled
     }
 
+    /// A folder already set up, picked again from Settings or with no Margin to place (#5641): "Already set up", its
+    /// state, and leaving changes nothing but a tapped picture.
+    private var isAlready: Bool { written.pick.isAlreadySetUp(connectedFirst: written.connectedFirst) }
+
+    /// The picked folder delivers now (nil once it is gone). Read live, so Start Delivery's effect shows at once.
+    private var delivers: Bool? { marginOutput.pickedFolderDelivers(written.pick.destinationID) }
+
+    /// Frame 5 of #5641's Design: a first Margin's note written into a paused folder picked again.
+    private var showsLandedStart: Bool { !written.connectedFirst && !written.pick.created && delivers == false }
+
     private var title: String {
+        if isAlready { return written.pick.name }
         if written.connectedFirst { return "\(written.pick.name) is ready" }
         if written.onItsWay { return "On its way to \(written.pick.name)" }
         return "It’s in \(written.pick.name)"
@@ -597,11 +609,20 @@ struct GrowNotesWrittenScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if isAlready {
+                    Text("Already set up")
+                        .font(.system(size: dynamicTypeSize.isAccessibilitySize ? 20 : 12, weight: .bold))
+                        .textCase(.uppercase)
+                        .foregroundStyle(AppColors.evergreen)
+                        .accessibilityHidden(true)
+                        .accessibilityIdentifier("growNotes.already.eyebrow")
+                }
                 Text(title)
                     .font(.system(size: dynamicTypeSize.isAccessibilitySize ? 44 : 32, weight: .bold, design: .serif))
                     .foregroundStyle(AppColors.text)
                     .fixedSize(horizontal: false, vertical: true)
                     .screenTitle()
+                    .accessibilityLabel(titleForVoiceOver)
                     .accessibilityIdentifier("growNotes.written.title")
                 Label {
                     Text(placeLine).fixedSize(horizontal: false, vertical: true)
@@ -611,8 +632,24 @@ struct GrowNotesWrittenScreen: View {
                 .font(.callout)
                 .foregroundStyle(AppColors.secondaryText)
                 .padding(.top, 10)
+                .accessibilityHidden(isAlready)
                 .accessibilityIdentifier("growNotes.written.place")
-                Text(written.connectedFirst ? "How should Margins arrive?" : "And the next ones?")
+                if isAlready, let delivers {
+                    GrowNotesDeliveryLabel(delivers: delivers)
+                        .padding(.top, 12)
+                        .accessibilityHidden(true)
+                        .accessibilityIdentifier("growNotes.already.status")
+                } else if showsLandedStart {
+                    let row = dynamicTypeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                        : AnyLayout(HStackLayout(spacing: 10))
+                    row {
+                        GrowNotesDeliveryLabel(delivers: false)
+                        landedStartButton
+                    }
+                    .padding(.top, 12)
+                }
+                Text(heading)
                     .font(.system(.title2, design: .serif).weight(.bold))
                     .foregroundStyle(AppColors.text)
                     .screenTitle()
@@ -642,15 +679,66 @@ struct GrowNotesWrittenScreen: View {
             loaded = true
             // A folder switched over from before shows the two pictures, neither ticked; a new one has "A note per source".
             if let destination { shape = destination.shapeChosen ? destination.shape : nil }
-            if written.connectedFirst { earlierCount = await marginOutput.grownEarlierMarginCount() }
+            // A folder picked again keeps the Margins it covers: no "Send earlier" (#5641).
+            if written.connectedFirst, !isAlready { earlierCount = await marginOutput.grownEarlierMarginCount() }
         }
         // A swipe down applies the choice too.
         .onDisappear { leaveQuietly() }
     }
 
-    private var showsDoneAtBottom: Bool { written.connectedFirst || written.onItsWay }
+    /// The already variant reads as one element: "Already set up: My Vault, Spoken Margins folder, delivering".
+    private var titleForVoiceOver: String {
+        guard isAlready else { return title }
+        let state = delivers.map { $0 ? ", delivering" : ", paused" } ?? ""
+        return "Already set up: \(written.pick.name), \(written.pick.notesFolderName) folder\(state)"
+    }
 
+    private var heading: String {
+        if isAlready { return "How the next Margins arrive" }
+        return written.connectedFirst ? "How should Margins arrive?" : "And the next ones?"
+    }
+
+    private var showsDoneAtBottom: Bool { (written.connectedFirst && !isAlready) || written.onItsWay }
+
+    /// Frame 5's plain Start Delivery beside the Paused label. The screen stays; the label goes once it delivers.
+    private var landedStartButton: some View {
+        Button {
+            marginOutput.startPickedAgain(written.pick.destinationID, shape: nil)
+        } label: {
+            Text("Start Delivery")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppColors.evergreen)
+                .minimumTapTarget()
+        }
+        .buttonStyle(.borderless)
+        .accessibilityIdentifier("growNotes.landed.start")
+    }
+
+    @ViewBuilder
     private var bottom: some View {
+        if isAlready {
+            // Delivering: nothing here, Done is top right. Paused: Start Delivery, Settings' own words.
+            if delivers == false {
+                Button {
+                    startDelivery()
+                } label: {
+                    Text("Start Delivery")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: dynamicTypeSize.isAccessibilitySize ? 84 : 50)
+                }
+                .filledActionButton()
+                .accessibilityIdentifier("growNotes.already.start")
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+                .background(AppColors.bone)
+            }
+        } else {
+            bottomActions
+        }
+    }
+
+    private var bottomActions: some View {
         VStack(spacing: 4) {
             if written.connectedFirst, earlierCount > 0 {
                 Button {
@@ -697,6 +785,19 @@ struct GrowNotesWrittenScreen: View {
             done()
             return
         }
+        // A folder picked again (#5641 rule 1): a tapped picture applies and nothing else changes. Open lands on the note
+        // `writeFirstGrownNote` already wrote.
+        if !written.pick.created {
+            marginOutput.keepGrown(id, shape: chosen)
+            guard opening, let marginID else { done(); return }
+            Task {
+                let target = await marginOutput.grownOpenTarget(id, marginID: marginID)
+                GrowNotesOpener.open(target, with: openURL) { file in
+                    if let file { quickLook = file } else { done() }
+                }
+            }
+            return
+        }
         Task {
             let target = await marginOutput.finishGrown(id, shape: chosen, firstWrite: firstWrite, sendEarlier: send,
                                                        itemID: item, marginID: opening ? marginID : nil)
@@ -708,6 +809,15 @@ struct GrowNotesWrittenScreen: View {
         if !opening { done() }
     }
 
+    /// Start Delivery on a paused folder picked again (rule 3): `finished` first, so leaving does nothing more, then a
+    /// tapped picture and delivery, and the flow closes.
+    private func startDelivery() {
+        guard !finished else { return }
+        finished = true
+        marginOutput.startPickedAgain(written.pick.destinationID, shape: shape)
+        done()
+    }
+
     private func leaveQuietly() {
         guard !finished else { return }
         finished = true
@@ -716,7 +826,25 @@ struct GrowNotesWrittenScreen: View {
         let firstWrite = !written.connectedFirst && !written.onItsWay && !written.pick.alreadyWriting
         let send = written.connectedFirst ? sendEarlier : nil
         if marginOutput.leaveOldFolder(id, shape: chosen) { return }
+        if !written.pick.created { marginOutput.keepGrown(id, shape: chosen); return }
         Task { await marginOutput.finishGrown(id, shape: chosen, firstWrite: firstWrite, sendEarlier: send) }
+    }
+}
+
+/// "Delivering" or "Paused", in Settings' state words (`MarginOutputDestinationState`), glyph and word always both shown (#5641).
+/// Paused is drawn in text, not secondaryText: secondaryText on its own 14% fill over bone is 4.1:1 in light mode
+/// (`AppColorContrastAudit.tintedFillPairs`, "notes folder paused label").
+struct GrowNotesDeliveryLabel: View {
+    let delivers: Bool
+
+    var body: some View {
+        Label(delivers ? "Delivering" : "Paused", systemImage: delivers ? "arrow.up.right" : "pause.fill")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(delivers ? AppColors.evergreen : AppColors.text)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(delivers ? AppColors.softGreen : AppColors.secondaryText.opacity(0.14), in: Capsule())
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -743,35 +871,6 @@ enum GrowNotesOpener {
 
 // MARK: - Settings: a grown folder
 
-/// A grown folder's row in Settings › Notes & Files.
-struct GrownNotesDestinationRow: View {
-    let row: MarginOutputCoordinator.GrownRow
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        // The same tile and name as the other notes folders on Notes & Files (#5553); its line keeps #6004's words.
-        HStack(spacing: 12) {
-            if !dynamicTypeSize.isAccessibilitySize {
-                SettingsTile(symbol: "folder", tint: AppColors.evergreen)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.destination.name).font(.headline).foregroundStyle(AppColors.text)
-                if row.needsAccess {
-                    FailureMessageLabel("Needs folder access").font(.footnote)
-                } else {
-                    Text(summary).font(.footnote).foregroundStyle(AppColors.secondaryText)
-                }
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var summary: String {
-        let shape = row.destination.shapeChosen ? GrowNotesShapeButton.title(row.destination.shape) : "Notes"
-        return "\(row.folderName) · \(shape) · \(row.destination.isEnabled ? "Delivering" : "Paused")"
-    }
-}
-
 /// A grown folder's page: the two pictures in place of the Shape rows (neither ticked until one is picked; picking one
 /// changes only later Margins), then delivery. Drawn inside `MarginOutputDestinationScreen`'s Form.
 struct GrownNotesDestinationSections: View {
@@ -780,8 +879,13 @@ struct GrownNotesDestinationSections: View {
     /// Its folder picker and Remove question open from the destination screen, outside its Form (#5615): on these
     /// sections they closed whenever the Form re-hosted the rows, the #5610 class.
     @Environment(\.listRowPresenter) private var presenter
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Where the notes folder sits ("My Vault", "iCloud Drive"), read once the page appears.
     @State private var place: String?
+    /// The folder's older `Margin-<digest>.md` notes, for "Rename N Notes" (#5551).
+    @State private var olderNotes: OlderNotesCount?
+    /// Counts them; `OlderNotesSection.load` when nil. A test's own count, so it can show the card appears.
+    var countOlderNotes: (@MainActor () async -> OlderNotesCount?)? = nil
 
     var body: some View {
         if let row = coordinator.grownRows.first(where: { $0.id == id }) {
@@ -791,10 +895,7 @@ struct GrownNotesDestinationSections: View {
                 if row.folderMissing {
                     GrownMissingFolderSection(coordinator: coordinator, id: id, notesFolderName: notesFolderName)
                 } else {
-                    OlderNotesSection(
-                        coordinator: coordinator, id: id,
-                        revision: [id, row.destination.notesSubfolder ?? "", row.destination.vaultName ?? ""].joined(separator: "|")
-                    )
+                    OlderNotesSection(coordinator: coordinator, id: id, count: olderNotes)
                 }
             }
             Section("Destination") {
@@ -810,6 +911,20 @@ struct GrownNotesDestinationSections: View {
                 }
                 .accessibilityElement(children: .combine)
                 .task(id: [notesFolderName, row.folderName].joined(separator: "|")) { place = coordinator.grownNotesPlace(id) }
+                // The older notes are counted here, on a row that is always there, never on their own hidden section (#6255).
+                // Re-counted when the page flips after a switch, the folder's record changes or the folder can be reached again.
+                .task(id: [id, row.destination.notesSubfolder ?? "", row.destination.vaultName ?? "",
+                           "\(row.needsAccess)", "\(row.folderMissing)"].joined(separator: "|")) {
+                    let reachable = !row.needsAccess && !row.folderMissing // the section shows only then
+                    let counted: OlderNotesCount? = if !reachable {
+                        nil
+                    } else if let countOlderNotes {
+                        await countOlderNotes()
+                    } else {
+                        await OlderNotesSection.load(coordinator: coordinator, id: id)
+                    }
+                    withMotion { olderNotes = counted }
+                }
                 Button(row.needsAccess ? "Reselect Folder" : "Change Folder", systemImage: "folder.badge.gearshape") { chooseFolder() }
                 if row.needsAccess { FailureMessageLabel("Needs folder access").font(.footnote) }
             }
@@ -845,6 +960,35 @@ struct GrownNotesDestinationSections: View {
                 .disabled(row.needsAccess && !row.destination.isEnabled)
                 Button("Remove Destination", role: .destructive) { confirmRemove(row.destination.name) }
             }
+            obsidianSection(row)
+        }
+    }
+
+    /// The older folder's Obsidian section (#5553), last on the page so nothing above it moves (#6356). Always there; the
+    /// switch is disabled, not hidden, while the folder can't be reached (#6478). No person-notes switch: the grown writer
+    /// writes no notes for people.
+    private func obsidianSection(_ row: MarginOutputCoordinator.GrownRow) -> some View {
+        Section {
+            Toggle(isOn: Binding(
+                get: { row.destination.linksNotes },
+                set: { on in withMotion(.easeOut(duration: 0.45)) { coordinator.setGrownLinks(of: id, linksNotes: on) } }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Link notes for Obsidian")
+                    Text(MarginNoteCoverage.linkNotesLine)
+                        .font(.footnote)
+                        .foregroundStyle(AppColors.secondaryText)
+                }
+            }
+            .disabled(row.needsAccess || row.folderMissing)
+            .accessibilityIdentifier("settings.grownNotes.linkNotes")
+            if !dynamicTypeSize.isAccessibilitySize {
+                ObsidianLinksPreview(linked: row.destination.linksNotes, people: false)
+            }
+        } header: {
+            Text("Obsidian")
+        } footer: {
+            Text(MarginNoteCoverage.editedNotesFooter)
         }
     }
 

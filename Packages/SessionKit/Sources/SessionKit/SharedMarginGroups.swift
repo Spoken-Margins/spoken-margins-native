@@ -6,9 +6,9 @@ import Foundation
 /// - Groups run by friend activity, newest first: the later of each Margin's recorded time and its packet's import
 ///   time (`FollowingFriends.activityDate`), so a packet recorded last month and opened today sorts as today. Ties keep
 ///   the item that appeared first in the input, then the lower item id.
-/// - Margins inside a group read in the order the review plays them (`SharedMarginReview`): placed Margins by their time
-///   in the listener's copy, then text Margins by character position, then the ones with no place; ties by recorded time
-///   and id.
+/// - Margins inside a group read in the order the review plays them (`SharedMarginReview`): each at its one place on the
+///   item's clock (`SharedMarginSessionPlace`: an episode's time, an article's text), then the ones with no place; ties by
+///   recorded time and id.
 /// - Margins whose item is not in the Library share one last group, whatever its date, so no Margin is dropped and no
 ///   heading offers a dead link.
 public enum SharedMarginGroups {
@@ -104,7 +104,10 @@ public enum SharedMarginGroups {
     static func playOrder(_ entries: [MarginCollection.SharedEntry]) -> [MarginCollection.SharedEntry] {
         func key(_ entry: MarginCollection.SharedEntry) -> (rank: Int, position: Int, createdAt: Date, id: String) {
             let margin = entry.interjection
-            if let position = SharedMarginPlaybackPosition(margin) { return (0, position.mediaTimeMs, margin.createdAt, margin.id) }
+            // One clock per item (#6459): an episode by time, an article by its text, which is also its narration's
+            // order. A friend's text Margin no longer sorts by the sender's narration time among Margins placed by text.
+            let clock = SharedMarginClock.resting(itemType: entry.layer.itemIdentity.itemType)
+            if let place = SharedMarginSessionPlace(margin, clock: clock) { return (0, place.position, margin.createdAt, margin.id) }
             if let char = margin.anchorEvidence.startChar { return (1, char, margin.createdAt, margin.id) }
             return (2, 0, margin.createdAt, margin.id)
         }

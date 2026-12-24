@@ -53,6 +53,9 @@ struct RulesScreen: View {
                     }
                 }
             }
+            // Hear less (#5875): what the listener passed on, Quiet and hid, each with its undo. Third, under Talk it over
+            // and Suggested, so J18's order holds; not on a collection's own Rules.
+            if onlyListID == nil { HearLessRulesSection(model: model, artwork: artwork) }
             if !rulesState.loaded {
                 EmptyView()
             } else if sections.isEmpty {
@@ -88,6 +91,7 @@ struct RulesScreen: View {
             await model.reloadListeningRules()
             await model.reloadFollowLists()
             if onlyListID == nil {
+                await model.reloadHearLessLedger()
                 await model.reloadRuleSuggestions()
                 await model.reloadAIRuleProposals()
                 // A summary from an earlier visit is brought up to date; a missing one is built by the task below.
@@ -544,6 +548,10 @@ struct NewRuleSheet: View {
     let model: Gate1AppModel
     let subscriptions: [FeedSubscription]
     let initialScope: ListeningRuleScope
+    /// Pushed inside the Hear less sheet's own navigation (#5875): no stack of its own and no Cancel.
+    var embedded = false
+    /// Runs instead of this form's dismiss once it is done; the Hear less sheet closes itself with it.
+    var onSaved: (@MainActor () -> Void)? = nil
 
     @ObservedObject private var listsState = FollowListsState.shared
     @Environment(\.dismiss) private var dismiss
@@ -557,10 +565,31 @@ struct NewRuleSheet: View {
     @State private var alert: ListeningRuleScreens.Refusal?
 
     var body: some View {
+        Group {
+            if embedded {
+                form
+            } else {
+                NavigationStack { form }
+            }
+        }
+        .onAppear {
+            guard !didSetScope else { return }
+            didSetScope = true
+            scope = initialScope
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("newRule.sheet")
+    }
+
+    /// Done: the Hear less sheet's own close when pushed inside it (#5875), else this sheet's.
+    private func finish() {
+        if let onSaved { onSaved() } else { dismiss() }
+    }
+
+    private var form: some View {
         let choices = ListeningRuleScreens.scopeChoices(lists: listsState.lists, subscriptions: subscriptions)
         let problem = ListeningRuleScreens.wordsProblem(wordsField)
-        return NavigationStack {
-            Form {
+        return Form {
                 Section {
                     Picker("Action", selection: $action) {
                         ForEach(ListeningRuleScreens.ActionChoice.allCases) { Text($0.label).tag($0) }
@@ -608,8 +637,11 @@ struct NewRuleSheet: View {
             .navigationTitle(ListeningRuleScreens.newRuleTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }.accessibilityIdentifier("newRule.cancel")
+                // Pushed inside Hear less, the back button is the way out.
+                if !embedded {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }.accessibilityIdentifier("newRule.cancel")
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
@@ -622,17 +654,10 @@ struct NewRuleSheet: View {
                 isPresented: Binding(get: { alert != nil }, set: { if !$0 { alert = nil } })
             ) {
                 // The rule is saved (off) or nothing was saved; either way the form is done.
-                Button("OK", role: .cancel) { dismiss() }
+                Button("OK", role: .cancel) { finish() }
             } message: {
                 Text(alert?.message ?? "")
             }
-        }
-        .onAppear {
-            guard !didSetScope else { return }
-            didSetScope = true
-            scope = initialScope
-        }
-        .accessibilityIdentifier("newRule.sheet")
     }
 
     private func save() {
@@ -648,7 +673,7 @@ struct NewRuleSheet: View {
             } else if let refusal = change.refusal {
                 alert = refusal
             } else if change.problem == nil {
-                dismiss()
+                finish()
             }
         }
     }

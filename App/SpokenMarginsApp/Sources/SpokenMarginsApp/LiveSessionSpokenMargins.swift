@@ -213,6 +213,16 @@ final class LiveSessionSpokenCapture: ObservableObject {
     /// The recording is Record a Margin's, with no session to hold it (#4927).
     var isRecordingQuick: Bool { sessionId == Self.quickDestination }
 
+    /// Adds a picture pasted while this recording runs (#6389). The Margin keeps the place it began at. False, with the
+    /// picture left to the caller, when nothing is recording or a picture is already on it.
+    @discardableResult
+    func attachPhoto(_ staged: LiveSessionPhotoStore.Staged, to id: String) -> Bool {
+        guard sessionId == id, photo == nil else { return false }
+        photo = staged
+        photoPlacedAt = recordingStartedAt
+        return true
+    }
+
     /// Starts recording a spoken Margin for `id`. During a call it says to use the Watch instead: the call holds the
     /// phone's microphone, so nothing would be recorded.
     func start(sessionId id: String, photo staged: LiveSessionPhotoStore.Staged? = nil, placedAt: Date? = nil) {

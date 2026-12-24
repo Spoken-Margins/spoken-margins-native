@@ -76,7 +76,7 @@ final class J8CollectionsJourneyUITests: XCTestCase {
             field.typeText(note)
             tap("writtenMargin.save.button")
             XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8), "Did not return to Now Playing")
-            tap("playback.home.button")
+            tap("playback.exit.button")
             XCTAssertTrue(element("home.screen").waitForExistence(timeout: 5), "Did not return to the Library")
         }
 

@@ -142,13 +142,13 @@ final class ShareableLinkPolicyFragmentTests: XCTestCase {
         }
     }
 
-    /// The secret-shape rule is the one the path and query already use, so a long opaque anchor is
-    /// refused and so is a long heading slug that holds a digit, just as a long path slug is today.
-    /// That costs a recipient an automatic match on such a link, which the policy accepts over
-    /// handing out a token. If the shape rule is ever narrowed, this row changes with it.
-    func testLongHeadingSlugWithADigitIsRefusedLikeALongPathSlug() {
+    /// The secret-shape rule is the one the path and query already use, so a long opaque anchor is refused and so is a
+    /// long heading slug that holds a digit. Since #6277 a word slug in a path segment is shareable (an article's
+    /// address), but an anchor keeps the plain shape rule: that costs a recipient an automatic match on such a link,
+    /// which the policy accepts over handing out a token.
+    func testLongHeadingSlugWithADigitIsRefusedButTheSamePathSlugIsNot() {
         let slug = "installing-version-2-on-linux-and-macos"
-        XCTAssertNil(ShareableLinkPolicy.shareableLink("https://example.com/docs/\(slug)"))
+        XCTAssertNotNil(ShareableLinkPolicy.shareableLink("https://example.com/docs/\(slug)"))
         XCTAssertNil(ShareableLinkPolicy.shareableLink("https://example.com/docs#\(slug)"))
         XCTAssertNil(ShareableLinkPolicy.shareableLink("https://en.wikipedia.org/wiki/Finance#The_2008_financial_crisis_and_aftermath"))
         XCTAssertNotNil(ShareableLinkPolicy.shareableLink("https://example.com/docs#installing-on-linux"))

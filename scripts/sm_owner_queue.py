@@ -20,7 +20,8 @@ An owner check is not a decision and not a reason for a thread to wait: the thre
 stops (the project instructions, "Never wait on Cole without a real decision").
 
 The fixed card (the owner overlay, "A question he can answer"): a line starting `**Decision for Cole**` (or
-`**Step for Cole**`), then what this is in one sentence, the question, the pick, the other options with their
+`**Step for Cole**`; a title inside the bold, `**Decision for Cole: how...**`, or a `## Decision for Cole` heading
+is the same card, card_heading has the rule), then what this is in one sentence, the question, the pick, the other options with their
 cost, and what it blocks. The card runs to the next line that is only `---`. A card inside a code block or a quoted
 line is not a card. Only a card from a trusted author counts (scripts/comment_trust.py, #1822): a stranger's
 look-alike is data and is ignored. A trusted comment that contains `<!-- owner-answered -->` after the card ends it
@@ -49,8 +50,30 @@ TAP_LIST_URL = ('https://github.com/Spoken-Margins/spoken-margins-native/pulls'
                 '?q=is%3Apr+is%3Aopen+label%3Aneeds-owner-tap')  # the owner's bookmark for the same list (#4939)
 VALIDATION_LABELS = ('status: needs-human-validation', 'needs-human-validation')
 ANSWERED = '<!-- owner-answered -->'
-HEADING = re.compile(r'^[ \t]*\*\*(Decision|Step) for Cole\*\*', re.I)
-CHECK_HEADING = re.compile(r'^[ \t]*\*\*(Owner) check\*\*', re.I)
+_GAP = r'[^\S\r\n]'  # a space of any kind (a non-breaking one too) but never a line break
+
+
+def card_heading(kind: str, rest: str) -> re.Pattern:
+    """The one rule for what starts a card (#6387), shared by every card kind so the shapes cannot drift apart.
+
+    A card starts a line, after any indentation and at most one list marker (`- `, `* `, `+ `, `1. `, `1) `), with
+    the card's name either in bold (`**` or `__`) or as a Markdown heading (`#` to `######`, bold allowed inside).
+    The name is `kind` (group 1: what the card is) then the words of `rest`, any spacing between words, any case.
+    Right after the name comes the end of the bold, a colon, full stop, bracket or dash, or the end of a heading
+    line, so `**Decision for Cole: how the picks are made**`, `**Step for Cole (in the sitting):**` and
+    `## Decision for Cole` are cards, and `**Decision for Coleman**`, `**Owner checks**` and a bold sentence that
+    runs on (`**Decision for Cole is pending**`) are not. A line that names a card after other words (`- **#4709
+    Decision for Cole:** see above`, `I wrote **Decision for Cole** in a sentence`) is a reference, not a card.
+    Quoted lines and fenced code are cards_in's to skip."""
+    words = (_GAP + '+').join(re.escape(w) for w in rest.split())
+    lead = r'^' + _GAP + r'*(?:(?:[-*+]|\d{1,3}[.)])' + _GAP + r'+)?'
+    opener = r'(?:#{1,6}' + _GAP + r'+(?:\*{2,3}|__)?|\*{2,3}|__)'
+    after = r'(?=' + _GAP + r'*(?:\*\*|__|[:.(—–-]|$))'
+    return re.compile(lead + opener + _GAP + r'*(' + kind + r')' + _GAP + r'+' + words + after, re.I)
+
+
+HEADING = card_heading('Decision|Step', 'for Cole')
+CHECK_HEADING = card_heading('Owner', 'check')
 FENCE = re.compile(r'^[ \t]*(```|~~~)')
 # A Step for Cole whose whole ask is one PR tap (#5269): it names exactly one PR as "PR #N", "PR N" or a /pull/N link,
 # and asks him to tap, merge or approve it. Once that PR has merged the step is done, so it ends like an answered card.

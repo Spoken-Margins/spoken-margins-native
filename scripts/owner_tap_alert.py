@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Tell the owner's phone when a PR into next waits only for his merge tap (#2047).
 
-No agent merges a PR touching `scripts/lane_merge_rules.py` or anything under `.github/` (owner rule
-2026-10-09, `owner_tap_paths` in scripts/lane_merge_rules.py); the owner merges those himself. Nothing told him when
+No agent merges a PR touching `.github/`, the merge rules or a script the CI runs (owner rules 2026-10-09 and
+2026-12-10, the list in scripts/owner_tap_paths.py); the owner merges those himself. Nothing told him when
 one was ready: every agent comment is posted under his own account, and GitHub never notifies anyone of their
 own activity. On 2026-10-18 #1964, #1966, #2038 and #1885 sat waiting only for his tap.
 
@@ -77,15 +77,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import comment_trust  # noqa: E402
+import owner_tap_paths as owner_tap_list  # noqa: E402  (checked out with this file, #6113)
 try:  # the workflows check out a few files; one that predates this module still runs, on the label alone
     import owner_review_tap  # noqa: E402
 except ImportError:  # pragma: no cover
     owner_review_tap = None
 
-# The owner-tap paths (scripts/lane_merge_rules.py OWNER_TAP_FILES, OWNER_TAP_PREFIXES). A test keeps them equal.
+# The owner-tap paths: scripts/owner_tap_paths.py, the one list (#6113).
 OWNER_LOGIN = 'uncomposed'  # who to @mention; the repo's owner is the org after #2169
-OWNER_TAP_FILES = {'scripts/lane_merge_rules.py'}
-OWNER_TAP_PREFIXES = ('.github/',)
+OWNER_TAP_FILES = owner_tap_list.OWNER_TAP_FILES
+OWNER_TAP_PREFIXES = owner_tap_list.OWNER_TAP_PREFIXES
 # The audit formats (scripts/lane_merge_rules.py AUDITS, AUDIT_SHA, CLEAN_AUDIT). A test keeps them equal.
 AUDITS = ('**Codex audit (Astra)', '## Codex audit', '**Claude audit on `')
 AUDIT_SHA = re.compile(r'`([0-9a-f]{7,40})`')
@@ -114,7 +115,7 @@ OWNER_TAP_LABEL = 'owner-tap'  # the owner's own tap (merge_policy.py reads it);
 MERGEABLE_TRIES = 4  # GitHub works `mergeable` out on the first read after a push; ask again a few times (#4939)
 MERGEABLE_WAIT = 5  # seconds between those reads
 TAP_LABEL = 'needs-owner-tap'  # persistent: this PR waits only for the owner's merge tap
-TAP_LABEL_DESCRIPTION = "Waits only for the owner's merge tap (.github or merge-rules change)"
+TAP_LABEL_DESCRIPTION = "Waits only for the owner's merge tap (.github, merge-rules or CI script change)"
 TAP_LABEL_COLOR = '0075ca'  # blue
 ALREADY_ALERTED = 'already alerted on'
 # The check that runs scripts/tests/test_workflow_files.py on every PR (workflow-files.yml, #2596) and what that test
@@ -137,7 +138,7 @@ def owner_tap_paths(files: list[dict]) -> list[str]:
     paths = set()
     for f in files:
         paths.update(p for p in (f.get('filename'), f.get('previous_filename')) if p)
-    return sorted(p for p in paths if p in OWNER_TAP_FILES or p.startswith(OWNER_TAP_PREFIXES))
+    return sorted(p for p in paths if owner_tap_list.is_owner_tap(p))
 
 
 def is_audit(body: str) -> bool:
@@ -260,9 +261,19 @@ def alert_body(pr: dict, tap: list[str], mention: str, audited: bool) -> str:
     head = pr['head']['sha']
     shown = ', '.join(f'`{p}`' for p in tap[:5]) + (f' and {len(tap) - 5} more' if len(tap) > 5 else '')
     audit = ('the Claude audit of this head found no blocking findings' if audited else NO_AUDIT_TEXT)
+    # His tap is the label or an approving review (merge_policy.py), never the merge button, which `merge policy` blocks
+    # until one of them is there (#6832). GitHub refuses an approval of one's own PR, so it is not offered on one.
+    own = ((pr.get('user') or {}).get('login') or '').casefold() == mention.casefold()
+    approve = '' if own else f' Or approve head `{head[:7]}` in a review; a later push needs a new approval.'
+    # The bridge's sweep queues it, not the label event; `needs-fix` (a failed queue run) stops the sweep.
+    stuck = any(label.get('name') == 'needs-fix' for label in pr.get('labels') or [])
+    then = ('It still will not queue: it carries `needs-fix` from a failed queue run, which needs a fix first.' if stuck
+            else 'The merge queue then picks it up by itself, usually within about 15 minutes, with no merge button '
+                 'to press.')
     return (f'@{mention} ready for your merge tap. This PR touches {shown}, which only you merge. '
             f'On head `{head[:7]}` it merges cleanly, its checks passed, and {audit}. '
-            'Tap **Merge pull request** below.\n\n'
+            f'Your tap: add the `{OWNER_TAP_LABEL}` label (it also covers later pushes to this PR).{approve} '
+            f'{then}\n\n'
             '_Posted by the owner-tap alert (scripts/owner_tap_alert.py, #2047): one alert per head._\n'
             + MARKER.format(sha=head))
 

@@ -78,6 +78,15 @@ public struct FirstRunArrival: Equatable, Sendable {
         }
     }
 
+    /// The handoffs the launch found waiting before a drain listed them (#6147): Loading cards, so the pick's first frame
+    /// is "You sent this" and never the question. Only ids the arrival doesn't know: one a drain already reported keeps
+    /// what the drain said. The drains report these same ids, so the card carries on as they come in.
+    public mutating func expected(_ ids: [String], fileDates: [String: Date] = [:], now: Date = Date()) {
+        for id in ids where entries[id] == nil {
+            entries[id] = newEntry(id, date: fileDates[id] ?? now)
+        }
+    }
+
     /// The drain read the handoff: the host (and a page's title) can show while it imports. `sourceURL` is the
     /// handoff's link as shared; the host is taken from it as the Ready card's source line is (audit on 4e62015).
     public mutating func reading(_ id: String, sourceURL: String?, title: String?, now: Date = Date()) {

@@ -2,17 +2,17 @@ import Foundation
 import XCTest
 @testable import SessionKit
 
-/// #4677, #6018: Play over music. A play start never turns mixing on; only the listener's tap does, per item. The
-/// decision at a play start, the hint that offers it, and the stored keys.
+/// #6018, #6326: mixing with other audio. A play start never turns mixing on; only the listener's Mix tap does, per
+/// item. The decision at a play start, the paused-item route rule, and the stored keys.
 final class MusicMixDecisionTests: XCTestCase {
     private let music = InterruptionBackgroundHold.OtherAudio(isPlaying: true, secondaryShouldBeSilenced: true)
     /// A Maps prompt or another mixable sound: playing, but iOS doesn't ask a secondary app to silence itself.
     private let mapsPrompt = InterruptionBackgroundHold.OtherAudio(isPlaying: true, secondaryShouldBeSilenced: false)
 
     private func decide(
-        newItem: Bool = true, mixing: Bool = false, tapped: Bool = false, recording: Bool = false, friend: Bool = false
+        newItem: Bool = true, mixing: Bool = false, chosen: Bool = false, recording: Bool = false, friend: Bool = false
     ) -> MusicMixDecision {
-        MusicMixDecision.decide(isNewItem: newItem, alreadyMixing: mixing, listenerJustChoseMixing: tapped,
+        MusicMixDecision.decide(isNewItem: newItem, alreadyMixing: mixing, listenerChoseMixForThisItem: chosen,
                                 isRecording: recording, isFriendMarginPlaying: friend)
     }
 
@@ -21,14 +21,21 @@ final class MusicMixDecisionTests: XCTestCase {
     func testAPlayStartNeverTurnsMixingOnByItself() {
         XCTAssertEqual(decide(), .alone)
         XCTAssertEqual(decide(newItem: false), .alone)
+        XCTAssertEqual(decide(newItem: true), .alone)
+    }
+
+    /// #6326: a Mix tap made before the item starts, or on a finished item that is replayed, mixes that item's next start.
+    func testAnItemTheListenerChoseMixForMixesEveryStart() {
         for newItem in [true, false] {
             for mixing in [true, false] {
-                for tapped in [true, false] {
-                    XCTAssertNotEqual(decide(newItem: newItem, mixing: mixing, tapped: tapped), .overMusic(lowers: false))
-                    XCTAssertNotEqual(decide(newItem: newItem, mixing: mixing, tapped: tapped), .overMusic(lowers: true))
-                }
+                XCTAssertEqual(decide(newItem: newItem, mixing: mixing, chosen: true), .mixed)
             }
         }
+    }
+
+    func testRecordingAndAFriendsMarginBeatTheChoice() {
+        XCTAssertEqual(decide(chosen: true, recording: true), .unchanged)
+        XCTAssertEqual(decide(chosen: true, friend: true), .unchanged)
     }
 
     func testANewItemStartsAloneEvenAfterTheLastItemMixed() {
@@ -37,10 +44,6 @@ final class MusicMixDecisionTests: XCTestCase {
 
     func testPlayOnTheItemTheListenerChoseToMixKeepsItMixed() {
         XCTAssertEqual(decide(newItem: false, mixing: true), .unchanged)
-    }
-
-    func testTheStartInsideTheListenersTapKeepsTheMixingTheyChose() {
-        XCTAssertEqual(decide(newItem: true, mixing: true, tapped: true), .unchanged)
     }
 
     func testAMapsPromptIsNotMusic() {
@@ -66,8 +69,7 @@ final class MusicMixDecisionTests: XCTestCase {
 
     func testDiagnosticsNameEachDecision() {
         XCTAssertEqual(MusicMixDecision.alone.diagnostic, "alone")
-        XCTAssertEqual(MusicMixDecision.overMusic(lowers: false).diagnostic, "over_music")
-        XCTAssertEqual(MusicMixDecision.overMusic(lowers: true).diagnostic, "over_music_lowered")
+        XCTAssertEqual(MusicMixDecision.mixed.diagnostic, "mixed")
         XCTAssertEqual(MusicMixDecision.unchanged.diagnostic, "unchanged")
     }
 }
@@ -87,18 +89,12 @@ final class MusicMixPreferencesTests: XCTestCase {
         super.tearDown()
     }
 
-    func testTheSwitchReusesTheOldShowMixKeySoAnOldListenerIsOnAndTheLastBuildStillReadsIt() {
+    func testTheSwitchKeepsTheKeyEveryBuildHasUsed() {
         XCTAssertEqual(MusicMixPreferences.keepsMusicPlayingKey, "showsMixWithOtherAudioOption")
         XCTAssertEqual(MusicMixPreferences.voiceLevelKey, "mixedPlaybackVolume")
         XCTAssertFalse(MusicMixPreferences.keepsMusicPlaying(defaults))
         defaults.set(true, forKey: "showsMixWithOtherAudioOption")
         XCTAssertTrue(MusicMixPreferences.keepsMusicPlaying(defaults))
-    }
-
-    func testMusicFullIsTheDefaultTileUntilTheListenerChoosesLowered() {
-        XCTAssertFalse(MusicMixPreferences.lowersMusic(defaults))
-        defaults.set(true, forKey: MusicMixPreferences.lowersMusicKey)
-        XCTAssertTrue(MusicMixPreferences.lowersMusic(defaults))
     }
 
     func testTheVoiceLevelIsOneUntilStoredAndIsClamped() {
@@ -110,64 +106,137 @@ final class MusicMixPreferencesTests: XCTestCase {
         defaults.set(-1.0, forKey: MusicMixPreferences.voiceLevelKey)
         XCTAssertEqual(MusicMixPreferences.voiceLevel(defaults), 0)
     }
+}
 
-    func testTheHintKeyIsSeparateAndStartsUnseen() {
-        XCTAssertFalse(MusicMixPreferences.hintSeen(defaults))
-        defaults.set(true, forKey: MusicMixPreferences.hintSeenKey)
-        XCTAssertTrue(MusicMixPreferences.hintSeen(defaults))
-        XCTAssertEqual(Set([MusicMixPreferences.keepsMusicPlayingKey, MusicMixPreferences.voiceLevelKey,
-                            MusicMixPreferences.lowersMusicKey, MusicMixPreferences.hintSeenKey]).count, 4)
+/// #6326: opening the app with an item paused while Spotify plays must not stop Spotify.
+final class PausedItemRoutePolicyTests: XCTestCase {
+    func testAPausedItemLeavesAnotherAppsAudioAlone() {
+        XCTAssertFalse(PausedItemRoutePolicy.mayTakeRoute(itemIsPlaying: false, otherAudioIsPlaying: true))
+    }
+
+    func testAPausedItemMayTakeTheRouteWhenNothingElseIsPlaying() {
+        XCTAssertTrue(PausedItemRoutePolicy.mayTakeRoute(itemIsPlaying: false, otherAudioIsPlaying: false))
+    }
+
+    func testAPlayingItemKeepsTheRouteWhateverElseIsPlaying() {
+        XCTAssertTrue(PausedItemRoutePolicy.mayTakeRoute(itemIsPlaying: true, otherAudioIsPlaying: true))
+        XCTAssertTrue(PausedItemRoutePolicy.mayTakeRoute(itemIsPlaying: true, otherAudioIsPlaying: false))
     }
 }
 
-final class MusicMixHintPolicyTests: XCTestCase {
-    private let showing = MusicMixHintPolicy.Conditions(
-        nowPaneOnScreen: true, itemIsPlaying: false, musicIsPlaying: true, keepsMusicPlaying: false,
-        hintSeen: false, isRecording: false, firstRunGatePasses: true
-    )
-
-    func testItShowsAtACollisionOnNowPlaying() {
-        XCTAssertTrue(MusicMixHintPolicy.shows(showing))
+/// #6326 audits: the Mix choice is kept per item and tied to one play session.
+final class PerItemMixChoiceTests: XCTestCase {
+    func testNothingIsChosenAtFirst() {
+        XCTAssertFalse(PerItemMixChoice().applies(to: "a"))
+        XCTAssertFalse(PerItemMixChoice().applies(to: nil))
+        XCTAssertFalse(PerItemMixChoice().choosesMix(for: "a", isNewSession: true))
     }
 
-    /// #6018: with Play over music on, the line is the per-item control that starts mixing, so it shows at every
-    /// collision, seen or not; with it off, once ever.
-    func testWithTheSwitchOnItShowsAtEveryCollision() {
-        var on = showing
-        on.keepsMusicPlaying = true
-        XCTAssertTrue(MusicMixHintPolicy.shows(on))
-        on.hintSeen = true
-        XCTAssertTrue(MusicMixHintPolicy.shows(on))
-        on.itemIsPlaying = true
-        XCTAssertFalse(MusicMixHintPolicy.shows(on), "never over an item that is already playing")
-        var off = showing
-        off.hintSeen = true
-        XCTAssertFalse(MusicMixHintPolicy.shows(off))
+    /// A tap before the item starts applies to that item's next session, and then belongs to that session.
+    func testATapBeforeTheItemStartsMixesItsNextSessionOnly() {
+        var choice = PerItemMixChoice()
+        choice.arm(itemId: "a")
+        XCTAssertTrue(choice.applies(to: "a"))
+        XCTAssertTrue(choice.choosesMix(for: "a", isNewSession: true))
+        XCTAssertFalse(choice.choosesMix(for: "b", isNewSession: true))
+        choice.began(itemId: "a", mixing: true, openSessionId: nil)
+        choice.sessionChanged(openItemId: "a", openSessionId: "s1")
+        XCTAssertEqual(choice.phases["a"], .session("s1"))
     }
 
-    func testEachConditionTurnedTheOtherWayHidesIt() {
-        let flips: [(String, WritableKeyPath<MusicMixHintPolicy.Conditions, Bool>)] = [
-            ("Now pane off screen", \.nowPaneOnScreen), ("item playing", \.itemIsPlaying),
-            ("no music", \.musicIsPlaying), ("seen", \.hintSeen),
-            ("recording", \.isRecording), ("first run", \.firstRunGatePasses),
-        ]
-        for (name, path) in flips {
-            var conditions = showing
-            conditions[keyPath: path].toggle()
-            XCTAssertFalse(MusicMixHintPolicy.shows(conditions), name)
-        }
+    /// The morning/evening case: a replay is a new session and starts alone.
+    func testAReplayIsANewSessionAndStartsAlone() {
+        var choice = PerItemMixChoice()
+        choice.bindToLive(itemId: "a", sessionId: "s1")
+        XCTAssertTrue(choice.choosesMix(for: "a", isNewSession: false), "pause and Play keep the session's choice")
+        XCTAssertFalse(choice.choosesMix(for: "a", isNewSession: true), "a new session of the same item starts alone")
+        choice.began(itemId: "a", mixing: false, openSessionId: "s1")
+        XCTAssertFalse(choice.applies(to: "a"))
     }
 
-    func testTheFirstRunGate() {
-        // The guide is done.
-        XCTAssertTrue(MusicMixHintPolicy.firstRunGatePasses(guide: FirstRunGuide(stored: "done"), hasEarlierLaunch: false))
-        // An install from before the guide that has launched before.
-        XCTAssertTrue(MusicMixHintPolicy.firstRunGatePasses(guide: FirstRunGuide(stored: nil), hasEarlierLaunch: true))
-        // A fresh install's first launch.
-        XCTAssertFalse(MusicMixHintPolicy.firstRunGatePasses(guide: FirstRunGuide(stored: nil), hasEarlierLaunch: false))
-        // While the guide runs, and above all while it is on Now Playing.
-        for step in ["pick", "listen", "margin"] {
-            XCTAssertFalse(MusicMixHintPolicy.firstRunGatePasses(guide: FirstRunGuide(stored: step), hasEarlierLaunch: true), step)
-        }
+    func testTheSessionEndingEndsTheChoice() {
+        var choice = PerItemMixChoice()
+        choice.bindToLive(itemId: "a", sessionId: "s1")
+        choice.sessionChanged(openItemId: "a", openSessionId: "s1")
+        XCTAssertTrue(choice.applies(to: "a"))
+        choice.sessionChanged(openItemId: nil, openSessionId: nil)
+        XCTAssertFalse(choice.applies(to: "a"))
+    }
+
+    func testAnotherItemsSessionStartingEndsTheChoice() {
+        var choice = PerItemMixChoice()
+        choice.bindToLive(itemId: "a", sessionId: "s1")
+        choice.began(itemId: "b", mixing: false, openSessionId: "s1")
+        XCTAssertFalse(choice.applies(to: "a"))
+        var other = PerItemMixChoice()
+        other.bindToLive(itemId: "a", sessionId: "s1")
+        other.sessionChanged(openItemId: "b", openSessionId: "s2")
+        XCTAssertFalse(other.applies(to: "a"))
+    }
+
+    /// The audits on 4cf87d3 and 2c3b2fa: another item's waiting tap survives a start or Play of a different item.
+    func testAWaitingTapSurvivesAnotherItemsStartAndResume() {
+        var choice = PerItemMixChoice()
+        choice.bindToLive(itemId: "a", sessionId: "s1")
+        choice.arm(itemId: "b")
+        choice.resumed(itemId: "a", mixing: true, openSessionId: "s1")
+        XCTAssertTrue(choice.applies(to: "b"))
+        XCTAssertTrue(choice.applies(to: "a"))
+        choice.began(itemId: "c", mixing: false, openSessionId: "s1")
+        XCTAssertTrue(choice.applies(to: "b"), "a waiting tap isn't a session's choice")
+        XCTAssertFalse(choice.applies(to: "a"), "but the earlier session's choice ended")
+    }
+
+    func testAStartAnotherItemReplacedIsDropped() {
+        var choice = PerItemMixChoice()
+        choice.arm(itemId: "a")
+        choice.began(itemId: "a", mixing: true, openSessionId: nil)
+        choice.began(itemId: "c", mixing: false, openSessionId: nil)
+        XCTAssertFalse(choice.applies(to: "a"))
+    }
+
+    func testTheOldSessionIsNotTakenForTheNewOne() {
+        var choice = PerItemMixChoice()
+        choice.arm(itemId: "a")
+        choice.began(itemId: "a", mixing: true, openSessionId: "old")
+        choice.sessionChanged(openItemId: "a", openSessionId: "old")
+        XCTAssertEqual(choice.phases["a"], .starting(staleSessionId: "old"))
+        choice.sessionChanged(openItemId: "a", openSessionId: "new")
+        XCTAssertEqual(choice.phases["a"], .session("new"))
+    }
+
+    func testTheSameStartDecidedTwiceKeepsTheChoice() {
+        var choice = PerItemMixChoice()
+        choice.arm(itemId: "a")
+        choice.began(itemId: "a", mixing: true, openSessionId: nil)
+        XCTAssertTrue(choice.choosesMix(for: "a", isNewSession: true))
+        choice.began(itemId: "a", mixing: true, openSessionId: nil)
+        XCTAssertTrue(choice.applies(to: "a"))
+    }
+
+    func testAMixThatCouldNotBeAppliedIsNotClaimed() {
+        var choice = PerItemMixChoice()
+        choice.arm(itemId: "a")
+        choice.began(itemId: "a", mixing: false, openSessionId: nil)
+        XCTAssertFalse(choice.applies(to: "a"))
+    }
+
+    func testWithdrawAndClear() {
+        var choice = PerItemMixChoice()
+        choice.arm(itemId: "a")
+        choice.arm(itemId: "b")
+        choice.withdraw(itemId: "a")
+        XCTAssertFalse(choice.applies(to: "a"))
+        XCTAssertTrue(choice.applies(to: "b"))
+        choice.clear()
+        XCTAssertFalse(choice.applies(to: "b"))
+    }
+}
+
+final class MixControlAvailabilityTests: XCTestCase {
+    func testLoweringIsOfferedOnlyOnTheLoadedItem() {
+        XCTAssertTrue(MixControlAvailability.isOnTheShownItem(sessionId: "s1", sessionItemId: "a", shownItemId: "a"))
+        XCTAssertFalse(MixControlAvailability.isOnTheShownItem(sessionId: nil, sessionItemId: "a", shownItemId: "a"))
+        XCTAssertFalse(MixControlAvailability.isOnTheShownItem(sessionId: "s1", sessionItemId: "a", shownItemId: "b"))
     }
 }

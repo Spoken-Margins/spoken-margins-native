@@ -7,7 +7,7 @@ extension Interjection {
     /// no retry sweep is started for it. The app's scheduler, its retry sweep and `HeardSourceWindowFiles.isStillNeeded`
     /// all ask this, so none of them can start work for a Margin another would refuse.
     public var canHaveSourceContext: Bool {
-        captureKind != .written
+        (captureKind != .written || mark != nil || keepsSourceWords == true) // marks and new written Margins (#6854)
             && targetType == .item
             && hasPlace
             && anchor.mediaTimeMs != nil

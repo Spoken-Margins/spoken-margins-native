@@ -244,3 +244,178 @@ private final class PlacementRecord: @unchecked Sendable {
 
     var placements: [String: Placement] = [:]
 }
+
+/// #6145: at the largest text size the first-run article sheet cut "Save pages from Safari" to "Save pa…" and its "An
+/// article" title at the top, and the Save from Safari coach's step numbers spilled out of their circles. The sheet
+/// was a fixed 376 pt high, so its content was squeezed; the circles were a fixed 26 pt. These render the pieces the
+/// app draws, 343 pt wide, not screenshots of the screens.
+@MainActor
+final class FirstRunArticleSheetFitTests: XCTestCase {
+    private static let width: CGFloat = 343
+
+    /// Offered one line's height, as a squeezed sheet would, the button keeps its whole title: more than one line at
+    /// AX5, where "Save pages from Safari" is wider than the sheet. At the default size it is one line, as before.
+    func testTheSaveFromSafariButtonKeepsItsWholeTitleWhenOfferedOneLine() {
+        let oneLineButton = Button("Back", systemImage: "safari") {}
+            .font(.body.weight(.semibold))
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+        let size = DynamicTypeSize.accessibility5
+        let oneLine = height(of: oneLineButton, size: size)
+        XCTAssertGreaterThan(oneLine, 0, "the one-line button did not render")
+        let whole = height(of: OfferedHeight(height: oneLine) { FirstRunSaveFromSafariButton {} }, size: size)
+        XCTAssertGreaterThan(
+            whole, oneLine * 1.5,
+            "\(size): offered one line (\(oneLine) pt), \"\(SaveFromSafariCoach.title)\" took \(whole) pt, so its title was cut to one line"
+        )
+
+        let defaultOneLine = height(of: oneLineButton, size: .large)
+        let defaultButton = height(of: FirstRunSaveFromSafariButton {}, size: .large)
+        XCTAssertEqual(defaultButton, defaultOneLine, accuracy: 2, "default size: the button is no longer one line")
+    }
+
+    /// At the accessibility sizes the sheet opens full height; below them it keeps today's 376 pt and full height.
+    func testTheArticleSheetOpensFullHeightAtTheAccessibilitySizes() {
+        for size in [DynamicTypeSize.accessibility1, .accessibility3, .accessibility5] {
+            XCTAssertEqual(FirstRunArticleSheet.detents(for: size), [.large], "\(size): the sheet still opens 376 pt high")
+        }
+        for size in [DynamicTypeSize.large, .xxxLarge] {
+            XCTAssertEqual(FirstRunArticleSheet.detents(for: size), [.height(376), .large], "\(size): the ordinary sheet changed")
+        }
+    }
+
+    /// With the tasters under Paste (#6005) the sheet opens at half height, and still full height at the accessibility sizes.
+    func testTheArticleSheetOpensTallerWithTasters() {
+        XCTAssertEqual(FirstRunArticleSheet.detents(for: .large, showsTasters: true), [.medium, .large])
+        XCTAssertEqual(FirstRunArticleSheet.detents(for: .accessibility3, showsTasters: true), [.large])
+    }
+
+    /// A step's circle is at least as high as its number at every size, so the number stays inside it; at the
+    /// default size it is the 26 pt circle it was.
+    func testAStepNumberStaysInsideItsCircle() {
+        for size in [DynamicTypeSize.large, .xxxLarge, .accessibility3, .accessibility5] {
+            let circle = height(of: SaveFromSafariStepNumber(number: 3, isLit: false), size: size)
+            let number = height(of: Text("3").font(.subheadline.weight(.semibold)), size: size)
+            XCTAssertGreaterThan(number, 0, "\(size): the number did not render")
+            XCTAssertGreaterThanOrEqual(circle, number, "\(size): the circle is \(circle) pt, the number \(number) pt, so it spills out")
+        }
+        XCTAssertEqual(height(of: SaveFromSafariStepNumber(number: 3, isLit: false), size: .large), 26, accuracy: 0.5)
+    }
+
+    private func height(of view: some View, size: DynamicTypeSize) -> CGFloat {
+        let renderer = ImageRenderer(content: view.environment(\.dynamicTypeSize, size))
+        renderer.proposedSize = ProposedViewSize(width: Self.width, height: nil)
+        renderer.scale = 2
+        return renderer.uiImage?.size.height ?? 0
+    }
+}
+
+/// Your AI's row labels at the largest text size (#6367): "Paste your AI's reply" ended in "…" and "Choose a file" broke
+/// inside a word at AX5, as system `Label`s beside their icons, even with #5682's vertical `fixedSize`.
+@MainActor
+final class YourAIRowLabelFitTests: XCTestCase {
+    /// About a Form row's content width on a 393 pt iPhone.
+    private static let width: CGFloat = 320
+
+    /// At AX5 the title takes more than one line under its icon, even where a container limits text to one line;
+    /// at the default size it is one line beside the icon, as before.
+    func testTheTitleWrapsInFullAtAX5AndStaysOneLineAtTheDefaultSize() {
+        let title = YourAIWords.pasteReply
+        let ax5 = DynamicTypeSize.accessibility5
+        let oneLine = height(of: Text("Paste"), size: ax5)
+        XCTAssertGreaterThan(oneLine, 0, "the one-line text did not render")
+        let stacked = height(of: YourAIRowLabel(title: title, systemImage: "doc.on.clipboard", stacked: true).lineLimit(1), size: ax5)
+        XCTAssertGreaterThan(stacked, oneLine * 2.5,
+                             "AX5: \"\(title)\" took \(stacked) pt, at most icon and one line (\(oneLine) pt): cut short")
+
+        let defaultLine = height(of: Text("Paste"), size: .large)
+        let defaultRow = height(of: YourAIRowLabel(title: title, systemImage: "doc.on.clipboard", stacked: false), size: .large)
+        XCTAssertGreaterThan(defaultRow, 0, "default size: the row did not render")
+        XCTAssertLessThan(defaultRow, defaultLine * 1.6, "default size: the row took \(defaultRow) pt, more than one line")
+    }
+
+    private func height(of view: some View, size: DynamicTypeSize) -> CGFloat {
+        let renderer = ImageRenderer(content: view.environment(\.dynamicTypeSize, size))
+        renderer.proposedSize = ProposedViewSize(width: Self.width, height: nil)
+        renderer.scale = 2
+        return renderer.uiImage?.size.height ?? 0
+    }
+}
+
+/// The collection screen's header buttons at the largest text size (#6404): the Desk saw "Add to Que…" at AX5, a system
+/// `Label` in a bordered button carrying a vertical `fixedSize`. Each button is offered the column's width, with and
+/// without a container's one-line limit, and must take the same height both ways, so the limit cut nothing. At the default size `WholeTitleLabel` must be exactly the height the old system `Label` was.
+@MainActor
+final class CollectionHeaderButtonsFitTests: XCTestCase {
+    /// iPhone 17 and iPhone SE widths less the screen's 16 pt padding on each side.
+    private static let widths: [CGFloat] = [370, 343]
+
+    func testEachHeaderTitleWrapsInFullAtAX5() {
+        let ax5 = DynamicTypeSize.accessibility5
+        let queue = LibraryBulkAction.addToQueue
+        for width in Self.widths {
+            let free = height(of: Button {} label: { WholeTitleLabel(queue.title, systemImage: queue.symbol) }
+                .buttonStyle(.bordered), size: ax5, width: width)
+            let limited = height(of: Button {} label: { WholeTitleLabel(queue.title, systemImage: queue.symbol) }
+                .buttonStyle(.bordered).lineLimit(1), size: ax5, width: width)
+            XCTAssertGreaterThan(free, 0, "\(queue.title) did not render")
+            XCTAssertEqual(limited, free, accuracy: 0.5,
+                           "\(width) pt: under a one-line limit \"\(queue.title)\" took \(limited) pt, not its whole \(free) pt: cut short")
+            for plan in [LibraryCollectionPlayPlan.Label.playAgain, .continue, .start] {
+                let free = height(of: Button {} label: { WholeTitleLabel(plan.rawValue, systemImage: "play.fill") }
+                    .buttonStyle(PrimaryButtonStyle()), size: ax5, width: width)
+                let limited = height(of: Button {} label: { WholeTitleLabel(plan.rawValue, systemImage: "play.fill") }
+                    .buttonStyle(PrimaryButtonStyle()).lineLimit(1), size: ax5, width: width)
+                XCTAssertGreaterThan(free, 0, "\(plan.rawValue) did not render")
+                XCTAssertEqual(limited, free, accuracy: 0.5, "\(width) pt: \"\(plan.rawValue)\" was cut under a one-line limit")
+            }
+        }
+    }
+
+    /// No word of a header title is wider than its button at AX5, so a title wraps between words and never inside one
+    /// ("Con / tinue", #1939). The title sits under its icon there, so its room is the width less the button's padding
+    /// (16 pt a side for Play All, about 12 for a bordered button).
+    func testNoHeaderWordIsWiderThanItsRoomAtAX5() {
+        let ax5 = DynamicTypeSize.accessibility5
+        let width = Self.widths.min() ?? 343
+        let playWords = [LibraryCollectionPlayPlan.Label.playAgain, .continue, .start].flatMap { $0.rawValue.split(separator: " ") }
+        let checks: [(words: [Substring], font: Font, padding: CGFloat)] = [
+            (playWords, .headline, 32),
+            (LibraryBulkAction.addToQueue.title.split(separator: " "), .body, 24),
+        ]
+        for check in checks {
+            let room = width - check.padding
+            for word in check.words {
+                let wide = size(of: Text(String(word)).font(check.font).fixedSize(), size: ax5).width
+                XCTAssertLessThanOrEqual(wide, room, "AX5, \(width) pt: \"\(word)\" is \(wide) pt, the button has \(room) pt")
+            }
+        }
+    }
+
+    func testTheDefaultSizeLooksAsBefore() {
+        for size in [DynamicTypeSize.large, .xxxLarge] {
+            let before = height(of: Button {} label: {
+                Label(LibraryBulkAction.addToQueue.title, systemImage: LibraryBulkAction.addToQueue.symbol)
+                    .fixedSize(horizontal: false, vertical: true)
+            }.buttonStyle(.bordered), size: size, width: Self.widths[0])
+            let after = height(of: Button {} label: {
+                WholeTitleLabel(LibraryBulkAction.addToQueue.title, systemImage: LibraryBulkAction.addToQueue.symbol)
+            }.buttonStyle(.bordered), size: size, width: Self.widths[0])
+            XCTAssertGreaterThan(before, 0, "\(size): the old label did not render")
+            XCTAssertEqual(after, before, accuracy: 0.5, "\(size): the header button's height changed")
+        }
+    }
+
+    private func height(of view: some View, size: DynamicTypeSize, width: CGFloat) -> CGFloat {
+        let renderer = ImageRenderer(content: view.environment(\.dynamicTypeSize, size))
+        renderer.proposedSize = ProposedViewSize(width: width, height: nil)
+        renderer.scale = 2
+        return renderer.uiImage?.size.height ?? 0
+    }
+
+    private func size(of view: some View, size: DynamicTypeSize) -> CGSize {
+        let renderer = ImageRenderer(content: view.environment(\.dynamicTypeSize, size))
+        renderer.scale = 1
+        return renderer.uiImage?.size ?? .zero
+    }
+}

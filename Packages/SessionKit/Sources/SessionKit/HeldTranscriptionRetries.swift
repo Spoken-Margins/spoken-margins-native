@@ -23,6 +23,9 @@ public enum HeldTranscription: String, Sendable, CaseIterable {
     /// A friend's podcast packet: a transient transcript of the listener's copy places the Margins acoustic evidence
     /// could not (`ImportedPodcastPlacementCoordinator.scheduleTransientTranscript`).
     case friendPacketPlacement
+    /// A friend's voice Margin that arrived without words, written out on this phone (`FriendMarginWords`, #6155). Waits
+    /// quietly: the card's friend wording is about placement, and the words follow whatever answer the listener gives.
+    case friendMarginWords
     /// The private episode map and Listening Map (`EpisodeMapPreparer`) prepared in the background, unasked.
     case episodeMap
     /// The same map when the listener asked for it (an explicit policy: Prepare Listening Map, or the download they
@@ -71,7 +74,8 @@ public enum HeldTranscription: String, Sendable, CaseIterable {
     public var isSpokenMargin: Bool {
         switch self {
         case .playerMargin, .liveSessionMargin, .watchMargin, .shortcutMargin: true
-        case .friendPacketPlacement, .episodeMap, .listenerEpisodeMap, .sourceWindow, .publisherTextMap, .justHeardPeek, .spokenNote: false
+        case .friendPacketPlacement, .friendMarginWords, .episodeMap, .listenerEpisodeMap, .sourceWindow, .publisherTextMap, .justHeardPeek,
+             .spokenNote: false
         }
     }
 
@@ -96,7 +100,7 @@ public enum HeldTranscription: String, Sendable, CaseIterable {
         switch self {
         case .playerMargin: .waitingList
         case .liveSessionMargin, .watchMargin, .shortcutMargin: .liveSessionSweep
-        case .friendPacketPlacement, .episodeMap, .listenerEpisodeMap, .sourceWindow, .publisherTextMap: .callerRegisters
+        case .friendPacketPlacement, .friendMarginWords, .episodeMap, .listenerEpisodeMap, .sourceWindow, .publisherTextMap: .callerRegisters
         case .spokenNote: .spokenNoteSweep
         case .justHeardPeek: .none
         }

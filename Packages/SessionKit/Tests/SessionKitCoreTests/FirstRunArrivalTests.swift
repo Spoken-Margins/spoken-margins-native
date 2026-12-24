@@ -23,6 +23,32 @@ final class FirstRunArrivalTests: XCTestCase {
         XCTAssertFalse(arrival.shows(id: "other"))
     }
 
+    /// #6147: the launch's look in the handoff folders shows Loading cards before any drain listed, under the drain's
+    /// own ids, and never undoes what a drain already reported.
+    func testExpectedSharesLoadAndKeepWhatADrainSaid() {
+        var arrival = FirstRunArrival()
+        arrival.listed(["text:a"])
+        arrival.added("text:a", itemId: "item-a")
+        arrival.listed(["text:c"])
+        arrival.failed("text:c", reason: "Unreadable")
+        arrival.expected(["text:a", "text:b", "text:c"], fileDates: ["text:b": Date(timeIntervalSince1970: 1)])
+        XCTAssertEqual(arrival.shown?.hero.itemId, "item-a", "a ready card stays the card")
+        XCTAssertEqual(arrival.shown?.others.map(\.id), ["text:b"])
+        XCTAssertEqual(arrival.shown?.others.first?.state, .loading)
+        XCTAssertEqual(arrival.shown?.failureLine, "1 couldn't come in: Unreadable", "a failure the drain reported stays one")
+
+        var fresh = FirstRunArrival()
+        fresh.expected(["link:x"])
+        XCTAssertEqual(fresh.shown?.hero.state, .loading)
+        XCTAssertEqual(fresh.shown?.heading, "You sent this")
+        fresh.listed(["link:x"])
+        fresh.added("link:x", itemId: "item-x")
+        XCTAssertEqual(fresh.shown?.hero.id, "link:x", "the drain carries on the same card")
+        XCTAssertEqual(fresh.shown?.others, [])
+        fresh.expected([])
+        XCTAssertEqual(fresh.shown?.hero.state, .ready)
+    }
+
     func testThreeSharesAreACardAndTwoRows() {
         var arrival = FirstRunArrival()
         arrival.listed(["a", "b", "c"])
