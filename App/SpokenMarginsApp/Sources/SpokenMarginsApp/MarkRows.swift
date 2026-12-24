@@ -26,6 +26,7 @@ struct MarkRowView: View {
         .contextMenu { MarkActions(mark: mark, fromPlayer: fromPlayer) }
         .accessibilityActions { MarkActions(mark: mark, fromPlayer: fromPlayer) }
         .accessibilityIdentifier("marks.row")
+    }
 }
 
 /// A mark's menu, the same wherever a mark is listed.
