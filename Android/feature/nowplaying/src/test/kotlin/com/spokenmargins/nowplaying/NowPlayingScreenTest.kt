@@ -9,6 +9,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -21,6 +24,9 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.spokenmargins.contracts.ItemKind
 import com.spokenmargins.contracts.PlayerState
 import com.spokenmargins.contracts.SkimPlan
+import com.spokenmargins.contracts.SleepStrip
+import com.spokenmargins.contracts.SleepSegment
+import com.spokenmargins.contracts.SleepPreview
 import com.spokenmargins.contracts.fakes.FakeNavigator
 import com.spokenmargins.contracts.fakes.FakeServices
 import com.spokenmargins.contracts.fakes.Samples
@@ -223,5 +229,48 @@ class NowPlayingScreenTest {
         compose.onNodeWithContentDescription("Close player").performClick()
         compose.waitForIdle()
         assertEquals(null, services.player.state.value.itemId)
+    }
+    private fun running(): @Composable () -> Unit = {
+        SleepSheet(12 * 60_000L, null, "episode", true, SleepPreview(
+            "Stops 5 min into Harbour lights",
+            SleepStrip(listOf(SleepSegment(420.0, 1.0), SleepSegment(900.0, 0.35), SleepSegment(60.0, 0.0)), 1, 0.35),
+        )) {}
+    }
+
+    @Test fun sleepQueueLight() = shoot("sheet-sleep-queue", false, 1f, running())
+    @Test fun sleepQueueDark() = shoot("sheet-sleep-queue", true, 1f, running())
+    @Test fun sleepQueueLarge() = shoot("sheet-sleep-queue", false, 2f, running())
+
+    @Test fun aRunningTimerAsksWhereItStops() {
+        reading()
+        services.player.state.value = services.player.state.value.copy(
+            queue = listOf(Samples.episode.id), speed = 2f, sleepTimerEndsAtMs = System.currentTimeMillis() + 600_000)
+        services.maps.sleep = SleepPreview("Stops 4 min into Salt")
+        show(content = screen())
+        compose.onNodeWithContentDescription("Sleep timer, on").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Stops 4 min into Salt").assertExists()
+        val query = services.maps.sleepQueries.last()
+        assertEquals("minutes", query.mode)
+        assertEquals(listOf(Samples.episode.id), query.queue)
+        assertEquals(19.0, query.currentRemainingSeconds!!, 0.01)
+    }
+
+    @Test fun aFootnoteRowPlaysTheSentenceThatCitesIt() {
+        reading()
+        services.player.state.value = services.player.state.value.copy(playing = false, spokenStart = null, spokenEnd = null)
+        show(content = screen(Pane.Timeline))
+        // Chapters the listener isn't in are folded.
+        compose.onNodeWithContentDescription("Show The sea was the first clock").performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Pilots kept their own tide tables."))
+        compose.onNodeWithText("Pilots kept their own tide tables.").performClick()
+        compose.waitForIdle()
+        assertEquals(true, services.player.state.value.playing)
+        assertEquals(23, services.player.state.value.spokenStart)
+    }
+
+    @Test fun theStripKeepsAShortItemVisible() {
+        val widths = stripWidths(listOf(600.0, 1.0), 100f, 4f, 16f)
+        assertEquals(listOf(80f, 16f), widths)
     }
 }

@@ -76,6 +76,9 @@ import com.spokenmargins.design.clock
 /** What a Timeline row can ask for. */
 interface TimelineActions {
     fun jump(at: Long)
+
+    /** Plays from [at], paused or not. */
+    fun hear(at: Long)
     fun playMargin(margin: Margin)
     fun openMargin(margin: Margin)
     fun share(margin: Margin)
@@ -231,7 +234,9 @@ private fun RailRow(row: TimelineRow, kind: ItemKind, textLength: Int, current: 
             row.chapter.summary?.let { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis, color = MarginTheme.colors.secondaryText) }
             if (hidden.isNotEmpty()) Text(hiddenText(hidden), style = MaterialTheme.typography.labelMedium)
         }
-        is TimelineRow.Element -> ElementRow(row.element, current, "$here$place", { actions.jump(row.at) }, openTable)
+        is TimelineRow.Element ->
+            if (row.element.kind == "cited_footnote") FootnoteRow(row.element, current, "$here$place") { actions.hear(row.at) }
+            else ElementRow(row.element, current, "$here$place", { actions.jump(row.at) }, openTable)
         is TimelineRow.Note -> NoteRow(row, current, place, actions)
     }
 }
@@ -263,6 +268,16 @@ private fun ElementRow(element: SourceElement, current: Boolean, place: String, 
             Modifier.fillMaxWidth().heightIn(max = 220.dp), ContentScale.Fit,
         )
         Text(element.label, maxLines = 4, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A footnote at the sentence that cites it: a tap plays that sentence. The note's first words are shown. */
+@Composable
+private fun FootnoteRow(element: SourceElement, current: Boolean, place: String, hear: () -> Unit) {
+    RailCard(current, hear) {
+        KindLine(Icons.Outlined.Notes, "${element.label} · $place")
+        element.altText?.let { Text(it, maxLines = 4, overflow = TextOverflow.Ellipsis) }
+        Text("Play the sentence", style = MaterialTheme.typography.labelMedium, color = MarginTheme.colors.secondaryText)
     }
 }
 

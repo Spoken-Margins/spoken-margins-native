@@ -90,3 +90,46 @@ import Testing
         #expect(try MapHandlers.skim(itemId: id, backward: false, positionMs: nil, charStart: 5, store: store) == nil)
     }
 }
+
+@Suite struct TimelineAndSleepTests {
+    private func store() throws -> SQLiteSessionStore {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let store = try SQLiteSessionStore(path: folder.appendingPathComponent("library.sqlite").path)
+        try store.migrate()
+        return store
+    }
+
+    private func add(_ id: String, _ title: String, _ text: String, to store: SQLiteSessionStore) throws {
+        try store.saveItem(Item(id: id, title: title, mediaType: "text", text: text, externalReference: nil, status: "ready"))
+    }
+
+    @Test func aFootnoteRowSitsAtTheSentenceThatCitesIt() throws {
+        let store = try store()
+        let text = "🌊 The sea kept time. Pilots read it.[^1] Nobody else did.\n\n[^1]: A pilot's own tables."
+        try add("a", "Tides", text, to: store)
+        let row = try #require(try MapHandlers.outline(itemId: "a", store: store).elements.first { $0.kind == "cited_footnote" })
+        #expect(row.label == "Footnote 1")
+        #expect(row.altText == "A pilot's own tables.")
+        #expect(String(decoding: Array(text.utf16)[row.charStart...], as: UTF16.self).hasPrefix("Pilots read it."))
+    }
+
+    @Test func theSleepPreviewNamesTheQueuedItemTheTimerStopsIn() throws {
+        let store = try store()
+        try add("a", "Tides", "Short.", to: store)
+        // 1,680 characters at 14 a second is two minutes.
+        try add("b", "Harbours", String(repeating: "a", count: 1_680), to: store)
+        func preview(_ mode: String, left: Double? = nil, queue: [String] = ["b"]) throws -> MapHandlers.SleepReply {
+            try MapHandlers.sleepPreview(.init(
+                itemId: "a", queue: queue, mode: mode, secondsLeft: left, currentRemainingSeconds: 60,
+                chapterRemainingSeconds: 30, speed: 1), store: store)
+        }
+        let minutes = try preview("minutes", left: 120)
+        #expect(minutes.line == "Stops 1 min into Harbours")
+        #expect(minutes.strip?.segments.map(\.seconds) == [60, 120])
+        #expect(minutes.strip?.stopIndex == 1)
+        #expect(try preview("item").strip?.segments.map(\.playsFraction) == [1, 0])
+        #expect(try preview("chapter").strip?.stopFraction == 0.5)
+        #expect(try preview("minutes", left: 30, queue: []).strip == nil)
+    }
+}

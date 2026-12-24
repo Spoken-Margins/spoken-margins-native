@@ -19,6 +19,7 @@ class FakeMaps : ListeningMaps {
                 MapChapter("a2", "The sea was the first clock", charStart = 23),
             ),
             elements = listOf(
+                SourceElement("footnote.1", "cited_footnote", 23, "Footnote 1", altText = "Pilots kept their own tide tables."),
                 SourceElement("p1", "picture", 23, "A tide clock on a harbour wall", url = "https://example.com/clock.jpg"),
                 SourceElement("l1", "link", 86, "read it well", url = "https://www.example.com/pilots", host = "example.com"),
                 SourceElement("t1", "table", 86, "Port · High water", rows = listOf(listOf("Port", "High water"), listOf("Dover", "11:10"))),
@@ -45,5 +46,13 @@ class FakeMaps : ListeningMaps {
 
     override suspend fun prompt(itemId: String) = "Create a Listening Map for the item content below."
     override suspend fun repairPrompt(itemId: String, response: String, error: String) = "Repair the Listening Map JSON below. $error"
+    var sleep = SleepPreview()
+    val sleepQueries = mutableListOf<SleepQuery>()
+
+    override suspend fun sleepPreview(query: SleepQuery): SleepPreview {
+        sleepQueries += query
+        return sleep
+    }
+
     override suspend fun skim(itemId: String, backward: Boolean, positionMs: Long?, charStart: Int?) = skimPlan
 }

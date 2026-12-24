@@ -1,5 +1,17 @@
 package com.spokenmargins.nowplaying
 
+import com.spokenmargins.contracts.SleepStrip
+import com.spokenmargins.contracts.SleepPreview
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -98,9 +110,12 @@ sealed interface SleepChoice {
 
 /** [mode] is which end the timer waits for, if any. [noun] is what the listener calls the item. */
 @Composable
-fun SleepSheet(remainingMs: Long?, mode: SleepEnd?, noun: String, hasChapters: Boolean, pick: (SleepChoice) -> Unit) =
+fun SleepSheet(remainingMs: Long?, mode: SleepEnd?, noun: String, hasChapters: Boolean, preview: SleepPreview = SleepPreview(),
+               pick: (SleepChoice) -> Unit) =
     SheetColumn("Sleep Timer") {
         sleepWords(remainingMs, mode, noun)?.let { Text(it, color = MarginTheme.colors.secondaryText) }
+        preview.line?.let { Text(it) }
+        preview.strip?.let { SleepStripView(it) }
         for (minutes in listOf(15, 30, 45, 60)) Line("$minutes minutes") { pick(SleepChoice.Minutes(minutes)) }
         if (hasChapters) Line("End of chapter") { pick(SleepChoice.AtEnd(ofChapter = true)) }
         Line("End of $noun") { pick(SleepChoice.AtEnd(ofChapter = false)) }
@@ -109,6 +124,59 @@ fun SleepSheet(remainingMs: Long?, mode: SleepEnd?, noun: String, hasChapters: B
             Line("Turn off") { pick(SleepChoice.Off) }
         }
     }
+
+/**
+ * What will still play is an outline, what comes after the stop is solid and faint, and the moon sits over the stop, so
+ * the two read apart without colour. The line above says the same in words.
+ */
+@Composable
+private fun SleepStripView(strip: SleepStrip) {
+    val colors = MarginTheme.colors
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 4.dp).height(36.dp)) {
+        val widths = stripWidths(strip.segments.map { it.seconds }, maxWidth.value, gap = 4f, minimum = 16f)
+        val stop = widths.take(strip.stopIndex).sum() + strip.stopIndex * 4f +
+            (widths.getOrNull(strip.stopIndex) ?: 0f) * strip.stopFraction.toFloat()
+        Icon(Icons.Outlined.Bedtime, contentDescription = null, Modifier.offset(x = (stop - 10f).coerceIn(0f, maxOf(0f, maxWidth.value - 20f)).dp).size(20.dp))
+        Canvas(Modifier.fillMaxWidth().height(10.dp).align(Alignment.BottomStart)) {
+            var x = 0f
+            val line = 1.5.dp.toPx()
+            val round = CornerRadius(size.height / 2)
+            strip.segments.zip(widths).forEach { (segment, width) ->
+                val whole = width.dp.toPx()
+                val plays = segment.playsFraction.toFloat().coerceIn(0f, 1f) * whole
+                if (plays > line) drawRoundRect(colors.evergreen, Offset(x + line / 2, line / 2),
+                    Size(plays - line, size.height - line), round, style = Stroke(line))
+                if (whole - plays > 0f) drawRoundRect(colors.text.copy(alpha = 0.3f), Offset(x + plays, 0f),
+                    Size(whole - plays, size.height), round)
+                x += whole + 4.dp.toPx()
+            }
+        }
+    }
+}
+
+/** Each stretch in proportion to its length, never under [minimum], filling [total] less a [gap] between them. */
+internal fun stripWidths(seconds: List<Double>, total: Float, gap: Float, minimum: Float): List<Float> {
+    if (seconds.isEmpty()) return emptyList()
+    val available = maxOf(0f, total - gap * (seconds.size - 1))
+    val floor = minOf(minimum, available / seconds.size)
+    val pinned = mutableSetOf<Int>()
+    val widths = MutableList(seconds.size) { floor }
+    do {
+        val free = seconds.indices.filter { it !in pinned }
+        val room = available - pinned.size * floor
+        val sum = free.sumOf { maxOf(0.0, seconds[it]) }
+        var changed = false
+        for (index in free) {
+            val share = if (sum > 0) (maxOf(0.0, seconds[index]) / sum).toFloat() * room else room / free.size
+            if (share < floor) {
+                pinned += index
+                widths[index] = floor
+                changed = true
+            } else widths[index] = share
+        }
+    } while (changed)
+    return widths
+}
 
 fun sleepWords(remainingMs: Long?, mode: SleepEnd?, noun: String): String? = when {
     mode == SleepEnd.Chapter -> "Pauses at the end of the chapter"

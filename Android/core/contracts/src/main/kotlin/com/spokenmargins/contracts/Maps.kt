@@ -46,6 +46,30 @@ data class ItemOutline(
 @Serializable
 data class SkimPlan(val summary: String, val title: String? = null, val destinationMs: Long? = null, val destinationChar: Int? = null)
 
+/** A stretch of the sleep timer's strip: [playsFraction] of its [seconds] still plays before the stop. */
+@Serializable
+data class SleepSegment(val seconds: Double, val playsFraction: Double)
+
+/** The item playing and up to three queued ones, with the stop [stopFraction] of the way into segment [stopIndex]. */
+@Serializable
+data class SleepStrip(val segments: List<SleepSegment>, val stopIndex: Int, val stopFraction: Double)
+
+/** Where a running sleep timer stops, in words and on the queue. Either is null when nothing true can be said. */
+@Serializable
+data class SleepPreview(val line: String? = null, val strip: SleepStrip? = null)
+
+/** A running timer: [mode] is "minutes", "chapter" or "item", and times are seconds at the listener's speed. */
+@Serializable
+data class SleepQuery(
+    val itemId: String,
+    val queue: List<String>,
+    val mode: String,
+    val secondsLeft: Double? = null,
+    val currentRemainingSeconds: Double? = null,
+    val chapterRemainingSeconds: Double? = null,
+    val speed: Double = 1.0,
+)
+
 /** A pasted map the parser rejected; [message] is what the repair prompt shows the model. */
 class MapRejected(message: String) : Exception(message)
 
@@ -59,6 +83,8 @@ interface ListeningMaps {
     suspend fun paste(itemId: String, response: String): ItemOutline
     suspend fun prompt(itemId: String): String
     suspend fun repairPrompt(itemId: String, response: String, error: String): String
+
+    suspend fun sleepPreview(query: SleepQuery): SleepPreview
 
     /** Null when the scene to read has no summary. */
     suspend fun skim(itemId: String, backward: Boolean, positionMs: Long? = null, charStart: Int? = null): SkimPlan?

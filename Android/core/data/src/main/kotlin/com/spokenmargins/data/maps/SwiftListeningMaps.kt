@@ -6,6 +6,8 @@ import com.spokenmargins.contracts.ItemOutline
 import com.spokenmargins.contracts.ListeningMaps
 import com.spokenmargins.contracts.MapRejected
 import com.spokenmargins.contracts.SkimPlan
+import com.spokenmargins.contracts.SleepPreview
+import com.spokenmargins.contracts.SleepQuery
 import com.spokenmargins.contracts.StoreChanges
 import kotlinx.serialization.Serializable
 
@@ -31,6 +33,8 @@ class SwiftListeningMaps : ListeningMaps {
     override suspend fun prompt(itemId: String): String = SwiftCore.call<ItemId, Prompt>("map.prompt", ItemId(itemId)).prompt
     override suspend fun repairPrompt(itemId: String, response: String, error: String): String =
         SwiftCore.call<Repair, Prompt>("map.repairPrompt", Repair(itemId, response, error)).prompt
+
+    override suspend fun sleepPreview(query: SleepQuery): SleepPreview = SwiftCore.call("map.sleepPreview", query)
 
     override suspend fun skim(itemId: String, backward: Boolean, positionMs: Long?, charStart: Int?): SkimPlan? =
         SwiftCore.call<SkimRequest, SkimReply>("map.skim", SkimRequest(itemId, backward, positionMs, charStart)).plan

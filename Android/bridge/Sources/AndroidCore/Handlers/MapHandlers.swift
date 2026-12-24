@@ -39,7 +39,23 @@ enum MapHandlers {
     struct Skim: Decodable { let itemId: String; let backward: Bool; let positionMs: Int?; let charStart: Int? }
     struct SkimReply: Encodable { let plan: SkimPlanRow? }
 
+    /// A running timer as the sleep sheet shows it: `mode` is "minutes", "chapter" or "item".
+    struct SleepQuery: Decodable {
+        let itemId: String
+        let queue: [String]
+        let mode: String
+        let secondsLeft: Double?
+        let currentRemainingSeconds: Double?
+        let chapterRemainingSeconds: Double?
+        let speed: Double
+    }
+
+    struct SleepSegment: Encodable, Equatable { let seconds: Double; let playsFraction: Double }
+    struct SleepStrip: Encodable, Equatable { let segments: [SleepSegment]; let stopIndex: Int; let stopFraction: Double }
+    struct SleepReply: Encodable { let line: String?; let strip: SleepStrip? }
+
     static let table: [String: CoreHandler] = [
+        "map.sleepPreview": method { (input: SleepQuery) in try sleepPreview(input, store: CoreContext.current().store) },
         "map.outline": method { (input: ItemID) in try outline(itemId: input.itemId, store: CoreContext.current().store) },
         "map.chapters": method { (input: ItemID) in try chapters(itemId: input.itemId, store: CoreContext.current().store) },
         "map.build": method { (input: ItemID) in
@@ -156,11 +172,23 @@ enum MapHandlers {
         return scene.eligibility == .eligible && !text.isEmpty ? text : nil
     }
 
+    /// The footnotes of an article whose text is narrated as stored, as iPhone's Timeline lists them: each sits at the
+    /// sentence that cites it, so a tap plays that sentence and never starts past the citation. A document that kept its
+    /// structure lists its own footnotes instead.
+    private static func citedFootnotes(text: String, units: UTF16Offsets) -> [ElementRow] {
+        FootnoteTimelineEntries.entries(in: text, readsWhereCited: true).map {
+            ElementRow(id: $0.id, kind: "cited_footnote", charStart: units.offset($0.sentenceStart), label: $0.title,
+                       altText: $0.detail, url: nil, host: nil, rows: nil)
+        }
+    }
+
     private static func elements(itemId: String, text: String, store: SQLiteSessionStore) throws -> [ElementRow] {
         let units = UTF16Offsets(text)
         // Captions, tables, footnotes and references of a document that kept its structure, as iPhone's Timeline lists them.
         let kept: Set<StructuredDocument.Role> = [.caption, .table, .footnote, .reference, .figureText]
-        let structure = TimelineSourceContent(text: text, document: try store.loadStructuredDocument(itemId: itemId)).entries
+        let document = try store.loadStructuredDocument(itemId: itemId)
+        let cited = document != nil ? [] : citedFootnotes(text: text, units: units)
+        let structure = TimelineSourceContent(text: text, document: document).entries
             .filter { kept.contains($0.role) }
             .map {
                 ElementRow(id: $0.id, kind: $0.role.rawValue, charStart: units.offset($0.start),
@@ -174,7 +202,47 @@ enum MapHandlers {
                     id: $0.id, kind: $0.kind.rawValue, charStart: units.offset($0.start), label: $0.label, altText: $0.altText,
                     url: $0.url.isEmpty ? nil : $0.url, host: $0.timelineLinkHost, rows: $0.rows)
             }
-        return (structure + imported).sorted { ($0.charStart, $0.id) < ($1.charStart, $1.id) }
+        return (structure + cited + imported).sorted { ($0.charStart, $0.id) < ($1.charStart, $1.id) }
+    }
+
+    // MARK: Where the sleep timer stops
+
+    static func sleepPreview(_ query: SleepQuery, store: SQLiteSessionStore) throws -> SleepReply {
+        let now = Date()
+        let state: SleepTimerState
+        switch query.mode {
+        case "chapter": state = .armed(mode: .endOfChapter, deadline: nil, chapterId: nil)
+        case "item": state = .armed(mode: .endOfItem, deadline: nil, chapterId: nil)
+        default:
+            guard let left = query.secondsLeft else { return SleepReply(line: nil, strip: nil) }
+            // Which minute choice armed it doesn't matter here: only the deadline does.
+            state = .armed(mode: .minutes15, deadline: now.addingTimeInterval(left), chapterId: nil)
+        }
+        let speed = query.speed.isFinite && query.speed > 0 ? query.speed : 1
+        let item = try store.loadItem(id: query.itemId)
+        let noun = SourceNoun(
+            mediaType: item.mediaType, sourceReference: item.externalReference, sourceReferenceType: item.externalReferenceType)
+        let queued = query.queue.filter { $0 != query.itemId }.compactMap { id -> SleepTimerStopPreview.QueuedItem? in
+            guard let next = try? store.loadItem(id: id) else { return nil }
+            var seconds: Double?
+            if let ms = next.media?.durationMs, ms > 0 {
+                seconds = Double(ms) / 1_000 / speed
+            } else if let text = next.text {
+                seconds = ListeningTimeEstimator.estimate(totalCharacters: text.count, charactersHeard: 0, playbackSpeed: speed)?
+                    .totalSeconds
+            }
+            return SleepTimerStopPreview.QueuedItem(title: next.title, seconds: seconds)
+        }
+        let strip = SleepTimerStopPreview.strip(
+            state: state, now: now, currentRemainingSeconds: query.currentRemainingSeconds, queued: queued,
+            chapterRemainingSeconds: query.chapterRemainingSeconds)
+        return SleepReply(
+            line: SleepTimerStopPreview.line(
+                state: state, now: now, noun: noun, currentRemainingSeconds: query.currentRemainingSeconds, queued: queued),
+            strip: strip.map {
+                SleepStrip(segments: $0.segments.map { SleepSegment(seconds: $0.seconds, playsFraction: $0.playsFraction) },
+                           stopIndex: $0.stopIndex, stopFraction: $0.stopFraction)
+            })
     }
 
     // MARK: Making a map

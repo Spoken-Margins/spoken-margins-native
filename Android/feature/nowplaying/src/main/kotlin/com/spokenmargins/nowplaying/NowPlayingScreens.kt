@@ -78,6 +78,8 @@ import com.spokenmargins.contracts.MapChapter
 import com.spokenmargins.contracts.Navigator
 import com.spokenmargins.contracts.PlayerState
 import com.spokenmargins.contracts.Services
+import com.spokenmargins.contracts.SleepPreview
+import com.spokenmargins.contracts.SleepQuery
 import com.spokenmargins.contracts.StoreChanges
 import com.spokenmargins.contracts.TranscriptLine
 import com.spokenmargins.design.MarginTheme
@@ -149,6 +151,10 @@ fun NowPlayingScreen(services: Services, navigator: Navigator, startPane: Pane =
 
     val actions = object : TimelineActions {
         override fun jump(at: Long) = jump(at)
+        override fun hear(at: Long) {
+            jump(at)
+            services.player.resume()
+        }
         override fun playMargin(margin: Margin) {
             skim.abandon()
             services.player.playMargin(margin.id)
@@ -220,7 +226,10 @@ fun NowPlayingScreen(services: Services, navigator: Navigator, startPane: Pane =
     if (sheet != Open.Nothing) Sheet({ sheet = Open.Nothing }) {
         when (sheet) {
             Open.Speed -> SpeedSheet(state.speed) { services.player.setSpeed(it); sheet = Open.Nothing }
-            Open.Sleep -> SleepSheet(sleepRemaining(state), state.sleepEnd(), noun(kind), outline.chapters.size > 1) {
+            Open.Sleep -> SleepSheet(
+                sleepRemaining(state), state.sleepEnd(), noun(kind), outline.chapters.size > 1,
+                preview = sleepPreview(services, state, kind, outline.chapters, storeVersion),
+            ) {
                 when (it) {
                     is SleepChoice.Minutes -> services.player.setSleepTimer(it.minutes)
                     is SleepChoice.AtEnd -> if (it.ofChapter) services.player.sleepAtEndOfChapter() else services.player.sleepAtEndOfItem()
@@ -365,6 +374,39 @@ private fun sleepRemaining(state: PlayerState): Long? {
         }
     }
     return (ends - now).coerceAtLeast(0)
+}
+
+/** Asked again every five seconds of playback, and when the queue, the speed or the timer changes. */
+@Composable
+private fun sleepPreview(services: Services, state: PlayerState, kind: ItemKind, chapters: List<MapChapter>, storeVersion: Any): SleepPreview {
+    val remaining = sleepRemaining(state)
+    val query = sleepQuery(state, kind, chapters, remaining)
+    var preview by remember(state.itemId) { mutableStateOf(SleepPreview()) }
+    LaunchedEffect(state.itemId, state.queue, query?.mode, remaining?.div(5_000), state.positionMs / 5_000, state.speed, storeVersion) {
+        preview = query?.let { runCatching { services.maps.sleepPreview(it) }.getOrNull() } ?: SleepPreview()
+    }
+    return preview
+}
+
+/** Null when no timer runs. */
+internal fun sleepQuery(state: PlayerState, kind: ItemKind, chapters: List<MapChapter>, remainingMs: Long?): SleepQuery? {
+    val itemId = state.itemId ?: return null
+    val mode = when (state.sleepEnd()) {
+        SleepEnd.Chapter -> "chapter"
+        SleepEnd.Item -> "item"
+        null -> if (remainingMs != null) "minutes" else return null
+    }
+    val speed = state.speed.toDouble().takeIf { it > 0 } ?: 1.0
+    fun seconds(ms: Long) = ms.coerceAtLeast(0) / 1000.0 / speed
+    // A chapter of a text has no time until it is narrated, so only a recording says when its chapter ends.
+    val chapterEnd = if (kind == ItemKind.Audio) chapters.mapNotNull { it.startMs }.filter { it > state.positionMs }.minOrNull() else null
+    return SleepQuery(
+        itemId, state.queue, mode,
+        secondsLeft = remainingMs?.let { it / 1000.0 },
+        currentRemainingSeconds = if (state.durationMs > 0) seconds(state.durationMs - state.positionMs) else null,
+        chapterRemainingSeconds = chapterEnd?.let { seconds(it - state.positionMs) },
+        speed = speed,
+    )
 }
 
 @Composable
