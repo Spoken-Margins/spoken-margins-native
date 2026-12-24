@@ -77,12 +77,13 @@ extension Gate1AppModel {
         UIAccessibility.post(notification: .announcement, argument: "Marked \(stance.title)")
     }
 
-    /// Plays a mark's place, starting its item first when another one is open.
+    /// Plays from a mark's place, as a Margin's row does, starting its item first when another one is open.
     func playFromMark(_ mark: Interjection) {
         if mark.itemId != snapshot.itemId { _ = startItem(id: mark.itemId) }
         guard mark.itemId == snapshot.itemId else { return } // the start was refused, and said why
         if let ms = mark.anchor.mediaTimeMs { _ = seekMedia(toMediaTimeMs: ms) }
         else { _ = seekText(toCharOffset: mark.anchor.startChar) }
+        if !snapshot.status.isPlaybackActive { resumePlayback() } // a seek alone leaves a paused item paused
     }
 
     func deleteMark(_ mark: Interjection) {

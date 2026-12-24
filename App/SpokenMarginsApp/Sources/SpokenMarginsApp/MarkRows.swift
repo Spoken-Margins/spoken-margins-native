@@ -72,28 +72,16 @@ struct ItemMarksSection: View {
 /// The marks near the playhead, under Nearby Margins.
 struct NearbyMarks: View {
     static let reachMs = 120_000
-    static let reachPercent = 5
     static let limit = 2
 
     @ObservedObject var center: MarkCenter
     let itemId: String
-    /// nil for an item with no recording's clock, such as an article read aloud: its marks are near by how far in.
-    let playheadMs: Int?
-    let percent: Int
+    let playheadMs: Int
 
     var body: some View {
         let near = center.unanswered
-            .compactMap { mark -> (mark: Interjection, away: Int)? in
-                guard mark.itemId == itemId else { return nil }
-                if let playheadMs, let ms = mark.anchor.mediaTimeMs {
-                    let away = abs(ms - playheadMs)
-                    return away <= Self.reachMs ? (mark, away) : nil
-                }
-                let away = abs(mark.roughPercent - percent)
-                return playheadMs == nil && away <= Self.reachPercent ? (mark, away) : nil
-            }
-            .sorted { $0.away < $1.away }
-            .map(\.mark)
+            .filter { $0.itemId == itemId && abs(($0.anchor.mediaTimeMs ?? Int.max / 2) - playheadMs) <= Self.reachMs }
+            .sorted { abs(($0.anchor.mediaTimeMs ?? 0) - playheadMs) < abs(($1.anchor.mediaTimeMs ?? 0) - playheadMs) }
         ForEach(near.prefix(Self.limit), id: \.id) { MarkRowView(mark: $0) }
     }
 }
