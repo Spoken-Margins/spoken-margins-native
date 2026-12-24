@@ -181,3 +181,12 @@ test('the arrival’s third start says what it does', () => {
   assert.equal(quiet.quietStartSpoken('Sam'), 'Episode first, Margins later. Sam’s Margins stay quiet for this listen.');
   assert.equal(quiet.quietStartSpoken('your friend', 'article'), 'Article first, Margins later. Your friend’s Margins stay quiet for this listen.');
 });
+
+test('#6556 at the end, an unheard Margin that plays after the others is offered and plays where the listener is', () => {
+  const margins = [sams('done', 100, { heard: true }), sams('past', 185)];
+  const rows = marginRows(margins, 180);
+  assert.equal(quiet.secondListen(rows, margins, 'unheard', false), null, 'mid-listen it still comes by itself at the end');
+  const listen = quiet.secondListen(rows, margins, 'unheard', true);
+  assert.equal(listen?.label, 'Skip to Sam’s Margins · 1 min');
+  assert.deepEqual([listen?.here, listen?.queue], [true, ['past']]);
+});

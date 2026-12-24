@@ -54,6 +54,84 @@ final class PlaybackLivePassageViewTests: XCTestCase {
         XCTAssertGreaterThan(restoredHeight, 130, "Hiding the passage must not detach its next update hook")
     }
 
+    /// #6800 (Test Desk at dd0d7eb): a podcast's transcript opened while its words aren't playing (paused after a
+    /// relaunch, or another item playing) drew no sentences, only its top row. Its scene is drawn once moved, and only a
+    /// playing offset moved it. Both the lined-up words and an untimed block are readable on open.
+    func testAPodcastTranscriptOpenedWhileItsWordsArentPlayingShowsItsSentences() async throws {
+        for kind in [PodcastTranscriptFollow.Kind.spotChecked, .untimed] {
+            let model = makeModel(target: .transcriptBackedMedia)
+            model.snapshot.itemId = "another-item" // nothing of this episode plays: no source offset
+            let mounted = try mount(model, podcastKind: kind)
+            defer { mounted.close() }
+            try await waitForAppearance(mounted)
+            let height = try await waitForHeight(mounted) { $0 > 130 }
+            XCTAssertGreaterThan(height, 130, "\(kind): the transcript's sentences must show when it is opened to read")
+        }
+    }
+
+    /// #6800 (Test Desk at dd0d7eb): while the episode PLAYED, its opened transcript drew no sentences. A podcast's
+    /// Listening Map chapters are placeholders (a publisher's chapters are saved as characters 0-1, 1-2, …), so the
+    /// transcript split by them put a late sentence in the last chapter's one-character scene (one letter drawn). The playing case, with the
+    /// map's placeholder chapters as `PublisherChaptersPersister` saves them.
+    func testAPlayingPodcastTranscriptWithPublisherChaptersShowsItsSentences() async throws {
+        let model = makeModel(target: .transcriptBackedMedia)
+        model.selectedItem.chapters = (0..<3).map {
+            Chapter(id: "ch-publisher-podcast_namespace-00\($0 + 1)", title: "Part \($0 + 1)", startChar: $0, endChar: $0 + 1, percent: $0 * 30)
+        }
+        model.snapshot.status = .playing
+        model.snapshot.currentTextStart = "First sentence. Current sentence. ".count // the last sentence, past every placeholder
+        let mounted = try mount(model, podcastKind: .spotChecked)
+        defer { mounted.close() }
+        try await waitForAppearance(mounted)
+        // Before the fix the scene held one letter (one short row); all three sentences show now, as for an article.
+        let height = try await waitForHeight(mounted) { $0 > 130 }
+        XCTAssertGreaterThan(height, 130, "the transcript's sentences must show in the opened transcript")
+    }
+
+    /// #6800 desk, rounds 2 and 3: a transcript with times opened at "End of this scene" (paused near a scene's end,
+    /// back through the mini player). Its scene was built twice, whole and then split by chapters once the times were
+    /// read, and the scroll made in the whole transcript ended past the end of the smaller scene. Now the scene waits
+    /// for the times and is built once. The test holds the times back with a gate it controls: without the fix the
+    /// whole transcript is built while the gate is shut, every time.
+    func testAPodcastTranscriptIsBuiltOnceItsChaptersAreKnownAndOpensAtItsLitSentence() async throws {
+        let sentences = (0..<2_000).map { "Sentence number \($0) of the transcript." }
+        let text = sentences.joined(separator: " ")
+        var starts: [Int] = []
+        var cursor = 0
+        for sentence in sentences { starts.append(cursor); cursor += sentence.count + 1 }
+        let model = makeModel(target: .transcriptBackedMedia, text: text)
+        model.selectedItem.mediaChapters = [
+            MediaTimelineChapter(id: "one", title: "One", startMs: 0, transcriptSegmentId: ""),
+            MediaTimelineChapter(id: "two", title: "Two", startMs: 1_000_000, transcriptSegmentId: ""),
+        ]
+        let lit = starts[995] // paused five sentences before the first chapter's end
+        model.snapshot.currentTextStart = lit
+        let segmentStarts = PodcastTranscriptFollow.SegmentStarts(characters: starts, milliseconds: starts.indices.map { $0 * 1_000 })
+        let release = Appearance(), asked = Appearance(), arrived = Appearance()
+        let controller = NowSceneController()
+        NowSceneRowCounter.reset()
+        let mounted = try mount(model, inScrollView: true, controller: controller, podcastKind: .spotChecked, podcastStarts: { _ in
+            // The times arrive after the open has drawn, as a store read finishing: a gate the test opens.
+            asked.value = true
+            while !release.value { try? await Task.sleep(for: .milliseconds(20)) }
+            arrived.value = true
+            return segmentStarts
+        })
+        defer { mounted.close() }
+        try await waitForAppearance(mounted)
+        await poll { asked.value }
+        XCTAssertTrue(asked.value, "the passage asks for the transcript's times")
+        XCTAssertNil(controller.state, "no scene is built before its chapters are known")
+        XCTAssertTrue(NowSceneRowCounter.sentences.isEmpty, "no row is drawn before its chapters are known")
+        release.value = true
+        await poll { arrived.value && NowSceneRowCounter.sentences.contains(lit) }
+        XCTAssertNotNil(controller.state, "the scene is built once the times arrive")
+        XCTAssertTrue(NowSceneRowCounter.sentences.contains(lit),
+                      "the lit sentence's row is drawn (rows drawn at \(NowSceneRowCounter.sentences.min() ?? -1) to \(NowSceneRowCounter.sentences.max() ?? -1))")
+        XCTAssertLessThan(NowSceneRowCounter.sentences.max() ?? Int.max, starts[1_000],
+                          "only the first chapter's scene is drawn, built once and split as it stays")
+    }
+
     /// #4453: a scene of 9,000 sentences (a 1.1 MB book with no chapters) draws only the rows near the screen, and a
     /// tick that stays in the same sentence draws none. Structural and not timed: it counts row bodies.
     func testALongSceneRealizesFewRowsAndASameSentenceTickDrawsNone() async throws {
@@ -177,6 +255,80 @@ final class PlaybackLivePassageViewTests: XCTestCase {
         XCTAssertEqual(NowClipCardCounter.bodies(forItem: articleModel.selectedItem.id), 0, "an article draws no card")
     }
 
+    // MARK: Play from here (#5936, #6744)
+
+    /// "Play from here, earlier" on a sentence, through the handler the strip and the VoiceOver action call, with a real
+    /// engine session behind the model: the source moves to the sentence's start and following comes back on. While a
+    /// Margin is being written the same action is refused and changes nothing.
+    func testPlayFromHereMovesTheSourceToTheSentenceAndFollowsAndIsRefusedWhileWriting() async throws {
+        let defaults = UserDefaults.standard
+        let termsVersion = defaults.object(forKey: SpokenMarginsTerms.acceptanceVersionKey)
+        let termsDate = defaults.object(forKey: SpokenMarginsTerms.acceptanceDateKey)
+        defer {
+            for (key, value) in [(SpokenMarginsTerms.acceptanceVersionKey, termsVersion), (SpokenMarginsTerms.acceptanceDateKey, termsDate)] {
+                if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+            }
+        }
+        // Accepted before the model exists, which reads it at creation, or the first read-aloud waits for a choice.
+        SpokenMarginsTerms.recordAcceptance()
+        let root = FileManager.default.temporaryDirectory.appending(path: "play-from-here-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let databaseURL = root.appending(path: "library.sqlite")
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: databaseURL)
+        model.resetAndSeed()
+        defer { model.pause() }
+        let store = try SQLiteSessionStore(path: databaseURL.path)
+        let sentence = { (number: Int) in String(format: "Sentence %02d is one small thing to hear. ", number) }
+        let text = (0..<12).map(sentence).joined()
+        try store.saveItem(Item(id: "jump-article", title: "Jump article", mediaType: "text", text: text,
+            externalReference: "local", status: "ready"))
+        model.startItem(id: "jump-article")
+        XCTAssertEqual(model.snapshot.targetType, TargetType.itemTextTTS.rawValue, "read aloud on the device")
+        let playingStart = sentence(0).count * 8
+        model.seekText(toCharOffset: playingStart)
+        model.pause()
+        XCTAssertEqual(model.snapshot.currentTextStart, playingStart)
+
+        let controller = NowSceneController()
+        let mounted = try mount(model, inScrollView: true, controller: controller)
+        defer { mounted.close() }
+        try await waitForAppearance(mounted)
+        try await pollUntil { controller.state?.litSentenceID == playingStart }
+        let state = try XCTUnwrap(controller.state)
+        // As the view finds it (`PlaybackLivePassageView.jumpPivot`).
+        let pivot = try XCTUnwrap(NowSceneJump.pivot(playingSentenceStart: state.playingSentenceID,
+                                                     shownSceneStart: state.shownScene.sentences.first?.start,
+                                                     shownIsPlaying: !state.isReadingAnotherScene), "Now lights the playing sentence")
+        XCTAssertEqual(pivot, playingStart)
+        // The listener scrolls up to read: following goes off, as it does before a jump back.
+        controller.listenerScrolled()
+        XCTAssertEqual(controller.state?.follow.isFollowing, false)
+
+        // Refused while a Margin is written: no seek, following as it was.
+        model.beginWrittenMargin()
+        XCTAssertNotNil(model.writtenMarginDraft, "a written Margin is open")
+        let earlier = sentence(0).count * 3
+        XCTAssertFalse(NowSentenceJumpAction.perform(toSentence: earlier, pivot: pivot, model: model, scene: controller, margins: []))
+        XCTAssertEqual(model.snapshot.currentTextStart, playingStart, "a refused jump leaves the source where it was")
+        XCTAssertEqual(controller.state?.follow.isFollowing, false, "and following as it was")
+        model.cancelWrittenMargin()
+        XCTAssertNil(model.writtenMarginDraft)
+
+        // Play from here, earlier.
+        XCTAssertEqual(NowSceneJump.direction(rowStart: earlier, playingSentenceStart: pivot), .behind,
+                       "the row's mark is the rewind mark")
+        XCTAssertTrue(NowSentenceJumpAction.perform(toSentence: earlier, pivot: pivot, model: model, scene: controller, margins: []))
+        XCTAssertEqual(model.snapshot.currentTextStart, earlier, "the engine's source moved to the sentence's start")
+        XCTAssertEqual(model.snapshot.status, .paused, "a jump keeps the play state")
+        XCTAssertEqual(controller.state?.follow.isFollowing, true, "following is on again")
+        try await pollUntil { controller.state?.litSentenceID == earlier }
+        XCTAssertEqual(controller.state?.litSentenceID, earlier, "the tapped sentence is lit")
+
+        // On the playing sentence itself the action does nothing.
+        XCTAssertFalse(NowSentenceJumpAction.perform(toSentence: earlier, pivot: earlier, model: model, scene: controller, margins: []))
+    }
+
     private func makeModel(target: TargetType, text: String? = nil) -> Gate1AppModel {
         let database = FileManager.default.temporaryDirectory
             .appendingPathComponent("passage-view-\(UUID().uuidString).sqlite")
@@ -193,7 +345,9 @@ final class PlaybackLivePassageViewTests: XCTestCase {
         return model
     }
 
-    private func mount(_ model: Gate1AppModel, inScrollView: Bool = false, controller suppliedController: NowSceneController? = nil) throws -> MountedPassage {
+    private func mount(_ model: Gate1AppModel, inScrollView: Bool = false, controller suppliedController: NowSceneController? = nil,
+                       podcastKind: PodcastTranscriptFollow.Kind? = nil,
+                       podcastStarts: (@MainActor (String) async -> PodcastTranscriptFollow.SegmentStarts?)? = nil) throws -> MountedPassage {
         // Made here, not as a default argument: a default argument is evaluated outside the main actor, and the
         // controller's initializer is main-actor isolated (the hosted app build failed on it).
         let controller = suppliedController ?? NowSceneController()
@@ -204,7 +358,8 @@ final class PlaybackLivePassageViewTests: XCTestCase {
         let root = VStack(spacing: 0) {
             // As on the Now tab: the reader wraps the page scroll view, whose proxy the passage scrolls with.
             ScrollViewReader { proxy in
-                let passage = PlaybackLivePassageView(scene: controller, proxy: proxy) { _ in XCTFail("Mounting must not open the reader") }
+                let passage = PlaybackLivePassageView(scene: controller, proxy: proxy, openReader: { _ in XCTFail("Mounting must not open the reader") },
+                                                      podcastKind: podcastKind, podcastStartsSource: podcastStarts)
                 if inScrollView {
                     // The passage in a page scroll view, which is what makes its rows lazy.
                     ScrollView { passage }.frame(height: 700)
@@ -245,6 +400,12 @@ final class PlaybackLivePassageViewTests: XCTestCase {
 
     @MainActor
     private final class Appearance { var value = false }
+
+    /// Waits for `condition`, with a deadline that is only a ceiling.
+    private func poll(_ condition: @MainActor () -> Bool) async {
+        let deadline = ContinuousClock.now + .seconds(15)
+        while ContinuousClock.now < deadline, !condition() { try? await Task.sleep(for: .milliseconds(20)) }
+    }
 
     @MainActor
     private struct MountedPassage {

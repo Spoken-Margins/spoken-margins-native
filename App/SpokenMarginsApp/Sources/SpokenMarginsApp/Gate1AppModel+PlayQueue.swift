@@ -74,9 +74,11 @@ extension Gate1AppModel {
     /// starts by advancing. A start that was refused (recording a Margin, an episode not downloaded while offline) keeps
     /// its place in the queue.
     func playQueuedItemNow(itemId: String) {
-        startItem(id: itemId)
+        // Held by the Terms sheet, it leaves the queue once the answer has started it (#6762).
+        let leaveQueue: @MainActor (Gate1AppModel) -> Void = { model in PlayQueueController.update(model) { $0.remove(itemId) } }
+        guard !startItemOrHoldForTerms(id: itemId, thenAtPlace: { model, _ in leaveQueue(model) }).heldForTerms else { return }
         guard snapshot.itemId == itemId else { return }
-        PlayQueueController.update(self) { $0.remove(itemId) }
+        leaveQueue(self)
     }
 
     /// The queued item the chapter row's "Next in queue" starts, or nil where it isn't offered (#3914). Not while a Skim

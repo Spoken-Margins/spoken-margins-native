@@ -10,9 +10,18 @@ import SessionKit
 /// nothing. The rules are `ShortcutStatusQuery`'s, tested on the host.
 @MainActor
 enum SpokenMarginsStatusShortcutAction {
-    static func isPlaying(_ model: Gate1AppModel?) -> Bool {
+    /// Asks the player too, not only the app's status, which can say "playing" over silence.
+    static func isPlaying(_ model: Gate1AppModel?) async throws -> Bool {
         guard let model else { return false }
-        return ShortcutStatusQuery.isPlaying(status: model.snapshot.status, hasSession: model.hasActiveSession)
+        return try await ShortcutStatusQuery.isPlaying(
+            read: {
+                .init(
+                    status: model.snapshot.status, hasSession: model.hasActiveSession,
+                    transport: model.engine?.currentPlaybackTransportState()
+                )
+            },
+            wait: { try await Task.sleep(for: .milliseconds(200)) }
+        )
     }
 
     static func isLiveSessionRunning(files: LiveSessionFileWorker = .shared) async -> Bool {
@@ -29,7 +38,7 @@ struct IsSpokenMarginsPlayingIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<Bool> {
-        .result(value: SpokenMarginsStatusShortcutAction.isPlaying(await ListeningEditionShortcutBridge.settledModel()))
+        .result(value: try await SpokenMarginsStatusShortcutAction.isPlaying(ListeningEditionShortcutBridge.settledModel()))
     }
 }
 

@@ -126,8 +126,11 @@ final class OPMLTests: XCTestCase {
             ("Token with a trailing encoded slash", "https://feeds.example.net/\(token)%2F/episode.mp3"),
             ("Token with a leading encoded slash", "https://feeds.example.net/%2F\(token)/episode.mp3"),
             ("Plain token", "https://feeds.example.net/\(token)/episode.mp3"),
+            ("Transistor subscriber", "https://subscribers.transistor.fm/db5ca9723b4f91"),
         ]
         let publicFeeds = [
+            ("Transistor show", "https://feeds.transistor.fm/the-caffeine-show"),
+            ("Homemade on Dropbox", "https://www.dropbox.com/scl/fi/a1b2c3d4e5f6g7h8i9j0k/feed.xml?rlkey=q7w8e9r0t1y2u3i4o5p6a7s8d&dl=1"),
             ("Cafe", "https://feeds.example.net/caf%C3%A9/feed.rss"),
             ("Spaced show", "https://feeds.example.net/my%20show/feed.rss?page=2&q=100%25"),
             ("Anchor", "https://anchor.fm/s/abc123/podcast/play/12345678/https%3A%2F%2Fd3ctxlq1ktw2nl.cloudfront.net%2Fstaging%2F2026-9-1%2F12345678-44100-2-abcdef1234567890.m4a"),

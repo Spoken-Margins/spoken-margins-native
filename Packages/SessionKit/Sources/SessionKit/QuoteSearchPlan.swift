@@ -40,7 +40,9 @@ public struct QuoteSearchPlan: Equatable, Sendable {
     }
 
     /// `durationMs` nil when the episode's length isn't known yet: windows past the end come back empty and cost nothing.
-    public init(estimateMs: Int, durationMs: Int?, network: Network) {
+    /// `forwardOnly` never listens before the first window: for a passage that can only be later than the estimate, as
+    /// behind inserted ads (#6608).
+    public init(estimateMs: Int, durationMs: Int?, network: Network, forwardOnly: Bool = false) {
         let estimate = max(0, durationMs.map { min(estimateMs, $0) } ?? estimateMs)
         self.estimateMs = estimate
         let reach = Self.reach(for: network)
@@ -48,7 +50,7 @@ public struct QuoteSearchPlan: Equatable, Sendable {
             windows = []
             return
         }
-        let low = max(0, estimate - reach)
+        let low = max(0, estimate - (forwardOnly ? Self.leadMs : reach))
         let high = estimate + reach
         let end = durationMs.map { min(high, $0) } ?? high
         var plan: [Window] = []

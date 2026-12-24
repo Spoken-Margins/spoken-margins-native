@@ -107,6 +107,8 @@ final class ShareLinkSender: ObservableObject {
     private var playCheckObservation: AnyCancellable?
     /// The record kept once the share sheet says the link was sent (#5275). A cancelled sheet keeps nothing.
     private(set) var pendingSentLink: SentShareLink?
+    /// The manage secret of that link (#6274), kept with its record only when the share sheet says it was sent.
+    private var pendingManageSecret: ShareLinkManageSecret?
     /// A problem found while the share sheet was open is announced when the sheet closes, once.
     private var announcementWaitsForSheet = false
     private var announcedLinkID: String?
@@ -194,16 +196,20 @@ final class ShareLinkSender: ObservableObject {
             let preview: ShareLinkPreview
             let packageDigest: String?
             let card: ShareLinkCard
+            let needsCompanionFile: Bool
             switch prepared {
             case .success(let made):
                 (packet, preview, packageDigest, card) = (made.packet, made.preview, made.digest, made.card)
+                needsCompanionFile = made.needsCompanionFile
                 message.prepared(facts: made.facts, isSpokenNote: isSpokenNote)
-                companionNote = preview.needsCompanionFile ? Self.companionLine : nil
+                companionNote = needsCompanionFile ? Self.companionLine : nil
             case .failure(let fallback):
                 state = .useFile(fallback)
                 return
             }
             let result: ShareLinkResult
+            // A fresh secret per link, so the sender can withdraw it (#6274); only its hash leaves the phone now.
+            var manageSecret: ShareLinkManageSecret?
             if let seeded = ShareLinkUITestSeed.madeLink() {
                 // The Test Desk's offline link: nothing is sealed, sent or kept (#6109).
                 result = .link(seeded, expiresAt: nil)
@@ -222,7 +228,9 @@ final class ShareLinkSender: ObservableObject {
                 let replyBox: ReplyBox? = LinkReplies.offered && itemId != nil && packageDigest != nil && replyBoxes != nil
                     ? ReplyBox.random() : nil
                 let made = await client.makeLink(
-                    packet: packet, preview: preview, linksState: linksState, faultPolicy: Self.faultPolicy, replyBox: replyBox)
+                    packet: packet, preview: preview, linksState: linksState, faultPolicy: Self.faultPolicy, replyBox: replyBox,
+                    manageSecret: .random())
+                manageSecret = made.manageSecret
                 // Before the ticket guards: a stale answer still tells the bar the sender's standing (#1728).
                 readStanding(byTap: true)
                 if let itemId, let packageDigest, let record = made.replyBoxRecord(itemId: itemId, sharedPackageDigest: packageDigest) {
@@ -249,6 +257,7 @@ final class ShareLinkSender: ObservableObject {
                 guard requests.accepts(ticket) else { return }
                 messageBox.card = ShareLinkMessageCard(card: card, link: url, artworkURL: artworkURL)
                 pendingSentLink = itemId.flatMap { SentShareLink(link: url, serverExpiresAt: expiresAt, itemID: $0, createdAt: Date()) }
+                pendingManageSecret = pendingSentLink == nil ? nil : manageSecret
                 // The check starts first so its id is known, then the text is written, all before the sheet opens:
                 // the sheet never sees an empty or stale text. The check runs beside the sheet and never delays it (#4454).
                 playCheckLinkID = ShareLinkUITestSeed.isOn
@@ -260,7 +269,7 @@ final class ShareLinkSender: ObservableObject {
                 clearRepair()
                 if let playCheckLinkID { startCauseLookup(linkID: playCheckLinkID) }
                 message.linkReady(url, linkID: playCheckLinkID)
-                state = .ready(url, companionFile: preview.needsCompanionFile ? packageURL : nil, packet: packageURL)
+                state = .ready(url, companionFile: needsCompanionFile ? packageURL : nil, packet: packageURL)
                 playOutcomesChanged(playChecker.outcomes)
             case .useFile(let fallback):
                 // No link, so nothing goes with it: the file share beside the button is the way.
@@ -497,8 +506,10 @@ final class ShareLinkSender: ObservableObject {
     /// (#5275).
     func recordShared() {
         guard let record = pendingSentLink else { return }
+        let secret = pendingManageSecret
         pendingSentLink = nil
-        SentLinkStatus.shared.add(record)
+        pendingManageSecret = nil
+        SentLinkStatus.shared.add(record, secret: secret)
     }
 
     /// The listener tapped the agreeing button on the consent alert: remember it, then make the link they asked for.
@@ -517,6 +528,9 @@ final class ShareLinkSender: ObservableObject {
         let card: ShareLinkCard
         /// The package's content digest, which an answer's parent must name (#4675). Nil when the manifest has none.
         let digest: String?
+        /// Whether the file goes in the same message as the link: only when the friend has no page and no public audio
+        /// to play from the link (#6206).
+        let needsCompanionFile: Bool
     }
 
     /// The packet's bytes, the preview read from it, the facts the sentence needs and its digest, from one read of the
@@ -531,7 +545,8 @@ final class ShareLinkSender: ObservableObject {
             return .success(PreparedPacket(
                 packet: packet, preview: preview, facts: ShareLinkPacketPreview.facts(of: package, preview: preview),
                 card: ShareLinkPacketPreview.card(of: package, preview: preview),
-                digest: package.manifest.contentDigest))
+                digest: package.manifest.contentDigest,
+                needsCompanionFile: ShareLinkPacketPreview.needsCompanionFile(of: package, preview: preview)))
         } catch ShareLinkPreviewBuilder.Failure.nothingToSay {
             return .failure(.nothingToSay)
         } catch {

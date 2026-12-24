@@ -134,7 +134,7 @@ extension Gate1AppModel {
         openImportedItemWhenFinished: Bool = false,
         quickAccessFileToDismiss: QuickAccessFile? = nil,
         onImported: (([Item]) -> Void)? = nil,
-        onFinished: (([Item]) -> Void)? = nil,
+        onFinished: ((_ saved: [Item], _ newlyAdded: Int) -> Void)? = nil,
         navigatesWhenFinished: Bool = true,
         confirmationOverride: ((Int) -> String)? = nil,
         summary: ((_ importedCount: Int, _ failedFileNames: [String]) -> Void)? = nil
@@ -416,20 +416,21 @@ extension Gate1AppModel {
         openImportedItemWhenFinished: Bool,
         quickAccessFileToDismiss: QuickAccessFile?,
         onImported: (([Item]) -> Void)? = nil,
-        onFinished: (([Item]) -> Void)? = nil,
+        onFinished: ((_ saved: [Item], _ newlyAdded: Int) -> Void)? = nil,
         navigatesWhenFinished: Bool = true,
         confirmationOverride: ((Int) -> String)? = nil,
         summary: ((Int, [String]) -> Void)? = nil
     ) async {
         // What this import saved, set once `onImported` has run; `onFinished` hears it, or an empty list on any failure (#4044).
         var landed: [Item] = []
+        var newlyAdded = 0
         defer {
             sourceImportTask = nil
             sourceImportProgressMessage = nil
             if refreshQuickFolderWhenFinished {
                 refreshQuickAccessFolder()
             }
-            onFinished?(landed)
+            onFinished?(landed, newlyAdded)
         }
         do {
             let saved = try result.get()
@@ -479,6 +480,7 @@ extension Gate1AppModel {
             }
             onImported?(imported)
             landed = imported
+            newlyAdded = saved.imported.count
             imported.forEach { scheduleTextAudioPrewarmIfNeeded(itemId: $0.id) }
             if let structure = imported.compactMap(\.documentStructure).last {
                 recordPDFExtractionDiagnostics(structure)

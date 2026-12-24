@@ -297,6 +297,8 @@ public enum StopLayerPlan {
         public var heard: Bool = false
         /// The AI says the source's useful part ends here (#6468).
         public var end: Bool = false
+        /// The question this stop asks, when it is one of an assistant's decisions (#6345).
+        public var decision: StopDecision? = nil
         public var id: Int { number }
 
         /// Minutes in at 1×: the time, or the offset ÷ `ListeningTimeEstimator.defaultCharactersPerSecond`.
@@ -358,7 +360,7 @@ public enum StopLayerPlan {
         public var title: String {
             if nothingFound { return "None of the passages were found" }
             if case .alreadyThere = variant { return "Already added" }
-            return StopLayerPlan.setTitle(count: rows.count, contributor: contributorName)
+            return StopLayerPlan.setTitle(count: rows.count, contributor: contributorName, decisions: rows.filter { $0.decision != nil }.count)
         }
 
         /// "Add 5 stops": the count leaves out the ones not found.
@@ -368,6 +370,14 @@ public enum StopLayerPlan {
         public var replacingLine: String? {
             guard case .replacing(let count, _) = variant else { return nil }
             return "Replaces the \(count == 1 ? "stop" : "\(count) stops") from \(contributorName)."
+        }
+
+        /// What the listener told their AI about reading the stops (#6476), above Add: "Claude's notes are read aloud
+        /// when you reach them." or "Claude's notes show with a tone when you reach them.". Nil when the reply doesn't say
+        /// (the set follows the item's Autoplay), or when there is nothing to add.
+        public var readingLine: String? {
+            guard hasStopsToAdd, let readAloud = reply.readAloud else { return nil }
+            return StopLayerPlan.readingLine(readAloud: readAloud, contributor: contributorName)
         }
 
         /// "5 stops added. Skim forward goes to the next one."
@@ -405,17 +415,27 @@ public enum StopLayerPlan {
         }
     }
 
-    public static func setTitle(count: Int, contributor: String) -> String {
-        "\(count == 1 ? "1 stop" : "\(count) stops") from \(contributor)"
+    /// "Claude's notes are read aloud when you reach them.", "Your AI's notes show with a tone when you reach them."
+    public static func readingLine(readAloud: Bool, contributor: String) -> String {
+        let owner = contributor == "your AI" ? "Your AI's" : contributor == "a friend" ? "Your friend's" : "\(contributor)'s"
+        return readAloud ? "\(owner) notes are read aloud when you reach them." : "\(owner) notes show with a tone when you reach them."
+    }
+
+    public static func setTitle(count: Int, contributor: String, decisions: Int = 0) -> String {
+        let questions = min(max(0, decisions), count)
+        let plain = count - questions
+        let decisionWords = questions == 1 ? "1 decision" : "\(questions) decisions"
+        let stopWords = plain == 1 ? "1 stop" : "\(plain) stops"
+        if questions == 0 { return "\(stopWords) from \(contributor)" }
+        if plain == 0 { return "\(decisionWords) from \(contributor)" }
+        return "\(stopWords), \(decisionWords) from \(contributor)"
     }
 
     /// A stored set's title, on its item-screen card and in Manage: the stops placed in the item's text, or every stop
     /// while the set waits for that text (a brief's stops for an article not fetched yet), which is not "0 stops".
     public static func setTitle(layer: ImportedCommentaryLayer, records: [ImportedCommentaryInterjection]) -> String {
-        let count = layer.sourceResolutionStatus == .pending
-            ? records.count
-            : records.filter { placement($0.resolution).isPlaced }.count
-        return setTitle(count: count, contributor: layer.stopContributorName)
+        let counted = layer.sourceResolutionStatus == .pending ? records : records.filter { placement($0.resolution).isPlaced }
+        return setTitle(count: counted.count, contributor: layer.stopContributorName, decisions: counted.filter { $0.decision != nil }.count)
     }
 
     public static func minutesIn(offset: Int) -> Int {
@@ -425,8 +445,15 @@ public enum StopLayerPlan {
     /// The digest that names one set: the prefix for its maker, then the SHA-256 of the item, `by` and the sorted
     /// (quote, note) pairs. The same set pasted twice is the same layer.
     public static func digest(itemId: String, reply: StopLayerReply, entry: StopLayerReply.Entry) -> String {
-        // An end mark (#6468) is part of what the set says; a set without one hashes as it always did.
-        let pairs = entry.stops.map { "\($0.quote)\u{1F}\($0.note)" + ($0.end ? "\u{1F}end" : "") }.sorted()
+        // A decision's id, choices and default are part of the set (#6345): the same questions asked with new choices are
+        // a new set. An end mark (#6468) is part of what the set says too. A plain stop adds nothing, so a set stored
+        // before either keeps its digest.
+        let pairs = entry.stops.map { stop -> String in
+            let question = stop.decision.map {
+                "\u{1F}\($0.id)\u{1F}\($0.options.joined(separator: "\u{1D}"))\u{1F}\($0.defaultOption ?? "")"
+            } ?? ""
+            return "\(stop.quote)\u{1F}\(stop.note)" + (stop.end ? "\u{1F}end" : "") + question
+        }.sorted()
         let text = ([itemId, reply.by ?? ""] + pairs).joined(separator: "\u{1E}")
         let hash = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
         return ImportedCommentaryLayer.stopLayerDigestPrefix(reply.madeBy) + hash
@@ -442,7 +469,7 @@ public enum StopLayerPlan {
     ) -> Preview {
         let resolutions = place(entry.stops, in: item)
         let (rows, unplaced) = listed(
-            stops: zip(entry.stops, resolutions).map { ($0.quote, $0.note, placement($1), $0.heard, $0.end) },
+            stops: zip(entry.stops, resolutions).map { ($0.quote, $0.note, placement($1), $0.heard, $0.end, $0.decision) },
             dropped: entry.dropped, item: item)
         let digest = digest(itemId: item.id, reply: reply, entry: entry)
         let stopLayers = existing.filter { $0.layer.isStopLayer && $0.layer.itemId == item.id }
@@ -465,33 +492,42 @@ public enum StopLayerPlan {
         public var title: String
         public var rows: [Row]
         public var unplaced: [Unplaced]
+        /// Whether any stop of the set asks something (#6345), placed or not. Known when the sheet opens, so the sheet lays
+        /// out Send answers and Remove from the first frame, never when the answers finish loading (audit 1 on b687538).
+        public var hasDecisions: Bool = false
+        /// Whom the answers go back to: "Send answers to Claude" (`DecisionAnswers.askerName`).
+        public var asker: String = ""
     }
 
     public static func managed(layer: ImportedCommentaryLayer, records: [ImportedCommentaryInterjection], item: ItemText?) -> Managed {
         let ordered = records.sorted { stopNumber($0) < stopNumber($1) }
         let pending = layer.sourceResolutionStatus == .pending
-        let stops = ordered.map { record -> (String, String, Placement, Bool, Bool) in
+        let stops = ordered.map { record -> (String, String, Placement, Bool, Bool, StopDecision?) in
             let unplacedYet = record.resolution.localStartChar == nil && record.resolution.localMediaTimeMs == nil
             let state = pending && unplacedYet ? .pending : placement(record.resolution)
-            return (record.anchorEvidence.exactText ?? "", record.approvedTranscript, state, record.isHeardStop, record.isEndStop)
+            return (record.anchorEvidence.exactText ?? "", record.approvedTranscript, state, record.isHeardStop, record.isEndStop,
+                    record.decision)
         }
         let (rows, unplaced) = listed(
             stops: stops, dropped: [],
             item: item ?? ItemText(id: layer.itemId ?? "", title: "", text: "", chapters: []))
-        return Managed(layerId: layer.id, title: setTitle(layer: layer, records: records), rows: rows, unplaced: unplaced)
+        return Managed(
+            layerId: layer.id, title: setTitle(layer: layer, records: records), rows: rows, unplaced: unplaced,
+            hasDecisions: records.contains { $0.decision != nil }, asker: DecisionAnswers.askerName(layer))
     }
 
     private static func listed(
-        stops: [(quote: String, note: String, placement: Placement, heard: Bool, end: Bool)], dropped: [StopLayerReply.DroppedStop], item: ItemText
+        stops: [(quote: String, note: String, placement: Placement, heard: Bool, end: Bool, decision: StopDecision?)],
+        dropped: [StopLayerReply.DroppedStop], item: ItemText
     ) -> ([Row], [Unplaced]) {
         let length = max(1, item.text.count)
         let duration = max(1, item.audio?.durationMs ?? 0)
-        var placed: [(offset: Int, ms: Int?, quote: String, note: String, heard: Bool, end: Bool)] = []
+        var placed: [(offset: Int, ms: Int?, quote: String, note: String, heard: Bool, end: Bool, decision: StopDecision?)] = []
         var unplaced: [Unplaced] = []
         for stop in stops {
             switch stop.placement {
-            case .placed(let offset): placed.append((offset, nil, stop.quote, stop.note, stop.heard, stop.end))
-            case .placedAt(let ms): placed.append((0, ms, stop.quote, stop.note, stop.heard, stop.end))
+            case .placed(let offset): placed.append((offset, nil, stop.quote, stop.note, stop.heard, stop.end, stop.decision))
+            case .placedAt(let ms): placed.append((0, ms, stop.quote, stop.note, stop.heard, stop.end, stop.decision))
             case .ambiguous: unplaced.append(Unplaced(number: unplaced.count + 1, note: stop.note, reason: ambiguousReason))
             case .notFound:
                 unplaced.append(Unplaced(
@@ -507,11 +543,12 @@ public enum StopLayerPlan {
             if let ms = stop.ms {
                 return Row(number: index + 1, note: stop.note, quote: stop.quote, offset: 0,
                            chapterTitle: item.audio?.chapters.last { $0.startMs <= ms }?.title,
-                           fraction: min(1, Double(ms) / Double(duration)), mediaTimeMs: ms, heard: stop.heard, end: stop.end)
+                           fraction: min(1, Double(ms) / Double(duration)), mediaTimeMs: ms,
+                           heard: stop.heard, end: stop.end, decision: stop.decision)
             }
             return Row(number: index + 1, note: stop.note, quote: stop.quote, offset: stop.offset,
                        chapterTitle: chapter(containing: stop.offset, in: item.chapters)?.title,
-                       fraction: min(1, Double(stop.offset) / Double(length)), heard: stop.heard, end: stop.end)
+                       fraction: min(1, Double(stop.offset) / Double(length)), heard: stop.heard, end: stop.end, decision: stop.decision)
         }
         return (rows, unplaced)
     }
@@ -525,7 +562,9 @@ public enum StopLayerPlan {
     /// (`QuoteLinkStops.isTimePlaced`, #6376) are their own set: they share the AI's maker and `by`, but a list's stops
     /// must neither be skipped because of them nor replace them.
     private static func sameContributor(_ layer: ImportedCommentaryLayer, _ reply: StopLayerReply) -> Bool {
-        !QuoteLinkStops.isTimePlaced(layer) && layer.stopMaker == reply.madeBy && (layer.displayLabel ?? "") == (reply.by ?? "")
+        // A podcast taster's set (#6491) is the app's own: a pasted list "by Spoken Margins" never replaces it.
+        !PodcastTasterStops.isTimePlaced(layer) && !QuoteLinkStops.isTimePlaced(layer)
+            && layer.stopMaker == reply.madeBy && (layer.displayLabel ?? "") == (reply.by ?? "")
     }
 
     static func stopNumber(_ record: ImportedCommentaryInterjection) -> Int {
@@ -543,7 +582,7 @@ public enum StopLayerPlan {
             itemIdentity: identity, displayLabel: preview.reply.by, importedAt: now,
             integrityStatus: .integrityCheckedUnsigned,
             sourceResolutionStatus: preview.nothingFound ? .unavailable : .resolved,
-            isEnabled: true, resolvedRecipientEditionSHA256: preview.editionSHA256)
+            isEnabled: true, revealMode: preview.reply.revealMode, resolvedRecipientEditionSHA256: preview.editionSHA256)
         let stops = zip(preview.entry.stops, preview.resolutions).enumerated().map { index, pair in
             stopRecord(layerId: layerId, number: index + 1, stop: pair.0, resolution: pair.1, now: now)
         }
@@ -558,7 +597,7 @@ public enum StopLayerPlan {
         // The AI's time and chapter ride on the stored anchor, so a later placement (a transcript that came in) has them.
         let anchor = PortableAnchorEvidence(
             anchorType: .text, exactText: stop.quote, mediaTimeMs: stop.atMs, chapterTitle: stop.chapter)
-        return ImportedCommentaryInterjection(
+        var record = ImportedCommentaryInterjection(
             id: "\(layerId):\(scoped)", layerId: layerId, packageScopedId: scoped, createdAt: now,
             anchorEvidence: anchor, approvedTranscript: stop.note,
             audioPath: nil, resolution: resolution,
@@ -566,6 +605,8 @@ public enum StopLayerPlan {
             firstHeardAt: now,
             // Silent: `readAloudChoice` and `SharedMarginAudio.canOffer` are false, so Skim goes to it and plays on.
             senderReadAloud: false)
+        record.decision = stop.decision
+        return record
     }
 
     public enum AddResult: Equatable, Sendable {
@@ -585,6 +626,8 @@ public enum StopLayerPlan {
             if same.isLiveStopLayer { return .alreadyThere(layerId: same.id) }
             same.deletedAt = nil
             same.isEnabled = true
+            // The listener's latest word to their AI on reading wins; a reply that says nothing keeps the set's own.
+            if let mode = preview.reply.revealMode { same.revealMode = mode }
             try store.saveImportedCommentaryLayer(same)
             try removeOthers(of: preview, keeping: same.id, store: store, now: now)
             return .restored(layerId: same.id)
@@ -623,7 +666,9 @@ public enum StopLayerPlan {
     // MARK: - The brief path: stops that wait for their text
 
     /// Stores `entry`'s stops on `itemId` as a set waiting for the text (Design "Waiting for text"). A contributor who
-    /// already has a live set on the item keeps it: the new one is skipped, never silently replaced. False when skipped.
+    /// already has a live set on the item keeps it: the new one is skipped, never silently replaced, unless the new one holds
+    /// decisions (#6345): a new round of questions replaces the last set, which is removed (restorable) once the new one is in.
+    /// False when skipped.
     @discardableResult
     public static func attachPending(
         reply: StopLayerReply, entry: StopLayerReply.Entry, itemId: String, identity: SharedItemIdentity,
@@ -633,22 +678,33 @@ public enum StopLayerPlan {
         let digest = digest(itemId: itemId, reply: reply, entry: entry)
         if try store.loadImportedCommentaryLayer(packageDigest: digest) != nil { return false }
         let existing = try store.loadImportedCommentaryLayers(itemId: itemId)
-        guard !existing.contains(where: { $0.isLiveStopLayer && sameContributor($0, reply) }) else { return false }
+        let earlier = existing.filter { $0.isLiveStopLayer && sameContributor($0, reply) }
+        // An assistant's next round of decisions replaces its last set on the item (#6345, Design "Format"): answers
+        // carry over by the decision's id. Plain stops keep today's rule: the set already there stays.
+        let asksSomething = entry.stops.contains { $0.decision != nil }
+        guard earlier.isEmpty || asksSomething else { return false }
         let layer = ImportedCommentaryLayer(
             id: newLayerId, itemId: itemId, packageDigest: digest, packageId: digest, itemIdentity: identity,
             displayLabel: reply.by, importedAt: now, integrityStatus: .integrityCheckedUnsigned,
-            sourceResolutionStatus: .pending, isEnabled: true)
+            sourceResolutionStatus: .pending, isEnabled: true, revealMode: reply.revealMode)
         let stops = entry.stops.enumerated().map { index, stop in
             stopRecord(layerId: newLayerId, number: index + 1, stop: stop, resolution: ImportedAnchorResolution(evidenceClass: .unresolved), now: now)
         }
-        if case .imported = try store.importCommentaryLayer(layer, interjections: stops) { return true }
-        return false
+        guard case .imported = try store.importCommentaryLayer(layer, interjections: stops) else { return false }
+        for var old in earlier {
+            old.deletedAt = now
+            try store.saveImportedCommentaryLayer(old)
+        }
+        return true
     }
 
     /// Whether a stored set needs placing against `textEditionSHA256` (the item's text now): it is waiting for its text,
     /// or it was placed on another edition of the text.
     public static func needsPlacement(_ layer: ImportedCommentaryLayer, textEditionSHA256: String?) -> Bool {
-        guard layer.isStopLayer, layer.deletedAt == nil, !QuoteLinkStops.isTimePlaced(layer), let textEditionSHA256 else { return false }
+        // A podcast taster's stop (#6491) and a quote link's kept notes (#6376) are placed by time in the audio: a
+        // transcript that later becomes the item's text must not re-place them by characters, which would drop their time.
+        guard layer.isStopLayer, layer.deletedAt == nil, !PodcastTasterStops.isTimePlaced(layer), !QuoteLinkStops.isTimePlaced(layer),
+              let textEditionSHA256 else { return false }
         if layer.sourceResolutionStatus == .pending { return true }
         return layer.resolvedRecipientEditionSHA256 != textEditionSHA256
     }

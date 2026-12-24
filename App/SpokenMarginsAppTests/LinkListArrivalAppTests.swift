@@ -405,7 +405,7 @@ final class LinkListArrivalAppTests: XCTestCase {
         XCTAssertTrue(handoffFolder.pending().isEmpty, "the third failed try removes it")
         XCTAssertEqual(model.linkListArrival.handoffRetry.tries(for: entry.id), 0)
         XCTAssertEqual(model.feedbackEvent?.kind, .warning, "the arrival's banner names what couldn't be added")
-        XCTAssertEqual(model.feedbackEvent?.message, "“Mixed” has 1 item. 1 couldn't be added.", "the retry says what the list holds (#5071)")
+        XCTAssertEqual(model.feedbackEvent?.message, "“Mixed” has 1 item. 1 not added.", "the retry says what the list holds (#5071)")
     }
 
     /// A share, a Retry and the network's return all run the drain: within one foreground a list with a dead link is tried once.
@@ -531,6 +531,33 @@ final class LinkListArrivalAppTests: XCTestCase {
         XCTAssertEqual(LinkListArrivalRecord.load()?.summary, "3 stops added to \u{201C}How to Do Great Work\u{201D}.")
         let store = try XCTUnwrap(model.store)
         XCTAssertEqual(try store.loadImportedCommentaryLayers(itemId: "item-greatwork").filter(\.isStopLayer).count, 1)
+    }
+
+    /// A set that asks opens its Manage sheet with the answers already read (#6345, #6478): rows that grew after the sheet
+    /// was drawn moved Ask again and Remove.
+    func testManagingASetThatAsksOpensTheSheetWithItsAnswersRead() async throws {
+        let model = try modelWithEssay()
+        let json = """
+        {"schemaVersion": "spoken-margins.link-list.v1", "by": "Claude", "entries": [
+          {"url": "https://example.com/greatwork", "title": "How to Do Great Work", "stops": [
+            {"quote": "The first step is to decide what to work on", "note": "Start now?",
+             "decision": {"id": "start", "options": ["Now", "Later"], "default": "Now"}}]}
+        ]}
+        """
+        guard case .linkList(let list) = LinkListFile.recognize(Data(json.utf8)) else { return XCTFail("not a link list") }
+        let readID = model.linkListArrival.beginRead(.yourAI)
+        await model.runPastedLinkList(list, readID: readID, showsOwnArrival: true)
+        try await pollUntil { model.goodParts.sheet != nil }
+        model.goodPartsAdd()
+        try await pollUntil { model.goodParts.sheet == nil }
+        model.openItem(id: "item-greatwork")
+        try await pollUntil { model.selectedItem.importedCommentaryLayers.contains(where: \.isStopLayer) }
+
+        model.openFindGoodParts()
+
+        XCTAssertNil(model.goodParts.sheet, "the sheet waits for the answers")
+        try await pollUntil { model.goodParts.sheet != nil }
+        XCTAssertEqual(model.goodParts.answers?.rows.map(\.id), ["start"])
     }
 
     /// A reply whose passages are not in the article adds nothing: the paste says "Nothing was added from that list." and

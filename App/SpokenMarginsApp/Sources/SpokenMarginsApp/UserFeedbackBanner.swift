@@ -9,7 +9,8 @@ struct UserFeedbackEvent: Identifiable, Equatable {
 
     let id = UUID()
     let kind: Kind
-    let message: String
+    /// Settable only for a rewording before the banner is drawn (`reworkBannerJustPosted`, #6406).
+    var message: String
     /// Repeats the failed action. Only an error offers it, and the banner then shows Retry. The key names
     /// the action, so trying it again another way can withdraw a stale offer.
     struct Retry {
