@@ -13,6 +13,7 @@ import { browserStorage } from '../logic/position-mirror.ts';
 import { sentLine } from '../logic/reply-send.ts';
 import { copyLength, inlineMarginClock } from '../logic/margin-autoplay.ts';
 import { usePlayer } from '../player.tsx';
+import { closingOnEscape } from '../frame-escape.ts';
 import { Layer } from '../Layer.tsx';
 
 function prefersReducedMotion(): boolean {
@@ -297,7 +298,7 @@ export function Pitch({ who, canGetApp, onClose }: { who: string; canGetApp: boo
       <button ref={closeRef} type="button" className="icon-button pitch-close" aria-label={words.close} onClick={onClose}>
         <CloseIcon />
       </button>
-      {page !== undefined ? <iframe className="pitch-frame" title={words.pitchFrame} sandbox="allow-scripts" srcDoc={page} /> : <div className="pitch-frame" />}
+      {page !== undefined ? <iframe className="pitch-frame" title={words.pitchFrame} sandbox="allow-scripts" srcDoc={closingOnEscape(page)} /> : <div className="pitch-frame" />}
       <div className="pitch-foot">
         {canGetApp ? (
           <>

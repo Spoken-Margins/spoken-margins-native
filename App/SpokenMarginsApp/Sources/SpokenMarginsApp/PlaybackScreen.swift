@@ -537,7 +537,11 @@ struct PlaybackScreen: View {
                 paneContent: Double(paneAreaHeight - splitSwitchRowHeight) - PlayerSplitLayout.switchTop(barBottom: 0)))
         }
         let dock = timelineDock.hidesDock ? 0 : dockHeight
-        return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: Double(paneAreaHeight - dock)))
+        // Below the card at accessibility sizes, the floating pill's room wherever it floats over the pane, shown or not,
+        // so a card at its cap never covers it and never changes height when it comes (#6490). Below them the card stays
+        // well under its cap and nothing changes.
+        let pillRoom = pillFloatsOverPane && dynamicTypeSize.isAccessibilitySize ? PlayerSplitLayout.pinnedCardPillRoom : 0
+        return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: Double(paneAreaHeight - dock), pillRoom: pillRoom))
     }
 
     /// The tallest the whole pinned slot may be: the card cap with the card's padding (#6352). Every card in the slot then
@@ -580,7 +584,7 @@ struct PlaybackScreen: View {
             dockHidden: timelineDock.hidesDock, onNow: selectedPane == .now)) : 0, for: .scrollContent)
         .overlay(alignment: .bottomTrailing) {
             if pillDrawnOverPane {
-                NextMarginPill()
+                NextMarginPill(offersEndTaster: true) // "A good part next" at a friend's item's end (#6490)
             }
         }
         // A link note's card, which play raises and takes away by itself, floats over the top of Now instead of taking the
@@ -588,6 +592,11 @@ struct PlaybackScreen: View {
         // down and back up (#6653 audit, #6478). Under the pinned stack, so a pinned card or the feedback tag stays whole.
         .floatingCard(maxHeight: pinnedSlotCap) {
             if selectedPane == .now { PinnedMarginCardView(placement: .floating) }
+        }
+        // One other way to make a Margin, after a save (#6809). Over the pane like the pill, so it moves nothing.
+        .overlay(alignment: .bottom) {
+            AnyView(MarginWayTipSlot(
+                allowed: selectedPane == .now && !timelineDock.hidesDock && !nowBandShowsBackToPlaying))
         }
         // Pinned above every pane, not inside the Now pane's scrolling header: a failure about this
         // listen hides the top banner, so the tag must stay in sight on Timeline and Margins too (#430).

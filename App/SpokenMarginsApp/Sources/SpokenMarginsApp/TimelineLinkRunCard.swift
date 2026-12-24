@@ -212,14 +212,7 @@ struct TimelineLinkRunRow<Menu: View>: View, Equatable {
     }
 
     /// The address with a zero-width space after each "/", "-" and ".", so a long one breaks there. Display only.
-    static func breakable(_ address: String) -> String {
-        var result = ""
-        for character in address {
-            result.append(character)
-            if character == "/" || character == "-" || character == "." { result.append("\u{200B}") }
-        }
-        return result
-    }
+    static func breakable(_ address: String) -> String { DisplayLineBreaks.address(address) }
 }
 
 /// A run row's press: reported to the card, which lights the row's word in the phrase and tints the row. The tint change

@@ -304,13 +304,14 @@ final class GrownNotesTests: XCTestCase {
         XCTAssertEqual(files(), ["The Quiet Engine – Idle time.md", "The Quiet Engine.md"])
         let source = try read("The Quiet Engine.md")
         XCTAssertTrue(source.contains("From [[Harbor Review]]"))
-        XCTAssertFalse(source.contains("Idle time"))
+        XCTAssertFalse(source.contains("\nIdle time\n"))
+        XCTAssertTrue(source.contains("- [[The Quiet Engine – Idle time|Idle time]] · 12:34"))
         // Switching to a note per item: m1 stays in its note; the source note is filled in, not copied.
         try await deliver(item([m1, margin("m2", "Later", ms: 900_000)]), destination(shape: .item))
         XCTAssertEqual(files(), ["The Quiet Engine – Idle time.md", "The Quiet Engine.md"])
         let filled = try read("The Quiet Engine.md")
         XCTAssertTrue(filled.contains("Later"))
-        XCTAssertFalse(filled.contains("Idle time"))
+        XCTAssertFalse(filled.contains("\nIdle time\n"))
     }
 
     func testNotePerMarginWithLinksOffWritesNoSourceNote() async throws {
@@ -332,7 +333,9 @@ final class GrownNotesTests: XCTestCase {
         try await writer.applyFirstChoice(.margin, destination: destination(shape: .margin), access: root, notesFolder: folder)
         try await deliver(item([m1]), destination(shape: .margin), writer: writer)
         XCTAssertEqual(files(), ["The Quiet Engine – Idle time.md", "The Quiet Engine.md"])
-        XCTAssertFalse(try read("The Quiet Engine.md").contains("Idle time"))
+        // The item note no longer holds the Margin's words as a paragraph, only its line in the list (#5552).
+        XCTAssertTrue(try read("The Quiet Engine.md").contains("- [[The Quiet Engine – Idle time|Idle time]] · 12:34"))
+        XCTAssertFalse(try read("The Quiet Engine.md").contains("\nIdle time\n"))
     }
 
     func testFirstChoiceWithLinksOffRemovesTheUnchangedItemNote() async throws {

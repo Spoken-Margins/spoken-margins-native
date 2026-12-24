@@ -183,7 +183,7 @@ export function MarginRow({
     player.episode?.id === margin.episodeId ? copyLength(player.measuredDuration, player.time) : undefined;
   const afterOthers = playsAfterOthers(margin, length);
   const label = margin.text ? margin.text : `Voice Margin, ${formatClock(margin.voice?.durationSeconds ?? 0)} long`;
-  const replyLine = margin.author === undefined ? rowLine(margin, parent) : undefined;
+  const replyLine = margin.author === undefined ? rowLine(margin, parent && playsAfterOthers(parent, length) ? { author: parent.author } : parent) : undefined;
   // The visible row says more than the label used to: keep the tag, author, date and reply line in the spoken name.
   const [starPending, setStarPending] = useState<boolean>();
   const starWrites = useRef(0);

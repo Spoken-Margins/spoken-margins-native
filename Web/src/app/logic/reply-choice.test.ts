@@ -103,3 +103,12 @@ test('parentOf finds the Margin by replyToId, or by formerReplyToId once stopped
   assert.equal(parentOf(mine({ replyToId: packetMarginId(D, 'gone') }), others), undefined);
   assert.equal(parentOf(mine(), others), undefined);
 });
+
+test('#6556 a Margin with no time in this copy is named without the sender’s time', () => {
+  const caption = (at: number) => {
+    const row = replyRow(choiceFor(parent({ text: '', atSeconds: at })) as never, 180);
+    return row.replying ? row.caption : '';
+  };
+  assert.equal(caption(105), 'Replying to Cole’s Margin at 1:45');
+  assert.equal(caption(185), 'Replying to Cole’s Margin');
+});

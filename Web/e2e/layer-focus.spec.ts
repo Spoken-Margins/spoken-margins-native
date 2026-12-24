@@ -114,6 +114,22 @@ test('with no Get the app, Tab through the ink animations frame never leaves See
   expect(backToClose, 'Tab came round to Close').toBe(true);
 });
 
+test('Escape with focus inside the ink animations frame closes See what it does too (#6582)', async ({ page }) => {
+  await open(page, 'pitch');
+  await page.getByRole('button', { name: 'See what it does' }).focus();
+  await page.keyboard.press('Enter');
+  const pitch = page.getByRole('dialog', { name: 'What Spoken Margins does' });
+  await expect(pitch.getByRole('button', { name: 'Close' })).toBeFocused();
+  // The frame's own controls are drawn by its script: once one is there, Tab goes from Close into the frame.
+  const frame = page.frameLocator('iframe.pitch-frame');
+  await expect(frame.locator('button').first()).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect.poll(() => frame.locator('body').evaluate((body) => body.contains(document.activeElement) && document.activeElement !== body)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(pitch).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Play' })).toBeFocused();
+});
+
 test('a held Enter on Close puts focus on Play only once it is up, and never presses Play (#6582)', async ({ page }) => {
   await open(page, 'pitch');
   await page.getByRole('button', { name: 'See what it does' }).focus();

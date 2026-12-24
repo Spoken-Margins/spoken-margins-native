@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { close, expired, pause, remainingMs, resume, start, toastMs } from './toast-timer.ts';
+import { close, expired, pause, remainingMs, resume, schedule, start, toastMs } from './toast-timer.ts';
 
 test('a plain toast lasts 6 s and one with an action 10 s', () => {
   assert.equal(toastMs(false), 6000);
@@ -59,4 +59,19 @@ test('a pause or resume after close is a no-op', () => {
   const closed = close(start(6000, 0));
   assert.equal(pause(closed, 1000), closed);
   assert.equal(resume(closed, 1000), closed);
+});
+
+test('a timeout that runs a fraction early still ends the toast', () => {
+  const timer = { current: start(10000, 0) };
+  let clock = 0;
+  const queued: (() => void)[] = [];
+  let done = 0;
+  schedule(timer, () => { done += 1; }, () => clock, (run) => { queued.push(run); return () => {}; });
+  clock = 9999.6;
+  queued.shift()!();
+  assert.equal(done, 0);
+  clock = 10000.6;
+  queued.shift()!();
+  assert.equal(done, 1);
+  assert.equal(queued.length, 0);
 });

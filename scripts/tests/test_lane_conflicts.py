@@ -465,18 +465,41 @@ class ConflictCheckTests(unittest.TestCase):
 
     def test_no_worktree_temp_folder_or_merge_in_progress_is_left_behind(self):
         head = self.conflicting_pr()
-        before = set(Path(tempfile.gettempdir()).glob('sm-lane-merge-*'))
         self.sweep(FakeApi([pull(7, head)]))
-        self.assertEqual(set(Path(tempfile.gettempdir()).glob('sm-lane-merge-*')), before)
+        self.assertEqual(list(conflicts.merge_root(self.cache).glob('*')), [])
         self.assertEqual(list((self.cache / '.git' / 'worktrees').glob('*')) if (self.cache / '.git' / 'worktrees').exists() else [], [])
         self.assertEqual(run_git(self.cache, 'status', '--porcelain'), '')
 
     def test_a_folder_left_by_a_killed_run_is_cleared_by_the_next_sweep(self):
         head = self.conflicting_pr()
-        leftover = Path(tempfile.mkdtemp(prefix='sm-lane-merge-'))
-        self.addCleanup(lambda: __import__('shutil').rmtree(leftover, ignore_errors=True))
+        conflicts.merge_root(self.cache).mkdir(parents=True)
+        leftover = Path(tempfile.mkdtemp(prefix='sm-lane-merge-', dir=conflicts.merge_root(self.cache)))
         self.sweep(FakeApi([pull(7, head)]))
         self.assertFalse(leftover.exists())
+
+    def test_a_relative_cache_path_still_merges_in_its_own_tree(self):
+        head = self.conflicting_pr()
+        here = os.getcwd()
+        os.chdir(self.tmp.name)
+        self.addCleanup(os.chdir, here)
+        found = conflicts.sweep(FakeApi([pull(7, head)]), str(self.origin.bare), 'next', 'relative-cache',
+                                log=self.logs.append)
+        self.assertEqual(found, {7: ['shared.txt']})
+        self.assertEqual(list(conflicts.merge_root(Path(self.tmp.name) / 'relative-cache').glob('*')), [])
+
+    def test_a_sweep_never_touches_another_runs_merge_tree(self):
+        """#6492: two runs on one machine (two test processes, two worktrees' plans). The first sweep cleared every
+        sm-lane-merge-* folder in the shared system temp folder, including the tree another run was merging in, and
+        that run read a real conflict as "could not check"."""
+        head = self.conflicting_pr()
+        other_cache = Path(self.tmp.name) / 'other-cache'
+        conflicts.merge_root(other_cache).mkdir(parents=True)
+        in_use = Path(tempfile.mkdtemp(prefix='sm-lane-merge-', dir=conflicts.merge_root(other_cache)))
+        in_system_temp = Path(tempfile.mkdtemp(prefix='sm-lane-merge-'))
+        self.addCleanup(lambda: __import__('shutil').rmtree(in_system_temp, ignore_errors=True))
+        self.assertEqual(self.sweep(FakeApi([pull(7, head)])), {7: ['shared.txt']})
+        self.assertTrue(in_use.exists())
+        self.assertTrue(in_system_temp.exists())
 
     def test_the_refs_of_a_closed_pr_do_not_pile_up_in_the_cache(self):
         head = self.conflicting_pr(7)

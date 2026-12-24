@@ -156,6 +156,53 @@
  },
  "features": [
   {
+   "id": "vault-tags-on-margins",
+   "name": "Vault tags and note links on a Margin",
+   "job": "get margins into my notes",
+   "use_cases": [
+    "pkm"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "c.first_margin",
+    "pkm.destination_set"
+   ],
+   "before": "pkm.destination_set",
+   "after": "pkm.linked",
+   "entry": {
+    "screen": "MarginsScreen",
+    "taps_from_launch": 3,
+    "cite": "MarginTagViews.swift:30"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "the vault's own tags and note links on a Margin, picked by hand or suggested on the phone, written under its words",
+    "returns_via": null,
+    "terminal": "the vault IS the destination; each Margin's place links back into the app"
+   },
+   "feeds": [
+    "notes-folder-destination"
+   ],
+   "fed_by": [
+    "notes-folder-destination"
+   ],
+   "siblings": [
+    "notes-folder-destination",
+    "obsidian-linked-notes"
+   ],
+   "origin": {
+    "issue": "#6062",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5552 and #6062 Design 2026-12-20"
+   },
+   "status": "merged-unproven",
+   "notes": "Chip in a fixed second slot beside the project chip.",
+   "role": "step",
+   "distinct_because": "brings the vault's vocabulary in; the other doors only write notes out"
+  },
+  {
    "id": "add-paste-and-go",
    "name": "Paste or type a link (Add sheet bar)",
    "job": "add something to my library",
@@ -613,6 +660,52 @@
    "notes": "Three copies of the control: Margins row context menu, Margin details (ExperienceMarginDetailView.swift:127), Manage Margin (Gate1RootView.swift:317); plus 'Copy notes' per AI turn (PlaybackScreen.swift:1846).",
    "role": "step",
    "distinct_because": "the clipboard, for anywhere"
+  },
+  {
+   "id": "decision-answers-send",
+   "name": "Answer your AI's decisions and send the answers",
+   "job": "answer the questions my AI put on a document",
+   "use_cases": [
+    "articles",
+    "your_ai"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "art.added",
+    "ai.answer_in"
+   ],
+   "before": "ai.answer_in",
+   "after": "ai.handed",
+   "entry": {
+    "screen": "FindGoodPartsSheet",
+    "taps_from_launch": 4,
+    "cite": "FindGoodPartsSheet.swift:196"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "answers text plus a spoken-margins.decision-answers.v1 JSON block via share sheet; every decision id with one state, no times or places",
+    "returns_via": "your-ai-paste-reply",
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "find-the-good-parts",
+    "skim"
+   ],
+   "siblings": [
+    "find-the-good-parts",
+    "your-ai-share-with-signals"
+   ],
+   "origin": {
+    "issue": "#6345",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#6345 Design 2026-12-18"
+   },
+   "status": "armed",
+   "notes": "A stop with a decision shows its choices on the pinned card (tap = written answer), is read with its choices and default, and a Margin started while it is up answers it (stopAnswer link, never in packets). Send answers is on the stop set's Manage sheet.",
+   "role": "step"
   },
   {
    "id": "export-all-follows",
@@ -1637,7 +1730,7 @@
   },
   {
    "id": "margins-away-help",
-   "name": "Help: Without the screen (every way to make a Margin away from the screen)",
+   "name": "Help: Ways to add a Margin (the four kinds and every way to make one)",
    "job": "learn how the app works",
    "use_cases": [
     "podcasts",
@@ -1657,7 +1750,7 @@
    },
    "output": {
     "kind": "in_app",
-    "what": "one page naming each way to make a Margin away from the screen",
+    "what": "one page naming the kinds of Margin and each way to make one",
     "returns_via": null,
     "terminal": null
    },
@@ -1682,7 +1775,53 @@
    "status": "built",
    "notes": "Help › Margins and Settings › Listening (under Headphone double-press). Landing picture: live session, else what's playing, else a quick session. Rows: Siri, Action Button or Back Tap, Headphones (same stored setting as Settings), Lock Screen, Apple Watch (paired only), Margins from screenshots, Your own shortcut.",
    "role": "control",
-   "distinct_because": "the ways to make Margins away from the screen; the tour and welcome teach the first Margin on screen"
+   "distinct_because": "every kind and way in one place; the tour and welcome teach only the first Margin on screen"
+  },
+  {
+   "id": "margin-way-tip",
+   "name": "Tip after a save: one other way to make a Margin",
+   "job": "learn how the app works",
+   "use_cases": [
+    "podcasts",
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "pod.answered"
+   ],
+   "before": "pod.answered",
+   "after": "pod.listening",
+   "entry": {
+    "screen": "PlaybackScreen",
+    "taps_from_launch": 1,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/PlaybackMarginWayTipCard.swift:1"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "a dismissible card naming one other way, with a link to the page or the set-up steps",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "margins-away-help"
+   ],
+   "fed_by": [
+    "record-margin-button"
+   ],
+   "siblings": [
+    "margins-away-help"
+   ],
+   "origin": {
+    "issue": "#6809",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#6809 Design 2026-12-22"
+   },
+   "status": "built",
+   "notes": "Never after the first Margin; at most one new tip a day; retired by its close button, its link, use of that way, or three showings. No Siri tip (#4814).",
+   "role": "step",
+   "distinct_because": "offers one way at the moment it is useful; the page lists them all"
   },
   {
    "id": "hidden-senders",
@@ -3054,7 +3193,7 @@
    },
    "output": {
     "kind": "leaves_app",
-    "what": "readable Markdown notes in the chosen folder or a Spoken Margins folder inside it: a note per source that grows, or one per Margin, written as each Margin is made; older folders switch with one tap and can rename their older notes",
+    "what": "readable Markdown notes in the chosen folder or a Spoken Margins folder inside it: a note per source that grows, or one per Margin with the item note listing them, written as each Margin is made, with the vault's tags and links on each Margin; older folders switch with one tap and can rename their older notes",
     "returns_via": null,
     "terminal": "the notes folder IS the destination; the listener reads and links there"
    },
@@ -3160,7 +3299,7 @@
    },
    "output": {
     "kind": "leaves_app",
-    "what": "notes with links to source, publisher and people for Obsidian's graph",
+    "what": "older folders: notes with links to source, publisher and people for Obsidian's graph, unchanged; the switch card leads to the grown notes",
     "returns_via": null,
     "terminal": "the vault IS the destination; links point inside the vault"
    },
@@ -3311,6 +3450,47 @@
    },
    "status": "merged-unproven",
    "notes": "Settings › Privacy, on by default and visible on a fresh install before anything was ever sent. Per-friend Don't tell under 'From Ana' (FriendMarginsIntroViews.swift:6). #5275 open.",
+   "role": "control"
+  },
+  {
+   "id": "withdraw-share-link",
+   "name": "Withdraw a link you sent (Links you sent)",
+   "job": "end a share link",
+   "use_cases": [
+    "friends"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [],
+   "before": "fr.sent",
+   "after": "fr.sent",
+   "entry": {
+    "screen": "ExperienceMarginsScreen",
+    "taps_from_launch": 2,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/SentLinksSheet.swift:21"
+   },
+   "output": {
+    "kind": "none",
+    "what": "the link stops opening; its content is deleted on the server",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "opened-receipts",
+    "share-margins-sender"
+   ],
+   "siblings": [
+    "reply-mailbox"
+   ],
+   "origin": {
+    "issue": "#6274",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#6274 Design 2026-12-22, ruling 2026-12-22"
+   },
+   "status": "built",
+   "notes": "The 'Link sent …' line under an item's heading on the Margins tab opens the sheet; Withdraw, then confirm. Only links made by builds with #6274, against a server with #6274, can be withdrawn.",
    "role": "control"
   },
   {
@@ -4746,7 +4926,7 @@
     "design_ref": "#3880 Design 2026-11-09"
    },
    "status": "shipped",
-   "notes": "AddMarginShortcutIntent.swift:48-51. Help teaches the phrases (SpokenMarginsAppShortcuts.swift:10). A Margin filed into a quick session needs a way back to an item: see move-misfiled-margin.",
+   "notes": "AddMarginShortcutIntent.swift:48-51. Help teaches the phrases (SpokenMarginsAppShortcuts.swift:10). A Margin filed into a quick session needs a way back to an item: see move-misfiled-margin. On iOS 27, \"make a note in Spoken Margins\" reaches the same action through the system's create-note schema (MarginNoteIntent.swift, #4814); untried on a phone, so Help does not teach it.",
    "role": "step"
   },
   {
@@ -6106,6 +6286,54 @@
    "notes": "The only door that gathers one assignment's Margins from several items into one Word page with each passage quoted and cited; #5874's one export door should take it as a destination. Never the tidy text; Margins without words are counted, not written.",
    "role": "step",
    "distinct_because": "One assignment's Margins from several items in one Word page, each under its quoted, cited passage, for writing an essay; no other door gathers by assignment or writes Word (#6007)."
+  },
+  {
+   "id": "friend-end-tasters",
+   "name": "A good part next: tasters at the end of a friend's item (web arrival, app pill)",
+   "job": "find something to hear, then shows to follow",
+   "use_cases": [
+    "friends",
+    "articles"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "fr.friend_heard"
+   ],
+   "before": "fr.friend_heard",
+   "after": "c.first_sound",
+   "entry": {
+    "screen": "WebArrivalListen / Now pill",
+    "taps_from_launch": null,
+    "cite": "Web/src/app/screens/FriendEndTasters.tsx; App/SpokenMarginsApp/Sources/SpokenMarginsApp/FriendEndTasterSheet.swift"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "in the app: a taster article in the Library, opened at its passage with its note; on the web: the writer's own page at the passage",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "follow-from-item"
+   ],
+   "fed_by": [
+    "web-listener-arrival",
+    "friend-arrival-in-app"
+   ],
+   "siblings": [
+    "catalog-drawer",
+    "web-app-invite"
+   ],
+   "origin": {
+    "issue": "#6490",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "https://github.com/Spoken-Margins/spoken-margins-native/issues/6490"
+   },
+   "status": "armed",
+   "notes": "The same eight tasters as the drawer (#6005), two at a time by a stable hash of the item, never the item's own site or a page already in the Library (SessionKit FriendEndTasters, Web friend-end-tasters.ts). Last after the reply offer (#5802) and the friend's unheard Margins. The web can't read an article aloud, so there a taster opens the writer's page at the passage (text fragment); the web copy is generated from the site catalog (scripts/gen_web_tasters.py).",
+   "role": "step",
+   "distinct_because": "for a friend who has finished what they were sent, not a newcomer browsing"
   }
  ],
  "new_listener_path": {
