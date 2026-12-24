@@ -78,6 +78,7 @@ import com.spokenmargins.contracts.MapChapter
 import com.spokenmargins.contracts.Navigator
 import com.spokenmargins.contracts.PlayerState
 import com.spokenmargins.contracts.Services
+import com.spokenmargins.contracts.StoreChanges
 import com.spokenmargins.contracts.TranscriptLine
 import com.spokenmargins.design.MarginTheme
 import com.spokenmargins.design.clock
@@ -112,8 +113,9 @@ fun NowPlayingScreen(services: Services, navigator: Navigator, startPane: Pane =
     var match by remember(itemId) { mutableStateOf(0) }
     var filter by rememberSaveable(itemId) { mutableStateOf(MarginFilter.All) }
     var mapOutline by remember { mutableStateOf(ItemOutline()) }
-    // Reads again when the item changes in the store, such as when chapters arrive after it was opened.
-    LaunchedEffect(itemId, item) {
+    // Reads again when the store changes, such as when chapters arrive after the item was opened.
+    val storeVersion by StoreChanges.version.collectAsState()
+    LaunchedEffect(itemId, item, storeVersion) {
         outline = runCatching { services.maps.outline(itemId) }.getOrDefault(outline)
         if (kind == ItemKind.Text) text = services.library.text(itemId)
         else transcript = runCatching { services.library.transcript(itemId) }.getOrDefault(transcript)
@@ -488,7 +490,8 @@ fun MiniPlayer(services: Services, navigator: Navigator) {
     val itemId = state.itemId ?: return
     var chapters by remember(itemId) { mutableStateOf(emptyList<MapChapter>()) }
     val items by remember(itemId) { services.library.item(itemId) }.collectAsState(null)
-    LaunchedEffect(itemId, items) { chapters = runCatching { services.maps.outline(itemId).chapters }.getOrDefault(chapters) }
+    val storeVersion by StoreChanges.version.collectAsState()
+    LaunchedEffect(itemId, items, storeVersion) { chapters = runCatching { services.maps.outline(itemId).chapters }.getOrDefault(chapters) }
     val kind = items?.kind ?: state.kind
     val length = if (kind == ItemKind.Audio) state.durationMs else (items?.textCharacterCount ?: 0).toLong()
     val percent = if (length > 0) (state.place(kind) * 100 / length).coerceIn(0, 100) else null

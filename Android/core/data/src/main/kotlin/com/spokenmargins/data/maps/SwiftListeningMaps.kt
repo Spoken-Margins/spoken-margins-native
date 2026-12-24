@@ -6,6 +6,7 @@ import com.spokenmargins.contracts.ItemOutline
 import com.spokenmargins.contracts.ListeningMaps
 import com.spokenmargins.contracts.MapRejected
 import com.spokenmargins.contracts.SkimPlan
+import com.spokenmargins.contracts.StoreChanges
 import kotlinx.serialization.Serializable
 
 @Serializable private data class ItemId(val itemId: String)
@@ -18,10 +19,11 @@ import kotlinx.serialization.Serializable
 /** `map.*` in the Swift core. */
 class SwiftListeningMaps : ListeningMaps {
     override suspend fun outline(itemId: String): ItemOutline = SwiftCore.call("map.outline", ItemId(itemId))
-    override suspend fun build(itemId: String): ItemOutline = SwiftCore.call("map.build", ItemId(itemId))
+    override suspend fun build(itemId: String): ItemOutline =
+        SwiftCore.call<ItemId, ItemOutline>("map.build", ItemId(itemId)).also { StoreChanges.changed() }
 
     override suspend fun paste(itemId: String, response: String): ItemOutline = try {
-        SwiftCore.call("map.paste", Paste(itemId, response))
+        SwiftCore.call<Paste, ItemOutline>("map.paste", Paste(itemId, response)).also { StoreChanges.changed() }
     } catch (error: SwiftCoreException) {
         if (error.code == "bad_map") throw MapRejected(error.message.orEmpty()) else throw error
     }
