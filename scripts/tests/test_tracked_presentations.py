@@ -66,7 +66,10 @@ class TrackedPresentationTests(unittest.TestCase):
         text = _code((next(APP.rglob(HOME))).read_text())
         self.assertEqual(len(re.findall(r"\.presentedScreenStyle\(\)\.trackedPresentation\(place: place", text)), 4,
                          "every sheet and cover form resets the inherited foreground style (#6900)")
-        self.assertRegex(text, r"func presentedScreenStyle\(\) -> some View \{ foregroundStyle\(\.primary\) \}")
+        # Color.primary, a real colour: the bare `.primary` is HierarchicalShapeStyle.primary, the inherited white itself,
+        # and the first fix passed this scan while the sheet stayed white on white (Test Desk on ba86696).
+        self.assertRegex(text, r"func presentedScreenStyle\(\) -> some View \{ foregroundStyle\(Color\.primary\) \}")
+        self.assertNotRegex(text, r"foregroundStyle\(\s*\.primary\s*\)", "the hierarchical .primary resolves to the presenter's colour")
 
     def test_the_app_actually_uses_the_wrapper(self):
         used = sum(len(re.findall(r"\.tracked(?:Sheet|FullScreenCover)\(", _code(text))) for text in app_sources().values())

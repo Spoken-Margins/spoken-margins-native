@@ -78,7 +78,11 @@ extension View {
     /// inherited the white onto its light background: every line but the title was white on white. Every
     /// presentation goes through the wrappers above, so resetting the style here covers every screen, including
     /// ones not written yet. A screen that wants white, or a scheme of its own, still sets it on its own content.
-    func presentedScreenStyle() -> some View { foregroundStyle(.primary) }
+    ///
+    /// `Color.primary`, not `.primary`: in `foregroundStyle` the bare `.primary` is `HierarchicalShapeStyle.primary`, "the
+    /// first level of the current content style", which is the inherited white itself (the first fix, Test Desk on
+    /// ba86696, still drew white on white). `Color.primary` is the label colour for the sheet's own appearance.
+    func presentedScreenStyle() -> some View { foregroundStyle(Color.primary) }
 }
 
 extension View {
