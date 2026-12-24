@@ -1,0 +1,31 @@
+// swift-tools-version: 6.0
+// The iPhone app's domain code (Packages/SessionKit) behind one C function, for the Android app and its JVM tests.
+// Build it with Android/scripts/build-core.sh, which sets SM_ANDROID for phones and leaves it unset for the host.
+import PackageDescription
+
+let jdkInclude = Context.environment["JAVA_HOME"].map { ["-I", "\($0)/include", "-I", "\($0)/include/linux", "-I", "\($0)/include/darwin"] } ?? []
+let isAndroid = Context.environment["SM_ANDROID"] == "1"
+
+let package = Package(
+    name: "AndroidCore",
+    platforms: [.macOS(.v15)],
+    products: [.library(name: "smcore", type: .dynamic, targets: ["AndroidCore"])],
+    dependencies: [.package(path: "../../Packages/SessionKit")],
+    targets: [
+        // The JNI entry point. The Android NDK has jni.h; a host build takes it from the JDK.
+        .target(name: "CJNIShim", cSettings: isAndroid ? [] : [.unsafeFlags(jdkInclude)]),
+        .target(
+            name: "AndroidCore",
+            dependencies: [
+                "CJNIShim",
+                .product(name: "SessionKit", package: "SessionKit"),
+                .product(name: "SessionKitPersistence", package: "SessionKit"),
+                .product(name: "SessionKitFeeds", package: "SessionKit"),
+                .product(name: "SessionKitSharing", package: "SessionKit"),
+                .product(name: "SessionKitEPUB", package: "SessionKit"),
+                .product(name: "SessionKitSpeechFrontEnd", package: "SessionKit"),
+            ]
+        ),
+        .testTarget(name: "AndroidCoreTests", dependencies: ["AndroidCore"]),
+    ]
+)

@@ -19,7 +19,9 @@ struct MarginAddButtons: View {
     /// In the landscape split's column the row is 44 pt tall, not 52 (#5490).
     @Environment(\.playerSplitColumn) private var inSplitColumn
     /// In the split's column the pencil scales with the label's text, so a large "Record" never sits beside a small
-    /// glyph (#5490 Design); elsewhere it keeps its two fixed sizes.
+    /// glyph (#5490 Design), up to the size that keeps the pencil and the bookmark 44 pt like their neighbours (#6854
+    /// Design): grown further, the two squares left "Record" too little of the column to draw whole (#6928). Elsewhere
+    /// it keeps its two fixed sizes.
     @ScaledMetric(relativeTo: .headline) private var scaledPencil: CGFloat = 22
     let record: () -> Void
     let write: () -> Void
@@ -28,16 +30,19 @@ struct MarginAddButtons: View {
     var isDisabled = false
     /// The first-Margin prompt's ring on the record button (#5602).
     var ringsRecord = false
+    /// The silent mark beside the pencil (#6854). The live session has its own Mark and passes nothing.
+    var mark: (() -> Void)? = nil
+    var markDisabled = false
 
     var body: some View {
         HStack(spacing: 8) {
             Button(action: record) {
                 Label(MarginRecordNames.visible(accessibilitySize: dynamicTypeSize.isAccessibilitySize), systemImage: "mic.fill")
-                    // In the landscape split's 300 pt column, beside the grown pencil, "Record" at accessibility5 broke
-                    // mid-word as "Recor / d" on Timeline and Margins (Test Desk on eb47bfb, #5803). It shrinks a little
-                    // to stay one word instead; elsewhere it has the room and draws at full size.
-                    .lineLimit(inSplitColumn ? 1 : nil)
-                    .minimumScaleFactor(inSplitColumn ? 0.6 : 1)
+                    // One word on one line, shrunk before it wraps: beside the pencil and the bookmark, "Record" at
+                    // accessibility5 has too little width on an iPhone SE, and a second line made the dock so tall the
+                    // list above it lost its room (#6928). In the landscape split's column it broke as "Recor / d" (#5803).
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(InterjectButtonStyle())
@@ -55,6 +60,21 @@ struct MarginAddButtons: View {
             .buttonStyle(InterjectButtonStyle())
             .accessibilityLabel("Write a Margin")
             .accessibilityIdentifier(writeIdentifier)
+            if let mark {
+                // Always the outline: a filled one reads as a switch a second tap undoes, and a second tap marks again.
+                Button(action: mark) {
+                    Image(systemName: "bookmark")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: pencilSide, height: pencilSide)
+                        .frame(width: max(rowHeight, pencilSide + 12), height: max(rowHeight, pencilSide + 12))
+                }
+                .buttonStyle(InterjectButtonStyle())
+                .accessibilityLabel("Mark this place")
+                .accessibilityHint("Saves this moment and keeps playing.")
+                .accessibilityIdentifier("playback.mark.button")
+                .disabled(markDisabled)
+            }
         }
         .disabled(isDisabled)
     }
@@ -62,7 +82,7 @@ struct MarginAddButtons: View {
     private var rowHeight: CGFloat { inSplitColumn ? PlayerSplitControlSize.marginRowHeight : 52 }
 
     private var pencilSide: CGFloat {
-        if inSplitColumn { return scaledPencil }
+        if inSplitColumn { return min(scaledPencil, 32) }
         return dynamicTypeSize.isAccessibilitySize ? 32 : 24
     }
 }

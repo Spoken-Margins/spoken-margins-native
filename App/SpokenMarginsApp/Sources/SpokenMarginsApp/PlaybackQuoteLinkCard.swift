@@ -10,7 +10,8 @@ struct QuoteLinkCardSlot: View {
 
     var body: some View {
         if let card = arrival.card, card.itemId == model.selectedItem.id {
-            QuoteLinkCard(state: card.state, keep: { model.keepQuoteLinkNotes() }, dismiss: { model.dismissQuoteLinkCard() })
+            QuoteLinkCard(state: card.state, keep: { model.keepQuoteLinkNotes() }, dismiss: { model.dismissQuoteLinkCard() },
+                          showMore: { arrival.showLinkNotes() })
                 // Play before the quote was found: listening stops, the episode plays from the estimate (Default taken 5).
                 .onChange(of: model.snapshot.status.isPlaybackActive) { _, playing in
                     if playing { arrival.playbackStarted(itemId: model.snapshot.itemId) }
@@ -23,6 +24,8 @@ struct QuoteLinkCard: View {
     let state: QuoteLinkCardState
     let keep: () -> Void
     let dismiss: () -> Void
+    /// The "More" line: the player's Margins tab opens at the first link note (#6505).
+    var showMore: () -> Void = {}
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -36,7 +39,7 @@ struct QuoteLinkCard: View {
             if let quote = state.shownQuote {
                 HStack(alignment: .top, spacing: 12) {
                     Rectangle()
-                        .fill(AppColors.evergreen)
+                        .fill(AppColors.listeningEvergreen)
                         .frame(width: 3)
                     // Never truncated: the card grows with the text, at every size through AX5.
                     Text(verbatim: quote)
@@ -55,14 +58,28 @@ struct QuoteLinkCard: View {
             statusLine
             if let more = state.moreLine(compact: dynamicTypeSize.isAccessibilitySize) {
                 Divider().overlay(Color.white.opacity(0.2))
-                Label {
-                    Text(verbatim: more)
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "diamond")
+                // Tappable (#6505): the notes list in the Margins tab as "Link note" rows, before and after Keep.
+                Button(action: showMore) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Label {
+                            Text(verbatim: more)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: "diamond")
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .accessibilityHidden(true)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .font(.subheadline)
-                .foregroundStyle(AppColors.evergreen)
+                .foregroundStyle(AppColors.listeningEvergreen)
+                .accessibilityHint("Opens the Margins tab at the link notes")
+                .accessibilityIdentifier("quoteLink.more")
             }
         }
         .padding(16)
@@ -73,51 +90,81 @@ struct QuoteLinkCard: View {
         .accessibilityIdentifier("quoteLink.card")
     }
 
-    private var topRow: some View {
-        HStack(alignment: .center, spacing: 8) {
-            Text(verbatim: state.eyebrow.uppercased())
-                .font(.footnote.weight(.semibold))
-                .tracking(1)
-                .foregroundStyle(AppColors.evergreen)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(state.accessibilityLabel)
-            Spacer(minLength: 8)
-            switch state.keep {
-            case .hidden:
-                EmptyView()
-            case .keep:
-                Button(action: keep) {
-                    Text("Keep")
-                        .font(.system(size: stateSize, weight: .semibold))
-                        .foregroundStyle(AppColors.evergreen)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 36)
-                        .background(AppColors.softGreen, in: Capsule())
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+    /// At accessibility sizes Keep and ✕ take the first row and the eyebrow has the card's whole width under them, so no
+    /// word breaks in two and the buttons sit on a clean top row (#6505, the Design's screen 6).
+    @ViewBuilder private var topRow: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 8) {
+                    Spacer(minLength: 0)
+                    keepControl
+                    dismissButton
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Keep the link's notes on this episode")
-                .accessibilityIdentifier("quoteLink.keep")
-            case .kept:
-                Text("Kept")
-                    .font(.system(size: stateSize, weight: .semibold))
-                    .foregroundStyle(AppColors.watchSecondary)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("quoteLink.kept")
+                eyebrow
             }
-            Button(action: dismiss) {
-                Image(systemName: "xmark")
-                    .font(.footnote.weight(.bold))
-                    .frame(width: 32, height: 32)
-                    .background(.white.opacity(0.12), in: Circle())
-                    .frame(width: 44, height: 44)
+        } else {
+            HStack(alignment: .center, spacing: 8) {
+                eyebrow
+                Spacer(minLength: 8)
+                keepControl
+                dismissButton
+            }
+        }
+    }
+
+    private var eyebrow: some View {
+        Text(verbatim: state.eyebrow.uppercased())
+            .font(.footnote.weight(.semibold))
+            .tracking(1)
+            .foregroundStyle(AppColors.listeningEvergreen)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(state.accessibilityLabel)
+            .accessibilitySortPriority(1) // read first, wherever it is drawn
+    }
+
+    @ViewBuilder private var keepControl: some View {
+        switch state.keep {
+        case .hidden:
+            EmptyView()
+        case .keep:
+            Button(action: keep) {
+                Text("Keep")
+                    .lineLimit(1)
+                    .fixedSize() // never "Kee / p" (#6505)
+                    .font(.system(size: stateSize, weight: .semibold))
+                    .foregroundStyle(AppColors.evergreen)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 36)
+                    .background(AppColors.softGreen, in: Capsule())
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss the link's notes")
-            .accessibilityIdentifier("quoteLink.dismiss")
+            .accessibilityLabel("Keep the link's notes on this episode")
+            .accessibilityIdentifier("quoteLink.keep")
+        case .kept:
+            Text("Kept")
+                .lineLimit(1)
+                .fixedSize() // never "Kee / p" (#6505)
+                .font(.system(size: stateSize, weight: .semibold))
+                .foregroundStyle(AppColors.watchSecondary)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("quoteLink.kept")
         }
+    }
+
+    private var dismissButton: some View {
+        Button(action: dismiss) {
+            Image(systemName: "xmark")
+                .font(.footnote.weight(.bold))
+                .frame(width: 32, height: 32)
+                .background(.white.opacity(0.12), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Dismiss the link's notes")
+        .accessibilityIdentifier("quoteLink.dismiss")
     }
 
     private var statusLine: some View {
@@ -143,11 +190,11 @@ struct QuoteLinkCard: View {
         switch state.finding {
         case .finding:
             Image(systemName: "waveform")
-                .foregroundStyle(AppColors.evergreen)
+                .foregroundStyle(AppColors.listeningEvergreen)
                 .symbolEffect(.pulse, isActive: !reduceMotion)
         case .found:
             Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(AppColors.evergreen)
+                .foregroundStyle(AppColors.listeningEvergreen)
         case .aboutHere:
             Image(systemName: "circle.dashed")
                 .foregroundStyle(AppColors.watchSecondary)

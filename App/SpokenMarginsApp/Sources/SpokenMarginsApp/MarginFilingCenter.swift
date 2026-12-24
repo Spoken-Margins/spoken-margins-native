@@ -73,6 +73,7 @@ final class MarginFilingCenter: ObservableObject {
             // delivery keeps waiting (`isBookRead` stays false), so no note is ever rebuilt from an empty book.
             isLoaded = true
             if let pending = pendingProjects { pendingProjects = nil; setProjects(pending) }
+            output.deliverSoon() // the every-Margin folders don't wait for filings that can never be read
             return
         }
         // Read off the main thread (scripts/main_thread_reads.py); filing and asking start once it is in.
@@ -94,13 +95,15 @@ final class MarginFilingCenter: ObservableObject {
         }
         // Project delivery waited for this read (`MarginProjectDelivery`); it runs now. A file that couldn't be read
         // keeps it waiting, so the project notes stay as they are.
-        if isBookRead { output?.filingsRead() }
+        if isBookRead { output?.filingsRead() } else { output?.deliverSoon() }
         askSoon()
     }
 
     /// The listener's filings are in memory: `MarginFilings.json` was read, or there was none yet. False on a cold launch
     /// until then, and for good when the file exists but can't be read. Project delivery waits while it is false.
     var isBookRead: Bool { isLoaded && canSave }
+    /// The read is over and gave nothing to go by, for good: only project notes keep waiting on it.
+    var isBookUnreadable: Bool { isLoaded && !canSave }
 
     private func save() {
         guard canSave, let store else { return }

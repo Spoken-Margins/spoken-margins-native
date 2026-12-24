@@ -13,7 +13,8 @@ final class ShareAttemptFailureTests: XCTestCase {
     /// Every kind of file the extension copies, against every reason a copy can fail, with and without a name.
     func testEveryKindAndReasonGetsItsOwnTrueSentence() {
         let names: [String: ShareAttemptFailure.Kind] = [
-            "Trip.spokenmargins": .packet, "Paper.pdf": .pdf, "Episode 12.m4b": .audio, "Standup.vtt": .transcript
+            "Trip.spokenmargins": .packet, "Paper.pdf": .pdf, "Episode 12.m4b": .audio, "Standup.vtt": .transcript,
+            "Notes.txt": .textFile
         ]
         XCTAssertEqual(Set(names.values), Set(ShareAttemptFailure.Kind.allCases), "every kind is in the table")
         for (name, kind) in names {
@@ -64,6 +65,29 @@ final class ShareAttemptFailureTests: XCTestCase {
         XCTAssertTrue(sentence.contains("\u{201C}\(TranscriptImportMessage.displayName(for: name))\u{201D}"), sentence)
         let blank = ShareAttemptFailure(kind: .audio, reason: .copyFailed, fileName: "  ").errorDescription ?? ""
         XCTAssertTrue(blank.hasPrefix("This file couldn't be copied"), blank)
+    }
+
+    // MARK: A file the sharing app failed to hand over
+
+    /// The sharing app's own error says why no file came. A full disk is said whatever the file is called; otherwise
+    /// only a file the share named is said to be unreadable, and anything else is left as the wrong kind of thing.
+    func testAHandOverThatFailedSaysWhy() {
+        let full = NSError(domain: "NSItemProviderErrorDomain", code: -1000,
+                           userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(POSIXErrorCode.ENOSPC.rawValue))])
+        let other = NSError(domain: "NSItemProviderErrorDomain", code: -1000)
+        for kind in ShareAttemptFailure.Kind.allCases {
+            let cases: [(error: Error?, name: String?, reason: ShareAttemptFailure.Reason?)] = [
+                (full, "a.file", .noSpace), (full, nil, .noSpace),
+                (other, "a.file", .providerGaveNothing), (nil, "a.file", .providerGaveNothing),
+                (other, nil, nil), (nil, "  ", nil),
+            ]
+            for row in cases {
+                XCTAssertEqual(
+                    ShareAttemptFailure.handOver(row.error, kind: kind, fileName: row.name),
+                    row.reason.map { ShareAttemptFailure(kind: kind, reason: $0, fileName: row.name) },
+                    "\(kind) \(String(describing: row.name))")
+            }
+        }
     }
 
     // MARK: What the walk keeps, and which one it says

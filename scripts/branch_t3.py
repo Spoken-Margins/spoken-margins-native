@@ -47,8 +47,8 @@ NO_RESULT = 'the test job left no result (it stopped early)'
 # ---- Yielding hosted Macs to the merge queue (#6482) ----
 # On 2026-12-18 twelve branch-t3 runs in 2.5 hours took hosted Macs while merge-group Mac jobs waited a median of
 # 16 and up to 94 minutes: GitHub hands runners out first come, first served. A branch run now waits on Linux first.
-# Every label a merge group's Mac job asks for; they share the account's Macs. hosted web asks for macos-26 (#6840).
-MAC_LABELS = ('xcode-27', 'macos-26')
+# Every label a merge group's Mac job asks for; they share the account's Macs. hosted web asks for macos-26-intel (#6868).
+MAC_LABELS = ('xcode-27', 'macos-26-intel')
 # The merge-group workflows that hold a Mac job (test_branch_t3.py keeps this equal to the workflow files).
 MERGE_MAC_WORKFLOWS = ('.github/workflows/hosted-portable.yml', '.github/workflows/hosted-web.yml')
 TEST_JOB = 'branch-t3: app tests on the branch'

@@ -92,6 +92,8 @@ test('Send to the sender posts one sealed answer, says Sent, marks the row, and 
   await expect(status).toContainText('Everything here has been sent.');
   await expect(send).toBeDisabled();
   // The app card (#5802, was #4671's invitation) comes on the first answer that leaves.
+  // Nothing left unsent, so the line under Play no longer says to send it (#6851).
+  await expect(playing.getByTestId('now-status')).not.toContainText('Your Margin is saved.');
   await expect(playing.getByRole('region', { name: 'Leave Margins on your own podcasts and articles' })).toBeVisible();
 
   const posts = await postsIn(page, 'replyvoice01');
@@ -109,6 +111,8 @@ test('Send to the sender posts one sealed answer, says Sent, marks the row, and 
   await expect(sentRow.getByRole('checkbox')).not.toBeChecked();
   await expect(again.locator('#share-why-not')).toHaveText('Everything here has been sent.');
   await write(again, 'A second thought.');
+  // One unsent Margin again: the line says so.
+  await expect(again.getByTestId('now-status')).toContainText(`Your Margin is saved. Send to ${SENDER} sends it back.`);
   const secondRow = again.locator('.reply-back li').filter({ hasText: 'A second thought.' });
   await expect(secondRow.getByRole('checkbox')).toBeChecked();
   await expect(secondRow.locator('.tag', { hasText: 'Sent' })).toHaveCount(0);
@@ -162,6 +166,8 @@ test('one tap on Send to the sender from the answer offer posts the answer to th
   // The row in the list carries the Sent tag; after 4 s the Sent line goes and the app card comes, once.
   await expect(playing.locator('.reply-back li').filter({ hasText: 'Typed straight back.' }).locator('.tag', { hasText: 'Sent' })).toBeVisible();
   await expect(sent).toHaveCount(0, { timeout: 8_000 });
+  // The line under Play is an ordinary one again, never "Send to <sender> sends it back" (#6851).
+  await expect(playing.getByTestId('now-status')).not.toContainText('Your Margin is saved.');
   await expect(playing.getByRole('region', { name: 'Leave Margins on your own podcasts and articles' })).toBeVisible();
   await context.close();
 });

@@ -203,6 +203,19 @@ final class PlayerSplitLayoutTests: XCTestCase {
         XCTAssertEqual(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: 100), PlayerSplitLayout.pinnedCardFloor)
     }
 
+    /// #6490: upright, the card leaves the floating pill its room at the pane's bottom, so at accessibility5 a friend's
+    /// "That was … last Margin" card can't cover "A good part next" (or any shape of the pill) and take its taps.
+    func testUprightAFriendsCardLeavesTheFloatingPillItsRoom() {
+        let pill = PlayerSplitLayout.pinnedCardPillRoom
+        for room in [300.0, 420.0, 600.0] {
+            let card = PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: room, pillRoom: pill) + PlayerSplitLayout.pinnedCardPadding
+            XCTAssertEqual(room - card, pill, accuracy: 0.001, "a \(room) pt room keeps the pill's \(pill) pt")
+        }
+        // Where the pill doesn't float over the pane, the card keeps the whole room, as before.
+        XCTAssertEqual(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: 420, pillRoom: 0) + PlayerSplitLayout.pinnedCardPadding, 420, accuracy: 0.001)
+        XCTAssertEqual(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: 150, pillRoom: pill), PlayerSplitLayout.pinnedCardFloor)
+    }
+
     /// #6368: at accessibility5 the pinned first-Margin prompt took about a third of the screen and left a sliver of the
     /// article. It takes at most 35% of the page the listener sees, so at least 65% of the passage stays readable, and a
     /// short page still keeps the floor that shows its tap target and X.
@@ -234,5 +247,24 @@ final class PlayerSplitLayoutTests: XCTestCase {
         XCTAssertFalse(PlayerSplitLayout.columnRestsOnKeptRow(content: 360, visible: 260, keepFrom: nil))
         XCTAssertFalse(PlayerSplitLayout.columnRestsOnKeptRow(content: 360, visible: 0, keepFrom: 50))
         XCTAssertFalse(PlayerSplitLayout.columnRestsOnKeptRow(content: 360, visible: 260, keepFrom: 400))
+    }
+
+    /// #6917: the card floating under the pinned slot takes only the room the slot leaves, and isn't drawn when that is
+    /// less than the smallest card.
+    func testTheFloatingCardTakesTheRoomThePinnedSlotLeaves() {
+        XCTAssertEqual(PlayerSplitLayout.floatingCardMaxHeight(slotCap: 282, slotHeight: 0), 282, "empty slot")
+        XCTAssertNil(PlayerSplitLayout.floatingCardMaxHeight(slotCap: 282, slotHeight: 282), "slot at its cap")
+        XCTAssertEqual(PlayerSplitLayout.floatingCardMaxHeight(slotCap: 282, slotHeight: 122), 160, "exactly 160 pt left")
+        XCTAssertNil(PlayerSplitLayout.floatingCardMaxHeight(slotCap: 282, slotHeight: 124))
+        XCTAssertEqual(PlayerSplitLayout.floatingCardMaxHeight(slotCap: 160, slotHeight: 0), 160, "the smallest slot, empty")
+    }
+
+    /// #6917: a scroll of lines is a whole number of them, never less than one, and rests on a line.
+    func testScrollLinesAreWhole() {
+        XCTAssertEqual(ScrollLines.height(room: 190, line: 52.5), 157.5)
+        XCTAssertEqual(ScrollLines.height(room: 157.5, line: 52.5), 157.5)
+        XCTAssertEqual(ScrollLines.height(room: 20, line: 52.5), 52.5)
+        XCTAssertEqual(ScrollLines.rest(offset: 80, line: 52.5), 105)
+        XCTAssertEqual(ScrollLines.rest(offset: 20, line: 52.5), 0)
     }
 }

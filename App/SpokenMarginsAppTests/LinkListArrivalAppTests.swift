@@ -533,6 +533,33 @@ final class LinkListArrivalAppTests: XCTestCase {
         XCTAssertEqual(try store.loadImportedCommentaryLayers(itemId: "item-greatwork").filter(\.isStopLayer).count, 1)
     }
 
+    /// A set that asks opens its Manage sheet with the answers already read (#6345, #6478): rows that grew after the sheet
+    /// was drawn moved Ask again and Remove.
+    func testManagingASetThatAsksOpensTheSheetWithItsAnswersRead() async throws {
+        let model = try modelWithEssay()
+        let json = """
+        {"schemaVersion": "spoken-margins.link-list.v1", "by": "Claude", "entries": [
+          {"url": "https://example.com/greatwork", "title": "How to Do Great Work", "stops": [
+            {"quote": "The first step is to decide what to work on", "note": "Start now?",
+             "decision": {"id": "start", "options": ["Now", "Later"], "default": "Now"}}]}
+        ]}
+        """
+        guard case .linkList(let list) = LinkListFile.recognize(Data(json.utf8)) else { return XCTFail("not a link list") }
+        let readID = model.linkListArrival.beginRead(.yourAI)
+        await model.runPastedLinkList(list, readID: readID, showsOwnArrival: true)
+        try await pollUntil { model.goodParts.sheet != nil }
+        model.goodPartsAdd()
+        try await pollUntil { model.goodParts.sheet == nil }
+        model.openItem(id: "item-greatwork")
+        try await pollUntil { model.selectedItem.importedCommentaryLayers.contains(where: \.isStopLayer) }
+
+        model.openFindGoodParts()
+
+        XCTAssertNil(model.goodParts.sheet, "the sheet waits for the answers")
+        try await pollUntil { model.goodParts.sheet != nil }
+        XCTAssertEqual(model.goodParts.answers?.rows.map(\.id), ["start"])
+    }
+
     /// A reply whose passages are not in the article adds nothing: the paste says "Nothing was added from that list." and
     /// the Last list keeps the Preview's reason.
     func testAPastedReplyWithNoPassageFoundSaysNothingWasAdded() async throws {

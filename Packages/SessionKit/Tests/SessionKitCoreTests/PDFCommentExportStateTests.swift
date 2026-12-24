@@ -255,6 +255,43 @@ final class PDFCommentExportStateTests: XCTestCase {
         }
     }
 
+    /// An exported copy added again keeps the document's title, so the usual name is the source file's own (#6890).
+    func testTheCopyIsNeverOfferedUnderTheSourceFilesOwnName() {
+        let rows: [(PDFCommentExportState.Document, String, String?, String)] = [
+            (.word, "Essay", nil, "Essay (with Margins).docx"),
+            (.word, "Essay", "", "Essay (with Margins).docx"),
+            (.word, "Essay", "Essay.docx", "Essay (with Margins).docx"),
+            (.word, "Essay", "Essay (with Margins).docx", "Essay (with Margins 2).docx"),
+            (.word, "Essay", "essay (With margins).DOCX", "Essay (with Margins 2).docx"),
+            (.word, "Essay", "Essay (with Margins 2).docx", "Essay (with Margins 3).docx"),
+            (.word, "Caf\u{e9}", "Cafe\u{301} (with Margins).docx", "Caf\u{e9} (with Margins 2).docx"),
+            (.word, "Essay", "Other (with Margins).docx", "Essay (with Margins).docx"),
+            (.word, "Essay", "Essay (with Margins).pdf", "Essay (with Margins).docx"),
+            (.word, "Essay", "Essay (with Margins) 2.docx", "Essay (with Margins).docx"),
+            (.word, "Essay", "Essay -with Margins-.docx", "Essay (with Margins).docx"),
+            (.word, "A/B: C", "A B C (with Margins).docx", "A B C (with Margins 2).docx"),
+            (.word, "Why? #1", "Why? #1 (with Margins).docx", "Why? #1 (with Margins 2).docx"),
+            (.word, "", "Word document (with Margins).docx", "Word document (with Margins 2).docx"),
+            (.pdf, "Essay", "https://example.com/a/Essay%20(with%20Margins).pdf?dl=1", "Essay (with Margins 2).pdf"),
+            (.pdf, "Essay", "https://example.com/a/essay.pdf", "Essay (with Margins).pdf"),
+            (
+                .pdf, "Essay",
+                ToolbarPDFHandoff.recordedSourceAddress(
+                    fileURL: URL(fileURLWithPath: "/h/Essay -with Margins-.pdf"), webAddress: nil),
+                "Essay (with Margins 2).pdf"),
+            (
+                .pdf, "Essay",
+                ToolbarPDFHandoff.recordedSourceAddress(
+                    fileURL: URL(fileURLWithPath: "/h/Essay -with Margins 2-.pdf"), webAddress: nil),
+                "Essay (with Margins 3).pdf"),
+        ]
+        for (document, title, source, expected) in rows {
+            XCTAssertEqual(
+                PDFCommentExportFileName.make(title: title, document: document, sourceReference: source), expected,
+                "title: \(title.debugDescription), source: \(source.debugDescription)")
+        }
+    }
+
     func testALongTitleIsCappedAndNeverMakesAPathOrAHiddenFile() {
         let name = PDFCommentExportFileName.make(title: String(repeating: "x", count: 400))
         XCTAssertEqual(name.count, PDFCommentExportFileName.titleLimit + PDFCommentExportFileName.suffix.count + ".pdf".count)

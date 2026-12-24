@@ -1,3 +1,6 @@
+#if canImport(Android)
+import Android
+#endif
 import Foundation
 
 /// Whether the phone holds a Watch Margin's recording where spoken Margins live, with the bytes the Watch sent (#6532).

@@ -30,14 +30,16 @@ extension Gate1AppModel {
 
     /// Adds `entry`'s episode through the same path as a followed episode, without playing it and
     /// without saving the feed it came from.
-    func addRecoveredSharedEpisode(_ entry: FeedEntry, showTitle: String?) async throws -> String {
+    /// `artwork`: the episode's and the show's pictures from the pasted feed (#6025).
+    func addRecoveredSharedEpisode(_ entry: FeedEntry, showTitle: String?, artwork: ItemArtworkStore.ImportedArt? = nil) async throws -> String {
         let handoff = SourceLinkHandoff(
             id: "shared-episode-\(UUID().uuidString)",
             inputURL: entry.audioURL ?? entry.canonicalURL,
             sourceSurface: "shared_margin_feed_recovery",
             startSession: false
         )
-        guard let itemId = try await importSourceLinkInBackground(handoff, feedEntry: entry, subscription: nil, declaredAudio: entry.audioURL != nil) else {
+        guard let itemId = try await importSourceLinkInBackground(
+            handoff, feedEntry: entry, subscription: nil, declaredAudio: entry.audioURL != nil, artwork: artwork) else {
             throw SessionKitError.persistenceFailed("shared_episode_not_playable")
         }
         let store = try requireStore()

@@ -291,6 +291,10 @@ public protocol AudioPlaybackClient {
     func armPostResumeAudioSample(_ request: PostResumeAudioSampleRequest) -> Bool
     @discardableResult
     func captureBufferedPreInterjectionAudioSample(_ request: PostResumeAudioSampleRequest) -> Bool
+    /// Keeps the heard minute before now and what plays next for one silent mark or written Margin (#6854). No pause,
+    /// no signature. False when the player is not listening to that item's decoded audio.
+    @discardableResult
+    func captureHeardAudio(_ request: PostResumeAudioSampleRequest) -> Bool
     func pause() throws
     func stop() throws
 }
@@ -440,6 +444,11 @@ public extension AudioPlaybackClient {
         false
     }
 
+    @discardableResult
+    func captureHeardAudio(_ request: PostResumeAudioSampleRequest) -> Bool {
+        false
+    }
+
     func stop() throws {
         try pause()
     }
@@ -564,4 +573,9 @@ extension EpisodeMapRepository {
 
     /// Stores that never hold community maps have nothing to remove.
     public func removeCommunityMap(itemId: String) throws {}
+}
+
+/// Every silent mark nobody has answered, across all items (#6854). Ordinary reads ask for "active" and never see them.
+public protocol UnansweredMarkListing {
+    func loadUnansweredMarks() throws -> [Interjection]
 }

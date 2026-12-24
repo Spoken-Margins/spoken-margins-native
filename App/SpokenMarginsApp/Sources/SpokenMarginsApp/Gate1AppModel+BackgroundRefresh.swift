@@ -240,7 +240,7 @@ extension Gate1AppModel {
                                mediaTimeMs: snapshot.currentMediaTimeMs)
         }
         if libraryItems != rows { libraryItems = rows }
-        if let stored = data.collections { libraryCollections.publish(stored, folders: data.libraryFolders) } // read with the rows, so the chips never snap in (#4343)
+        if let stored = data.collections { libraryCollections.publish(stored, folders: data.libraryFolders, entryWhys: data.collectionEntryWhys) } // read with the rows, so the chips never snap in (#4343)
         let deleted = Self.recentlyDeletedRows(from: data)
         if recentlyDeletedItems != deleted { recentlyDeletedItems = deleted }
     }
@@ -275,7 +275,7 @@ extension Gate1AppModel {
         let hidden = hiddenSenders.current
         let data = try hangTelemetry.labels.scoped("loadLibraryRows") { try LibraryReadSnapshot.read(store: store, hiddenSenders: hidden) }
         libraryItems = LibraryRowBuilder.rows(from: data, context: startupAudioContext)
-        if let stored = data.collections { libraryCollections.publish(stored, folders: data.libraryFolders) }
+        if let stored = data.collections { libraryCollections.publish(stored, folders: data.libraryFolders, entryWhys: data.collectionEntryWhys) }
         recentlyDeletedItems = Self.recentlyDeletedRows(from: data)
         try applyAudioPreparationPresentation(from: data, store: store)
     }

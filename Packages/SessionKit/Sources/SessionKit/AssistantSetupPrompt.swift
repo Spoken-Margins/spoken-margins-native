@@ -107,6 +107,7 @@ public enum AssistantSetupPrompt {
         // A crash course always carries stops (#5872, Design Default 7): the course is skimmed at them.
         _ = offersStops
         lines.append(researchStopsParagraph)
+        lines.append(researchWhyLine)
         lines.append(quoteMatchingLine)
         lines.append("")
         appendItemBlock(to: &lines, title: title, offersStops: true, research: true)
@@ -202,6 +203,10 @@ public enum AssistantSetupPrompt {
 
     public static let researchStopsParagraph = "Give every entry 2 to 6 \"stops\": the passages most worth my time, in the order they come. For each, copy its opening words exactly as written (at least 8 words) in \"quote\", and write one line, under 20 words, on why in \"note\". If what I've heard already explains that passage, add \"heard\": true, so I can choose to skip it. Only when the rest of a source from some point on repeats what I've heard or another entry, add one more stop where that part begins, with \"end\": true and a note on what it repeats, so I can choose to move on; leave it out when the whole source is worth my time. For a podcast episode, quote its published transcript if it has one, and add \"at\": your best guess at when the passage starts, as \"h:mm:ss\" (or the chapter's name as \"chapter\"). Quote only words you have read; never summarise a source instead of pointing me to it. Put your own name in \"by\"."
 
+    /// Asks for each entry's `why` (#6467, format rule 11): the AI's judgment, on the collection where the listener can
+    /// read and question it.
+    public static let researchWhyLine = "Give every entry a \"why\": one line, under 15 words, on why you chose this piece and what it argues against or adds to the one before it. I see it under the piece, so I can question your choice."
+
     /// The example block of a Library job: two plain links under `title`, or, for research, two entries with stops.
     private static func appendItemBlock(to lines: inout [String], title: String, offersStops: Bool, research: Bool = false) {
         lines.append("The list is one JSON code block in exactly this format:")
@@ -213,11 +218,11 @@ public enum AssistantSetupPrompt {
         lines.append("  \"title\": \"\(title)\",")
         lines.append("  \"entries\": [")
         if research {
-            lines.append("    { \"url\": \"https://example.com/article\", \"title\": \"The piece's own title\", \"stops\": [")
+            lines.append("    { \"url\": \"https://example.com/article\", \"title\": \"The piece's own title\", \"why\": \"Starts from zero: the basics before anyone argues\", \"stops\": [")
             lines.append("      { \"quote\": \"The opening words of the passage, copied exactly as written\", \"note\": \"One line on why it's worth hearing\" },")
             lines.append("      { \"quote\": \"The opening words of a passage that explains what I already know\", \"note\": \"The background again\", \"heard\": true }")
             lines.append("    ] },")
-            lines.append("    { \"url\": \"https://example.com/episode\", \"title\": \"The episode's own title\", \"stops\": [")
+            lines.append("    { \"url\": \"https://example.com/episode\", \"title\": \"The episode's own title\", \"why\": \"Pushes back on the article before it, with field data\", \"stops\": [")
             lines.append("      { \"quote\": \"The opening words of the passage from the episode's transcript\", \"note\": \"One line on why\", \"at\": \"0:12:34\" }")
             lines.append("    ] }")
         } else {

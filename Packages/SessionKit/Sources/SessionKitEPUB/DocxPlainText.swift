@@ -63,7 +63,17 @@ public enum DocxPlainText {
     }
 
     private static func archive(_ data: Data) throws -> Archive {
+        #if os(Android)
+        // ZIPFoundation has no in-memory archives on Android. The open archive keeps its file readable after the unlink.
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("docx-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        do {
+            try data.write(to: file)
+            return try Archive(url: file, accessMode: .read)
+        } catch { throw Failure.notADocx }
+        #else
         do { return try Archive(data: data, accessMode: .read) } catch { throw Failure.notADocx }
+        #endif
     }
 
     private static func text(from archive: Archive, maximumBytes: Int) throws -> String {

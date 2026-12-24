@@ -267,7 +267,7 @@ struct Build23RecipientSharingExperience: View {
                 } label: {
                     HStack(spacing: 8) {
                         if snapshot.isImporting {
-                            ProgressView()
+                            FilledButtonSpinner()
                                 .controlSize(.small)
                         }
                         Text(snapshot.isImporting

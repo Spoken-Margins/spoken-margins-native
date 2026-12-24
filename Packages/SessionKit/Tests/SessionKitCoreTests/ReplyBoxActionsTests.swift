@@ -220,6 +220,37 @@ final class ReplyBoxActionsTests: XCTestCase {
         XCTAssertEqual(reasonForm, "ref=R-9&reason=They%20keep%20sending%20this")
     }
 
+    /// #6146: once answers are stopped, the sheet offers no "Also stop answers" (it would close nothing), a report sends
+    /// `alsoStop` false, and the report still files. An open box keeps the toggle on by default.
+    func testAStoppedBoxSheetOffersNoToggleAndStillFiles() async throws {
+        let open = ReplyReportForm()
+        XCTAssertTrue(open.offersAlsoStop)
+        XCTAssertTrue(open.alsoStop, "on by default for an open box")
+        XCTAssertTrue(open.sendsAlsoStop)
+        var off = open
+        off.alsoStop = false
+        XCTAssertFalse(off.sendsAlsoStop, "an open box sends what the toggle says")
+
+        var sheet = ReplyReportForm(answersStopped: true)
+        XCTAssertFalse(sheet.offersAlsoStop, "a stopped box has no toggle")
+        XCTAssertFalse(sheet.alsoStop)
+        sheet.alsoStop = true
+        XCTAssertFalse(sheet.sendsAlsoStop, "nothing on a stopped box's sheet sends a close")
+        XCTAssertFalse(ReplyReportForm(purpose: .clubMargin).offersAlsoStop, "a club still has no toggle")
+
+        let box = record(closed: true)
+        let store = try makeStore([box])
+        let routes = Routes()
+        routes.answer("report", 200, #"{"filed":true,"reasonOutstanding":false,"ref":"R-8"}"#)
+        sheet.category = .harassment
+        _ = sheet.beginSending()
+        let result = await actions(routes, store).report(
+            boxId: box.boxId, seq: 2, category: .harassment, reason: nil, alsoStop: sheet.sendsAlsoStop)
+        XCTAssertEqual(result, .filed(reference: "R-8", reasonOutstanding: false, closeFailed: false))
+        XCTAssertEqual(routes.requests.map { String($0.path.split(separator: "/").last!) }, ["report"])
+        XCTAssertEqual(sheet.finishReport(result), .init(banner: "Report sent. Reference R-8.", hidesAnswer: true))
+    }
+
     func testTheSheetFailureFooterAndCancelRules() {
         var sheet = ReplyReportForm()
         sheet.category = .other

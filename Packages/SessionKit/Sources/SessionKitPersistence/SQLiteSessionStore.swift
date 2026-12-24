@@ -334,6 +334,7 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         case "rule_suggestion_state": return columns(RuleSuggestionState.self, item: { _ in nil })
         case "item_collection": return columns(ItemCollection.self, item: { _ in nil })
         case LibraryFolderRecord.recordKind: return columns(LibraryFolderRecord.self, item: { _ in nil })
+        case CollectionEntryWhys.recordKind: return columns(CollectionEntryWhys.self, item: { _ in nil })
         case PaperSourceRecord.recordKind: return columns(PaperSourceRecord.self, item: { _ in nil })
         case "follow_list": return columns(FollowList.self, item: { _ in nil })
         case "follow_list_link": return columns(ListLink.self, item: { _ in nil })
@@ -956,6 +957,10 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
             if interjection.listenerReadAloud == nil { interjection.listenerReadAloud = stored?.listenerReadAloud }
             // And for the words this phone wrote out from the voice (#6155): a copy loaded before they landed keeps them.
             if interjection.localTranscript == nil { interjection.localTranscript = stored?.localTranscript }
+            // And for the moment the listener reached an assistant's decision (#6345): a placement pass's older copy keeps it.
+            if interjection.decision != nil, interjection.decision?.reachedAt == nil {
+                interjection.decision?.reachedAt = stored?.decision?.reachedAt
+            }
             interjection.keepNewerSenderReadAloud(from: stored)
             interjection.keepNewerSenderLeadIn(from: stored)
             var aliases = stored?.alsoSharedAs ?? []
@@ -1726,8 +1731,27 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         return collections.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
     }
 
+    /// The collection's `why` lines (#6467) go with it, in the same transaction.
     public func deleteItemCollection(id: String) throws {
-        try deleteRecord(kind: "item_collection", id: id)
+        try withTransaction {
+            try deleteRecord(kind: CollectionEntryWhys.recordKind, id: id)
+            try deleteRecord(kind: "item_collection", id: id)
+        }
+    }
+
+    /// The AI's `why` lines for a collection's entries (#6467), under the collection's ID. A new record kind with no
+    /// item_id: no table or index changes and schema 5 stays, an older build never queries the kind (so it sees the
+    /// collection as before), and deleting an item never deletes one.
+    public func saveCollectionEntryWhys(_ record: CollectionEntryWhys) throws {
+        try save(kind: CollectionEntryWhys.recordKind, id: record.id, sessionId: nil, itemId: nil, value: record)
+    }
+
+    public func loadCollectionEntryWhys() throws -> [CollectionEntryWhys] {
+        try query("SELECT kind, id, payload FROM records WHERE kind = ? ORDER BY id;", [CollectionEntryWhys.recordKind])
+    }
+
+    public func loadCollectionEntryWhys(id: String) throws -> CollectionEntryWhys? {
+        try loadOptional(kind: CollectionEntryWhys.recordKind, id: id)
     }
 
     /// A followed reading list (#4341). Its own record kind with no item_id: no table or index changes and schema 5 stays,
@@ -2863,6 +2887,30 @@ extension SQLiteSessionStore: InterjectionByIdReading {
             "SELECT kind, id, payload FROM records WHERE kind IN (?, ?) AND id = ?;",
             ["interjection", MovedMarginOrigin.recordKind, storageID(kind: "interjection", id: id, sessionId: sessionId)])
         return StoredMarginRow.margins(in: rows).first { $0.id == id && $0.sessionId == sessionId }
+    }
+}
+
+extension SQLiteSessionStore: UnansweredMarkListing {
+    /// Leaves out a Margin whose item is in Recently Deleted: its Margins leave every list with it.
+    private static let itemNotTrashed = """
+         AND NOT EXISTS (SELECT 1 FROM records AS item WHERE item.kind = 'item' \
+        AND item.id = json_extract(records.payload, '$.itemId') \
+        AND CASE WHEN json_valid(item.payload) THEN json_extract(item.payload, '$.deletedAt') IS NOT NULL ELSE 0 END)
+        """
+
+    /// The listener's Margins that answer a stop, for the points still to be explained (#6854).
+    public func loadStopAnswers() throws -> [Interjection] {
+        let rows: [StoredMarginRow] = try query(
+            "SELECT kind, id, payload FROM records WHERE kind = ? AND json_extract(payload, '$.stopAnswer') IS NOT NULL\(Self.itemNotTrashed);",
+            ["interjection"])
+        return StoredMarginRow.margins(in: rows)
+    }
+
+    public func loadUnansweredMarks() throws -> [Interjection] {
+        let rows: [StoredMarginRow] = try query(
+            "SELECT kind, id, payload FROM records WHERE kind = ? AND json_extract(payload, '$.status') = ?\(Self.itemNotTrashed);",
+            ["interjection", Interjection.markStatus])
+        return StoredMarginRow.margins(in: rows).sorted { $0.createdAt < $1.createdAt }
     }
 }
 

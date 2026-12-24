@@ -1,3 +1,6 @@
+#if canImport(Android)
+import Android
+#endif
 import Foundation
 
 /// The one place live-session disk work runs (#2487, #2256): the session store (`LiveSessionCollection`), the Watch
@@ -109,6 +112,10 @@ public actor LiveSessionFileWorker {
     private var cache: [String: LiveSession]?
     var deletions = LiveSessionFiling.Deletions()
     private var watchInbox: WatchMarginInbox?
+    /// Capture ids refused for space in this run of the app, so the refusal isn't sent again with every message (#6551).
+    var spaceRefused: Set<String> = []
+    /// Throws where a test, or a Debug launch, wants the phone to act full (#6551).
+    private nonisolated let storeFault: @Sendable (WatchStoreStage) throws -> Void
     /// The newest screen save written, per session. A save the screen made earlier that arrives later is dropped,
     /// so an older copy never overwrites a newer one.
     private var writtenGeneration: [String: Int] = [:]
@@ -154,8 +161,10 @@ public actor LiveSessionFileWorker {
 
     public init(
         clock: @escaping @Sendable () -> Date = { Date() }, root: URL?,
-        makeId: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() }
+        makeId: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() },
+        storeFault: @escaping @Sendable (WatchStoreStage) throws -> Void = WatchStoreStage.debugFault
     ) {
+        self.storeFault = storeFault
         self.clock = clock
         self.root = root
         self.collection = root.map(LiveSessionCollection.init(root:))
@@ -606,6 +615,7 @@ public actor LiveSessionFileWorker {
                 transfer, landedAt: audioURL, inbox: inbox, playerRuns: playerRuns, filesAttached: filesAttached, now: now, pass: &pass
             ) {
                 pass.answers.append(answer)
+                spaceRefused.remove(transfer.captureId)
                 try? fileManager.removeItem(at: audioURL)
                 try? fileManager.removeItem(at: metadataURL)
             }
@@ -674,7 +684,15 @@ public actor LiveSessionFileWorker {
         margin.deviceMarkedAt = transfer.wallStart
         margin.clockNote = corrected.note
         margin.spokenOn = "watch"
-        guard let session = (try? place(margin, by: decision)) ?? nil else {
+        var placed: LiveSession?
+        do {
+            placed = try place(margin, by: decision)
+        } catch {
+            // Saved before a later write failed, or no room at all: a full phone is told, not asked every ten seconds.
+            if case let .answer(answer) = watchVerdict(for: transfer, expected: "", status: .stored) { return answer }
+            if let refusal = WatchStoreRefusal.answer(transfer: transfer, error: error) { return refusal }
+        }
+        guard let session = placed else {
             // Nothing filed it (the session it named went meanwhile): no answer the Watch would keep, so it waits and
             // asks again; a refusal would be final.
             return WatchMarginAnswer(receipt: WatchMarginReceipt(captureId: transfer.captureId, sha256: "", status: .incomplete), outcome: .rejected)
@@ -696,6 +714,13 @@ public actor LiveSessionFileWorker {
 
     /// `fileAsQuick`, giving the session the Margin went into (nil when it could not be filed).
     public func fileAsQuickSession(_ placement: PlayerPlacement, now: Date = Date()) -> LiveSession? {
+        quickSessionAttempt(placement, now: now).session
+    }
+
+    /// `fileAsQuickSession`, also saying why a save failed, so a full phone can be told to the Watch (#6551).
+    public func quickSessionAttempt(
+        _ placement: PlayerPlacement, now: Date = Date()
+    ) -> (session: LiveSession?, error: (any Error)?) {
         sessions()
         var margin = LiveSessionMargin(id: placement.marginId, text: "", markedAt: placement.markedAt, isBlindMark: placement.audioPath == nil)
         margin.audioPath = placement.audioPath
@@ -712,12 +737,16 @@ public actor LiveSessionFileWorker {
         if case let .alreadyFiled(sessionId) = decision {
             placed = sessions()[sessionId] // a retry after the first try got as far as the session
         } else {
-            placed = (try? place(margin, by: decision)) ?? nil
+            do {
+                placed = try place(margin, by: decision)
+            } catch {
+                return (nil, error)
+            }
         }
-        guard let session = placed else { return nil }
+        guard let session = placed else { return (nil, nil) }
         var pass = Pass()
         tidy(now: now, pass: &pass)
-        return sessions()[session.id] ?? session
+        return (sessions()[session.id] ?? session, nil)
     }
 
     /// The Margin is where the listener can see it (on the item when `session` is nil, else in `session`): clears the
@@ -725,6 +754,7 @@ public actor LiveSessionFileWorker {
     /// Nil for a placement with no Watch recording (a Mark).
     public func completePlacement(_ placement: PlayerPlacement, in session: LiveSession? = nil) -> WatchMarginAnswer? {
         guard let pending = placement.pending else { return nil }
+        spaceRefused.remove(pending.captureId)
         if let inbox = openWatchInbox() {
             if session == nil {
                 // Kept on the inbox's record, so a repeat and a hello answer with the place too (#6552).
@@ -772,7 +802,14 @@ public actor LiveSessionFileWorker {
             sha256: transfer.sha256.isEmpty ? digest.sha256 : transfer.sha256.lowercased(),
             durationMs: transfer.durationMs, recordedAt: transfer.wallStart, anchor: nil
         )
-        guard let receipt = try? inbox.receive(file: audioURL, metadata: metadata) else { return nil }
+        let receipt: WatchMarginReceipt
+        do {
+            try storeFault(.filing)
+            receipt = try inbox.receive(file: audioURL, metadata: metadata)
+        } catch {
+            refuseForSpace(transfer, error: error, pass: &pass)
+            return nil
+        }
         guard receipt.confirmsDelivery else {
             return WatchMarginAnswer(receipt: receipt, outcome: .rejected, reason: "The recording arrived damaged. Send it again.")
         }
@@ -815,7 +852,12 @@ public actor LiveSessionFileWorker {
         // The recording goes where the app's Margin recorder keeps spoken Margins, before the Margin is filed.
         guard let stored = inbox.audioURL(captureId), let destination = recordingURL(for: transfer.audioPath) else { return nil }
         // In one step, so a crash mid-copy never leaves half a recording under its name (#6532).
-        guard (try? WatchRecordingHold.install(stored, at: destination)) != nil else { return nil }
+        do {
+            try WatchRecordingHold.install(stored, at: destination)
+        } catch {
+            refuseForSpace(transfer, error: error, pass: &pass)
+            return nil
+        }
         if case let .playerItem(itemId, positionMs) = decision {
             // Not cleared and not answered yet: the app writes it onto the item, or files it by the rest of the rule, and
             // only then calls `completePlacement`. If the app ends first, the recording is still here for the next pass.
@@ -833,7 +875,21 @@ public actor LiveSessionFileWorker {
         margin.audioPath = transfer.audioPath
         margin.durationMs = transfer.durationMs
         margin.spokenOn = "watch"
-        guard let session = try? place(margin, by: decision, playingThen: hint) else { return nil }
+        let session: LiveSession
+        do {
+            guard let placed = try place(margin, by: decision, playingThen: hint) else { return nil }
+            session = placed
+        } catch {
+            // The session may have been saved before a later write failed: then it is filed, and said so.
+            if case let .answer(answer) = watchVerdict(for: transfer, expected: receipt.sha256, status: receipt.status) {
+                try? inbox.markIncorporated(captureId)
+                dropStoredAudio(inbox, captureId)
+                pass.changed = true
+                return answer
+            }
+            refuseForSpace(transfer, error: error, pass: &pass)
+            return nil
+        }
         pass.changed = true
         pass.filed.append(FiledMargin(marginId: transfer.marginId, audioPath: transfer.audioPath))
         try? inbox.markIncorporated(captureId)
@@ -874,7 +930,14 @@ public actor LiveSessionFileWorker {
         let before = target
         target.add(placed)
         noteUnseen(from: before, to: target)
-        try persist([target])
+        do {
+            try persist([target])
+        } catch {
+            // Not saved: a later save from the screen must not bring back a Margin the Watch was told is not filed, and
+            // may since have deleted (#6551).
+            if cache?[target.id]?.margins.contains(where: { $0.id == placed.id }) != true { unseenMargins[target.id]?[placed.id] = nil }
+            throw error
+        }
         return target
     }
 
@@ -926,6 +989,113 @@ public actor LiveSessionFileWorker {
 
     static func name(of session: LiveSession) -> String {
         session.isQuick == true ? "a quick session" : title(of: session)
+    }
+
+    /// The phone has no room for this Margin: says so once, and keeps the landed files for a later pass to file.
+    private func refuseForSpace(_ transfer: WatchMarginTransfer, error: any Error, pass: inout Pass) {
+        guard let answer = WatchStoreRefusal.answer(transfer: transfer, error: error),
+              spaceRefused.insert(transfer.captureId).inserted else { return }
+        noteRefusedForSpace(transfer)
+        pass.answers.append(answer)
+    }
+
+    private func refusalNote(for transfer: WatchMarginTransfer) -> URL? {
+        landingStem(for: transfer)?.appendingPathExtension("full")
+    }
+
+    /// An empty file beside the landed copy: the Watch was told this one is not filed. It outlives the app, so a later
+    /// Delete still takes out what a launch's filing pass filed before the Delete arrived.
+    private func noteRefusedForSpace(_ transfer: WatchMarginTransfer) {
+        guard let note = refusalNote(for: transfer) else { return }
+        FileManager.default.createFile(atPath: note.path, contents: nil)
+    }
+
+    func wasRefusedForSpace(_ transfer: WatchMarginTransfer) -> Bool {
+        refusalNote(for: transfer).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+    }
+
+    /// Whether a Watch Delete must leave this Margin on its item (#6521): it is filed there, and the Watch only showed it
+    /// as still waiting. One the Watch was told is not filed for want of space is taken out instead (#6551).
+    public func keepsOnItem(watchMarginId id: String) -> Bool {
+        let transfer = WatchMarginTransfer(id: id, wallStart: Date(timeIntervalSince1970: 1), durationMs: 0)
+        return isFiledOnItem(watchMarginId: id) && !wasRefusedForSpace(transfer)
+    }
+
+    /// A new copy of a Margin arrived, as after Retry: if it can't be kept either, the Watch is told again.
+    /// The Watch sends it again only once it no longer shows it refused, so the note goes too (#6521's rule returns).
+    public func watchMarginArrived(captureId: String) {
+        spaceRefused.remove(captureId)
+        let asked = WatchMarginTransfer(id: captureId, wallStart: Date(timeIntervalSince1970: 1), durationMs: 0)
+        if let note = refusalNote(for: asked) { try? FileManager.default.removeItem(at: note) }
+    }
+
+    /// Where `storeIncoming` puts a Margin, without the extension.
+    private func landingStem(for transfer: WatchMarginTransfer) -> URL? {
+        inboxDirectory?.appending(path: URL(fileURLWithPath: transfer.audioPath).deletingPathExtension().lastPathComponent)
+    }
+
+    private func removeLanded(_ transfer: WatchMarginTransfer) {
+        guard let stem = landingStem(for: transfer) else { return }
+        try? FileManager.default.removeItem(at: stem.appendingPathExtension("m4a"))
+        try? FileManager.default.removeItem(at: stem.appendingPathExtension("json"))
+    }
+
+    /// `storeIncoming` failed. One already filed is answered as filed; else, when the phone is full, a refusal: the Watch
+    /// still holds the recording. Nil too when a newer copy has landed since, which the filing pass answers.
+    public func refuseUnlanded(_ transfer: WatchMarginTransfer, error: any Error) -> WatchMarginAnswer? {
+        guard let refusal = WatchStoreRefusal.answer(transfer: transfer, error: error) else { return nil }
+        sessions() // loads the deletions too
+        let expected = openWatchInbox()?.entry(transfer.captureId)?.metadata.sha256 ?? transfer.sha256
+        if let filed = watchVerdict(for: transfer, expected: expected).answer { return filed }
+        if !spaceRefused.contains(transfer.captureId), let stem = landingStem(for: transfer),
+           FileManager.default.fileExists(atPath: stem.appendingPathExtension("m4a").path) {
+            return nil
+        }
+        return refusal
+    }
+
+    /// The listener deleted a waiting Margin on the Watch: the copy the phone landed and couldn't file goes first, so a
+    /// filing pass with room again can't file it (#6551). Never one a session or item holds: that is in its own place.
+    public func dropLandedWatchMargin(id: String) {
+        let transfer = WatchMarginTransfer(id: id, wallStart: Date(timeIntervalSince1970: 1), durationMs: 0)
+        spaceRefused.remove(transfer.captureId)
+        removeLanded(transfer)
+        // The note stays until the withdraw that follows has read it.
+        if let inbox = openWatchInbox(), inbox.entry(transfer.captureId) != nil {
+            try? inbox.markIncorporated(transfer.captureId)
+            dropStoredAudio(inbox, transfer.captureId)
+        }
+    }
+
+    /// Neither the item nor a quick session could take a placement. One a session did save is answered as filed; else,
+    /// when either failed for space, a refusal, with the landed files kept for a later pass.
+    public func refusePlacement(_ placement: PlayerPlacement, errors: [any Error]) -> WatchMarginAnswer? {
+        guard let pending = placement.pending,
+              let data = try? Data(contentsOf: URL(fileURLWithPath: pending.landedStem + ".json")),
+              let transfer = try? JSONDecoder().decode(WatchMarginTransfer.self, from: data) else { return nil }
+        sessions()
+        if case let .answer(answer) = watchVerdict(for: transfer, expected: pending.receipt.sha256) {
+            removeLanded(transfer)
+            if let inbox = openWatchInbox() {
+                try? inbox.markIncorporated(pending.captureId)
+                dropStoredAudio(inbox, pending.captureId)
+            }
+            return answer
+        }
+        guard let error = errors.first(where: WatchStoreRefusal.isOutOfSpace),
+              let refusal = WatchStoreRefusal.answer(transfer: transfer, error: error),
+              spaceRefused.insert(pending.captureId).inserted else { return nil }
+        noteRefusedForSpace(transfer)
+        return refusal
+    }
+
+    /// The refusal again, for a hello or a Margin's details, while its copy still waits here for room.
+    func standingSpaceRefusal(id: String) -> WatchMarginAnswer? {
+        let asked = WatchMarginTransfer(id: id, wallStart: Date(timeIntervalSince1970: 1), durationMs: 0)
+        guard spaceRefused.contains(asked.captureId), let stem = landingStem(for: asked),
+              let data = try? Data(contentsOf: stem.appendingPathExtension("json")),
+              let transfer = try? JSONDecoder().decode(WatchMarginTransfer.self, from: data) else { return nil }
+        return WatchStoreRefusal.answer(transfer: transfer, error: CocoaError(.fileWriteOutOfSpace))
     }
 
     func openWatchInbox() -> WatchMarginInbox? {
@@ -1013,13 +1183,23 @@ public actor LiveSessionFileWorker {
     /// one rename inside the app's container.
     public nonisolated func storeIncoming(fileAt url: URL, transfer: WatchMarginTransfer) throws {
         guard let inbox = inboxDirectory else { return }
+        try storeFault(.landing)
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: inbox, withIntermediateDirectories: true)
         let stem = URL(fileURLWithPath: transfer.audioPath).deletingPathExtension().lastPathComponent
         let audio = inbox.appending(path: "\(stem).m4a")
-        if fileManager.fileExists(atPath: audio.path) { try fileManager.removeItem(at: audio) }
-        try fileManager.moveItem(at: url, to: audio)
-        try JSONEncoder().encode(transfer).write(to: inbox.appending(path: "\(stem).json"), options: .atomic)
+        // Under another name until its metadata is written, then renamed into place in one step: a full phone leaves
+        // nothing half landed, and an earlier copy waiting for room stays whole (#6551).
+        let arriving = inbox.appending(path: "\(stem).arriving")
+        try? fileManager.removeItem(at: arriving)
+        do {
+            try fileManager.moveItem(at: url, to: arriving)
+            try JSONEncoder().encode(transfer).write(to: inbox.appending(path: "\(stem).json"), options: .atomic)
+            guard rename(arriving.path, audio.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        } catch {
+            try? fileManager.removeItem(at: arriving)
+            throw error
+        }
     }
 
     // MARK: Margins moved onto an item (#4233 Design 2.9.4)

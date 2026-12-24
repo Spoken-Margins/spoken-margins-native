@@ -8,7 +8,7 @@ import { minutes, shortDate } from '../format.ts';
 import { PlayIcon } from '../icons.tsx';
 import { followedShows } from '../logic/follow-state.ts';
 import { plainError } from '../logic/messages.ts';
-import { searchEpisodeOpen, searchSections, type SearchSectionKey } from '../logic/search-episode.ts';
+import { searchEpisodeOpen, searchSections, type SearchSectionKey } from '../logic/search-results.ts';
 import type { EpisodeHit, ShowsAndEpisodes } from '../ports.ts';
 import { normalizeFeedUrl } from '../logic/suggestions.ts';
 import { usePlayer } from '../player.tsx';

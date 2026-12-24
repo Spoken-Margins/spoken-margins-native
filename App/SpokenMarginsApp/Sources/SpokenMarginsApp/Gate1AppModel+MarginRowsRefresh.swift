@@ -156,6 +156,7 @@ extension Gate1AppModel {
     func removeMarginRows(forItem itemId: String) {
         noteMarginRowsChanged(forItem: itemId)
         applyMarginEntries(MarginCollection.Entries(privateRows: [], sharedRows: []), forItem: itemId)
+        refreshMarks() // its marks leave their lists with it (#6854)
     }
 
     private func publishMarginEntries(_ entries: MarginCollection.Entries) {
@@ -176,6 +177,20 @@ extension Gate1AppModel {
             ) { [weak self] line, undo in
                 self?.reportConfirmation(line, action: undo.map { undo in
                     UserFeedbackEvent.Action(title: "Undo", accessibilityLabel: "Undo", identifier: "marginFiling.undo", perform: undo)
+                })
+            }
+        }
+        center.consider(marginRows)
+        feedMarginTags()
+    }
+
+    /// The same Margins go to the vault tags (#6062).
+    private func feedMarginTags() {
+        let center = MarginTagCenter.shared
+        if !center.isConfigured {
+            center.configure(client: localFoundationModelClient, output: marginOutput) { [weak self] line, undo in
+                self?.reportConfirmation(line, action: undo.map { undo in
+                    UserFeedbackEvent.Action(title: "Undo", accessibilityLabel: "Undo", identifier: "marginTags.undo", perform: undo)
                 })
             }
         }

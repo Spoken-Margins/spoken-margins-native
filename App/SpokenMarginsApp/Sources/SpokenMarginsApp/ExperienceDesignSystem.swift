@@ -359,6 +359,27 @@ extension View {
     }
 }
 
+/// The spinner inside a filled action button's label (#6732). `filledActionButton()` colours the label through
+/// `foregroundStyle`, but a circular `ProgressView` draws in the `tint` (there the button's own fill) or the system's
+/// grey, never the label colour: beside "Making link…" it was nearly invisible in dark mode. This one draws in
+/// `onEvergreen`, the label colour the contrast audit checks against evergreen and plum. `test_filled_button_labels.py`
+/// fails a plain `ProgressView()` in a filled button's label.
+struct FilledButtonSpinner: View {
+    var body: some View {
+        ProgressView().tint(AppColors.onEvergreen)
+    }
+}
+
+extension View {
+    /// For a symbol in a fixed slot (a circle, a tile, a row's icon column): a fixed point size, since grown with the
+    /// text it spills out of the slot onto the words (#6886, #6899). The words beside it still grow. Pass the default
+    /// size of the text style it stands in for. It is a fixed font and not a `dynamicTypeSize` limit: that limit left a
+    /// symbol with no font of its own at full AX5 size on the Your AI tiles.
+    func slotGlyphFont(_ size: CGFloat, weight: Font.Weight = .regular) -> some View {
+        font(.system(size: size, weight: weight))
+    }
+}
+
 /// A text field whose placeholder is drawn in the app's secondary text colour. SwiftUI's default placeholder is a
 /// system grey: 1.73:1 on the input fill in light mode and 2.48:1 in dark (#3738). The call shape is `TextField`'s, so a
 /// field changes by its name alone. Alerts keep the plain `TextField`: the system draws their fields.

@@ -428,6 +428,7 @@ final class StoreReadMeterTests: XCTestCase {
         "marginNoteChanges", "itemRevision", "isLiveImportedCommentaryLayer", "transcriptTimelineStamp",
         "listDeletedItems",                   // the trash starts empty
         "loadLibraryFolders",                 // only an imported folder has a record; a Library with none reads none (#3769)
+        "loadCollectionEntryWhys",            // only a collection from an AI list whose entries gave a "why" has one (#6467)
         "loadPaperSources",                   // only a followed Zotero reading list has a record; most Libraries follow none (#4341)
         "loadMovedMarginOrigins",             // no Margin is moved until the Move feature ships (#4233); then only a cut-short move has one to finish
         "loadTranscriptTimes",                // only an imported meeting transcript has a record; the screens read it only for one (#2997)
@@ -438,6 +439,8 @@ final class StoreReadMeterTests: XCTestCase {
         "loadPublisherAudioChoice",           // only an item whose listener chose the app voice over its recording has one; a miss is the common answer (#4640)
         "loadReplyBoxes", "loadReplyBox",     // only a link made by a build with reply boxes has one; most Libraries have none (#4675)
         "loadClubs", "loadClub",              // only a listener in a book club has one; most Libraries have none (#1799)
+        "loadUnansweredMarks",                // only a listener who marked and has not answered has any (#6854)
+        "loadStopAnswers",                    // only a listener who answered a stop has any (#6854)
         "strandedListenBackThoughts",         // read once per install at launch; only a Library with Listen Back thoughts has any (#6410)
         "untimedPublishedTranscriptText"      // only an episode whose feed published plain text has one; a timed transcript reads none (#5712)
     ]

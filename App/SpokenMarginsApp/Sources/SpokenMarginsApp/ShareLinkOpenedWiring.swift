@@ -6,7 +6,12 @@ import SessionKit
 /// app-hosted tests) never reaches the real server.
 extension SentLinkStatus {
     /// The sender's sent links, read by the Margins tab's item headings.
-    static let shared = SentLinkStatus(file: .standard(), client: .live)
+    #if DEBUG
+    /// The Test Desk's offline seed (`-SMSeedSentLinks`, #6274) takes its place; without the argument it is the same.
+    static let shared = SentLinksUITestSeed.status() ?? SentLinkStatus(file: .standard(), client: .live, withdrawClient: .live)
+    #else
+    static let shared = SentLinkStatus(file: .standard(), client: .live, withdrawClient: .live)
+    #endif
 }
 
 extension FriendLinkSignaller {

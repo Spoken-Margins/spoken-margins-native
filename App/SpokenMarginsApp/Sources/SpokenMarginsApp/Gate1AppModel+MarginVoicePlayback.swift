@@ -190,7 +190,7 @@ extension Gate1AppModel {
             )
             recordMarginVoiceEvent("start", player: "shared") // after the start call, so a start that throws logs no start
             if let itemId = prompt.layer.itemId {
-                if let draft = MarginReplyDraft(parent: prompt.interjection, in: prompt.layer) {
+                if let draft = MarginReplyDraft(parent: prompt.interjection, in: prompt.layer, siblings: decisionSiblings(prompt.layer)) {
                     marginCapture.sharedMarginBegan(draft, itemId: itemId) // a Margin recorded over it answers it (#473)
                 } else {
                     marginCapture.forgetSharedReply() // a stop answers nothing (#5475), nor does the Margin before it
@@ -335,6 +335,7 @@ extension Gate1AppModel {
         silentMarginLanding = nil // a Margin that sounds, or waits to, takes the silent one's card (#4934)
         noteStopTrailCrossing(prompt.interjection.id) // a trail stop's card counts the trail (#5872)
         pendingImportedCommentary = prompt
+        markDecisionReached(prompt.interjection) // an assistant's question on the card is met: its default stands (#6345)
         armCardTimer(prompt, style: style)
     }
 
@@ -594,7 +595,7 @@ extension Gate1AppModel {
     /// (an article read aloud on the device, #1577) counts its lead-in in narration time; see `MarginMomentClock`.
     func startMarginMomentIfSpoken(_ interjection: Interjection, store: SQLiteSessionStore) {
         guard interjection.isSpokenItemMargin else { return }
-        let clock: MarginMomentClock = snapshot.targetType == TargetType.itemTextTTS.rawValue ? .liveNarration : .media
+        let clock = reviewSourceClock // the one Margin clock choice (#6775)
         // The moment seeks the source and waits for it on the clock of the file playing: a note's Shorter pauses version
         // runs on its own, while Margins are saved on the recording's (#4779).
         // On a text written over before #5523 the lead-in and the later Margins use their passages' new places, and a

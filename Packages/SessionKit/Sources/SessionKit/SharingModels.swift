@@ -387,6 +387,28 @@ public struct ImportedAnchorResolution: Codable, Equatable, Sendable {
     }
 }
 
+extension ImportedAnchorResolution {
+    /// The algorithm version of a podcast Margin placed by the words on one side of it only, when the other side's
+    /// words are missing from the listener's copy (a different ad, a re-edit; #6398). Persisted with the resolution, so
+    /// it must not change. A free string, not a new evidence class, so the previous build still decodes it.
+    public static let oneSidedTranscriptAlgorithmVersion = "podcast-transcript-anchor.one-side.v1"
+
+    /// Whether this placement is a guess: the listener hears the Margin "about here", not at a place matched in their
+    /// own copy. Every reader that says "approximate" or "verified" asks this, never the evidence class alone, so a
+    /// one-sided transcript guess (#6398) reads as one everywhere.
+    public var isApproximatePlacement: Bool {
+        switch evidenceClass {
+        case .mapInterpolated, .timestampFallback:
+            return true
+        case .transcriptVerified:
+            return algorithmVersion == Self.oneSidedTranscriptAlgorithmVersion
+        case .exactEdition, .articleTextVerified, .acousticVerified, .fused, .recipientConfirmed,
+             .ambiguous, .absentFromRecipientEdition, .unresolved:
+            return false
+        }
+    }
+}
+
 /// Item resolution is recorded per imported note. The aggregate layer status is
 /// derived from these results so a layer cannot claim to be resolved while its
 /// individual anchors remain unresolved.
@@ -663,6 +685,9 @@ public struct ImportedCommentaryInterjection: Codable, Equatable, Sendable, Iden
     /// Local only: packets never carry it, the sender's `approvedTranscript` is never changed, and older builds
     /// ignore the key when they read the record.
     public var localTranscript: String?
+    /// The question this stop asks the listener, when it is one of an assistant's decisions (#6345). Only on a stop
+    /// layer's records; packets never carry it, and older builds ignore the key when they read the record.
+    public var decision: StopDecision?
 
     public init(
         id: String,
@@ -1186,5 +1211,43 @@ public struct PreparedSpokenMarginsPackage: Sendable {
         self.manifest = manifest
         self.artifactData = artifactData
         self.assetFiles = assetFiles
+    }
+}
+
+/// A decision an assistant asks the listener on one of its stops (#6345, Design "Format and the assistant's prompt"):
+/// the stop's `note` is the question, and this says the assistant's own id for it, the choices, and the one that stands
+/// if the listener says nothing.
+///
+/// ```json
+/// { "quote": "We can ship Friday with the old screenshots, or hold a week",
+///   "note": "Ship Friday, or wait a week for new screenshots?",
+///   "decision": { "id": "ship-date", "options": ["Ship Friday", "Wait a week"], "default": "Ship Friday" } }
+/// ```
+///
+/// An older build reads such a stop as a plain stop (its note only), because `link-list.v1` readers ignore keys they
+/// don't know. Stored on the stop's record (`ImportedCommentaryInterjection.decision`, local JSON only; older builds
+/// ignore the key). Its reading and checks are in StopDecision.swift. The listener's answer is their own Margin whose
+/// `stopAnswer` link names the stop (`Interjection.answersStop`).
+public struct StopDecision: Codable, Equatable, Hashable, Sendable {
+    /// The assistant's id for the question, which every answer goes back under.
+    public var id: String
+    /// The choices, in the assistant's order: none (an open question, answered in words) or 2 to `maxOptions`.
+    public var options: [String]
+    /// The choice that stands if the listener says nothing, or nil when there is no safe default.
+    public var defaultOption: String?
+    /// When the listener first reached it: its card showed, it was read aloud, Skim landed on it, or it was answered.
+    /// Local only. Nil while not reached.
+    public var reachedAt: Date?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, options, reachedAt
+        case defaultOption = "default"
+    }
+
+    public init(id: String, options: [String] = [], defaultOption: String? = nil, reachedAt: Date? = nil) {
+        self.id = id
+        self.options = options
+        self.defaultOption = defaultOption
+        self.reachedAt = reachedAt
     }
 }

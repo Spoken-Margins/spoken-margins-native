@@ -259,6 +259,7 @@ extension Gate1AppModel {
         prepareImportedLocalAudioBridges(itemId: id)
         scheduleTextAudioPrewarmIfNeeded(itemId: id); PublisherAudioTextMapper.resume(itemId: id, store: store, transcriber: sourceTranscriptionClient) { [weak self] in self?.diagnostics["publisherAudioTextMap"] = "\(id): \($0)" }; retryVoiceoverLookupIfNeeded(itemId: id, trigger: .open)
         resumeLinkedPageTranscript(itemId: id, store: store)
+        resumeSubstackFeedTranscript(itemId: id, store: store) // a Substack show's transcript is on its podcast feed (#6856)
         resumeEpisodePageChapters(itemId: id, store: store) // the page's chapter list when the episode has none (#6304)
         prewarmPlaybackProjection(itemId: id, store: store) // off main, so a Play does not project the text (#2256)
         listeningMapJSON = ""

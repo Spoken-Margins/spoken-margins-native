@@ -77,7 +77,7 @@ extension ShareLinkPlayCheck {
             return host.contains(".")
         }
 
-        /// `/p/<slug>` on any host, or a `substack.com` address with `/p/<slug>` in its path (as `Web/src/sources/substack.ts`).
+        /// `/p/<slug>` on any host, or a `substack.com` address with `/p/<slug>` in its path (as `Web/src/sources/page-address.ts`).
         static func isSubstackPostAddress(_ url: URL) -> Bool {
             let path = url.path
             var segments = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)

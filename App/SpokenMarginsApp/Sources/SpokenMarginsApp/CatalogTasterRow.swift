@@ -37,7 +37,9 @@ struct CatalogTasterRow: View, Equatable {
                 Text(taster.title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(AppColors.text)
-                    .lineLimit(isAccessibilitySize ? 4 : 2)
+                    // Whole at accessibility sizes: four lines cut "How Do Building Codes Affect the…" on the friend's
+                    // taster sheet at accessibility5 (#6490, Test Desk on bdacfd6).
+                    .lineLimit(isAccessibilitySize ? nil : 2)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     CatalogAITag()
                     Text(taster.note)
@@ -47,7 +49,23 @@ struct CatalogTasterRow: View, Equatable {
                 }
                 // A failure or the offline line takes the meta line's place rather than adding a line, so nothing
                 // under the row moves when it arrives (#6478, #6491).
-                if let line = statusLine {
+                if isAccessibilitySize {
+                    // At accessibility sizes the meta line wraps whole (the source was cut to "Co…", #6490). It stays as
+                    // the sizer and the status line is laid over its room, shrinking to fit, so the row's height is the
+                    // meta line's whether a status shows or not (#6478).
+                    accessibilityMetaLine
+                        .opacity(statusLine == nil ? 1 : 0)
+                        .overlay(alignment: .topLeading) {
+                            if let line = statusLine {
+                                Text(line)
+                                    .font(.caption)
+                                    .foregroundStyle(AppColors.warningText)
+                                    .minimumScaleFactor(0.5)
+                                    .truncationMode(.tail)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            }
+                        }
+                } else if let line = statusLine {
                     Text(line)
                         .font(.caption)
                         .foregroundStyle(AppColors.warningText)
@@ -56,16 +74,7 @@ struct CatalogTasterRow: View, Equatable {
                         .truncationMode(.tail)
                 } else {
                     HStack(spacing: 0) {
-                        // The kind reads by shape (#6491): a waveform and "Episode" for an episode, a page for an article.
-                        if listing.isEpisode {
-                            Label(CatalogTasterWords.episode, systemImage: "waveform")
-                                .labelStyle(CatalogTasterKindLabelStyle())
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(AppColors.evergreen)
-                                .fixedSize()
-                        } else {
-                            Image(systemName: "doc.plaintext").padding(.trailing, 4)
-                        }
+                        kindMark
                         // The duration never wraps; the source's name gives way first.
                         Text(CatalogTasterWords.minutes(listing.minutesFromStop)).fixedSize()
                         Text(" · \(taster.source)").lineLimit(1).truncationMode(.tail)
@@ -93,6 +102,34 @@ struct CatalogTasterRow: View, Equatable {
         .accessibilityIdentifier(identifier)
     }
 
+    /// The kind reads by shape (#6491): a waveform and "Episode" for an episode, a page for an article.
+    @ViewBuilder
+    private var kindMark: some View {
+        if listing.isEpisode {
+            Label(CatalogTasterWords.episode, systemImage: "waveform")
+                .labelStyle(CatalogTasterKindLabelStyle())
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(AppColors.evergreen)
+                .fixedSize()
+        } else {
+            Image(systemName: "doc.plaintext").padding(.trailing, 4)
+        }
+    }
+
+    /// The meta line at accessibility sizes: the kind and the minutes, then the source's whole name under them.
+    private var accessibilityMetaLine: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 0) {
+                kindMark
+                Text(CatalogTasterWords.minutes(listing.minutesFromStop)).fixedSize()
+            }
+            Text(taster.source)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.caption)
+        .foregroundStyle(AppColors.secondaryText)
+    }
+
     private var statusLine: String? {
         if isOffline { return CatalogGuidedListenState.offlineLine }
         if case .failed(let message) = state { return message }
@@ -111,7 +148,7 @@ struct CatalogTasterRow: View, Equatable {
         } else {
             Button(action: play) {
                 Image(systemName: "play.fill")
-                    .font(.subheadline.weight(.bold))
+                    .slotGlyphFont(15, weight: .bold)
                     .foregroundStyle(AppColors.evergreen)
                     .frame(width: 34, height: 34)
                     .background(Circle().fill(AppColors.softGreen))

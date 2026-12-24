@@ -50,16 +50,3 @@ export function packetTitle(title: string): string {
   const value = boundedTitle(title);
   return swiftTrim(value) === '' ? UNTITLED : value;
 }
-
-/**
- * `SharedItemTitle.agree`: whether two titles name one item by `same`, the comparing site's own rule. They agree whole, as
- * before any title was cut, or after both are put through `boundedTitle`, so a packet's cut title matches the listener's full
- * copy. Neither side's title is cut on its own.
- */
-export function titlesAgree(first: string, second: string, same: (a: string, b: string) => boolean): boolean {
-  if (same(first, second)) return true;
-  const firstBounded = boundedTitle(first);
-  const secondBounded = boundedTitle(second);
-  if (firstBounded === first && secondBounded === second) return false;
-  return same(firstBounded, secondBounded);
-}

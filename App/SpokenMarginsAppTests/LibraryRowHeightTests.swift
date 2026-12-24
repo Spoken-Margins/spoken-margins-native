@@ -35,13 +35,14 @@ final class LibraryRowHeightTests: XCTestCase {
     /// The row as the Library draws it, at the width of a standard iPhone.
     private func height(
         of row: LibraryItemRow, isCurrent: Bool = false, showsCheck: Bool = false, size: DynamicTypeSize = .large, width: CGFloat = 390,
-        place: LibraryRowPlace? = nil
+        place: LibraryRowPlace? = nil, footer: AnyView? = nil
     ) -> CGFloat {
         let view = ExperienceLibraryCompactRow(
             row: row, isLoadedItem: isCurrent, isPlayingNow: isCurrent, showsFinishedCheck: showsCheck, playbackSpeed: 1, spokenNoteFolders: SpokenNoteFolderLedger(),
             onOpen: {}, onPlay: {}, onComplete: {}, onMarkUnfinished: {}, onMarkMarginsHeard: {}, onPrepareOffline: {}, onPlayNext: {},
             onAddToQueue: {}, onAddToCollection: {}, onDelete: {}, place: place
         )
+        .withFooter(footer)
         .environment(\.dynamicTypeSize, size)
         return UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: width, height: 4_000)).height
     }
@@ -111,6 +112,23 @@ final class LibraryRowHeightTests: XCTestCase {
             let plain = height(of: row(percent: 43), size: .accessibility3, width: width)
             let placed = height(of: row(percent: 43), size: .accessibility3, width: width, place: place)
             XCTAssertLessThanOrEqual(placed - plain, line + 0.5, "width \(width): the place added more than one line at accessibility 3")
+        }
+    }
+
+    /// #6467: a collection row's stop line and the AI's why sit inside the row, above the divider the row draws on its
+    /// bottom edge. As list rows of their own they sat under that divider, so each why read as the next source's caption.
+    /// The row grows by the lines it holds, at every size, so the divider is drawn below them.
+    func testACollectionRowHoldsItsStopAndWhyLinesAboveItsDivider() {
+        let why = CollectionEntryWhyRow(
+            why: "Answers chapter 2: biology, not minerals, drives fertility, and pushes back on the piece before.", by: "Claude")
+        let sizes: [(DynamicTypeSize, UIContentSizeCategory)] = [(.large, .large), (.accessibility5, .accessibilityExtraExtraExtraLarge)]
+        for (size, category) in sizes {
+            let plain = height(of: row(percent: 43), size: size)
+            let held = height(of: row(percent: 43), size: size, footer: AnyView(why))
+            let footnoteLine = UIFont.preferredFont(
+                forTextStyle: .footnote, compatibleWith: UITraitCollection(preferredContentSizeCategory: category)).lineHeight
+            XCTAssertGreaterThanOrEqual(held - plain, footnoteLine - 0.5,
+                                        "\(size): the row grew \(held - plain) pt, less than one line, so the why is not inside it")
         }
     }
 }

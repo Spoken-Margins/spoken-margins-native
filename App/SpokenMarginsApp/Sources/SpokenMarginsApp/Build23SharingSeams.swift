@@ -271,6 +271,8 @@ struct Build23ImportedMarginSnapshot: Identifiable, Equatable {
     let canListen: Bool
     /// Shown instead of the resolution while the Margin is being placed (#872).
     var placementLabel: String? = nil
+    /// The place is a guess (`ImportedAnchorResolution.isApproximatePlacement`, #6398).
+    var isApproximatePlacement = false
 }
 
 struct Build23ImportedLayerSnapshot: Identifiable, Equatable {
@@ -294,6 +296,10 @@ struct Build23ImportedLayerSnapshot: Identifiable, Equatable {
     var receipt: ReplyReceipt.Offer? = nil
     /// "✦ 5 stops from Claude" for a stop set (#5475), whose card is that one line and opens Manage. Nil for a friend's layer.
     var stopSetTitle: String? = nil
+    /// "1 answered · 1 open" under a stop set's title when it asks (#6345). Nil with nothing to count.
+    var stopSetCountsLine: String? = nil
+    /// An AI's points on this set still to check (#6854).
+    var pointsToCheck = 0
     /// A person's stops, not an AI's: the card's symbol.
     var stopsByPerson = false
 }
@@ -374,6 +380,8 @@ enum Build23RecipientAction: Equatable {
     case hideMargin(layerID: String, marginID: String)
     /// A stop set's card (#5475): Find the good parts opens on Manage for that set.
     case manageStops(layerID: String)
+    /// "Check N points" on a set whose stops ask Agree, Disagree or Question (#6854).
+    case checkPoints(layerID: String)
 }
 
 @MainActor
@@ -413,6 +421,7 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
     @Published private(set) var sendWaitFailedCount: Int?
 
     private let model: Gate1AppModel
+    var markCenter: MarkCenter { model.markCenter }
     /// Plays "Hear it as your friend will" (#4171). One for the sheet, so only one Margin's preview plays.
     private let leadInPreview = LeadInPreviewPlayer()
     /// Whether the main player was playing when the preview started, so its resuming (AirPods, the Lock Screen) is seen.
@@ -766,7 +775,8 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
             positionDescription: position,
             isPlayable: Gate1AppModel.isPlayableImportedCommentaryResolution(margin.resolution),
             canListen: SharedMarginAudio.canOffer(margin),
-            placementLabel: label
+            placementLabel: label,
+            isApproximatePlacement: margin.resolution.isApproximatePlacement
         )
     }
 
@@ -811,6 +821,12 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
                     receipt: receipts.byLayer[layer.id],
                     stopSetTitle: layer.isStopLayer ? StopLayerPlan.setTitle(
                         layer: layer, records: item.importedCommentaryInterjections[layer.id, default: []]) : nil,
+                    stopSetCountsLine: DecisionAnswers.countsLine(
+                        layer: layer, layers: item.importedCommentaryLayers, records: item.importedCommentaryInterjections,
+                        margins: item.interjections + item.itemOwnMargins),
+                    pointsToCheck: DecisionAnswers.pointsToCheck(
+                        layer: layer, layers: item.importedCommentaryLayers, records: item.importedCommentaryInterjections,
+                        margins: item.interjections + item.itemOwnMargins).count,
                     stopsByPerson: layer.stopMaker == .person
                 )
             }
@@ -962,6 +978,8 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
         switch action {
         case .manageStops(let layerID):
             model.openFindGoodParts(layerId: layerID)
+        case .checkPoints(let layerID):
+            model.openPointCheck(layerId: layerID)
         case .requestMissingSource:
             guard let review = model.spokenMarginsPackageImportReview,
                   review.requiresRecipientItem else { return }

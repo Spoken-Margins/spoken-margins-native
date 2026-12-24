@@ -58,7 +58,7 @@ extension Gate1AppModel {
     /// The pill's tap: opens the comment export sheet in its "Send the paper back" mode for the open item. The kept
     /// original decides PDF or Word; a PDF this iPhone has no copy of opens on the sheet's own "Choose the PDF" card.
     func openPaperBack() {
-        let id = selectedItem.id, title = selectedItem.title
+        let id = selectedItem.id, title = selectedItem.title, reference = selectedItem.externalReference
         guard !id.isEmpty else { return }
         Task { @MainActor in
             let kept = await keptOriginal(itemId: id)
@@ -73,7 +73,7 @@ extension Gate1AppModel {
                 return
             }
             PaperBackPresenter.shared.export = PDFCommentExportModel(
-                itemId: id, itemTitle: title, original: kept?.url, margins: ownMargins(itemId: id), store: store,
+                itemId: id, itemTitle: title, sourceReference: reference, original: kept?.url, margins: ownMargins(itemId: id), store: store,
                 originals: try? pdfOriginalStore(), document: document)
         }
     }

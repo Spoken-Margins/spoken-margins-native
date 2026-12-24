@@ -39,7 +39,6 @@ public enum ClipboardIntakeClassifier {
         "js", "ts", "txt", "md", "html", "htm", "json", "xml", "csv", "pdf", "epub", "doc", "docx",
         "swift", "py", "rb", "png", "jpg", "jpeg", "gif", "heic", "mp3", "m4a", "m4b", "wav", "mov", "mp4", "zip",
     ]
-    private static let subscriptionSchemes: Set<String> = ["feed", "itpc", "pcast", "podcast", "podcasts"]
 
     public static func classify(_ content: String?) -> ClipboardIntake {
         let trimmed = (content ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -101,21 +100,15 @@ public enum ClipboardIntakeClassifier {
         return title.isEmpty ? "Pasted text" : title
     }
 
-    /// An http(s) URL with a host, a podcast-subscription scheme rewritten to https, or a bare domain like "example.com/post".
+    /// An http(s) URL with a host (kept as http, so the fetch can remember it, #6533), a podcast-subscription scheme made
+    /// https, or a bare domain like "example.com/post".
     private static func webURL(from token: String) -> URL? {
         if let scheme = scheme(of: token) {
             if ["http", "https"].contains(scheme) {
                 guard let url = URL(string: token), let host = url.host, !host.isEmpty else { return nil }
                 return url
             }
-            if subscriptionSchemes.contains(scheme) {
-                var rest = String(token.dropFirst(scheme.count + 1))
-                if rest.lowercased().hasPrefix("http://") || rest.lowercased().hasPrefix("https://") {
-                    return webURL(from: rest)
-                }
-                while rest.hasPrefix("/") { rest.removeFirst() }
-                return webURL(from: "https://" + rest)
-            }
+            if SecureWebLink.subscriptionSchemes.contains(scheme) { return SecureWebLink(token)?.url }
             return nil
         }
         guard isBareDomainPath(token), let url = URL(string: "https://" + token), url.host != nil else { return nil }

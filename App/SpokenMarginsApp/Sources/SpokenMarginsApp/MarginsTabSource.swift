@@ -38,7 +38,9 @@ struct MarginsTabSource {
         let sharedRows = model.sharedMarginRows.filter { $0.layer.itemId == itemId && $0.layer.deletedAt == nil }
         var layers: [ImportedCommentaryLayer] = []
         for row in sharedRows where !layers.contains(where: { $0.id == row.layer.id }) { layers.append(row.layer) }
+        var rows: [MarginsControlCenter.Row]
         let counted: [MarginsControlCenter.Row]
+        let localMargins: [Interjection]
         // The playing source's clock, so a friend's text Margin on an article's narration threads by where it is heard (#6459).
         let sharedClock = model.engine?.sharedMarginClock(itemId: itemId)
         if ownRows.isEmpty && sharedRows.isEmpty && itemId == model.selectedItem.id {
@@ -46,15 +48,21 @@ struct MarginsTabSource {
             // screen's own state already has them; without this the arrival preview's gate saw no Margins at all
             // (lane T4 on 5bdcb06, step 1). The rows can't open or jump until the list arrives.
             let item = model.selectedItem
+            localMargins = item.everyListenOwnMargins
             rows = MarginsControlCenter.rows(item: item, hiddenSenders: model.hiddenSenders.current, sharedClock: sharedClock)
             counted = MarginsControlCenter.countedRows(
                 rows, layers: item.importedCommentaryLayers, importedMargins: item.importedCommentaryInterjections.values.flatMap { $0 })
         } else {
+            localMargins = ownRows.map(\.interjection)
             rows = MarginsControlCenter.rows(
-                itemId: itemId, localMargins: ownRows.map(\.interjection), layers: layers,
+                itemId: itemId, localMargins: localMargins, layers: layers,
                 importedMargins: sharedRows.map(\.interjection), sharedClock: sharedClock)
             counted = MarginsControlCenter.countedRows(rows, layers: layers, importedMargins: sharedRows.map(\.interjection))
         }
+        // A written-over article's own Margins count to where their moment plays them, their passage's new place (#6775).
+        rows = MarginsControlCenter.placingOwnRows(rows, localMargins: localMargins, drafts: drafts)
+        let placedCounted = MarginsControlCenter.placingOwnRows(counted, localMargins: localMargins, drafts: drafts)
+        self.rows = rows
         self.itemId = itemId
         self.drafts = drafts
         let isOpenItem = itemId == model.selectedItem.id
@@ -66,7 +74,7 @@ struct MarginsTabSource {
         let own = MarginsControlCenter.ownIndex(ownRows) { $0.interjection }
         self.own = own
         // A Margin whose passage is missing has no moment, so Next Margin and a second listen never go to it (#5523).
-        countedRows = !drafts.hasMissingPassages ? counted : counted.filter { row in
+        countedRows = !drafts.hasMissingPassages ? placedCounted : placedCounted.filter { row in
             guard case .local(let id) = row.reference, let margin = own[id]?.interjection else { return true }
             return drafts.placement(of: margin.id) != .missing
         }
@@ -170,19 +178,44 @@ struct MarginsTabSource {
         }
     }
 
+    /// The Margin clock this item's rows count on (#6775): the playing source's (`reviewSourceClock`, narration time on an
+    /// article read aloud on the device) when this item is the one playing, else media time as before.
+    func marginClock(model: Gate1AppModel) -> MarginMomentClock {
+        model.snapshot.itemId == itemId ? model.reviewSourceClock : .media
+    }
+
+    /// The playhead on `marginClock`: where the voice is reading, in narration time, on text read aloud.
+    func clockPlayheadMs(model: Gate1AppModel) -> Int {
+        guard model.snapshot.itemId == itemId else { return model.snapshot.currentMediaTimeMs ?? 0 }
+        return model.reviewSourcePositionMs ?? 0
+    }
+
+    /// The pane row's jump arrow, on the same clock as the pill: on text every arrow read the playhead as 0:00 (#6775).
+    func jumpDirection(_ row: MarginsControlCenter.Row, model: Gate1AppModel) -> MarginsTabList.JumpDirection {
+        MarginsTabList.jumpDirection(row, playheadMs: clockPlayheadMs(model: model), clock: marginClock(model: model))
+    }
+
     /// Next Margin from the playhead, from `NextMarginSkip`: the next thread (the next one with something unheard
-    /// under Autoplay Unheard), the countdown to its first Margin, and the Margin that plays first there.
-    func nextSkip(playheadMs: Int, autoplay: MarginsControlCenter.Autoplay) -> NextMarginSkip? {
-        NextMarginSkip.next(playheadMs: playheadMs, rows: countedRows, autoplay: autoplay)
+    /// under Autoplay Unheard), the countdown to its first Margin, and the Margin that plays first there. `playheadMs` is
+    /// on `clock` (#6775).
+    func nextSkip(
+        playheadMs: Int, autoplay: MarginsControlCenter.Autoplay, clock: MarginMomentClock = .media
+    ) -> NextMarginSkip? {
+        NextMarginSkip.next(playheadMs: playheadMs, rows: countedRows, autoplay: autoplay, clock: clock)
     }
 
     /// The Next Margin press (`NextMarginSkip.press`). Before the lead-in it jumps to the lead-in, as a row does. Once the
     /// playhead is inside the lead-in its moment would start with, it never goes back: a friend's Margin plays straight away,
     /// a moment already running plays its Margin now, a Margin whose go-to lands on it (a friend's never read aloud, your own
     /// written one) takes that go-to, and your own spoken Margin's moment starts and plays it now.
+    ///
+    /// The skip and the playhead are on the source's Margin clock (`marginClock`), so on an article read aloud on the device
+    /// the press counts and seeks by narration time, by character (#6775).
     func pressNext(_ skip: NextMarginSkip, model: Gate1AppModel) {
+        let clock = marginClock(model: model)
         let target = skip.firstToPlay.flatMap { reference in countedRows.first { $0.reference == reference } }
-        guard let row = target ?? countedRows.first(where: { $0.depth == 0 && $0.timeMs == skip.marginTimeMs }) else { return }
+        guard let row = target ?? countedRows.first(where: { $0.depth == 0 && $0.clockMs(on: clock) == skip.marginTimeMs })
+        else { return }
         let shared = sharedRow(row)
         let own = ownRow(row)
         let prompt = shared.flatMap { shared in
@@ -204,7 +237,7 @@ struct MarginsTabSource {
             momentLeadInMs = MarginMomentSequence.defaultLeadInMs
         }
         switch skip.press(
-            playheadMs: model.snapshot.currentMediaTimeMs ?? 0,
+            playheadMs: clockPlayheadMs(model: model),
             target: NextMarginSkip.Target(
                 goTo: goTo, momentLeadInMs: momentLeadInMs, friendsMarginCanPlayNow: prompt != nil,
                 momentRunsForTarget: momentId != nil && model.marginMoment?.target.marginId == momentId)) {
@@ -215,7 +248,10 @@ struct MarginsTabSource {
         case .seek(let ms):
             // The jumps refuse while a Margin is being recorded; this seek does too.
             guard !model.rejectNavigationOrSessionMutationWhileRecording("next_margin_seek") else { return }
-            model.seekMedia(toMediaTimeMs: ms)
+            // On text read aloud `ms` is narration time: the seek goes by character (#6775).
+            if clock.isNarratedText { model.seekText(toCharOffset: clock.textOffset(forPosition: ms)) } else {
+                model.seekMedia(toMediaTimeMs: ms)
+            }
         }
     }
 
@@ -318,15 +354,16 @@ struct MarginsTabSource {
         }
     }
 
-    /// The Next Margin pill's state for this item (`NextMarginPillState`): off, the countdown, the end's share callout, or
-    /// the second listen.
-    func pillState(model: Gate1AppModel) -> NextMarginPillState {
+    /// The Next Margin pill's state for this item (`NextMarginPillState`): off, the countdown, the end's share callout, the
+    /// second listen, or at a friend's item's end "A good part next" when `offersTaster` (#6490).
+    func pillState(model: Gate1AppModel, offersTaster: Bool = false) -> NextMarginPillState {
         if model.isQuietListen(itemId: itemId) { return .off }
         // "Send the paper back" when the listener stops on someone else's paper (#5603): paused, before any countdown.
         let isPaused = model.snapshot.itemId == itemId && model.snapshot.status == .paused
         let offersPaperBack = model.offersPaperBack(itemId: itemId)
         if isPaused, offersPaperBack { return .share(.paperBack) }
-        if let skip = nextSkip(playheadMs: model.snapshot.currentMediaTimeMs ?? 0, autoplay: model.marginsAutoplay) {
+        let clock = marginClock(model: model)
+        if let skip = nextSkip(playheadMs: clockPlayheadMs(model: model), autoplay: model.marginsAutoplay, clock: clock) {
             return .next(skip)
         }
         // Worked out only once nothing is ahead.
@@ -343,8 +380,8 @@ struct MarginsTabSource {
                 }
             } ?? false, offersPaperBack: offersPaperBack) : nil
         return NextMarginPillState.resolve(
-            isQuiet: false, nextSkip: nil, hasTimedMargins: countedRows.contains { $0.timeMs != nil }, reachedEnd: atEnd,
+            isQuiet: false, nextSkip: nil, hasTimedMargins: MarginsControlCenter.hasClockPlaces(countedRows, on: clock), reachedEnd: atEnd,
             secondListen: listen, canStartSecondListen: listen.map { canStart($0) } ?? false, endShare: endShare,
-            isPaused: isPaused)
+            isPaused: isPaused, offersTaster: atEnd && offersTaster)
     }
 }

@@ -73,12 +73,14 @@ final class WatchContractTests: XCTestCase {
         XCTAssertEqual(ledger.holdingIds, ["m1"], "kept")
     }
 
-    func testAHelloThatDoesntAnswerAMarginMakesItDueAtOnce() {
+    func testAHelloThatDoesntAnswerAMarginMakesItDueAfterTenMinutes() {
         var ledger = ledgerWithOneSent()
         ledger.record(transfer("m2"), fileName: "m2.m4a", now: t0)
         _ = ledger.markSent("m2", now: t0)
-        ledger.unansweredAfterHello(answered: ["m2"], inFlight: [])
-        XCTAssertEqual(ledger.due(now: t0.addingTimeInterval(5), inFlight: []), ["m1"])
+        _ = ledger.markSent("m1", now: t0) // a second send with no answer: the plain wait is now 20 minutes (#6551)
+        _ = ledger.markSent("m2", now: t0)
+        ledger.unansweredAfterHello(answered: ["m2"], inFlight: [], now: t0.addingTimeInterval(600))
+        XCTAssertEqual(ledger.due(now: t0.addingTimeInterval(600), inFlight: []), ["m1"])
     }
 
     func testADuplicateAnswerChangesNothingAndDeletesNothingTwice() {

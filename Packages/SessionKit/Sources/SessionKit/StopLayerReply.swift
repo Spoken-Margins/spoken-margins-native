@@ -29,7 +29,7 @@ public struct StopLayerReply: Equatable, Sendable {
     public struct Stop: Equatable, Sendable {
         /// The passage's opening words, NFC, trimmed, at most `maxQuoteCharacters`.
         public var quote: String
-        /// Why it's worth hearing, trimmed and cut at a word to `maxNoteCharacters`.
+        /// Why it's worth hearing, trimmed and cut at a word to `maxNoteCharacters`. For a decision, the question.
         public var note: String
         /// The AI says the passage repeats something the listener has already heard (#5872): an offer to skip it, never
         /// a skip. From `"heard": true`.
@@ -43,14 +43,21 @@ public struct StopLayerReply: Equatable, Sendable {
         /// heard or drifts from the topic, and the note says why. An offer to move on, never a skip, and never a place
         /// Next Stop or Skim goes to. From `"end": true`; it wins over `heard`.
         public var end: Bool
+        /// The assistant's question on this stop (#6345), or nil for a plain stop. Never on a person's set, and never on an
+        /// end mark (#6468), which is no place to go to: `end` wins over `decision`, as it does over `heard`.
+        public var decision: StopDecision?
 
-        public init(quote: String, note: String, heard: Bool = false, atMs: Int? = nil, chapter: String? = nil, end: Bool = false) {
+        public init(
+            quote: String, note: String, heard: Bool = false, atMs: Int? = nil, chapter: String? = nil, end: Bool = false,
+            decision: StopDecision? = nil
+        ) {
             self.quote = quote
             self.note = note
             self.heard = heard && !end
             self.atMs = atMs
             self.chapter = chapter
             self.end = end
+            self.decision = end ? nil : decision
         }
     }
 
@@ -109,6 +116,9 @@ public struct StopLayerReply: Equatable, Sendable {
         self.entries = entries
     }
 
+    /// How many of the kept stops ask the listener something (#6345).
+    public var decisionCount: Int { entries.reduce(0) { $0 + $1.stops.filter { $0.decision != nil }.count } }
+
     /// How many stops the reply placed nothing yet: kept stops across entries.
     public var stopCount: Int { entries.reduce(0) { $0 + $1.stops.count } }
 
@@ -142,6 +152,7 @@ public struct StopLayerReply: Equatable, Sendable {
     /// Reads the stops of a parsed link list object (`LinkListFile.recognize` has already checked its `schemaVersion`).
     /// Nil when no entry carries a `stops` list.
     static func read(object: [String: Any], rawEntries: [Any]) -> StopLayerReply? {
+        let madeBy: Maker = (object["madeBy"] as? String)?.lowercased() == "person" ? .person : .ai
         var entries: [Entry] = []
         for raw in rawEntries {
             guard let fields = raw as? [String: Any], let rawStops = fields["stops"] as? [Any] else { continue }
@@ -149,6 +160,7 @@ public struct StopLayerReply: Equatable, Sendable {
             let title = (fields["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             var stops: [Stop] = []
             var dropped: [DroppedStop] = []
+            var decisionIds: Set<String> = []
             for rawStop in rawStops {
                 let stopFields = rawStop as? [String: Any]
                 let note = (stopFields?["note"] as? String).flatMap(cleanNote)
@@ -161,11 +173,17 @@ public struct StopLayerReply: Equatable, Sendable {
                     continue
                 }
                 guard stops.count < maxStops else { continue }
+                // Decisions are only ever an assistant's (#6345): a person's set keeps the stop and drops the question.
+                // An end mark (#6468) asks nothing, and its stop's number is not used up as a decision's id.
+                let end = isTrue(stopFields?["end"])
+                let decision = madeBy == .ai && !end
+                    ? StopDecision.read(stopFields?["decision"], number: stops.count + 1, taken: decisionIds) : nil
+                if let decision { decisionIds.insert(decision.id) }
                 stops.append(Stop(
                     quote: quote, note: note, heard: (stopFields?["heard"] as? Bool) ?? false,
                     atMs: stopFields?["at"].flatMap(parseAt),
                     chapter: (stopFields?["chapter"] as? String).flatMap(cleanChapter),
-                    end: isTrue(stopFields?["end"])))
+                    end: end, decision: decision))
             }
             entries.append(Entry(
                 url: (url?.isEmpty ?? true) ? nil : url,
@@ -173,10 +191,7 @@ public struct StopLayerReply: Equatable, Sendable {
                 stops: stops, dropped: dropped))
         }
         guard !entries.isEmpty else { return nil }
-        let by = (object["by"] as? String)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ") }
-            .flatMap { $0.isEmpty ? nil : String($0.prefix(maxByCharacters)).trimmingCharacters(in: .whitespaces) }
-        let madeBy: Maker = (object["madeBy"] as? String)?.lowercased() == "person" ? .person : .ai
+        let by = cleanedBy(object["by"])
         return StopLayerReply(by: by, madeBy: madeBy, readAloud: readAloud(object["readAloud"]), entries: entries)
     }
 
@@ -185,6 +200,15 @@ public struct StopLayerReply: Equatable, Sendable {
         guard let number = value as? NSNumber else { return false }
         // JSONSerialization gives true/false as a boolean NSNumber (type "c", on Apple's Foundation and Linux's), 1 as an integer.
         return String(cString: number.objCType) == "c" && number.boolValue
+    }
+
+    /// The list's `"by"` as the app shows it: one line cleaned as the `why` lines are (`CollectionEntryWhys.oneLine`: no
+    /// `\r`, no direction overrides or other characters that show nothing), cut to `maxByCharacters`; nil when not a
+    /// string or empty. The entries' `why` lines (#6467) name their writer with it too.
+    public static func cleanedBy(_ value: Any?) -> String? {
+        (value as? String)
+            .map(CollectionEntryWhys.oneLine)
+            .flatMap { $0.isEmpty ? nil : String($0.prefix(maxByCharacters)).trimmingCharacters(in: .whitespaces) }
     }
 
     /// The longest `at` a stop may give: 24 hours.

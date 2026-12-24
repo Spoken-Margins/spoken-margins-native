@@ -174,6 +174,16 @@ test('the Margins tab: the answer row and the pill take the lane, so the rows ne
   // On the Margins tab, which has no line under Play, the row names the Margin's moment.
   await expect(answer).toContainText('Answer Web fixture · 0:30');
   expect(await frames(), 'with the answer row').toEqual(rest);
+  // The spoken Margin at 2:05 sounds, so it is marked Heard: its row keeps its size, so no button below its words
+  // rises (the live check of 2026-12-23 saw 2 to 6 px). The written one at 0:30 stays unheard here: no browser voice.
+  await page.clock.fastForward(ANSWER_OFFER_MS);
+  await expect(answer).toHaveCount(0);
+  await audioTo(page, 124);
+  const spoken = playing.getByRole('group', { name: 'Web fixture’s Margin at 2:05' });
+  await expect(spoken).toContainText('Playing', { timeout: 30_000 });
+  await expect(answer).toBeVisible({ timeout: 30_000 });
+  await expect(spoken).toContainText('Heard');
+  expect(await frames(), 'once a Margin is marked Heard').toEqual(rest);
   await context.close();
 });
 
@@ -267,4 +277,111 @@ test('the episode can’t play: the line under Play shows its whole first line o
     expect(covered, `controls under "Get help", ${viewport.width}×${viewport.height}`).toEqual([]);
     await context.close();
   }
+});
+
+test('a long sender name never wraps a Margins row’s head, so marking it Heard can’t push its buttons down (#6682)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 375, height: 667 }, hasTouch: true, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await serveFixtures(page);
+  await serveAudio(page, 'https://example.com/podcast/**');
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await playing.getByRole('tab', { name: /Margins/ }).click();
+  const head = playing.getByTestId('mc-row').first().locator('.mc-head');
+  const before = await head.boundingBox();
+  // The head as a heard row draws it, under a name too long to share the line with "Heard".
+  await head.evaluate((el) => {
+    const who = el.querySelector('.mc-who');
+    if (who) who.textContent = 'Bartholomew Montgomery-Featherstonehaugh of the Sunday Book Club';
+    const tag = document.createElement('span');
+    tag.className = 'mc-heardtag';
+    tag.textContent = 'Heard';
+    who?.after(tag);
+  });
+  expect((await head.boundingBox())?.height).toBe(before?.height);
+  await context.close();
+});
+
+test('very large text on a narrow phone: a Margins row keeps its sender’s name, nothing scrolls sideways, and its head is as tall heard as unheard (#6864)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 320, height: 667 }, hasTouch: true, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await serveFixtures(page);
+  await serveAudio(page, 'https://example.com/podcast/**');
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await playing.getByRole('tab', { name: /Margins/ }).click();
+  const head = playing.getByTestId('mc-row').first().locator('.mc-head');
+  await expect(head).toBeVisible();
+  // At normal text size every head is one line, an indented reply's too: the first row again, drawn as its reply.
+  await head.evaluate((el) => {
+    const replies = document.createElement('div');
+    replies.className = 'mc-replies';
+    replies.append(el.closest('.mc-row')?.cloneNode(true) as Node);
+    el.closest('.mc-thread')?.append(replies);
+  });
+  for (const one of [head, playing.locator('.mc-replies .mc-head')]) expect((await one.boundingBox())?.height).toBeLessThanOrEqual(24);
+  for (const root of [16, 24, 32]) {
+    for (const who of ['Ada', 'Bartholomew Montgomery-Featherstonehaugh of the Sunday Book Club']) {
+      for (const when of ['0:30', 'Plays after the others', 'to Ada Lovelace']) {
+        // The head as each state draws it: the unheard dot before the name, or "Playing" or "Heard" in the state's place.
+        const seen = await head.evaluate((el, { root, who, when }) => {
+          document.documentElement.style.fontSize = `${root}px`;
+          const name = el.querySelector('.mc-who') as HTMLElement;
+          name.textContent = who;
+          const time = [...el.children].find((c) => c.tagName === 'SPAN' && !c.className) as HTMLElement;
+          time.textContent = when;
+          // A reply to a reply, or a Margin with no time, as the list marks it.
+          el.classList.toggle('mc-long', when !== '0:30');
+          return ['unheard', 'playing', 'heard'].map((state) => {
+            el.querySelectorAll('.mc-dot, .mc-playtag, .mc-heardtag').forEach((n) => n.remove());
+            const mark = document.createElement('span');
+            if (state === 'unheard') {
+              mark.className = 'mc-dot';
+              el.prepend(mark);
+            } else {
+              mark.className = state === 'playing' ? 'mc-playtag' : 'mc-heardtag';
+              mark.textContent = state === 'playing' ? 'Playing' : '✓ Heard';
+              const slot = el.querySelector('.mc-state');
+              if (slot) slot.append(mark);
+              else el.querySelector('.mc-spacer')?.before(mark);
+            }
+            const row = el.closest('.mc-row') as HTMLElement;
+            const right = row.getBoundingClientRect().right;
+            return {
+              state,
+              height: Math.round(el.getBoundingClientRect().height),
+              name: name.getBoundingClientRect().width,
+              // Stacked, the time's line is above the line of "Heard" or "Playing".
+              timeFirst: state === 'unheard' || time.getBoundingClientRect().top <= mark.getBoundingClientRect().top,
+              spills: [...el.querySelectorAll('span')].filter((s) => s.getBoundingClientRect().right > right + 1).map((s) => s.textContent),
+            };
+          });
+        }, { root, who, when });
+        const at = `${root}px, ${who.slice(0, 11)}, ${when}`;
+        const sideways = await page.locator('.now-playing').evaluate((el) => el.scrollWidth - el.clientWidth);
+        expect(sideways, `sideways scroll, ${at}`).toBeLessThanOrEqual(0);
+        for (const s of seen) {
+          expect(s.name, `name width, ${s.state}, ${at}`).toBeGreaterThan(root * 1.5);
+          // Stacked, at large text. (At 16px a long head keeps the state on the name's line.)
+          if (root > 16) expect(s.timeFirst, `the time before the state, ${s.state}, ${at}`).toBe(true);
+          expect(s.spills, `past the row’s edge, ${s.state}, ${at}`).toEqual([]);
+          expect(s.height, `head height, ${s.state}, ${at}`).toBe(seen[0].height);
+        }
+      }
+    }
+  }
+  await context.close();
+});
+
+test('the arrival’s own list keeps each head on one line on a narrow phone at normal text size (#6864)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 320, height: 667 }, hasTouch: true, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await serveFixtures(page);
+  await page.goto(`${STUB}/l/vectorpdf001#${KEY}`);
+  const heads = page.getByTestId('listen-row').locator('.mc-head');
+  await expect(heads.first()).toBeVisible();
+  for (const head of await heads.all()) expect((await head.boundingBox())?.height).toBeLessThanOrEqual(24);
+  await context.close();
 });

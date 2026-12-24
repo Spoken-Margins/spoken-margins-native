@@ -24,6 +24,8 @@ extension Gate1AppModel {
     /// What a pick saved: the items' ids in the order the files were picked (a transcript picked twice is one id).
     struct TranscriptPickOutcome {
         var itemIds: [String]
+        /// How many of them the Library did not already have.
+        var newlyAdded = 0
         static let nothing = TranscriptPickOutcome(itemIds: [])
     }
 
@@ -88,18 +90,23 @@ extension Gate1AppModel {
         }
     }
 
+    nonisolated private static func newTranscriptCount(_ added: [TranscriptPickImport.Added]) -> Int {
+        Set(added.filter { !$0.readded }.map(\.itemId)).count
+    }
+
     /// Hands `files` to today's text import. `picked` and `added` are the whole pick and the transcripts it already
     /// added, so the route's `onFinished` hears every item the pick saved, in the order picked.
     private func importPickAsText(
         _ files: [URL], route: TranscriptPickRoute, summary: ((Int, [String]) -> Void)?,
         picked: [URL], added: [TranscriptPickImport.Added]
     ) {
-        var onFinished: (([Item]) -> Void)?
+        var onFinished: (([Item], Int) -> Void)?
         if let finished = route.onFinished {
-            onFinished = { (textItems: [Item]) in
+            onFinished = { (textItems: [Item], newTextItems: Int) in
                 finished(TranscriptPickOutcome(
                     itemIds: TranscriptPickImport.itemIdsInPickOrder(
-                        picked: picked, added: added, passthrough: files, textItemIds: textItems.map(\.id))))
+                        picked: picked, added: added, passthrough: files, textItemIds: textItems.map(\.id)),
+                    newlyAdded: newTextItems + Self.newTranscriptCount(added)))
             }
         }
         beginObsidianMarkdownImport(
@@ -151,7 +158,8 @@ extension Gate1AppModel {
                 releaseImportSlot()
                 route.onFinished?(TranscriptPickOutcome(
                     itemIds: TranscriptPickImport.itemIdsInPickOrder(
-                        picked: pickedURLs, added: result.added, passthrough: [], textItemIds: [])))
+                        picked: pickedURLs, added: result.added, passthrough: [], textItemIds: []),
+                    newlyAdded: Self.newTranscriptCount(result.added)))
             } else {
                 // The rest of the pick goes to the text import, which tells this banner how many it added and what failed.
                 releaseImportSlot()

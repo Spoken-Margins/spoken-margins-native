@@ -163,8 +163,29 @@ public enum PlayerSplitLayout {
     /// fit in the 380 pt it was offered, and the dock covered its countdown and its detail line (Test Desk on 788e72c).
     /// Capped at the room above the dock, the words scroll inside the card once the buttons and the words don't both fit.
     /// Never under the same floor as the split's cap.
-    public static func pinnedCardMaxContentHeight(visiblePane: Double) -> Double {
-        max(visiblePane - pinnedCardPadding, pinnedCardFloor)
+    ///
+    /// `pillRoom` is the room the floating Margins pill keeps at the bottom of the pane (`pinnedCardPillRoom` where the
+    /// pill floats over the pane at accessibility sizes, else 0). The card sits above the pill in the pane's stack, so a
+    /// card that filled the whole room above the dock covered the pill: at accessibility5 "That was Dee's last Margin" hid "A good
+    /// part next", which could not be tapped (#6490, Test Desk on bdacfd6). It is the same whether the pill shows or not,
+    /// so the card never changes height when the pill comes and goes.
+    public static func pinnedCardMaxContentHeight(visiblePane: Double, pillRoom: Double = 0) -> Double {
+        max(visiblePane - pillRoom - pinnedCardPadding, pinnedCardFloor)
+    }
+
+    /// The room a pinned card leaves the floating pill (#6490): the pill's words stop growing at xxxLarge
+    /// (`NextMarginPillFrame.textCap`), where a two-line "Share replies with …" is about 72 pt, plus its 6 pt bottom
+    /// padding. Kept only at accessibility sizes, where the card can reach its cap; below them nothing changes.
+    public static let pinnedCardPillRoom: Double = 80
+
+    /// At the accessibility sizes, the tallest the card floating under the pinned slot may be, padding included (#6917):
+    /// `slotCap` (the pinned slot's own cap) less what the slot already takes, since the floating card starts below it
+    /// and would otherwise run behind the dock. Nil when that leaves less than the smallest card (the floor and its
+    /// padding): it isn't drawn, and its note is read from its row.
+    public static func floatingCardMaxHeight(slotCap: Double, slotHeight: Double) -> Double? {
+        let room = slotCap - max(slotHeight, 0)
+        // Half a point of measuring noise doesn't hide the card.
+        return room >= pinnedCardFloor + pinnedCardPadding - 0.5 ? min(room, slotCap) : nil
     }
 
     /// The most of the page the first-Margin prompt ("Say what you're thinking") may take when it is pinned above a text

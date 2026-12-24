@@ -113,7 +113,7 @@ final class ListenBackWeek: ObservableObject {
             return
         }
         let own = Self.ownMargins(model)
-        guard ListenBackPlanner.isEligible(createdAt: own.map(\.createdAt), now: Date()) || episodeIsUnderWay(model) else {
+        guard ListenBackPlanner.isEligible(createdAt: own.map { $0.countedAt }, now: Date()) || episodeIsUnderWay(model) else {
             if prepareTask == nil { card = .hidden }
             return
         }
@@ -772,7 +772,8 @@ final class ListenBackWeek: ObservableObject {
         for row in model.marginRows {
             let margin = row.interjection
             guard margin.status == "active", !ListenBackItem.isListenBack(itemId: margin.itemId),
-                  margin.createdAt >= window.start else { continue }
+                  // A mark answered this week counts from the answer, or it would never come up (#6854).
+                  margin.countedAt >= window.start else { continue }
             let id = ListenBackItem.marginKey(margin)
             let words = (margin.displayText ?? margin.cleanedTranscript ?? margin.transcript)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -846,7 +847,7 @@ final class ListenBackWeek: ObservableObject {
                 chapterTitle: row.place?.chapterName,
                 position: margin.hasPlace ? (margin.anchor.mediaTimeMs ?? margin.anchor.startChar) : nil,
                 mediaTimeMs: margin.anchor.mediaTimeMs,
-                createdAt: margin.createdAt, voice: voice, isStarred: margin.isStarredForSharing == true,
+                createdAt: margin.countedAt, voice: voice, isStarred: margin.isStarredForSharing == true,
                 leadIn: leadIn, replies: replies,
                 cannotKeepListening: !inLibrary || outsideBook || margin.targetType != .item))
         }
@@ -860,7 +861,7 @@ final class ListenBackWeek: ObservableObject {
 
     /// The friend's Margin an own Margin answers, when it is in this Library.
     private static func parent(of margin: Interjection, in shared: [SharedMarginRow]) -> SharedMarginRow? {
-        guard let link = margin.replyTo else { return nil }
+        guard margin.answersStop == nil, let link = margin.replyTo else { return nil } // an answer to a question is no friend's reply (#6345)
         return shared.first {
             $0.interjection.packageScopedId == link.parentPackageScopedId && $0.layer.packageDigest == link.parentPackageDigest
                 && $0.layer.itemId == margin.itemId
