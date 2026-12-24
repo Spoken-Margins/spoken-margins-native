@@ -6,35 +6,35 @@ final class QueueEntryRevealTests: XCTestCase {
     func testFirstAddWaitsForTheSwipeToSettleBeforeShowing() {
         var reveal = QueueEntryReveal()
         reveal.appeared(isQueued: false)
-        guard case let .showAfter(delay, generation) = reveal.queueChanged(isQueued: true) else {
+        guard case let .showAfter(delay, generation) = reveal.queueChanged(isQueued: true, topInView: true) else {
             return XCTFail("the first add must wait, not show at once")
         }
         XCTAssertEqual(delay, QueueEntryReveal.settleDelay)
         XCTAssertGreaterThanOrEqual(delay, .milliseconds(350), "shorter than a swipe's spring-back brings the jump back")
         XCTAssertFalse(reveal.showsEntry(isQueued: true), "nothing may grow the list while the swiped row slides back")
-        XCTAssertTrue(reveal.settleFinished(generation: generation))
+        XCTAssertTrue(reveal.settleFinished(generation: generation, topInView: true))
         XCTAssertTrue(reveal.showsEntry(isQueued: true))
     }
 
     func testQueueThatEmptiesInsideTheWaitNeverShows() {
         var reveal = QueueEntryReveal()
         reveal.appeared(isQueued: false)
-        guard case let .showAfter(_, generation) = reveal.queueChanged(isQueued: true) else { return XCTFail() }
-        XCTAssertEqual(reveal.queueChanged(isQueued: false), .hideNow)
-        XCTAssertFalse(reveal.settleFinished(generation: generation))
+        guard case let .showAfter(_, generation) = reveal.queueChanged(isQueued: true, topInView: true) else { return XCTFail() }
+        XCTAssertEqual(reveal.queueChanged(isQueued: false, topInView: true), .hideNow)
+        XCTAssertFalse(reveal.settleFinished(generation: generation, topInView: true))
         XCTAssertFalse(reveal.showsEntry(isQueued: false))
     }
 
     func testOnlyTheLatestWaitShows() {
         var reveal = QueueEntryReveal()
         reveal.appeared(isQueued: false)
-        guard case let .showAfter(_, first) = reveal.queueChanged(isQueued: true) else { return XCTFail() }
-        _ = reveal.queueChanged(isQueued: false)
-        guard case let .showAfter(_, second) = reveal.queueChanged(isQueued: true) else { return XCTFail() }
-        XCTAssertFalse(reveal.settleFinished(generation: first))
+        guard case let .showAfter(_, first) = reveal.queueChanged(isQueued: true, topInView: true) else { return XCTFail() }
+        _ = reveal.queueChanged(isQueued: false, topInView: true)
+        guard case let .showAfter(_, second) = reveal.queueChanged(isQueued: true, topInView: true) else { return XCTFail() }
+        XCTAssertFalse(reveal.settleFinished(generation: first, topInView: true))
         XCTAssertFalse(reveal.showsEntry(isQueued: true))
-        XCTAssertTrue(reveal.settleFinished(generation: second))
-        XCTAssertFalse(reveal.settleFinished(generation: second), "a finished wait comes in once")
+        XCTAssertTrue(reveal.settleFinished(generation: second, topInView: true))
+        XCTAssertFalse(reveal.settleFinished(generation: second, topInView: true), "a finished wait comes in once")
     }
 
     func testFirstDrawWithTheNewQueueBeforeTheChangeIsReportedShowsNothing() {
@@ -54,16 +54,48 @@ final class QueueEntryRevealTests: XCTestCase {
     func testAppearingAgainCancelsAWaitAndShowsAtOnce() {
         var reveal = QueueEntryReveal()
         reveal.appeared(isQueued: false)
-        guard case let .showAfter(_, generation) = reveal.queueChanged(isQueued: true) else { return XCTFail() }
+        guard case let .showAfter(_, generation) = reveal.queueChanged(isQueued: true, topInView: true) else { return XCTFail() }
         reveal.appeared(isQueued: true)
         XCTAssertTrue(reveal.showsEntry(isQueued: true))
-        XCTAssertFalse(reveal.settleFinished(generation: generation))
+        XCTAssertFalse(reveal.settleFinished(generation: generation, topInView: true))
     }
 
     func testEmptyingAShownQueueHidesAtOnce() {
         var reveal = QueueEntryReveal()
         reveal.appeared(isQueued: true)
-        XCTAssertEqual(reveal.queueChanged(isQueued: false), .hideNow)
+        XCTAssertEqual(reveal.queueChanged(isQueued: false, topInView: true), .hideNow)
+        XCTAssertFalse(reveal.showsEntry(isQueued: false))
+    }
+
+    func testAnEntryArrivingAtTheTopGetsItsOwnRowAndLosesItWithTheQueue() {
+        var reveal = QueueEntryReveal()
+        reveal.appeared(isQueued: false)
+        guard case let .showAfter(_, generation) = reveal.queueChanged(isQueued: true, topInView: true) else { return XCTFail() }
+        XCTAssertFalse(reveal.hasOwnRow, "no row is added while the swiped row slides back")
+        XCTAssertTrue(reveal.settleFinished(generation: generation, topInView: true))
+        XCTAssertTrue(reveal.hasOwnRow)
+        reveal.appeared(isQueued: true)
+        XCTAssertTrue(reveal.hasOwnRow, "coming back to the Library moves no row")
+        _ = reveal.queueChanged(isQueued: false, topInView: true)
+        XCTAssertFalse(reveal.hasOwnRow)
+    }
+
+    func testAnEntryArrivingAwayFromTheTopJoinsTheTopRow() {
+        var reveal = QueueEntryReveal()
+        reveal.appeared(isQueued: false)
+        guard case let .showAfter(_, generation) = reveal.queueChanged(isQueued: true, topInView: false) else { return XCTFail() }
+        XCTAssertTrue(reveal.settleFinished(generation: generation, topInView: false))
+        XCTAssertTrue(reveal.showsEntry(isQueued: true))
+        XCTAssertFalse(reveal.hasOwnRow, "a new row there would push the rows under the listener (#1990)")
+    }
+
+    func testAnOwnRowEmptiedAwayFromTheTopStaysSoNothingShifts() {
+        var reveal = QueueEntryReveal()
+        reveal.appeared(isQueued: false)
+        guard case let .showAfter(_, generation) = reveal.queueChanged(isQueued: true, topInView: true) else { return XCTFail() }
+        XCTAssertTrue(reveal.settleFinished(generation: generation, topInView: true))
+        _ = reveal.queueChanged(isQueued: false, topInView: false)
+        XCTAssertTrue(reveal.hasOwnRow)
         XCTAssertFalse(reveal.showsEntry(isQueued: false))
     }
 }

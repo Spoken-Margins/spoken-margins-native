@@ -1,11 +1,18 @@
 import Foundation
 
-/// When the Library's queue entry shows (#5360).
+/// When the Library's queue entry shows, and in which list row (#5360).
 ///
 /// Adding the first item to an empty queue from a row's swipe used to grow the top of the Library by the queue
 /// entry's height at the same moment the swiped row slid back, so the list jumped under the finger. The entry now
 /// waits for the swipe to settle, then comes in on its own. It goes as soon as the queue empties, and a queue already
 /// holding items when the Library appears shows its entry with no wait.
+///
+/// Where it goes matters as much as when. Animating the height of the row that holds the search box and chips made
+/// SwiftUI draw that row's content centred in the new height and slide it back: everything in it dropped by half the
+/// entry's height and returned (measured: 41 pt at the default text size, 82 pt at the largest). So an entry that
+/// arrives while the top of the list is in view gets a row of its own, which the list inserts while everything above
+/// holds still. Away from the top, a new row would push the rows under the listener (#1990), so the entry joins the
+/// top row, which is out of view, and nothing is animated.
 ///
 /// The view calls `appeared(isQueued:)` when the Library appears and `queueChanged(isQueued:)` when the queue goes
 /// between empty and not, waits out a `.showAfter`
@@ -23,6 +30,9 @@ public struct QueueEntryReveal: Equatable, Sendable {
     /// True only while a first add's wait runs.
     private var isHeld = false
     private var generation = 0
+    /// True while the entry has its own list row. It stays true after the queue empties away from the top, so the row
+    /// is emptied rather than removed: a list keeps an off-screen row's height until it comes back into view (#1990).
+    public private(set) var hasOwnRow = false
     /// The queue's state as the view last reported it; nil until the Library first appears.
     private var reported: Bool?
 
@@ -35,7 +45,7 @@ public struct QueueEntryReveal: Equatable, Sendable {
         isQueued && reported == true && !isHeld
     }
 
-    /// The Library appeared: whatever the queue holds now shows with no wait.
+    /// The Library appeared: whatever the queue holds now shows with no wait, in the row it was already in.
     public mutating func appeared(isQueued: Bool) {
         generation += 1
         reported = isQueued
@@ -43,17 +53,19 @@ public struct QueueEntryReveal: Equatable, Sendable {
     }
 
     /// The queue went from empty to holding items (`true`), or back (`false`).
-    public mutating func queueChanged(isQueued: Bool) -> Step {
+    public mutating func queueChanged(isQueued: Bool, topInView: Bool) -> Step {
         generation += 1
+        if !isQueued, topInView { hasOwnRow = false }
         reported = isQueued
         isHeld = isQueued
         return isQueued ? .showAfter(Self.settleDelay, generation: generation) : .hideNow
     }
 
     /// Ends a `.showAfter` wait. Returns whether the entry comes in now; false when the queue changed since.
-    public mutating func settleFinished(generation finished: Int) -> Bool {
+    public mutating func settleFinished(generation finished: Int, topInView: Bool) -> Bool {
         guard finished == generation, isHeld else { return false }
         isHeld = false
+        if topInView { hasOwnRow = true }
         return true
     }
 }

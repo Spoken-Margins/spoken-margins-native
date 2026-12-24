@@ -312,85 +312,65 @@ final class PlayQueueLayoutTests: XCTestCase {
         XCTAssertGreaterThan(after - before, 40, "A row arriving above should push a plain list's rows down by its height")
     }
 
-    // MARK: - #5360 diagnostic (temporary)
+    // MARK: - #5360: the top of the Library holds still on the first add
 
-    func testDiagnosticFirstAddMotion() async throws {
+    /// Adding the first item grew the row holding the search box, and SwiftUI drew that row's content lower and slid it
+    /// back: by 41 pt at the default text size and 82 pt at the largest. The search box is sampled as it is drawn on
+    /// screen while the entry arrives, and must not move.
+    func testTheSearchBoxHoldsStillWhileTheFirstQueueEntryArrives() async throws {
         for size in Self.sizes {
             let model = try makeModel(itemCount: 6)
             let mounted = try mount(libraryScreen(model), size: size)
             defer { mounted.close() }
-            _ = try await settledList(in: mounted) { $0.totalItems >= 6 }
-            let report = try await motion(in: mounted) { model.queueAppend(itemId: Self.itemIds(1)[0]) }
-            XCTFail("REAL \(size == .large ? "L" : "AX5") \(report)")
-            model.clearPlayQueue()
-        }
-        for variant in DiagnosticList.Variant.allCases {
-            let toggle = TopRowToggle()
-            let mounted = try mount(AnyView(DiagnosticList(toggle: toggle, variant: variant)), size: .large)
-            defer { mounted.close() }
-            _ = try await settledList(in: mounted) { $0.totalItems >= 7 }
-            let report = try await motion(in: mounted) {
-                if variant == .noAnimation { toggle.showsTopRow = true } else { withAnimation(.smooth(duration: 0.24)) { toggle.showsTopRow = true } }
+            let empty = try await settledList(in: mounted) { $0.totalItems >= 6 }
+            let field = try XCTUnwrap(Self.textField(in: mounted.window), "\(size): no search box")
+            let start = Self.drawnTop(of: field, in: mounted.window)
+            var furthest: CGFloat = 0
+
+            model.queueAppend(itemId: Self.itemIds(1)[0])
+            // Sampled past the entry's arrival and animation; a slow runner only makes this take longer.
+            let arrived = ContinuousClock.now + QueueEntryReveal.settleDelay + .seconds(1)
+            while ContinuousClock.now < arrived {
+                try await Task.sleep(for: .milliseconds(8))
+                furthest = max(furthest, abs(Self.drawnTop(of: field, in: mounted.window) - start))
             }
-            XCTFail("VAR \(variant) \(report)")
+            let queued = try await settledList(in: mounted) { $0.totalItems > empty.totalItems }
+            attachScreenshot(of: mounted, name: "library-first-add-\(size)")
+            XCTAssertLessThanOrEqual(furthest, 2, "\(size): the search box moved \(furthest) pt as the queue entry arrived")
+            XCTAssertEqual(queued.totalItems, empty.totalItems + 1, "\(size): the entry should arrive as one row")
+
+            model.clearPlayQueue()
+            _ = try await settledList(in: mounted) { $0.totalItems == empty.totalItems }
         }
     }
 
-    /// Samples where the search field, the header's hosted view and the rows are drawn while `change` lands.
-    private func motion(in mounted: Mounted, _ change: () -> Void) async throws -> String {
-        let window = mounted.window
-        let list = try XCTUnwrap(Self.collectionView(in: window))
-        func field(_ view: UIView) -> UITextField? {
-            if let field = view as? UITextField { return field }
-            return view.subviews.lazy.compactMap { field($0) }.first
-        }
-        func drawn(_ layer: CALayer) -> CGRect {
-            let shown = layer.presentation() ?? layer
-            return shown.convert(shown.bounds, to: window.layer.presentation() ?? window.layer)
-        }
-        var series: [String: [Int]] = [:]
-        var order: [String] = []
-        func note(_ key: String, _ value: CGFloat) {
-            if series[key] == nil { order.append(key) }
-            let v = Int(value.rounded())
-            if series[key]?.last != v { series[key, default: []].append(v) }
-        }
-        var names: [ObjectIdentifier: String] = [:]
-        var worstOverlap: CGFloat = 0
-        var minOpacity: Float = 1
-        func sample() {
-            if let found = field(window) { note("field", drawn(found.layer).minY) }
-            let cells = list.visibleCells.sorted { drawn($0.layer).minY < drawn($1.layer).minY }
-            for cell in cells {
-                let id = ObjectIdentifier(cell)
-                if names[id] == nil { names[id] = "c\(names.count)" }
-                let name = names[id]!
-                guard names.count <= 12, let index = Int(name.dropFirst()), index < 4 else { continue }
-                let frame = drawn(cell.layer)
-                note("\(name).y", frame.minY)
-                note("\(name).h", frame.height)
-                if let hosted = cell.contentView.subviews.first {
-                    note("\(name).hy", drawn(hosted.layer).minY - frame.minY)
-                    note("\(name).hh", drawn(hosted.layer).height)
-                }
-                minOpacity = min(minOpacity, (cell.layer.presentation() ?? cell.layer).opacity)
-            }
-            for (above, below) in zip(cells, cells.dropFirst()) {
-                worstOverlap = max(worstOverlap, drawn(above.layer).maxY - drawn(below.layer).minY)
-            }
-        }
-        sample()
-        change()
-        let end = ContinuousClock.now + .milliseconds(1_500)
-        while ContinuousClock.now < end {
-            try await Task.sleep(for: .milliseconds(8))
-            sample()
-        }
-        return "overlap=\(Int(worstOverlap)) op=\(minOpacity) " + order.map { key in
-            let values = series[key]!
-            let thin = values.count > 8 ? Array(values.prefix(5)) + Array(values.suffix(3)) : values
-            return "\(key):\(thin.map(String.init).joined(separator: ","))" + "[\(values.min()!)..\(values.max()!)]"
-        }.joined(separator: " ")
+    /// An entry that has its own row, emptied while the listener is partway down, must not move the rows under them.
+    func testEmptyingTheQueueAwayFromTheTopKeepsThePlaceWhenTheEntryHasItsOwnRow() async throws {
+        let model = try makeModel(itemCount: 40)
+        let mounted = try mount(libraryScreen(model), size: .large)
+        defer { mounted.close() }
+        let empty = try await settledList(in: mounted) { $0.totalItems >= 40 && $0.view.contentSize.height > 2_000 }
+        model.queueAppend(itemId: Self.itemIds(1)[0])
+        var list = try await settledList(in: mounted) { $0.totalItems > empty.totalItems }
+        let topIndex = list.totalItems / 2
+        let before = try await scrollPartWayDown(to: topIndex, in: mounted, from: list)
+
+        model.removeFromQueue(itemId: Self.itemIds(1)[0])
+        list = try await listAfterAChangeOffScreen(in: mounted)
+        let after = try offsetFromTop(of: topIndex, in: list)
+        XCTAssertEqual(after, before, accuracy: 6,
+                       "The row at the top moved \(after - before) pt when the queue emptied (list: \(Self.shape(of: list)))")
+    }
+
+    private static func textField(in view: UIView) -> UITextField? {
+        if let field = view as? UITextField { return field }
+        return view.subviews.lazy.compactMap { textField(in: $0) }.first
+    }
+
+    /// Where a view's top is being drawn now, mid-animation included.
+    private static func drawnTop(of view: UIView, in window: UIWindow) -> CGFloat {
+        let layer = view.layer.presentation() ?? view.layer
+        return layer.convert(layer.bounds, to: window.layer.presentation() ?? window.layer).minY
     }
 
     // MARK: - Fixtures
@@ -750,42 +730,6 @@ private struct PlainListWithTopRow: View {
                 ForEach(0..<60, id: \.self) { Text("Row \($0)") }
             }
             .listStyle(.plain)
-        }
-    }
-}
-
-private struct DiagnosticList: View {
-    enum Variant: CaseIterable { case sameRow, sameRowPinned, ownRow, noAnimation }
-    @ObservedObject var toggle: TopRowToggle
-    let variant: Variant
-    @State private var text = ""
-
-    var body: some View {
-        NavigationStack {
-            List {
-                header
-                if variant == .ownRow, toggle.showsTopRow {
-                    card.experienceListBlock(horizontalSizeClass: .compact, verticalPadding: 4)
-                }
-                ForEach(0..<6, id: \.self) { Text("Row \($0)").frame(height: 60).experienceListBlock(horizontalSizeClass: .compact) }
-            }
-            .listStyle(.plain)
-        }
-    }
-
-    private var card: some View { Color.orange.frame(height: 72).transition(.opacity) }
-
-    @ViewBuilder private var header: some View {
-        let stack = VStack(alignment: .leading, spacing: 8) {
-            TextField("Search", text: $text).frame(height: 44)
-            if variant != .ownRow, toggle.showsTopRow { card }
-        }
-        if variant == .sameRowPinned {
-            stack.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .clipShape(Rectangle().inset(by: -4))
-                .experienceListBlock(horizontalSizeClass: .compact, verticalPadding: 4)
-        } else {
-            stack.experienceListBlock(horizontalSizeClass: .compact, verticalPadding: 4)
         }
     }
 }
