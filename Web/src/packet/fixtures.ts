@@ -138,6 +138,19 @@ async function writeReplyFromSharedHolder(name: string, holderTitled: boolean): 
 export const writeReplyFromShared = (): Promise<WrittenPacket> => writeReplyFromSharedHolder('reply-from-shared', false);
 export const writeReplyHolderTitled = (): Promise<WrittenPacket> => writeReplyFromSharedHolder('reply-holder-titled', true);
 
+/**
+ * A browser friend's answer to a written Margin on an item with no web address (pasted text, a file, the built-in
+ * welcome), as the arrival card writes it (`cardAnswerEpisode`, `cardAnswerMargin`): a title and nothing else that names
+ * the work, the answer at 0, replying to Margin a-1 of the packet whose digest is `NO_ADDRESS_PARENT_DIGEST` (#6969).
+ */
+export const NO_ADDRESS_PARENT_DIGEST = '6969'.repeat(16);
+export const writeAnswerNoAddress = (): Promise<WrittenPacket> => writePacket(
+  { id: 'episode-web-fixture-no-address', showId: '', title: 'Welcome to Spoken Margins' },
+  [{ id: 'n1', episodeId: 'episode-web-fixture-no-address', atSeconds: 0, createdAt: '2026-12-24T12:00:00Z',
+     text: 'An answer from the browser to a Margin on text with no address.', replyToId: `packet:${NO_ADDRESS_PARENT_DIGEST}:a-1` }],
+  { sender: 'Web friend', packageId: 'package-web-fixture-answer-no-address', createdAt: new Date('2026-12-24T12:00:00.000Z') },
+);
+
 export const writeReplyNamed = (): Promise<WrittenPacket> => writeReply('reply', 'Web fixture');
 export const writeReplyUnnamed = (): Promise<WrittenPacket> => writeReply('reply-unnamed');
 
@@ -153,5 +166,6 @@ if (import.meta.main) {
   writeFileSync(new URL('web-reply-unnamed.spokenmargins', fixtures), (await writeReplyUnnamed()).bytes);
   writeFileSync(new URL('web-reply-from-shared.spokenmargins', fixtures), (await writeReplyFromShared()).bytes);
   writeFileSync(new URL('web-reply-holder-titled.spokenmargins', fixtures), (await writeReplyHolderTitled()).bytes);
-  console.log('wrote web-written, web-voice, web-voice-placeholder, web-reply, web-reply-unnamed, web-reply-from-shared and web-reply-holder-titled (.spokenmargins)');
+  writeFileSync(new URL('web-answer-no-address.spokenmargins', fixtures), (await writeAnswerNoAddress()).bytes);
+  console.log('wrote web-written, web-voice, web-voice-placeholder, web-reply, web-reply-unnamed, web-reply-from-shared, web-reply-holder-titled and web-answer-no-address (.spokenmargins)');
 }

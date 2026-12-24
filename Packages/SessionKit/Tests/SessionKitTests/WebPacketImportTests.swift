@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import SessionKit
 import SessionKitAudio
+import SessionKitPersistence
 import SessionKitSharing
 import SessionKitTestInputs
 import ShippedPacketReader
@@ -45,6 +46,60 @@ final class WebPacketImportTests: XCTestCase {
         XCTAssertEqual(shippedIDs.sorted(), margins.map(\.packageScopedId), "Build 29's reader reads every Margin")
         try keepForLaterShippedBuilds(url, sent: margins.map(\.packageScopedId))
         return (contents, layer, margins)
+    }
+
+    /// #6969: a friend answered, in the browser, a written Margin on the built-in welcome, which has no web address.
+    /// The browser writes every answer as a podcast item with only a title, so neither the ordinary match nor the
+    /// reply-parent match found a row, and the reply box dropped the answer as `item_missing`. The answered Margin is
+    /// on one row, and the packet names no other work, so that row takes it, and its Margins are not "wrong source".
+    func testABrowserAnswerOnAnItemWithNoAddressLandsOnTheItemHoldingTheMarginItAnswers() throws {
+        let url = try TestInputs.url(.contracts, "fixtures/web-packets/web-answer-no-address.spokenmargins")
+        let contents = try SpokenMarginsPackageArchive.read(from: url, extractingAssetsTo: root.appendingPathComponent("no-address"))
+        let packetItem = contents.manifest.item
+        XCTAssertEqual(packetItem.itemType, .podcast, "what the browser writes, whatever the item was")
+        XCTAssertEqual(packetItem.title, "Welcome to Spoken Margins")
+        XCTAssertTrue(ImportedItemResolver.namesNoWork(packetItem))
+
+        let store = try SQLiteSessionStore(path: root.appendingPathComponent("library.sqlite").path)
+        let welcome = Item(id: "welcome", title: "Welcome to Spoken Margins", mediaType: "text",
+                           text: "Spoken Margins lets you talk back to what you read.", externalReference: nil, status: "ready")
+        let other = Item(id: "other", title: "Another text", mediaType: "text", text: "Other words.", externalReference: nil, status: "ready")
+        for item in [welcome, other] {
+            try store.saveItem(item)
+            try store.saveSession(Session(
+                id: "session-\(item.id)", itemId: item.id, createdAt: Date(timeIntervalSince1970: 1),
+                updatedAt: Date(timeIntervalSince1970: 1), status: "in_progress", phase: .itemPlayback,
+                currentTargetType: .itemTextTTS, currentTargetId: item.id, position: Position(), completionPercent: 0, playbackRate: 1))
+        }
+        let answered = MarginPacketIdentity(packageDigest: String(repeating: "6969", count: 16), packageScopedId: "a-1")
+        try store.saveInterjection(Interjection(
+            id: "mine", itemId: "welcome", sessionId: "session-welcome", targetType: .item, targetId: "welcome",
+            createdAt: Date(timeIntervalSince1970: 1), roughPercent: 0,
+            anchor: Anchor(anchorType: .text, startChar: 0, endChar: 13, anchorBefore: "", anchorAfter: ""),
+            audioPath: nil, audioStatus: "none", transcriptionStatus: "complete", transcript: "Mine", cleanedTranscript: nil,
+            displayText: "Mine", status: "active", sharedAs: [answered]))
+
+        let parents = ReplyParentItemMatch.parents(in: contents.conversations)
+        XCTAssertEqual(parents, [answered])
+        let items = [welcome, other]
+        XCTAssertNil(SharedPacketItemMatcher.matchingItemId(for: packetItem, among: items),
+                     "a title alone never picks a row")
+        let holding = try store.itemIdsHoldingOwnMargins(sharedAs: parents)
+        XCTAssertEqual(ReplyParentItemMatch.itemId(for: packetItem, holdingParents: holding, among: items), "welcome")
+
+        let disposition = try SpokenMarginsPackageImporter.importPackage(
+            contents, itemId: "welcome", localItem: SharedPacketItemMatcher.localIdentity(for: welcome, ownedAudiobookDigest: nil),
+            itemText: welcome.text, repository: store)
+        guard case .imported(let layerId, let ids) = disposition else { return XCTFail("\(disposition)") }
+        XCTAssertEqual(ids.count, 1)
+        let layer = try XCTUnwrap(store.loadImportedCommentaryLayer(id: layerId))
+        XCTAssertEqual(layer.itemId, "welcome")
+        XCTAssertNotEqual(layer.sourceResolutionStatus, .wrongSource)
+
+        // A packet that names a work still has to be that work: the same answer naming a page stays off the welcome.
+        let naming = SharedItemIdentity(itemType: .podcast, canonicalURL: "https://example.com/elsewhere", title: packetItem.title)
+        XCTAssertFalse(ImportedItemResolver.namesNoWork(naming))
+        XCTAssertNil(ReplyParentItemMatch.itemId(for: naming, holdingParents: holding, among: items))
     }
 
     func testWrittenMarginsImportAtTheSendersTimes() throws {
