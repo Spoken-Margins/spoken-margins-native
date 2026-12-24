@@ -95,6 +95,12 @@ final class WebPacketImportTests: XCTestCase {
         let layer = try XCTUnwrap(store.loadImportedCommentaryLayer(id: layerId))
         XCTAssertEqual(layer.itemId, "welcome")
         XCTAssertNotEqual(layer.sourceResolutionStatus, .wrongSource)
+        // Opened again (the browser's share sheet after the reply box took it), it is already in, not a repair (audit).
+        XCTAssertTrue(SharedPacketItemMatcher.layerHasValidItemAssociation(layer, item: welcome, ownedAudiobookDigest: nil))
+        XCTAssertEqual(PackageImportPolicy.duplicateCheck(
+            existing: layer, loadItem: { try? store.loadItem(id: $0) },
+            hasValidItemAssociation: { SharedPacketItemMatcher.layerHasValidItemAssociation($0, item: $1, ownedAudiobookDigest: nil) }),
+            .alreadyImported(itemId: "welcome"))
 
         // A packet that names a work still has to be that work: the same answer naming a page stays off the welcome.
         let naming = SharedItemIdentity(itemType: .podcast, canonicalURL: "https://example.com/elsewhere", title: packetItem.title)

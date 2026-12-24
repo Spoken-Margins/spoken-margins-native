@@ -117,6 +117,27 @@ extension CoreDispatchSuites.CoreDispatchTests {
         #expect(back.conversations.flatMap { $0.replies.map(\.parentPackageDigest) } == [digest])
     }
 
+    /// #6969 audit on 1e28300: a browser answer to a Margin on pasted text names no work, only a title. The preview
+    /// offered the item holding the answered Margin, and Accept then refused it as not matching the Library. Accept now
+    /// takes it, by the rule the preview and iOS's import use.
+    @Test func aBrowserAnswerOnPastedTextIsTakenByTheItemThePreviewOffers() async throws {
+        _ = try await freshLibrary()
+        try addItem("pasted", text: sea)
+        try addItem("other", text: sea)
+        try CoreContext.current().store.saveInterjection(Interjection(
+            id: "mine", itemId: "pasted", sessionId: "session-pasted", targetType: .item, targetId: "pasted", createdAt: Date(),
+            roughPercent: 0, anchor: Anchor(anchorType: .text, startChar: 0, endChar: 28, anchorBefore: "", anchorAfter: ""),
+            audioPath: nil, audioStatus: "none", transcriptionStatus: "completed", transcript: "Mine", cleanedTranscript: nil,
+            displayText: "Mine", status: "active",
+            sharedAs: [MarginPacketIdentity(packageDigest: String(repeating: "6969", count: 16), packageScopedId: "a-1")]))
+        let path = fixtures.appendingPathComponent("web-answer-no-address.spokenmargins").path
+        let preview = try #require(try await reply("sharing.preview", ["path": path, "extractTo": tempPath("answer")]) as? [String: Any])
+        #expect(preview["matchingItemId"] as? String == "pasted")
+        let layer = try #require(try await reply("sharing.accept", ["path": path]) as? [String: Any])
+        #expect(layer["itemId"] as? String == "pasted")
+        #expect(layer["marginCount"] as? Int == 1)
+    }
+
     @Test func aVoiceThatCannotBeReadFailsTheWholePacket() async throws {
         _ = try await freshLibrary()
         try addItem("mine", text: sea)

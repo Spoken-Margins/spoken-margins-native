@@ -406,7 +406,7 @@ public enum ImportedItemResolver {
     ) -> ImportedPackageSourceResolution {
         // A packet that names no work is placed by what it answers (`ReplyParentItemMatch`) or by the listener's pick,
         // never by matching, so the item it was put on is its item (#6969).
-        guard namesNoWork(item) || canRepresentSameWork(item, localItem) else {
+        guard mayHold(item, on: localItem) else {
             return result(status: .wrongSource, interjections: interjections, evidenceClass: .unresolved)
         }
         if item.itemType == .other, item.durationMs != nil {
@@ -463,6 +463,15 @@ public enum ImportedItemResolver {
         [item.canonicalURL, item.originalURL, item.enclosureURL, item.episodeGUID, item.normalizedContentSHA256,
          item.exactEditionSHA256].allSatisfy { ($0 ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             && item.source == nil
+    }
+
+    /// Whether a packet's Margins may sit on `localItem`, once it has been chosen (by a match, the Margins it answers,
+    /// or the listener's pick): a packet that names no work goes where it was put, and one that names a work must be
+    /// that work. Every check made after the item is chosen reads this, never `canRepresentSameWork` alone, so the
+    /// preview, Accept, a club post and the duplicate check agree with the import (#6969 audit on 1e28300: Android's
+    /// Accept refused the item its preview offered).
+    public static func mayHold(_ packageItem: SharedItemIdentity, on localItem: SharedItemIdentity) -> Bool {
+        namesNoWork(packageItem) || canRepresentSameWork(packageItem, localItem)
     }
 
     public static func canRepresentSameWork(

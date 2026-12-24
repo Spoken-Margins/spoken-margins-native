@@ -29,11 +29,10 @@ public enum ReplyParentItemMatch {
         textDigests: (Item) -> ItemTextDigests? = { _ in nil }
     ) -> String? {
         guard !holdingParents.isEmpty else { return nil }
-        let namesNoWork = ImportedItemResolver.namesNoWork(packetItem)
         let matches = items.filter { item in
             holdingParents.contains(item.id) && item.deletedAt == nil
-                && (namesNoWork || ImportedItemResolver.canRepresentSameWork(packetItem, SharedPacketItemMatcher.localIdentity(
-                    for: item, ownedAudiobookDigest: ownedAudiobookDigest(item), textDigests: textDigests(item))))
+                && ImportedItemResolver.mayHold(packetItem, on: SharedPacketItemMatcher.localIdentity(
+                    for: item, ownedAudiobookDigest: ownedAudiobookDigest(item), textDigests: textDigests(item)))
         }
         return matches.count == 1 ? matches[0].id : nil
     }
