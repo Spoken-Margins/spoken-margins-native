@@ -410,6 +410,29 @@ class Summary(unittest.TestCase):
             self.assertNotIn(private, text)
 
 
+class AllBuilds(unittest.TestCase):
+    """#6564: the report kept one owner build, so 39.3 could sit in the friends beta unseen."""
+
+    def test_every_unexpired_build_lists_its_friends_group_and_review_with_no_name(self):
+        doc = {'data': [
+            {'type': 'builds', 'id': 'o4', 'attributes': {'version': '39.4', 'expired': False}, 'relationships': {}},
+            {'type': 'builds', 'id': 'o3', 'attributes': {'version': '39.3', 'expired': False, 'uploadedDate': 'U'},
+             'relationships': {'betaGroups': {'data': [{'type': 'betaGroups', 'id': 'g'}]},
+                               'betaAppReviewSubmission': {'data': {'type': 'betaAppReviewSubmissions', 'id': 'r'}}}},
+            {'type': 'builds', 'id': 'o1', 'attributes': {'version': '39.1', 'expired': True}, 'relationships': {}}],
+            'included': [{'type': 'betaGroups', 'id': 'g', 'attributes': {'name': 'Friends of Cole', 'isInternalGroup': False,
+                                                                           'publicLinkEnabled': True}},
+                         {'type': 'betaAppReviewSubmissions', 'id': 'r',
+                          'attributes': {'betaReviewState': 'IN_REVIEW', 'submittedDate': 'D'}}]}
+        out = live.asc_summary(live.newest_builds(doc), NOW, doc)
+        self.assertEqual([r['build'] for r in out['builds']], ['39.4'])
+        self.assertEqual([r['build'] for r in out['all_builds']], ['39.4', '39.3'])
+        third = out['all_builds'][1]
+        self.assertEqual((third['external_groups'], third['external_public_link_groups'], third['review_state'],
+                          third['review_submitted']), (1, 1, 'IN_REVIEW', 'D'))
+        self.assertNotIn('Friends', json.dumps(out))
+
+
 class NewestBuilds(unittest.TestCase):
     """Owner builds (`39.n`, #6036) upload twice a day; they must not push the `testflight/` uploads out (#6117 audit)."""
 

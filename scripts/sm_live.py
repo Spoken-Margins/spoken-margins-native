@@ -267,7 +267,7 @@ def asc_get(path, token):
         raise ReadError(f'could not read App Store Connect ({type(error).__name__})') from error
 
 
-def asc_summary(document, now):
+def asc_summary(document, now, everything=None):
     """Build numbers and counts only. Group names and testers stay out: this lands in a public artifact (AGENTS.md)."""
     included = {(item['type'], item['id']): item for item in document.get('included', [])}
 
@@ -278,18 +278,33 @@ def asc_summary(document, now):
         return [included[(d['type'], d['id'])] for d in ([data] if isinstance(data, dict) else data)
                 if (d['type'], d['id']) in included]
 
-    rows = []
-    for build in document.get('data', []):
-        attributes = build.get('attributes', {})
-        groups = [g.get('attributes', {}) for g in related(build, 'betaGroups')]
-        detail = (related(build, 'buildBetaDetail') or [{}])[0].get('attributes', {})
-        version = (related(build, 'preReleaseVersion') or [{}])[0].get('attributes', {}).get('version')
-        rows.append({'build': attributes.get('version'), 'version': version, 'uploaded': attributes.get('uploadedDate'),
-                     'processing': attributes.get('processingState'), 'expired': bool(attributes.get('expired')),
-                     'internal_groups': sum(1 for g in groups if g.get('isInternalGroup')),
-                     'external_groups': sum(1 for g in groups if not g.get('isInternalGroup')),
-                     'internal_state': detail.get('internalBuildState'), 'external_state': detail.get('externalBuildState')})
-    return {'read_at': now.strftime('%Y-%m-%dT%H:%M:%SZ'), 'builds': rows}
+    def rows_of(builds):
+        rows = []
+        for build in builds:
+            attributes = build.get('attributes', {})
+            groups = [g.get('attributes', {}) for g in related(build, 'betaGroups')]
+            detail = (related(build, 'buildBetaDetail') or [{}])[0].get('attributes', {})
+            review = (related(build, 'betaAppReviewSubmission') or [{}])[0].get('attributes', {})
+            version = (related(build, 'preReleaseVersion') or [{}])[0].get('attributes', {}).get('version')
+            rows.append({'build': attributes.get('version'), 'version': version, 'uploaded': attributes.get('uploadedDate'),
+                         'processing': attributes.get('processingState'), 'expired': bool(attributes.get('expired')),
+                         'internal_groups': sum(1 for g in groups if g.get('isInternalGroup')),
+                         'external_groups': sum(1 for g in groups if not g.get('isInternalGroup')),
+                         # An external group with a public link is the friends beta; no name, no link, no tester.
+                         'external_public_link_groups': sum(1 for g in groups if not g.get('isInternalGroup')
+                                                            and g.get('publicLinkEnabled')),
+                         'internal_state': detail.get('internalBuildState'), 'external_state': detail.get('externalBuildState'),
+                         'review_state': review.get('betaReviewState'), 'review_submitted': review.get('submittedDate')})
+        return rows
+
+    rows = rows_of(document.get('data', []))
+    if everything is not None:
+        # Every unexpired build, owner builds included (`39.3`), for "which build do the friends have" (#6564).
+        everything = rows_of([b for b in everything.get('data', []) if not b.get('attributes', {}).get('expired')])
+    out = {'read_at': now.strftime('%Y-%m-%dT%H:%M:%SZ'), 'builds': rows}
+    if everything is not None:
+        out['all_builds'] = everything
+    return out
 
 
 ASC_WHOLE_BUILDS = 10
@@ -308,8 +323,8 @@ def write_asc(path, now):
     # 200, Apple's page limit, not 10: the owner's own builds (`39.2`, testflight-owner.yml, #6036) upload up to twice a
     # day, and ten of them would push every `testflight/` upload out of the page (#6117 audit).
     document = asc_get(f'/v1/builds?filter%5Bapp%5D={apps[0]["id"]}&sort=-uploadedDate&limit=200'
-                       '&include=betaGroups,buildBetaDetail,preReleaseVersion', token)
-    Path(path).write_text(json.dumps(asc_summary(newest_builds(document), now), indent=1) + '\n')
+                       '&include=betaGroups,buildBetaDetail,preReleaseVersion,betaAppReviewSubmission', token)
+    Path(path).write_text(json.dumps(asc_summary(newest_builds(document), now, document), indent=1) + '\n')
 
 
 def newest_builds(document, whole=ASC_WHOLE_BUILDS):

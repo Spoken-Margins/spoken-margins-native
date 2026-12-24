@@ -77,6 +77,41 @@ final class ShareSheetRoutingTests: XCTestCase {
         XCTAssertEqual(files(under: full), [])
     }
 
+    // MARK: A text file
+
+    /// A full phone: the sharing app can't hand the file over, and the card says so, not "could not read this share".
+    func testTextFileTheSharingAppCouldNotHandOverForAFullDisk() throws {
+        let provider = NSItemProvider()
+        provider.suggestedName = "Notes.txt"
+        provider.registerFileRepresentation(forTypeIdentifier: UTType.plainText.identifier, visibility: .all) { completion in
+            completion(nil, false, NSError(domain: NSPOSIXErrorDomain, code: Int(POSIXErrorCode.ENOSPC.rawValue)))
+            return nil
+        }
+        let result = try route([provider], into: try folder("destination"))
+
+        guard case .failure(let error) = result else { return XCTFail("expected nothing sent, got \(result)") }
+        XCTAssertEqual(error as? ShareAttemptFailure,
+                       ShareAttemptFailure(kind: .textFile, reason: .noSpace, fileName: "Notes.txt"))
+    }
+
+    func testEmptyTextFileSaysItIsEmpty() throws {
+        let result = try route([try fileProvider("Notes.txt", contents: Data(" \n".utf8))], into: try folder("destination"))
+
+        guard case .failure(let error) = result else { return XCTFail("expected nothing sent, got \(result)") }
+        XCTAssertEqual(error as? TranscriptImportMessage, TranscriptImportMessage(.empty, fileName: "Notes.txt"))
+    }
+
+    func testTextFileHandoffThatCannotBeWrittenNamesTheFile() {
+        let payload = ShareSheetRouting.BrowserTextSharePayload(
+            id: "a", captureMode: "plain_text_file", contentFormat: "plain_text",
+            source: .init(url: "shared-file://share-sheet/My%20notes.txt", title: "My notes"), text: "hello")
+
+        let failure = ShareSheetRouting.textHandoffFailure(CocoaError(.fileWriteOutOfSpace), payload: payload)
+
+        XCTAssertEqual(failure as? ShareAttemptFailure,
+                       ShareAttemptFailure(kind: .textFile, reason: .noSpace, fileName: "My notes.txt"))
+    }
+
     // MARK: Links
 
     func testHTTPSLinkIsSent() throws {
