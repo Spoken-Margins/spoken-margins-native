@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -272,5 +273,37 @@ class NowPlayingScreenTest {
     @Test fun theStripKeepsAShortItemVisible() {
         val widths = stripWidths(listOf(600.0, 1.0), 100f, 4f, 16f)
         assertEquals(listOf(80f, 16f), widths)
+    }
+
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi") fun landscapeLight() { reading(); shoot("landscape", false, 1f, screen()) }
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi") fun landscapeTimelineDark() { reading(); shoot("landscape-timeline", true, 1f, screen(Pane.Timeline)) }
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi") fun landscapeLarge() { reading(); shoot("landscape", false, 2f, screen()) }
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-mdpi") fun tabletLight() { reading(); shoot("tablet", false, 1f, screen()) }
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-mdpi") fun tabletDark() = shoot("tablet", true, 1f, screen())
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-mdpi") fun tabletLarge() { reading(); shoot("tablet", false, 2f, screen()) }
+    @Test @Config(qualifiers = "w800dp-h1280dp-mdpi") fun tabletUprightLight() { reading(); shoot("tablet-upright", false, 1f, screen(Pane.Timeline)) }
+
+    @Test fun eachWindowGetsItsLayout() {
+        assertEquals(ScreenShape.Upright, screenShape(411f, 891f))
+        assertEquals(ScreenShape.Sideways, screenShape(891f, 411f))
+        assertEquals(ScreenShape.Wide, screenShape(1280f, 800f))
+        assertEquals(ScreenShape.Upright, screenShape(800f, 1280f))
+        // Split screen: narrow and short stays upright rather than squeezing two columns.
+        assertEquals(ScreenShape.Upright, screenShape(411f, 390f))
+    }
+
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi") fun everyControlIsReachableOnAPhoneOnItsSide() {
+        reading()
+        show(content = screen())
+        for (name in listOf("Position", "Pause", "Sleep timer")) compose.onNodeWithContentDescription(name).assertIsDisplayed()
+        compose.onNodeWithText("Record a Margin").assertIsDisplayed()
+    }
+
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-mdpi") fun aTabletShowsTheTextAndTheTimelineTogether() {
+        reading()
+        show(content = screen())
+        compose.onNodeWithText("Timeline").assertIsDisplayed()
+        compose.onNodeWithText("Lovely opening line.").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Pause").assertIsDisplayed()
     }
 }

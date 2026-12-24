@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -48,6 +50,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -91,6 +94,15 @@ import kotlinx.coroutines.launch
 enum class Pane(val label: String) { Now("Now"), Timeline("Timeline"), Margins("Margins") }
 
 private enum class Open { Nothing, Speed, Sleep, Chapters, Queue, Map }
+
+internal enum class ScreenShape { Upright, Sideways, Wide }
+
+/** How Now Playing is laid out in a window this many dp wide and high. */
+internal fun screenShape(width: Float, height: Float): ScreenShape = when {
+    width >= 840 && height >= 480 -> ScreenShape.Wide
+    width >= 560 && width > height -> ScreenShape.Sideways
+    else -> ScreenShape.Upright
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -165,58 +177,101 @@ fun NowPlayingScreen(services: Services, navigator: Navigator, startPane: Pane =
         override fun answer(margin: Margin) = navigator.openCapture(replyToId = margin.id)
     }
 
+    @Composable
+    fun Bar() = TopBar(
+        state, navigator, finished = item?.finished == true, itemId = itemId,
+        chapters = { sheet = Open.Chapters }, map = { mapItem = itemId; sheet = Open.Map }, queue = { sheet = Open.Queue },
+        find = if (kind == ItemKind.Text) ({ pane = Pane.Now; finding = true }) else null,
+        next = state.queue.firstOrNull()?.let { id -> library.find { it.id == id } },
+        playNext = { id -> skim.abandon(); scope.launch { services.player.play(id) } },
+        finish = { scope.launch { services.library.setFinished(itemId, it) } },
+    )
+
+    @Composable
+    fun Tabs(options: List<Pane>, shown: Pane) = PrimaryTabRow(selectedTabIndex = options.indexOf(shown)) {
+        for (each in options) Tab(
+            selected = shown == each,
+            onClick = { pane = each },
+            text = { Text(if (each == Pane.Margins && margins.isNotEmpty()) "${each.label} ${margins.size}" else each.label) },
+        )
+    }
+
+    /** One pane, with what belongs above it. The cards that come and go sit over the pane that [floats]. */
+    @Composable
+    fun Content(shown: Pane, floats: Boolean, modifier: Modifier) = Column(modifier) {
+        if (finding && shown == Pane.Now) FindBar(
+            query, { query = it; match = 0 }, match, found.size, { match = it },
+            play = { here?.let { jump(it.toLong()); finding = false } }, close = { finding = false },
+        )
+        if (shown == Pane.Margins && margins.any { it.senderName != null || it.starred }) FlowRow(
+            Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (each in MarginFilter.entries) FilterChip(filter == each, { filter = each }, { Text(each.label) },
+                leadingIcon = if (filter == each) ({ Icon(Icons.Outlined.Check, contentDescription = null) }) else null)
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            val words = text
+            when (shown) {
+                Pane.Now -> when {
+                    words != null -> ReadingPane(words, state, margins, { jump(it.toLong()) }, actions::openMargin,
+                        found = here?.let { it until it + query.length })
+                    transcript.isNotEmpty() -> TranscriptPane(transcript, state.positionMs, ::jump)
+                    else -> ArtworkPane(state, chapter)
+                }
+                Pane.Timeline -> TimelinePane(rows, kind, textLength, position, folding, { folding = it }, actions)
+                Pane.Margins -> TimelinePane(
+                    rows.filterIsInstance<TimelineRow.Note>().filter { filter.keeps(it.margin) }, kind, textLength, position, ChapterFolding(), {}, actions)
+            }
+            if (floats) Floating(services, state, kind, shown, margins, text, skim, actions, finding, Modifier.align(Alignment.BottomCenter))
+        }
+    }
+
+    @Composable
+    fun Controls(modifier: Modifier) = Surface(modifier, color = MarginTheme.colors.panel, contentColor = MarginTheme.colors.text, shadowElevation = 4.dp) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Dock(
+                services, navigator, state, kind, settings, outline.chapters, chapter,
+                canSkim = outline.chapters.any { it.summary != null && it.scene },
+                open = { sheet = it }, jump = ::jump, skim = { backward -> skim.start(backward, state, kind) }, abandonSkim = skim::abandon,
+            )
+        }
+    }
+
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         BoxWithConstraints {
             // At large text sizes the controls scroll inside their own half rather than crowd out what is being read.
             val dockLimit = maxHeight * 0.55f
-            Column(Modifier.fillMaxSize()) {
-                TopBar(
-                    state, navigator, finished = item?.finished == true, itemId = itemId,
-                    chapters = { sheet = Open.Chapters }, map = { mapItem = itemId; sheet = Open.Map }, queue = { sheet = Open.Queue },
-                    find = if (kind == ItemKind.Text) ({ pane = Pane.Now; finding = true }) else null,
-                    next = state.queue.firstOrNull()?.let { id -> library.find { it.id == id } },
-                    playNext = { id -> skim.abandon(); scope.launch { services.player.play(id) } },
-                    finish = { scope.launch { services.library.setFinished(itemId, it) } },
-                )
-                PrimaryTabRow(selectedTabIndex = pane.ordinal) {
-                    for (each in Pane.entries) Tab(
-                        selected = pane == each,
-                        onClick = { pane = each },
-                        text = { Text(if (each == Pane.Margins && margins.isNotEmpty()) "${each.label} ${margins.size}" else each.label) },
-                    )
+            val columnWidth = minOf(maxWidth * 0.45f, 360.dp)
+            when (screenShape(maxWidth.value, maxHeight.value)) {
+                ScreenShape.Upright -> Column(Modifier.fillMaxSize()) {
+                    Bar()
+                    Tabs(Pane.entries, pane)
+                    Content(pane, floats = true, Modifier.weight(1f).fillMaxWidth())
+                    Controls(Modifier.fillMaxWidth().heightIn(max = dockLimit))
                 }
-                if (finding && pane == Pane.Now) FindBar(
-                    query, { query = it; match = 0 }, match, found.size, { match = it },
-                    play = { here?.let { jump(it.toLong()); finding = false } }, close = { finding = false },
-                )
-                if (pane == Pane.Margins && margins.any { it.senderName != null || it.starred }) FlowRow(
-                    Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    for (each in MarginFilter.entries) FilterChip(filter == each, { filter = each }, { Text(each.label) },
-                        leadingIcon = if (filter == each) ({ Icon(Icons.Outlined.Check, contentDescription = null) }) else null)
-                }
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    val words = text
-                    when (pane) {
-                        Pane.Now -> when {
-                            words != null -> ReadingPane(words, state, margins, { jump(it.toLong()) }, actions::openMargin,
-                                found = here?.let { it until it + query.length })
-                            transcript.isNotEmpty() -> TranscriptPane(transcript, state.positionMs, ::jump)
-                            else -> ArtworkPane(state, chapter)
-                        }
-                        Pane.Timeline -> TimelinePane(rows, kind, textLength, position, folding, { folding = it }, actions)
-                        Pane.Margins -> TimelinePane(
-                            rows.filterIsInstance<TimelineRow.Note>().filter { filter.keeps(it.margin) }, kind, textLength, position, ChapterFolding(), {}, actions)
+                // A phone on its side: what is read on the left, the controls in their own column.
+                ScreenShape.Sideways -> Row(Modifier.fillMaxSize()) {
+                    Column(Modifier.weight(1f)) {
+                        Bar()
+                        Tabs(Pane.entries, pane)
+                        Content(pane, floats = true, Modifier.weight(1f).fillMaxWidth())
                     }
-                    Floating(services, state, kind, pane, margins, text, skim, actions, finding, Modifier.align(Alignment.BottomCenter))
+                    Controls(Modifier.width(columnWidth).fillMaxHeight())
                 }
-                Surface(color = MarginTheme.colors.panel, contentColor = MarginTheme.colors.text, shadowElevation = 4.dp) {
-                    Column(Modifier.heightIn(max = dockLimit).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        Dock(
-                            services, navigator, state, kind, settings, outline.chapters, chapter,
-                            canSkim = outline.chapters.any { it.summary != null && it.scene },
-                            open = { sheet = it }, jump = ::jump, skim = { backward -> skim.start(backward, state, kind) }, abandonSkim = skim::abandon,
-                        )
+                // Room for both: what is playing stays on the left while the Timeline or the Margins are beside it.
+                ScreenShape.Wide -> Column(Modifier.fillMaxSize()) {
+                    Bar()
+                    Row(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f)) {
+                            Content(Pane.Now, floats = true, Modifier.weight(1f).fillMaxWidth())
+                            Controls(Modifier.fillMaxWidth().heightIn(max = dockLimit))
+                        }
+                        VerticalDivider()
+                        val beside = if (pane == Pane.Margins) Pane.Margins else Pane.Timeline
+                        Column(Modifier.weight(1f)) {
+                            Tabs(listOf(Pane.Timeline, Pane.Margins), beside)
+                            Content(beside, floats = false, Modifier.weight(1f).fillMaxWidth())
+                        }
                     }
                 }
             }
