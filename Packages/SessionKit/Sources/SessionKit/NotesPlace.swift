@@ -77,6 +77,24 @@ public struct NotesPlace: Equatable, Sendable {
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
+    /// The top of the vault `folder` is in, when it can be seen: an ancestor holding `.obsidian`, or the vault folder in
+    /// Obsidian's iCloud container. Nil otherwise.
+    public static func vaultRoot(of folder: URL, fileManager: FileManager = .default) -> URL? {
+        let parts = folder.standardizedFileURL.pathComponents
+        var ancestor = folder.standardizedFileURL
+        var depth = 0
+        while ancestor.pathComponents.count > 1, depth < 40 {
+            if isVault(ancestor, fileManager: fileManager) { return ancestor }
+            ancestor = ancestor.deletingLastPathComponent()
+            depth += 1
+        }
+        for (index, part) in parts.enumerated() where part == "iCloud~md~obsidian" {
+            guard parts.count > index + 2, parts[index + 1] == "Documents" else { continue }
+            return parts[1...(index + 2)].reduce(URL(fileURLWithPath: "/")) { $0.appendingPathComponent($1, isDirectory: true) }
+        }
+        return nil
+    }
+
     /// For a folder inside a vault: the vault's name and the path from it, from an ancestor holding `.obsidian` when it
     /// can be seen, else from the part of the path after Obsidian's Documents folder (iCloud's `iCloud~md~obsidian/
     /// Documents/<vault>/…`). Nil when neither shows it: Open in Obsidian then opens

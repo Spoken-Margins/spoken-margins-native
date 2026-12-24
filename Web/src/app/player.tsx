@@ -5,9 +5,11 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import type { MarginEnd } from './logic/answer-prompt.ts';
 import type { Episode, Margin, PlaybackPosition } from '../shared/model.ts';
 import { useData, type DataApi } from './data.tsx';
-import { friendMargins, readingIntro, readsAloud } from './logic/arrival.ts';
-import { clipRejection, EPISODE_FAILED, failureNoticeShown, nextFailure, type FailureEvent } from './logic/episode-failure.ts';
-import { CrossingClock, GoingBack } from './logic/margin-autoplay.ts';
+import { LEAD_IN_SECONDS, friendMargins, readingIntro, readsAloud } from './logic/arrival.ts';
+import { clipRejection, EPISODE_FAILED, EPISODE_NOT_LISTED, failureNoticeShown, nextFailure, type FailureEvent } from './logic/episode-failure.ts';
+import { recheckSource, recheckStep, tapStep, type RecheckLook, type RecheckSource } from './logic/episode-recheck.ts';
+import { looksPrivateFeedLink, relayOnFirstRead } from './logic/relay-consent.ts';
+import { copyLength, CrossingClock, GoingBack, isRealEnd, landingWithin } from './logic/margin-autoplay.ts';
 import { MarginTurns, endTurnWhenPlaying as endWhenPlaying, pauseUnderReading } from './logic/margin-turns.ts';
 import { arrival, hearingOf, pendingStart, seekLeaves } from './logic/margins-control-center.ts';
 import { crossing as crossingOutcome, end as endQuiet, isQuiet, start as startQuiet, type QuietEpisodes } from './logic/quiet-listen.ts';
@@ -19,7 +21,7 @@ import { browserStorage, MIRROR_EVERY_MS, mirrorPosition } from './logic/positio
 import { NotSavedError } from './logic/storage.ts';
 import { FINISHED_WITHIN_SECONDS } from './logic/library.ts';
 import { services } from './services.ts';
-import { PaidPostNoVoice } from '../sources/read.ts';
+import { PaidPostNoVoice } from '../sources/errors.ts';
 import { ended, NOTHING_HEARD, replyForComposer, started, type ReplyMemory } from './logic/reply-memory.ts';
 import { primeSpeech, readWrittenMargin, speakLine, tone, type Reading } from './speech.ts';
 import { contextLine, contextText } from './logic/arrival-card.ts';
@@ -92,6 +94,8 @@ export interface CopySettled {
 export interface MarginStart {
   atSeconds: number;
   queue: readonly string[];
+  /** Plays where the listener is, without moving: a Margin with no time in this copy, tapped (the app's `.afterOthers`). */
+  here?: boolean;
 }
 
 export interface PlayerApi {
@@ -99,6 +103,8 @@ export interface PlayerApi {
   playing: boolean;
   loading: boolean;
   time: number;
+  /** The loaded copy's length as the browser reports it, with no fallback to the feed's. */
+  measuredDuration: number | undefined;
   duration: number | undefined;
   /**
    * The length of the copy loaded now, in seconds: the first finite, positive length the audio reports for a load,
@@ -170,6 +176,11 @@ export interface PlayerApi {
   interruptForRecording(): { resume: boolean };
   /** The episode failed to load (#3356): its address answered nothing playable, or the connection broke. One state. */
   failed: boolean;
+  /**
+   * The episode failed to load and its show's whole feed, read once more, no longer lists it (#6545): nothing can play it,
+   * so Play, the skips, the speed and the scrubber take the faded look and ignore taps. Only ever with `failed`.
+   */
+  notListed: boolean;
   /** Plays the friend's Margins on their own, in order, while the episode can't play. `done`: all heard. */
   withoutEpisode: 'idle' | 'playing' | 'done';
   playWithoutEpisode(): void;
@@ -248,6 +259,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const lastSave = useRef(0);
   const lastMirror = useRef(0);
   const pendingSeek = useRef<number | undefined>(undefined);
+  // Whether `pendingSeek` is a place the page was asked to open at, not the listener's own saved one.
+  const askedSeek = useRef(false);
   // The seek that puts a loaded source at `pendingSeek` is the page's own, not the listener's: a new copy of the same
   // episode (#6017) landing a little short of where it was is not going back over a friend's Margin there (#5714).
   const restoringSeek = useRef(false);
@@ -275,6 +288,26 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // How many cue cards are on screen saying the episode failed, and whether the listener closed the notice for this failure.
   const [failureCards, setFailureCards] = useState(0);
   const [noticeClosed, setNoticeClosed] = useState(false);
+  // An episode whose address failed is looked up once more before the failure is said (#6545): once per load by itself,
+  // once more after each tap on Play. `recheck` is the look-up running now; `moved` the new address, stored only once it plays.
+  const recheckLeft = useRef<'auto' | 'tap' | 'spent'>('auto');
+  // A tap on Play has looked this failure up already (#6545): later taps reload the old address, as a tap always did.
+  const tapLooked = useRef(false);
+  const rechecking = useRef(false);
+  // Which load a look-up's answer is for: bumped each time the player's source changes to another episode, never by an
+  // open that stops before it loads anything, so a look-up's answer for the loaded episode is never dropped by mistake.
+  const loadSeq = useRef(0);
+  // The load was opened paused (a quote link, #6376): its failure is not the listener's Play, so nothing is looked up by
+  // itself, and a found address never starts playing on its own.
+  const openedPaused = useRef(false);
+  const moved = useRef<{ episodeId: string; audioUrl: string } | undefined>(undefined);
+  // The episode as it was opened: a friend's link opens it before its record is stored (Arrival's `store`), and a 404 can
+  // come back before that write lands.
+  const openedEpisode = useRef<Episode | undefined>(undefined);
+  const episodeNow = (id: string): Episode | undefined =>
+    dataRef.current.episodes.find((e) => e.id === id) ?? (openedEpisode.current?.id === id ? openedEpisode.current : undefined);
+  const notListedRef = useRef(false);
+  const [notListed, setNotListed] = useState(false);
   const [withoutEpisode, setWithoutEpisode] = useState<'idle' | 'playing' | 'done'>('idle');
   // Which run of the Margins-without-the-episode is current; a new one, or leaving, ends the old one.
   const runId = useRef(0);
@@ -296,6 +329,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // Margins that have come up since the last seek. A browser may resume the episode a hair before the moment it paused
   // at, which would cross the same Margin again; a seek (the listener rewinding over it) lets it fire again.
   const comeUp = useRef(new Set<string>());
+  // The episode ended and has not played or moved since: a Margin's turn at the end leaves it there, since playing an
+  // ended element starts it over, and a written Margin's turn may end although the episode is paused.
+  const stayPut = useRef(false);
+  // Whether the episode was playing when it stopped (a pause at the end comes just before `ended`), and the longest
+  // length this load has known: together they tell the real end from a cut-off download or a seek onto the end (isRealEnd).
+  const wasPlaying = useRef(false);
+  const longestLength = useRef<number | undefined>(undefined);
   // The last friend's Margin heard, so a Margin begun while it sounds or just after answers it (#4107; reply-memory.ts).
   const replyMemory = useRef<ReplyMemory>(NOTHING_HEARD);
   const shownTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -335,6 +375,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const episode = data.episodes.find((e) => e.id === episodeId);
   const duration = mediaDuration ?? episode?.durationSeconds;
+  // Only what the browser measured says a Margin is past the end: a feed's or a packet's length is rounded.
+  const measuredDuration = mediaDuration;
   const rate = data.settings.playbackRate;
 
   // The episode the audio element holds right now. A ref, so a save never files one episode's time
@@ -405,7 +447,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     readingHold.current = undefined;
     if (!hold) return;
     setMarginPlaying(false);
-    if (hold === 'sounding') void audioRef.current?.play().catch(() => undefined);
+    if (hold === 'sounding' && !stayPut.current) void audioRef.current?.play().catch(() => undefined);
   }, []);
 
   /** Drops the Margin taking its turn and those waiting: called before a reading stops, whose end would begin the next. */
@@ -417,7 +459,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   /** Ends a written Margin's turn, but only while the episode plays: Pause holds the Margins waiting their turn. */
   const endTurnWhenPlaying = useCallback((done: () => void) => {
     endWhenPlaying(
-      { current: () => turnDone.current === done, paused: () => audioRef.current?.paused ?? false, done },
+      { current: () => turnDone.current === done, paused: () => (audioRef.current?.paused ?? false) && !stayPut.current, done },
       (check) => setTimeout(check, 500),
     );
   }, []);
@@ -502,7 +544,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // shows again (#3797). A next Margin, in its turn or in a run without the episode, sets its own card.
       setArrived((a) => (a?.margin.id === margin.id ? undefined : a));
       if (onDone) onDone();
-      else void audio.play().catch(() => undefined);
+      else if (!stayPut.current) void audio.play().catch(() => undefined);
     };
     mine.end = () => {
       element.pause();
@@ -557,8 +599,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (margin.voice) {
         playClip(margin, () => {
           // The episode carries on first, then the next turn begins: a written Margin next sees it playing and holds it
-          // for its reading, and a voice Margin next pauses it again (audit on 45c2fe4, #5821).
-          void audio?.play().catch(() => undefined);
+          // for its reading, and a voice Margin next pauses it again (audit on 45c2fe4, #5821). Not when it stays put (stayPut).
+          if (!stayPut.current) void audio?.play().catch(() => undefined);
           done();
         });
         return;
@@ -575,7 +617,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // A tone, then "Cole wrote:" and the words in this browser's own voice, with the episode turned down. Not when the
       // sender asked that it not be read aloud (#3445): the words stay up, and nothing else changes.
       const reads = readsAloud(margin);
-      if (reads && audio && !audio.paused) {
+      // An episode that stays put (stayPut: ended, or a tap while paused) is held too, so Pause and Play act on the
+      // reading; Play on an ended episode would start it over.
+      if (reads && audio && (!audio.paused || stayPut.current)) {
         readingHold.current = 'sounding';
         setMarginPlaying(true);
         audio.pause();
@@ -613,7 +657,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const step = nextFailure(was, event);
       failedRef.current = step.failed;
       setFailed(step.failed);
-      if (!step.failed) setWithoutEpisode((w) => (w === 'playing' ? w : 'idle'));
+      if (!step.failed) {
+        setWithoutEpisode((w) => (w === 'playing' ? w : 'idle'));
+        notListedRef.current = false;
+        setNotListed(false);
+      }
       if (step.failed && !was) {
         setLoading(false);
         setPlaying(false);
@@ -627,13 +675,39 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // the state now, in a layout effect so the screen never paints both, and it holds no memory of when the failure came.
   const noticeShown = failureNoticeShown({ failed, cardsShowing: failureCards, closed: noticeClosed });
   useLayoutEffect(() => {
-    notice('episode-failed', noticeShown ? EPISODE_FAILED : undefined, () => setNoticeClosed(true));
-  }, [noticeShown, notice]);
+    notice('episode-failed', noticeShown ? (notListed ? EPISODE_NOT_LISTED : EPISODE_FAILED) : undefined, () => setNoticeClosed(true));
+  }, [noticeShown, notListed, notice]);
 
   const registerFailureCard = useCallback(() => {
     setFailureCards((n) => n + 1);
     return () => setFailureCards((n) => n - 1);
   }, []);
+
+  // Set below, once the look-up's helpers exist; `failLoad` needs it before then.
+  const recheckRef = useRef<(id: string, source: RecheckSource, mode: 'auto' | 'tap', event: FailureEvent, reloadOnTap?: () => void) => void>(() => undefined);
+
+  /**
+   * An event that may make the loaded episode fail. The first failure of a load is held while the episode is looked up once
+   * more (#6545): Play keeps its loading ring, and nothing is said until the look-up ends. A second event of the same
+   * failure (the `error` event and the rejected `play()` both come) is the same one, while it is looked up.
+   */
+  const failLoad = useCallback(
+    (event: FailureEvent) => {
+      if (rechecking.current) return;
+      const becomesFailed = !failedRef.current && nextFailure(false, event).failed;
+      const id = loadedId.current;
+      const episode = id === undefined ? undefined : episodeNow(id);
+      const mode = recheckLeft.current;
+      const source = becomesFailed && episode && mode !== 'spent' ? recheckSource(episode, dataRef.current.shows) : undefined;
+      if (!id || !source || mode === 'spent' || (mode === 'auto' && openedPaused.current)) {
+        apply(event);
+        return;
+      }
+      recheckLeft.current = 'spent';
+      recheckRef.current(id, source, mode, event);
+    },
+    [apply],
+  );
 
   /** A `play()` that was refused or failed: a failed source is the one failure; a refused autoplay is just a wait. */
   const onPlayRejected = useCallback(
@@ -641,29 +715,67 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const name = error instanceof DOMException ? error.name : undefined;
       // Autoplay refused (a Margin file opened with no tap to play): it waits at its moment, paused, for Play.
       if (name === 'NotAllowedError') setLoading(false);
-      apply({ kind: 'play-rejected', name });
+      failLoad({ kind: 'play-rejected', name });
     },
-    [apply],
+    [failLoad],
   );
 
   /** Asks the element to load the failed episode again, where it was, and play. */
-  const retry = useCallback(
+  const reload = useCallback(
     (audio: HTMLAudioElement) => {
       apply({ kind: 'retry' });
       const at = Number.isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : undefined;
       pendingSeek.current = at;
+      askedSeek.current = false;
       setLoading(true);
       // A reload asks for the file again, and a dynamic-ad podcast can answer with another copy: measure it afresh (#4175).
       setMeasuredLengthSeconds(undefined);
+      longestLength.current = undefined;
       audio.load();
       void audio.play().catch(onPlayRejected);
     },
     [apply, onPlayRejected],
   );
 
-  /** The friend's Margins, one after the other, with no episode: a voice Margin from its blob, a written one read aloud. */
-  const playWithoutEpisode = useCallback(() => {
-    const list = friendMargins(dataRef.current.margins.filter((m) => m.episodeId === loadedId.current));
+  /**
+   * A tap on Play on a failed episode (#6545, Design step 5): the first tap of a failure looks the episode up again, through
+   * the consent pop-up if the read needs our server, and `tapStep` says what follows (a new address, not listed, "Not now"
+   * leaves 4b, else the old address is asked again). Every later tap of that failure reloads the old address, as before.
+   * The failure sentence and the lane's button stay while it looks, so nothing appears and vanishes.
+   */
+  const retry = useCallback(
+    (audio: HTMLAudioElement) => {
+      // Nothing can play an episode its show no longer lists; and a look-up already running answers this tap.
+      if (notListedRef.current || rechecking.current) return;
+      openedPaused.current = false;
+      recheckLeft.current = 'spent';
+      const id = loadedId.current;
+      const episode = id === undefined ? undefined : episodeNow(id);
+      const source = episode && !tapLooked.current ? recheckSource(episode, dataRef.current.shows) : undefined;
+      tapLooked.current = true;
+      if (!id || !source) {
+        reload(audio);
+        return;
+      }
+      recheckRef.current(id, source, 'tap', { kind: 'media-error' }, () => reload(audio));
+    },
+    // `episodeNow` reads refs only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [reload],
+  );
+
+  // Whether a run of Margins without the episode is going, for the look-up's switch (#6545), which must not start the
+  // episode under it.
+  const runningAlone = useRef(false);
+  runningAlone.current = withoutEpisode === 'playing';
+
+  /**
+   * The friend's Margins, one after the other, with no episode: a voice Margin from its blob, a written one read aloud.
+   * `only`: just these (a Margin the listener tapped while the episode was looked up again, #6545).
+   */
+  const runWithoutEpisode = useCallback((only?: readonly string[]) => {
+    const friends = friendMargins(dataRef.current.margins.filter((m) => m.episodeId === loadedId.current));
+    const list = only ? only.flatMap((id) => friends.filter((m) => m.id === id)) : friends;
     if (list.length === 0) return;
     stopClip();
     const run = ++runId.current;
@@ -676,7 +788,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const margin = list[index];
       if (!margin) {
         setArrived(undefined);
-        setWithoutEpisode('done');
+        // A tapped Margin heard on its own is not "all of them heard" (#6545).
+        setWithoutEpisode(only ? 'idle' : 'done');
         return;
       }
       const next = () => step(index + 1);
@@ -773,6 +886,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     };
     step(0);
   }, [stopClip, playClip, markHeard, noteEnded]);
+  const playWithoutEpisode = useCallback(() => runWithoutEpisode(), [runWithoutEpisode]);
 
   // One effect on `arrived` tells the memory every start and end, whichever path set or cleared it: a clip ending, a
   // written card's timer, the voice finishing, another Margin, a seek away or a new episode. A clip the browser blocked
@@ -820,7 +934,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const pinLoadedCopy = useCallback(async (id: string, token: number, original: string) => {
     const pinned = await pinCopy(original, (url, init) => fetch(url, init));
     const audio = audioRef.current;
-    if (!audio || token !== openToken.current || loadedId.current !== id) return;
+    // A look-up may have moved the episode to a new address meanwhile (#6545): this pin is of the old one.
+    if (!audio || token !== openToken.current || loadedId.current !== id || (copy.current?.episodeId === id && copy.current.original !== original)) return;
     // A publisher that answered with no redirect names the original as the copy when it said the length; an answer the
     // browser wasn't allowed to read is `blocked`; nothing else says which copy plays (#6376).
     const outcome: CopyOutcome = pinned.blocked
@@ -831,14 +946,94 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     copy.current = { ...pinned, episodeId: id, original, fellBack: false };
     if (pinned.pinned) {
       const wasPlaying = !audio.paused;
-      if (pendingSeek.current === undefined && Number.isFinite(audio.currentTime) && audio.currentTime > 0) pendingSeek.current = audio.currentTime;
+      if (pendingSeek.current === undefined && Number.isFinite(audio.currentTime) && audio.currentTime > 0) {
+        pendingSeek.current = audio.currentTime;
+        askedSeek.current = false;
+      }
       // The new copy's length is measured again: its ads may make it another length.
       setMeasuredLengthSeconds(undefined);
+      longestLength.current = undefined;
       swapSource(audio, pinned.playUrl, dataRef.current.settings.playbackRate);
       if (wasPlaying) void audio.play().catch(onPlayRejected);
     }
     setCopyKey((k) => k + 1);
   }, [onPlayRejected]);
+
+  /**
+   * The look-up after a failed load (#6545, Design steps 3 to 5): the show's feed (or Apple's lookup) is asked once where
+   * the episode is now. A new address plays from where it was; the same one, or no answer, is the failure as before; a feed
+   * read whole that no longer has it is "The show no longer lists this episode." By itself our server is used only when the
+   * listener already allowed it (no pop-up); after a tap on Play the pop-up may ask, and "Not now" says nothing more.
+   */
+  recheckRef.current = (id, source, mode, event, reloadOnTap) => {
+    const audio = audioRef.current;
+    const episode = episodeNow(id);
+    if (!audio || !episode) {
+      apply(event);
+      return;
+    }
+    const load = loadSeq.current;
+    const failedAddress = copy.current?.episodeId === id ? copy.current.original : episode.audioUrl;
+    rechecking.current = true;
+    setPlaying(false);
+    setLoading(true);
+    const link = source.kind === 'feed' ? source.feedUrl : undefined;
+    const ask = (relayAllowed: boolean) => services.sources.recheckEpisodeAudio(source, episode, { relayAllowed });
+    const settings = dataRef.current.settings;
+    let declinedHere = false;
+    const onDeclined = () => {
+      declinedHere = true;
+    };
+    const looking: Promise<RecheckLook> =
+      mode === 'tap'
+        ? relay(ask, link === undefined ? { onDeclined } : { link, onDeclined })
+        : ask(relayOnFirstRead(settings, link !== undefined && looksPrivateFeedLink(link)));
+    void looking
+      .catch((): RecheckLook => ({ kind: 'failed' }))
+      .then((look) => {
+        // The listener opened something else meanwhile: this answer is for an episode no longer loaded (whose open
+        // cleared the look-up already).
+        if (load !== loadSeq.current || loadedId.current !== id) return;
+        rechecking.current = false;
+        // One decision per mode, each a pure function (episode-recheck.ts); every branch but a switch or a reload ends the
+        // loading ring here, as nothing else will (the episode may already be failed, so `apply` keeps it).
+        const step = mode === 'tap' ? tapStep(look, failedAddress, declinedHere) : recheckStep(look, failedAddress);
+        if (step.kind === 'switch') {
+          // The new address plays from where it was (as a time, Default 8), and is placed again (#6017). It is stored only
+          // once it plays; if it fails too, this load has had its look-up and the failure is said.
+          // Where it is now: a scrub made while it was looked up counts (`seek` keeps it), else where it failed.
+          const at = pendingSeek.current ?? (Number.isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : undefined);
+          moved.current = { episodeId: id, audioUrl: step.audioUrl };
+          // Found from a tap on a failed episode: the failure ends here, so a refused start leaves it paused, not failed.
+          if (failedRef.current) apply({ kind: 'retry' });
+          copy.current = { playUrl: step.audioUrl, pinned: false, episodeId: id, original: step.audioUrl, fellBack: false };
+          setCopyKey((k) => k + 1);
+          setCopySettled(undefined);
+          dataRef.current.setPlacedTimes(new Map());
+          pendingSeek.current = at;
+          setMeasuredLengthSeconds(undefined);
+          swapSource(audio, step.audioUrl, dataRef.current.settings.playbackRate);
+          // A friend's Margin sounding on its own (a clip, a reading, a tapped Margin's run) keeps the episode held: Play
+          // carries it on once the listener is done with it.
+          if (!openedPaused.current && !clip.current && !readingHold.current && !reading.current && runningAlone.current !== true) void audio.play().catch(onPlayRejected);
+          else setLoading(false);
+          if (isPodcastAudio(episode)) void pinLoadedCopy(id, openToken.current, step.audioUrl);
+          return;
+        }
+        if (step.kind === 'reload' && reloadOnTap) {
+          reloadOnTap();
+          return;
+        }
+        setLoading(false);
+        // "Not now" to this tap's own pop-up: 4b stays as it stands, nothing on screen comes and goes (#6478).
+        if (step.kind === 'stay') return;
+        if (step.kind === 'not-listed') {
+          notListedRef.current = true;
+          setNotListed(true);
+        }
+        apply(event);
+      });
+  };
 
   /** Opens an episode and says how it went. `paid` and `no-voice` are left for the caller to tell the listener. */
   const attemptOpen = useCallback(
@@ -852,12 +1047,27 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // Already loaded: its length is known (or arrives with the metadata), so the Margins are placed all the same.
         placement.current = options.placeMargins ? { id, episode: target, place: options.placeMargins } : undefined;
         placeWhenLengthKnown(audio);
+        // Looking the episode up after a failed load (#6545): Play's taps wait for the answer; a start's Margins play on
+        // their own now, and the address found later starts at their place.
+        if (rechecking.current) {
+          if (options.at !== undefined) pendingSeek.current = Math.max(0, options.at);
+          if (options.start) runWithoutEpisode(options.start.queue);
+          return 'played';
+        }
         if (failedRef.current) {
           retry(audio);
           return 'played';
         }
-        pendingStartRef.current = options.start && { ...options.start, episodeId: id, seekTo: options.at ?? audio.currentTime, anchor: anchorFor(options.start, id, true), onSenderTimes: true };
-        if (options.at !== undefined) audio.currentTime = options.at;
+        const to = options.at === undefined ? undefined : landingWithin(options.at, audio.duration, LEAD_IN_SECONDS);
+        pendingStartRef.current = options.start && { ...options.start, episodeId: id, seekTo: to ?? audio.currentTime, anchor: anchorFor(options.start, id, true), onSenderTimes: true };
+        if (to !== undefined) {
+          // Still loading: the length, and so whether this is past the end, is not known until the metadata.
+          if (!Number.isFinite(audio.duration)) {
+            pendingSeek.current = to;
+            askedSeek.current = true;
+          }
+          audio.currentTime = to;
+        }
         // Playing it again leaves a written Margin's reading behind, so the episode is never held by a reading Pause can't reach.
         if (readingHold.current) stopReading();
         if (options.paused) {
@@ -928,18 +1138,29 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const resume = dataRef.current.positions.find((p) => p.episodeId === id)?.seconds;
       const finished = target.durationSeconds && resume && resume >= target.durationSeconds - FINISHED_WITHIN_SECONDS;
       pendingSeek.current = options.at ?? (finished ? 0 : resume);
+      askedSeek.current = options.at !== undefined;
       crossing.current.reset();
       // Opening it before where it was left (a finished episode starts again; "Start from the beginning") is going back.
       goingBack.current.clear();
       goingBack.current.wentBack(resume, pendingSeek.current ?? 0);
       loadedId.current = id;
+      stayPut.current = false;
+      wasPlaying.current = false;
       pendingStartRef.current = options.start && { ...options.start, episodeId: id, seekTo: pendingSeek.current ?? 0, anchor: anchorFor(options.start, id, true), onSenderTimes: true };
       // Margins on the post's words are placed on the audio's own length, which only the audio can say (#4421).
       placement.current = options.placeMargins ? { id, episode: target, place: options.placeMargins } : undefined;
       apply({ kind: 'source-changed' });
+      recheckLeft.current = 'auto';
+      tapLooked.current = false;
+      rechecking.current = false;
+      loadSeq.current++;
+      openedPaused.current = options.paused === true;
+      moved.current = undefined;
+      openedEpisode.current = target;
       setEpisodeId(id);
       setMediaDuration(undefined);
       setMeasuredLengthSeconds(undefined);
+      longestLength.current = undefined;
       setTime(pendingSeek.current ?? 0);
       copy.current = { ...pinnedCopy, episodeId: id, original: target.audioUrl, fellBack: false };
       setCopyKey((k) => k + 1);
@@ -954,7 +1175,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       await starting;
       return 'played';
     },
-    [relay, save, toast, stopClip, stopReading, apply, retry, onPlayRejected, placeWhenLengthKnown, pinLoadedCopy, anchorFor],
+    [relay, save, toast, stopClip, stopReading, apply, retry, onPlayRejected, placeWhenLengthKnown, pinLoadedCopy, anchorFor, runWithoutEpisode],
   );
 
   const open = useCallback(
@@ -995,7 +1216,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const current = clip.current;
     if (current) return !current.element.paused;
     if (readingHold.current) return readingHold.current === 'sounding';
-    if (failedRef.current) return marginPlayingRef.current;
+    // Over a failed episode, or a run of Margins on their own while it is held (#6545): the Margins are what sounds.
+    if (failedRef.current || runningAlone.current) return marginPlayingRef.current;
     return audioRef.current ? !audioRef.current.paused : false;
   }, []);
 
@@ -1016,7 +1238,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       return;
     }
     pauseUnderReading({ episode: () => audioRef.current?.pause(), reading: () => reading.current?.pause() });
-    if (failedRef.current) setMarginPlaying(false);
+    if (failedRef.current || runningAlone.current) setMarginPlaying(false);
   }, []);
 
   /** Play: carries on what was paused: the friend's clip, the voice reading a written Margin, then the episode. */
@@ -1028,6 +1250,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       void current.element.play().catch(() => undefined);
       return;
     }
+    // A run of Margins on their own while the episode is held (#6545), paused on a written one: only the voice carries on.
+    if (runningAlone.current && reading.current) {
+      reading.current.resume();
+      setMarginPlaying(true);
+      return;
+    }
+    // Looking the episode up after a failed load (#6545): Play's taps wait for the answer.
+    if (rechecking.current) return;
     if (failedRef.current) {
       // A run of the Margins without the episode, paused on a written one: its voice carries on.
       if (reading.current) {
@@ -1035,6 +1265,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         setMarginPlaying(true);
         return;
       }
+      // An episode its show no longer lists has nothing to retry (#6545): Play is faded and its tap does nothing.
+      if (notListedRef.current) return;
       // A tap on Play after the episode failed is a retry.
       stopClip();
       setArrived(undefined);
@@ -1093,7 +1325,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     // Skipping a written Margin being read carries the episode on from where it held (paused, it stays paused).
     const held = readingHold.current === 'sounding';
     if (reading.current) stopReading();
-    if (held) void audio?.play().catch(() => undefined);
+    if (held && !stayPut.current) void audio?.play().catch(() => undefined);
     done?.();
   }, [primeClip, stopReading]);
 
@@ -1115,6 +1347,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setArrived((a) => (a?.blocked ? a : undefined));
     }
     const max = Number.isFinite(audio.duration) ? audio.duration : Number.POSITIVE_INFINITY;
+    // While a failed load is looked up (#6545) the scrub is kept for the address it finds.
+    if (rechecking.current) pendingSeek.current = Math.max(0, seconds);
     audio.currentTime = Math.min(Math.max(0, seconds), max);
     setTime(audio.currentTime);
     if (resume) void audio.play().catch(() => undefined);
@@ -1129,20 +1363,47 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const audio = audioRef.current;
       const id = loadedId.current;
       if (!audio || !audio.src || !id) return;
+      // Read before the clip below stops: a friend's voice sounding over a held episode still counts as listening.
+      const sounding = anythingSounding();
       // A start the listener asked for turns this episode's Margins back on (#5689).
       setQuiet(id, false);
+      // The episode is being looked up again after a failed load (#6545): the tapped Margins play on their own now, as
+      // over a failed episode, and the address found later starts at their place.
+      if (rechecking.current) {
+        pendingSeek.current = Math.max(0, seekTo);
+        setTime(pendingSeek.current);
+        runWithoutEpisode(start.queue);
+        return;
+      }
       // The listener chose where to go: whatever Margin is sounding stops, as a scrub would leave it.
       if (clip.current || reading.current) {
         stopClip();
         clearTimeout(shownTimer.current);
         setArrived(undefined);
       }
+      if (start.here) {
+        // A Margin with no time in this copy, tapped: it plays where the listener is, and nothing moves (the app's
+        // `.afterOthers`). Playing, the episode pauses for it and carries on, as at any Margin. Paused or ended, it stays
+        // where it is after (stayPut): playing an ended episode would start it over.
+        // A failed episode has nothing to carry on: the Margin plays on its own, as below.
+        if (sounding && !audio.ended && !failedRef.current) {
+          pendingStartRef.current = { ...start, episodeId: id, atSeconds: audio.currentTime, seekTo: audio.currentTime };
+          if (audio.paused) play();
+          return;
+        }
+        pendingStartRef.current = undefined;
+        stayPut.current = true;
+        const queued = start.queue.flatMap((queuedId) => dataRef.current.margins.filter((m) => m.id === queuedId && m.episodeId === id));
+        for (const m of queued) comeUp.current.add(m.id);
+        fire(queued);
+        return;
+      }
       seek(seekTo);
       // Where the seek landed, clamped to the episode: the seek event that follows is this tap's own.
       pendingStartRef.current = { ...start, episodeId: id, seekTo: audio.currentTime, anchor: anchorFor(start, id, false) };
       play();
     },
-    [seek, play, stopClip, setQuiet, anchorFor],
+    [seek, play, stopClip, setQuiet, anchorFor, runWithoutEpisode, fire, anythingSounding],
   );
 
   const setRate = useCallback((value: number) => {
@@ -1174,7 +1435,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       title: episode.title,
       artist: show?.author ?? show?.title ?? '',
       album: show?.title ?? '',
-      artwork: show?.artworkUrl ? [{ src: show.artworkUrl, sizes: '600x600' }] : [{ src: './icons/icon-512.png', sizes: '512x512', type: 'image/png' }],
+      artwork: show?.artworkUrl ? [{ src: show.artworkUrl, sizes: '600x600' }] : [navigator.onLine ? { src: './icons/icon-512.png', sizes: '512x512', type: 'image/png' } : { src: './icons/icon-192.png', sizes: '192x192', type: 'image/png' }], // the shell keeps only the small one (#6873)
     });
     const handlers: Array<[MediaSessionAction, MediaSessionActionHandler]> = [
       // The lock screen's Play and Pause act on whatever is sounding, as the main button does (#4473).
@@ -1268,9 +1529,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       adoptedWhilePaused.current = true;
       // Pinned, so a copy that won't load falls back to the original once (onError), at the place it was.
       copy.current = { playUrl: url, pinned: true, episodeId: id, original, fellBack: false };
-      if (pendingSeek.current === undefined && Number.isFinite(audio.currentTime)) pendingSeek.current = audio.currentTime;
+      if (pendingSeek.current === undefined && Number.isFinite(audio.currentTime)) {
+        pendingSeek.current = audio.currentTime;
+        askedSeek.current = false;
+      }
       // The new copy's length is measured again: its ads may make it another length.
       setMeasuredLengthSeconds(undefined);
+      longestLength.current = undefined;
       swapSource(audio, url, dataRef.current.settings.playbackRate);
       setCopyKey((k) => k + 1);
     });
@@ -1292,9 +1557,59 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       .catch(() => undefined);
   }, []);
 
+  /**
+   * What playback reaching a place plays: a time update while playing (`playing`), or the episode's end (`ended`), which
+   * also crosses what is left up to the end and plays the Margins with no time in this copy, after the others (the
+   * app's `.afterOthers`, #4347; CrossingClock.ended).
+   */
+  const reachMargins = (audio: HTMLAudioElement, how: 'playing' | 'ended') => {
+    const id = loadedId.current;
+    if (!id) return;
+    const episodeMargins = dataRef.current.margins.filter((m) => m.episodeId === id);
+    // Margins the listener asked to hear play when playback reaches them, whatever Autoplay says (part of #3216).
+    const asked = pendingStartRef.current;
+    let started: Margin[] = [];
+    if (asked && asked.episodeId === id) {
+      // A link's first open stores the friend's Margins after the tap: the anchor is found once they are (#6416).
+      const anchor = asked.anchor ?? (asked.onSenderTimes ? startAnchor(asked.queue, episodeMargins, asked.episodeId, true) : undefined);
+      if (anchor && !asked.anchor) pendingStartRef.current = { ...asked, anchor };
+      // Where placement has its first Margin now, which may not be where it was at the tap (#6416).
+      const anchorNow = anchor && episodeMargins.find((m) => m.id === anchor.id)?.atSeconds;
+      const step = startStep(asked.atSeconds, anchor, anchorNow, audio.currentTime);
+      // At the end nothing is left to wait for: a start still waiting (its Margin at the very end, or past this copy's end) plays now.
+      const plays = step === 'play' || (how === 'ended' && step === 'wait');
+      if (step !== 'wait' || how === 'ended') pendingStartRef.current = undefined;
+      if (plays) {
+        started = asked.queue.flatMap((queued) => episodeMargins.filter((m) => m.id === queued));
+        for (const m of started) comeUp.current.add(m.id);
+      }
+    }
+    // Every Margin's moment counts; the Margins tab's Autoplay says which play and which get a tone (part of #3216).
+    const left = episodeMargins.filter((m) => !comeUp.current.has(m.id));
+    const due =
+      how === 'ended'
+        ? // The length reported now, as the rows read it: isRealEnd has already ruled out a cut-off download.
+          crossing.current.ended(left, audio.currentTime, () => true, copyLength(audio.duration, audio.currentTime) ?? audio.currentTime)
+        : crossing.current.update(left, audio.currentTime, () => true, audio.duration);
+    for (const m of due) comeUp.current.add(m.id);
+    // Off for this listen (#5689): a crossed Margin is marked as come up, but nothing fires and no tone sounds.
+    const autoplay = dataRef.current.settings.marginAutoplay;
+    // Going back over a friend's Margin plays it again under "unheard" Autoplay (#5688), unless off for this listen.
+    const again = goingBack.current;
+    const outcome = crossingOutcome({
+      quiet: isQuiet({ quietEpisodeIds: quietRef.current }, id, Date.now()),
+      started,
+      due,
+      plays: (m) => arrival({ hearing: hearingOf(m) }, autoplay) === 'plays' || (autoplay === 'unheard' && again.replays(m)),
+    });
+    for (const m of outcome.fire) if (!started.includes(m)) again.played(m);
+    if (outcome.fire.length > 0) fire(outcome.fire);
+    else if (outcome.tone) void tone();
+  };
+
   const api = useMemo<PlayerApi>(
-    () => ({ episode, playing, loading, time, duration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, quiet, setQuiet, skip, seek, skipMargin, setRate, now, arrived, playArrived, lastEnded, replyParent, interruptForRecording, failed, withoutEpisode, playWithoutEpisode, registerFailureCard, recordLandmark, copySettled, adoptCopy }),
-    [episode, playing, loading, time, duration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, quiet, setQuiet, skip, seek, skipMargin, setRate, now, arrived, playArrived, lastEnded, replyParent, interruptForRecording, failed, withoutEpisode, playWithoutEpisode, registerFailureCard, recordLandmark, copySettled, adoptCopy],
+    () => ({ episode, playing, loading, time, duration, measuredDuration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, quiet, setQuiet, skip, seek, skipMargin, setRate, now, arrived, playArrived, lastEnded, replyParent, interruptForRecording, failed, notListed, withoutEpisode, playWithoutEpisode, registerFailureCard, recordLandmark, copySettled, adoptCopy }),
+    [episode, playing, loading, time, duration, measuredDuration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, quiet, setQuiet, skip, seek, skipMargin, setRate, now, arrived, playArrived, lastEnded, replyParent, interruptForRecording, failed, notListed, withoutEpisode, playWithoutEpisode, registerFailureCard, recordLandmark, copySettled, adoptCopy],
   );
 
   return (
@@ -1307,21 +1622,27 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         onLoadedMetadata={(event) => {
           const audio = event.currentTarget;
           if (Number.isFinite(audio.duration)) setMediaDuration(audio.duration);
+          if (Number.isFinite(audio.duration) && audio.duration > 0) longestLength.current = Math.max(longestLength.current ?? 0, audio.duration);
           keepFirstLength(audio.duration);
           placeWhenLengthKnown(audio);
           if (pendingSeek.current !== undefined) {
             restoringSeek.current = true;
-            audio.currentTime = Math.min(pendingSeek.current, Number.isFinite(audio.duration) ? audio.duration : pendingSeek.current);
+            // A place the page was asked to open at, past this copy's end, is only known to be once the length is (#6556).
+            const to = askedSeek.current ? landingWithin(pendingSeek.current, audio.duration, LEAD_IN_SECONDS) : pendingSeek.current;
+            audio.currentTime = Math.min(to, Number.isFinite(audio.duration) ? audio.duration : to);
             pendingSeek.current = undefined;
+            askedSeek.current = false;
           }
         }}
         onDurationChange={(event) => {
           const d = event.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) longestLength.current = Math.max(longestLength.current ?? 0, d);
           if (Number.isFinite(d)) setMediaDuration(d);
           keepFirstLength(d);
           placeWhenLengthKnown(event.currentTarget);
         }}
         onSeeking={(event) => {
+          stayPut.current = false;
           const restoring = restoringSeek.current;
           const asked = pendingStartRef.current;
           const leaves = seekLeaves({ restoring, landedAt: event.currentTarget.currentTime }, asked);
@@ -1339,21 +1660,47 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           comeUp.current.clear();
         }}
         onPlaying={(event) => {
+          stayPut.current = false;
+          wasPlaying.current = true;
           apply({ kind: 'playing' });
+          // It plays: a later failure (mid-listen) gets its own look-up, by itself, never the pop-up a tap may bring.
+          recheckLeft.current = 'auto';
+          tapLooked.current = false;
+          openedPaused.current = false;
+          // A moved address that plays is the episode's address from now on, so a reload plays it (#6545).
+          const move = moved.current;
+          if (move && move.episodeId === loadedId.current && copy.current?.original === move.audioUrl) {
+            moved.current = undefined;
+            const stored = episodeNow(move.episodeId);
+            if (stored && stored.audioUrl !== move.audioUrl) void dataRef.current.updateEpisode({ ...stored, audioUrl: move.audioUrl }).catch(() => undefined);
+          }
           crossing.current.playing(event.currentTarget.currentTime);
           setPlaying(true);
           setLoading(false);
         }}
-        onPause={() => {
+        onPause={(event) => {
+          // The pause that comes with the end is still "was playing" for `ended`, which follows it. So is a pause for a
+          // Margin in the last moments: the browser can report it before the end it could not stop.
+          const audio = event.currentTarget;
+          const forMargin = clip.current !== null || readingHold.current !== undefined;
+          const atEnd = isRealEnd({ at: audio.currentTime, longest: longestLength.current, duration: audio.duration, wasPlaying: true });
+          if (!audio.ended && !(forMargin && atEnd)) wasPlaying.current = false;
           setPlaying(false);
           save();
         }}
         onWaiting={() => setLoading(true)}
         onCanPlay={() => setLoading(false)}
         onSeeked={save}
-        onEnded={() => {
+        onEnded={(event) => {
           setPlaying(false);
           save();
+          const audio = event.currentTarget;
+          // Only the real end (the app's 100%): what is left to the end, then the Margins that play after the others.
+          // Their turns leave the episode where it ended; playing it again would start it over (stayPut). A download cut
+          // off early, or a seek onto the end while paused, plays none of them.
+          stayPut.current = true;
+          if (isRealEnd({ at: audio.currentTime, longest: longestLength.current, duration: audio.duration, wasPlaying: wasPlaying.current })) reachMargins(audio, 'ended');
+          wasPlaying.current = false;
           // The episode's end ends a quiet listen: the second listen ("Skip to …'s Margins") has its Margins on (#5689).
           if (loadedId.current) setQuiet(loadedId.current, false);
         }}
@@ -1366,8 +1713,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             copy.current = { playUrl: loaded.original, pinned: false, episodeId: loaded.episodeId, original: loaded.original, fellBack: true };
             setCopyKey((k) => k + 1);
             dataRef.current.setPlacedTimes(new Map());
-            if (pendingSeek.current === undefined && Number.isFinite(audio.currentTime) && audio.currentTime > 0) pendingSeek.current = audio.currentTime;
+            if (pendingSeek.current === undefined && Number.isFinite(audio.currentTime) && audio.currentTime > 0) {
+              pendingSeek.current = audio.currentTime;
+              askedSeek.current = false;
+            }
             setMeasuredLengthSeconds(undefined);
+            longestLength.current = undefined;
             swapSource(audio, loaded.original, dataRef.current.settings.playbackRate);
             // A friend's Margin holding the episode (a reading, a voice clip) starts it again when it ends (#6405). A copy a
             // quote link moved to while paused (adoptCopy) comes back paused.
@@ -1377,45 +1728,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             return;
           }
           setLoading(false);
-          if (loadedId.current) apply({ kind: 'media-error' });
+          if (loadedId.current) failLoad({ kind: 'media-error' });
         }}
         onTimeUpdate={(event) => {
           const audio = event.currentTarget;
           setTime(audio.currentTime);
           if (!audio.paused && !audio.seeking && loadedId.current) {
-            const episodeMargins = dataRef.current.margins.filter((m) => m.episodeId === loadedId.current);
-            // Margins the listener asked to hear play when playback reaches them, whatever Autoplay says (part of #3216).
-            const asked = pendingStartRef.current;
-            let started: Margin[] = [];
-            if (asked && asked.episodeId === loadedId.current) {
-              // A link's first open stores the friend's Margins after the tap: the anchor is found once they are (#6416).
-              const anchor = asked.anchor ?? (asked.onSenderTimes ? startAnchor(asked.queue, episodeMargins, asked.episodeId, true) : undefined);
-              if (anchor && !asked.anchor) pendingStartRef.current = { ...asked, anchor };
-              // Where placement has its first Margin now, which may not be where it was at the tap (#6416).
-              const anchorNow = anchor && episodeMargins.find((m) => m.id === anchor.id)?.atSeconds;
-              const step = startStep(asked.atSeconds, anchor, anchorNow, audio.currentTime);
-              if (step !== 'wait') pendingStartRef.current = undefined;
-              if (step === 'play') {
-                started = asked.queue.flatMap((id) => episodeMargins.filter((m) => m.id === id));
-                for (const m of started) comeUp.current.add(m.id);
-              }
-            }
-            // Every Margin's moment counts; the Margins tab's Autoplay says which play and which get a tone (part of #3216).
-            const due = crossing.current.update(episodeMargins.filter((m) => !comeUp.current.has(m.id)), audio.currentTime, () => true);
-            for (const m of due) comeUp.current.add(m.id);
-            // Off for this listen (#5689): a crossed Margin is marked as come up, but nothing fires and no tone sounds.
-            const autoplay = dataRef.current.settings.marginAutoplay;
-            // Going back over a friend's Margin plays it again under "unheard" Autoplay (#5688), unless off for this listen.
-            const again = goingBack.current;
-            const outcome = crossingOutcome({
-              quiet: isQuiet({ quietEpisodeIds: quietRef.current }, loadedId.current, Date.now()),
-              started,
-              due,
-              plays: (m) => arrival({ hearing: hearingOf(m) }, autoplay) === 'plays' || (autoplay === 'unheard' && again.replays(m)),
-            });
-            for (const m of outcome.fire) if (!started.includes(m)) again.played(m);
-            if (outcome.fire.length > 0) fire(outcome.fire);
-            else if (outcome.tone) void tone();
+            reachMargins(audio, 'playing');
           }
           const now = Date.now();
           if (now - lastSave.current > SAVE_EVERY_MS) save();

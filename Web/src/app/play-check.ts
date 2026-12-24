@@ -22,7 +22,8 @@
 //   { type: 'verdict', verdict: 'unverified', why: 'post-voice' }
 //   { type: 'failed', reason: 'link-broken' | 'links-off' | 'offline' | 'server' }   the link did not open
 import { findAppleEpisodeAudio } from '../sources/apple.ts';
-import { PaidPostNoVoice, readSubstackVoice } from '../sources/read.ts';
+import { PaidPostNoVoice } from '../sources/errors.ts';
+import { readSubstackVoice } from '../sources/read.ts';
 import { pageHoldsThisPost } from '../sources/substack.ts';
 import type { PacketRead } from './ports.ts';
 import { playability, type CannotPlayReason } from './logic/playability.ts';
@@ -73,6 +74,7 @@ export function messageForFailure(error: unknown): PlayCheckMessage {
         return { type: 'failed', reason: 'offline' };
       case 'damaged':
       case 'expired':
+      case 'withdrawn':
         return { type: 'failed', reason: 'link-broken' };
       default:
         return { type: 'failed', reason: 'server' };

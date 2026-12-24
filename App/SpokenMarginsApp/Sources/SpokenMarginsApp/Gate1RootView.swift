@@ -82,6 +82,7 @@ struct Gate1RootView: View {
         }
         .background(AppColors.background.ignoresSafeArea())
         .modifier(AppFeedbackPresentation())
+        .modifier(MarginWayTipLeaves(model: model)) // #6809
         .onAppear {
             LaunchRecorder.shared?.markRootAppeared()
             // The Library read runs off the main thread (#3752); the first-run opening is set up once the Library is in.
@@ -95,7 +96,7 @@ struct Gate1RootView: View {
             navigation.select(root, recordingIsLocked: model.recordingNavigationIsLocked)
             model.requestedExperienceRoot = nil
         }
-        .tracksKeyboard($keyboardIsPresented).liveSessionLinkCover(model).timesLaunchUsable(model).marginDestinationQuestion(model, keyboardShowing: keyboardIsPresented)
+        .tracksKeyboard($keyboardIsPresented).liveSessionLinkCover(model).timesLaunchUsable(model).marginDestinationQuestion(model, keyboardShowing: keyboardIsPresented).assignmentKeepTogether(model)
         .clubSheets(model) // book clubs: Start, Join, Continue and the invite share sheet (#1799)
         .trackedSheet(isPresented: $model.isTermsOfUsePresented) {
             NavigationStack {
@@ -284,6 +285,9 @@ struct InterjectionDetailView: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.dismiss) private var dismiss
     let interjection: Interjection
+    /// Called once the Margin is deleted, so the screen that opened this one can close too (#6882).
+    var onDelete: () -> Void = {}
+    @State private var deleted = false
     @State private var pendingDeletion: PendingInterjectionDeletion?
     @State private var copied = false
     @State private var privateSharingNoteDraft = ""
@@ -402,13 +406,15 @@ struct InterjectionDetailView: View {
                     LabeledContent("Nearby words", value: anchorContextStatusLabel(current))
                     Text("Before")
                         .font(.headline)
-                    Text(anchorContextText(current.anchor.anchorBefore, status: current.captureKind == .written ? .unavailable : current.anchorContextStatus))
+                    Text(anchorContextText(current.anchor.anchorBefore, status: current.captureKind == .written && current.keepsSourceWords != true ? .unavailable : current.anchorContextStatus))
                         .textSelection(.enabled)
                     Text("After")
                         .font(.headline)
-                    Text(anchorContextText(current.anchor.anchorAfter, status: current.captureKind == .written ? .unavailable : current.anchorContextStatus))
+                    Text(anchorContextText(current.anchor.anchorAfter, status: current.captureKind == .written && current.keepsSourceWords != true ? .unavailable : current.anchorContextStatus))
                         .textSelection(.enabled)
-                    if current.captureKind != .written, current.anchorContextStatus == .unavailable {
+                    if current.captureKind != .written || current.keepsSourceWords == true, current.anchorContextStatus == .unavailable {
+                        // Retry on a typed Margin asks here, beside the button the listener tapped (#6854).
+                        SpeechAskCardInList(surface: .detail)
                         Button("Retry Finding Source Words") {
                             model.retryAnchorContext(current)
                         }
@@ -429,7 +435,8 @@ struct InterjectionDetailView: View {
                 privateSharingNoteDraft = current.privateSharingNote ?? ""
             }
             .onDisappear {
-                if model.selectedItem.interjections.contains(where: { $0.id == current.id }),
+                // The item is read again off the main thread, so it can still list a Margin just deleted.
+                if !deleted, model.selectedItem.interjections.contains(where: { $0.id == current.id }),
                    privateSharingNoteDraft != (current.privateSharingNote ?? "") {
                     model.setInterjectionPrivateSharingNote(current.id, sessionId: current.sessionId, note: privateSharingNoteDraft)
                 }
@@ -457,7 +464,10 @@ struct InterjectionDetailView: View {
                     }
                 } else {
                     Button("Delete Margin", role: .destructive) {
-                        model.deleteInterjection(current)
+                        if model.deleteInterjection(current) {
+                            deleted = true
+                            onDelete()
+                        }
                         pendingDeletion = nil
                         dismiss()
                     }
@@ -469,8 +479,16 @@ struct InterjectionDetailView: View {
 }
 
 private func anchorContextStatusLabel(_ interjection: Interjection) -> String {
-    if interjection.captureKind == .written {
+    if interjection.captureKind == .written, interjection.keepsSourceWords != true {
         return interjection.anchor.anchorBefore.isEmpty && interjection.anchor.anchorAfter.isEmpty ? "Unavailable" : "Ready"
+    }
+    // A typed Margin's audio may be right there; what it lacks is permission to read it (#6854).
+    if interjection.keepsSourceWords == true, interjection.anchorContextStatus == .unavailable {
+        switch SpeechRecognitionAccess.state {
+        case .authorized: return "Not read yet. You can retry."
+        case .notDetermined: return "Not read yet. Retry asks for Speech Recognition."
+        case .denied, .restricted: return "Speech Recognition is off. Allow it in Settings, then retry."
+        }
     }
     if let status = interjection.anchorContextStatus {
         switch status {
@@ -569,6 +587,7 @@ enum AppColors {
     static let listeningBackground = dynamicColor(AppSemanticColorRGB.listeningBackground)
     static let captureBackground = dynamicColor(AppSemanticColorRGB.captureBackground)
     static let listeningAccent = dynamicColor(AppSemanticColorRGB.listeningAccent)
+    static let listeningEvergreen = dynamicColor(AppSemanticColorRGB.listeningEvergreen) // a quote link's marks (#6505)
     static let background = dynamicColor(AppSemanticColorRGB.background)
     static let panel = dynamicColor(AppSemanticColorRGB.panel)
     static let inputBackground = dynamicColor(AppSemanticColorRGB.inputBackground)

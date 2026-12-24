@@ -36,7 +36,7 @@ public struct MarginPlaceIndex: Equatable, Sendable {
         text: String? = nil,
         readingUpTo limit: Int = .max
     ) {
-        chapterStarts = chapters
+        chapterStarts = TimelineRailSortKey.placedInText(chapters)
             .compactMap { chapter -> Start? in
                 guard let title = MarginPlaceIndex.shortened(chapter.title) else { return nil }
                 return Start(startChar: chapter.startChar, title: title)

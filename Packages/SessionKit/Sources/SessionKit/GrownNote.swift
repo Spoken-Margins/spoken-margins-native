@@ -15,6 +15,26 @@ public enum GrownNotesShape: String, Codable, CaseIterable, Sendable {
     case margin
 }
 
+/// Where a filed Margin lives instead of here (#6062): the project's note for the item, by its path in the vault.
+public struct GrownFiledLink: Equatable, Hashable, Sendable {
+    /// The project's name.
+    public var label: String
+    /// Path inside the vault, without `.md`.
+    public var path: String
+    /// The project's note has the Margin's words, not only its "Hear this Margin" line.
+    public var holdsWords: Bool
+
+    public init(label: String, path: String, holdsWords: Bool = true) {
+        self.label = label
+        self.path = path
+        self.holdsWords = holdsWords
+    }
+
+    var markdown: String {
+        "[[" + path + "|" + label.components(separatedBy: CharacterSet(charactersIn: "[]|")).joined() + "]]"
+    }
+}
+
 /// One Margin as a grown note holds it.
 public struct GrownMargin: Equatable, Sendable {
     public var id: String
@@ -28,10 +48,17 @@ public struct GrownMargin: Equatable, Sendable {
     public var onSource: Bool
     /// The passage before the Margin, for a note per Margin with Context on. Empty when there is none.
     public var contextBefore: String
+    /// Its vault tags and note links as one line (#6062); nil when it has none for this folder's vault.
+    public var tagsLine: String?
+    /// "Stance: Disagree" on a mark the listener answered (#6854).
+    public var stanceLine: String?
+    /// Non-empty when the Margin is filed in a project of the same vault: the note says where instead of its words.
+    public var filedIn: [GrownFiledLink] = []
 
     public init(
         id: String, sessionId: String, words: String?, hasPlace: Bool = true, mediaTimeMs: Int? = nil, roughPercent: Int = 0,
-        onSource: Bool = true, contextBefore: String = ""
+        onSource: Bool = true, contextBefore: String = "", tagsLine: String? = nil, filedIn: [GrownFiledLink] = [],
+        stanceLine: String? = nil
     ) {
         self.id = id
         self.sessionId = sessionId
@@ -41,6 +68,9 @@ public struct GrownMargin: Equatable, Sendable {
         self.roughPercent = roughPercent
         self.onSource = onSource
         self.contextBefore = contextBefore
+        self.tagsLine = tagsLine
+        self.stanceLine = stanceLine
+        self.filedIn = filedIn
     }
 
     /// The words, trimmed, or nil when there are none worth writing.
@@ -177,19 +207,35 @@ public enum GrownNote {
     /// One Margin's paragraph in an item note: the words, then the place as the link (with the block id when links are on).
     static func paragraph(_ margin: GrownMargin, linksNotes: Bool) -> String {
         let blockID = linksNotes ? " ^" + VaultNoteNames.blockID(marginID: margin.id) : ""
+        let tags = [margin.stanceLine, margin.tagsLine].compactMap { $0.map { $0 + "\n" } }.joined()
         guard let words = margin.usableWords else {
-            return "[\(hearLine(margin))](\(margin.deepLink))" + blockID
+            return tags + "[\(hearLine(margin))](\(margin.deepLink))" + blockID
         }
-        return words + "\n" + "[\(margin.placeText)](\(margin.deepLink))" + blockID
+        return words + "\n" + tags + "[\(margin.placeText)](\(margin.deepLink))" + blockID
+    }
+
+    /// The one line a note holds in place of the Margins filed elsewhere in the vault, or nil when none is.
+    static func filedLine(_ margins: [GrownMargin]) -> String? {
+        var seen: Set<String> = []
+        let links = margins.flatMap(\.filedIn).filter { seen.insert($0.path).inserted }
+        return links.isEmpty ? nil : "Filed in " + links.map(\.markdown).joined(separator: " · ")
+    }
+
+    /// An item note's paragraphs: the "Filed in" line first, then each Margin that is still here.
+    private static func body(_ margins: [GrownMargin], linksNotes: Bool) -> [String] {
+        var lines: [String] = []
+        if let filed = filedLine(margins) { lines += [filed, ""] }
+        for margin in margins where margin.filedIn.isEmpty {
+            lines += [paragraph(margin, linksNotes: linksNotes), ""]
+        }
+        return lines
     }
 
     /// An item note (or its `n`-th "– more" note, n ≥ 1), holding `margins` in the order given.
     public static func itemNote(item: GrownItem, margins: [GrownMargin], linksNotes: Bool, more n: Int? = nil) -> String {
         let noteID = n.map { moreNoteID(item.id, $0) } ?? itemNoteID(item.id)
         var lines = properties(item: item, noteID: noteID, title: needsTitleProperty(title: item.title) ? item.title : nil)
-        for margin in margins {
-            lines += [paragraph(margin, linksNotes: linksNotes), ""]
-        }
+        lines += body(margins, linksNotes: linksNotes)
         if n != nil {
             lines += ["More from " + name(itemStem(title: item.title), linksNotes: linksNotes), ""]
         } else if let publisher = item.publisher {
@@ -198,11 +244,38 @@ public enum GrownNote {
         return lines.joined(separator: "\n")
     }
 
-    /// The source note a note per Margin links to: where the item is from, plus any Margins it already held when the
-    /// listener switched shapes (rule 8: Margins already in a note stay there).
-    public static func sourceNote(item: GrownItem, holding margins: [GrownMargin] = [], linksNotes: Bool) -> String {
+    /// A Margin note as its item's note lists it (#5552): the file's name, and the Margin it holds.
+    public struct ListEntry: Equatable, Sendable {
+        public var stem: String
+        public var margin: GrownMargin
+
+        public init(stem: String, margin: GrownMargin) {
+            self.stem = stem
+            self.margin = margin
+        }
+    }
+
+    public static let listWordsLimit = 80
+
+    static func listLine(_ entry: ListEntry) -> String {
+        let margin = entry.margin
+        let words = (margin.usableWords ?? "").components(separatedBy: CharacterSet(charactersIn: "[]|"))
+            .joined().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let place: String? = margin.onSource && margin.hasPlace ? margin.placeText : (margin.onSource ? nil : margin.placeText)
+        if words.isEmpty {
+            return "- [[\(entry.stem)|" + (margin.onSource && margin.hasPlace ? "Margin at \(margin.placeText)" : "Margin") + "]]"
+        }
+        return "- [[\(entry.stem)|\(VaultNoteNames.cut(words, limit: listWordsLimit))]]" + (place.map { " · " + $0 } ?? "")
+    }
+
+    /// The source note a note per Margin links to: any Margins it already held when the listener switched shapes
+    /// (rule 8: Margins already in a note stay there), a line for each Margin note, and where the item is from.
+    public static func sourceNote(
+        item: GrownItem, holding margins: [GrownMargin] = [], listing: [ListEntry] = [], linksNotes: Bool
+    ) -> String {
         var lines = properties(item: item, noteID: itemNoteID(item.id), title: needsTitleProperty(title: item.title) ? item.title : nil)
-        for margin in margins { lines += [paragraph(margin, linksNotes: linksNotes), ""] }
+        lines += body(margins, linksNotes: linksNotes)
+        if !listing.isEmpty { lines += listing.map(listLine) + [""] }
         if let publisher = item.publisher { lines += ["From " + name(publisher, linksNotes: linksNotes), ""] }
         return lines.joined(separator: "\n")
     }
@@ -214,10 +287,19 @@ public enum GrownNote {
         let blockID = linksNotes ? " ^" + VaultNoteNames.blockID(marginID: margin.id) : ""
         let source = name(itemStem(title: item.title), linksNotes: linksNotes)
         let place = margin.onSource && margin.hasPlace ? "at" : "·"
+        if !margin.filedIn.isEmpty {
+            // Its words are in the project's note: this note keeps its name, so links to it still work.
+            let at = margin.onSource && margin.hasPlace ? " at [\(margin.placeText)](\(margin.deepLink))" : " · [\(margin.placeText)](\(margin.deepLink))"
+            lines += [(filedLine([margin]) ?? "") + at, ""]
+            return lines.joined(separator: "\n")
+        }
         if let words = margin.usableWords {
             lines.append(words)
+            if let stance = margin.stanceLine { lines.append(stance) }
+            if let tags = margin.tagsLine { lines.append(tags) }
             lines.append("From \(source) \(place) [\(margin.placeText)](\(margin.deepLink))" + blockID)
         } else {
+            if let tags = margin.tagsLine { lines.append(tags) }
             lines.append("From \(source) \(place) [\(hearLine(margin))](\(margin.deepLink))" + blockID)
         }
         lines.append("")

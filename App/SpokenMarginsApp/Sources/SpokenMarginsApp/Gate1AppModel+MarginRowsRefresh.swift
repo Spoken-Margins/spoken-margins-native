@@ -156,13 +156,45 @@ extension Gate1AppModel {
     func removeMarginRows(forItem itemId: String) {
         noteMarginRowsChanged(forItem: itemId)
         applyMarginEntries(MarginCollection.Entries(privateRows: [], sharedRows: []), forItem: itemId)
+        refreshMarks() // its marks leave their lists with it (#6854)
     }
 
     private func publishMarginEntries(_ entries: MarginCollection.Entries) {
         sharedMarginRows = entries.sharedRows.map(sharedRow)
         marginRows = entries.privateRows.map(privateRow)
         marginOutput.deliverSoon() // A Margin or its transcript may be new (#171).
+        feedMarginFiling()
         noteCompactTimelineChanged()
+    }
+
+    /// The listener's own Margins go to the project filing (#6061): a Margin whose words just arrived is asked about.
+    private func feedMarginFiling() {
+        let center = MarginFilingCenter.shared
+        if !center.isConfigured {
+            center.configure(
+                client: localFoundationModelClient, output: marginOutput,
+                storeURL: databaseURLOverride?.appendingPathExtension("margin-filings.json")
+            ) { [weak self] line, undo in
+                self?.reportConfirmation(line, action: undo.map { undo in
+                    UserFeedbackEvent.Action(title: "Undo", accessibilityLabel: "Undo", identifier: "marginFiling.undo", perform: undo)
+                })
+            }
+        }
+        center.consider(marginRows)
+        feedMarginTags()
+    }
+
+    /// The same Margins go to the vault tags (#6062).
+    private func feedMarginTags() {
+        let center = MarginTagCenter.shared
+        if !center.isConfigured {
+            center.configure(client: localFoundationModelClient, output: marginOutput) { [weak self] line, undo in
+                self?.reportConfirmation(line, action: undo.map { undo in
+                    UserFeedbackEvent.Action(title: "Undo", accessibilityLabel: "Undo", identifier: "marginTags.undo", perform: undo)
+                })
+            }
+        }
+        center.consider(marginRows)
     }
 
     private func applyMarginEntries(_ fresh: MarginCollection.Entries, forItem itemId: String) {
@@ -181,6 +213,7 @@ extension Gate1AppModel {
         if rows != marginRows { marginRows = rows }
         if shared != sharedMarginRows { sharedMarginRows = shared }
         marginOutput.deliverSoon() // A Margin or its transcript may be new (#171).
+        feedMarginFiling()
         noteCompactTimelineChanged()
     }
 

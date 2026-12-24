@@ -50,19 +50,22 @@ public final class SessionEngine {
     public private(set) var lastMediaSeekRequest: MediaSeekRequest?
     public private(set) var lastMediaSeekResolution: MediaSeekResolution?
 
-    private let repository: SessionRepository
+    let repository: SessionRepository
     /// Saves a streamed reply's cursor off the main thread (#2509).
     private let streamedTurnCursor: StreamedTurnCursorWriter
     /// Articles playing their publisher's recording right now, by item id (#547). The Library keeps
     /// the plain article; the engine plays a copy whose audio is the recording.
     private var publisherPlayback: [String: PublisherAudioPlayback] = [:]
+    /// The text place a seek into a publisher's recording asked for, held while the player's landing is within its seek
+    /// tolerance (#6744). Cleared by any other seek.
+    private var publisherTextSeekPin: (itemId: String, charOffset: Int, mediaTimeMs: Int)?
     /// Recordings that failed to play, by item id: the address and when. The article keeps its on-device
     /// voice for a while instead of waiting out the same failure at every start, and tries again after
     /// `publisherAudioRetryInterval` (the network may be back) or when the record names another recording.
     private var publisherAudioUnavailable: [String: (audioURL: String, failedAt: Date)] = [:]
     private static let publisherAudioRetryInterval: TimeInterval = 10 * 60
-    private let audio: AudioPlaybackClient
-    private let recorder: RecordingClient
+    let audio: AudioPlaybackClient
+    let recorder: RecordingClient
     private var marginCaptureTiming: MarginCaptureTiming?
     private let transcriber: TranscriptionClient
     private let aiProvider: AIProviderClient
@@ -70,7 +73,7 @@ public final class SessionEngine {
     private let textAudio: TextAudioPreparationClient?
     /// However long rendered audio takes, a start ends by then (#235).
     private var startAttempt: PlaybackStartAttempt
-    private let now: () -> Date
+    let now: () -> Date
     /// Set when a listener's start command arrives; the next published start carries it (#357).
     private var playbackRequestedAt: Date?
     private(set) var recordingAnchor: Anchor?
@@ -150,9 +153,11 @@ public final class SessionEngine {
     /// A start of text speech that found nothing left to read (#4067). It stands in for the speech client's own
     /// completion, which a start that never began cannot set.
     private var emptyTextStart: EmptyTextStart?
-    private var pendingWrittenInterjection: WrittenInterjectionCapture?
+    var pendingWrittenInterjection: WrittenInterjectionCapture?
     /// A system interruption ended while a written Margin was open, so the item resumes when the capture closes (#4831).
     private var resumeWhenWrittenCaptureCloses = false
+    /// A friend's voice plays first when the open written Margin closes (#6777): Save or Cancel leaves the item paused.
+    private var writtenCaptureClosesPaused = false
     /// Counts the listener's transport commands (Play, Pause, a seek, a skip, a jump), so a retry of a refused resume
     /// can tell the listener has acted without reading it from the place, which a step-back or a skip to the same place
     /// can fake (#4846). Not counted: the system's own pause, a rate or voice change, and the resume after an
@@ -516,8 +521,21 @@ public final class SessionEngine {
 
     /// Whether the source plays on once the written Margin that just closed is saved or cancelled.
     private func takeResumeWhenWrittenCaptureCloses(_ capture: WrittenInterjectionCapture) -> Bool {
-        defer { resumeWhenWrittenCaptureCloses = false }
-        return capture.wasPlaying || resumeWhenWrittenCaptureCloses
+        defer { resumeWhenWrittenCaptureCloses = false; writtenCaptureClosesPaused = false }
+        return !writtenCaptureClosesPaused && (capture.wasPlaying || resumeWhenWrittenCaptureCloses)
+    }
+
+    /// A friend's voice is held over the open written Margin and plays on when it closes (#6777). Save or Cancel then
+    /// leaves the item paused: playing it would start the item under the voice, and the app stops a friend's voice the
+    /// moment the item plays. Returns whether the close would have played the item (it was playing when the Margin
+    /// began, or an interruption's resume was handed to the Margin, #4831), so the caller gives that return to the
+    /// voice, which plays the item when it ends. Call it just before Save or Cancel: a resume handed over later counts too.
+    public func keepItemPausedWhenWrittenCaptureCloses() -> Bool {
+        guard let capture = pendingWrittenInterjection else { return false }
+        let owed = capture.wasPlaying || resumeWhenWrittenCaptureCloses
+        resumeWhenWrittenCaptureCloses = false
+        writtenCaptureClosesPaused = true
+        return owed
     }
 
     /// Resumes after the system ended an interruption. A podcast or recording first steps back by
@@ -581,7 +599,7 @@ public final class SessionEngine {
     /// position at 0 is a fresh start, whatever the length.
     private func startsInTheLastInstantOfMedia(_ session: Session) -> Bool {
         guard session.currentTargetType == .transcriptBackedMedia || session.currentTargetType == .browserOwnedMedia,
-              !isPartialGeneratedTextPlayback(session),
+              !playsAPartialRender(session),
               let mediaTimeMs = session.position.mediaTimeMs, mediaTimeMs > 0,
               let durationMs = durableMediaDurationMs(for: session), durationMs > 0 else { return false }
         // A place past the stored length means the stored length is short of the real file (corrections under 1 s
@@ -652,6 +670,10 @@ public final class SessionEngine {
         } else {
             playbackURLOverrides[itemId] = nil
         }
+        return try replaceTransport(itemId: itemId, replaceActivePlayback: replaceActivePlayback, movingToMediaTimeMs: nil)
+    }
+
+    private func replaceTransport(itemId: String, replaceActivePlayback: Bool, movingToMediaTimeMs: Int?) throws -> SessionSnapshot {
         guard var session = currentSession,
               session.itemId == itemId,
               session.currentTargetType == .transcriptBackedMedia || session.currentTargetType == .browserOwnedMedia else {
@@ -665,6 +687,7 @@ public final class SessionEngine {
         }
         pinnedMediaTransport = nil
         session = try syncCurrentPositionFromAudio(session)
+        if let movingToMediaTimeMs { session = mediaSession(session, movedTo: movingToMediaTimeMs) }
         currentSession = session
         try persistSession(session)
         if snapshot.status.isPlaybackActive {
@@ -674,6 +697,50 @@ public final class SessionEngine {
             try audio.configureMediaContext(playbackMediaContext(for: session))
         }
         return snapshot
+    }
+
+    /// A generated item made longer while it is open (the weekly Listen Back's rest, #6498): the same id and target, a
+    /// longer file whose start is the same sound at the same times. Takes the new record, so its duration and file are
+    /// what the player and the Lock Screen use, and moves the session onto the file at the live place, as a finished
+    /// download does (`updatePlaybackTransport`). A paused session plays the new file at its next play. Any other item,
+    /// or a record with no file, is left alone.
+    ///
+    /// `atMediaTimeMs` sends the player there instead of the live place: the middle of a silence, so its landing (within
+    /// its seek tolerance, 250 ms either side) stays in that silence (`ListenBackOpening.landingMs`). A move that throws
+    /// leaves the session on the record it had, so the file it still plays is read as what it is.
+    @discardableResult
+    public func extendGeneratedMedia(item: Item, atMediaTimeMs: Int? = nil) throws -> SessionSnapshot {
+        guard ListenBackItem.isListenBack(mediaType: item.mediaType), let url = item.media?.url else { return snapshot }
+        let previous = currentItem
+        if currentItem?.id == item.id { currentItem = item }
+        playbackURLOverrides[item.id] = url
+        // This session is pinned to the file now; a later session plays whatever file the item names then (a remake the
+        // same day deletes this one), so no override is left behind.
+        defer { playbackURLOverrides[item.id] = nil }
+        do {
+            return try replaceTransport(itemId: item.id, replaceActivePlayback: true, movingToMediaTimeMs: atMediaTimeMs)
+        } catch {
+            currentItem = previous
+            throw error
+        }
+    }
+
+    /// A week that left the player in its opening's trailing silence (#6498). That silence is in the opening's file only,
+    /// so the place saved there is past where the whole week goes on, and a resume from any control (▶ on the card, the
+    /// Library, Continue listening) would start partway into the next Margin (audit on a513a72). This moves the week's
+    /// saved place back to `mediaTimeMs` (the ending pause's middle) when it is later than that. Nothing plays; the
+    /// session in the player is the player's to move, and any other item's session is left alone.
+    public func pullBackGeneratedMediaPlace(sessionId: String, toMediaTimeMs mediaTimeMs: Int) throws {
+        guard currentSession?.id != sessionId, let session = try repository.loadSession(id: sessionId),
+              SessionContinuation.continueResumes(session), let place = session.position.mediaTimeMs, place > mediaTimeMs else { return }
+        let item = try repository.loadItem(id: session.itemId)
+        guard ListenBackItem.isListenBack(mediaType: item.mediaType) else { return }
+        var moved = session
+        moved.position.mediaTimeMs = max(0, mediaTimeMs)
+        moved.position.segmentIndex = nil
+        moved.position.chapterId = nil
+        moved.completionPercent = mediaPercent(max(0, mediaTimeMs), durationMs: item.media?.durationMs)
+        try persistSession(moved)
     }
 
     /// Whether the media session on `itemId` streams: it plays the item's own address, or another address that is not a
@@ -1006,6 +1073,7 @@ public final class SessionEngine {
         try requireNavigationAllowed("seekMedia")
         try requirePlayback("seekMedia")
         forgetBackTapLanding()
+        publisherTextSeekPin = nil
         guard let session = currentSession,
               session.currentTargetType == .transcriptBackedMedia || session.currentTargetType == .browserOwnedMedia else {
             throw SessionKitError.invalidCommandForState("seekMedia")
@@ -1048,6 +1116,7 @@ public final class SessionEngine {
         try requireNavigationAllowed("stagePausedMediaPosition")
         try requirePlayback("stagePausedMediaPosition")
         forgetBackTapLanding()
+        publisherTextSeekPin = nil
         guard snapshot.status == .paused,
               let session = currentSession,
               session.currentTargetType == .transcriptBackedMedia || session.currentTargetType == .browserOwnedMedia else {
@@ -1126,12 +1195,17 @@ public final class SessionEngine {
            let timeline = sourceTranscriptTimeline(itemId: item.id),
            let mediaTimeMs = publisherPlayback[item.id]?.mediaTimeMs(textOffset: charOffset)
                ?? PreparedNarrationFallback.mediaTimeMs(textOffset: charOffset, timeline: timeline) {
+            let pin = publisherPlayback[item.id] == nil ? nil : (itemId: item.id, charOffset: charOffset, mediaTimeMs: mediaTimeMs)
             do {
-                return try seekMedia(toMediaTimeMs: mediaTimeMs)
+                let moved = try seekMedia(toMediaTimeMs: mediaTimeMs)
+                publisherTextSeekPin = pin
+                return moved
             } catch SessionKitError.invalidCommandForState(let reason)
                 where reason == "media_seek_player_unavailable" && snapshot.status == .paused {
                 // A restored, paused session has no player yet: the next start opens the narration there.
-                return try stagePausedMediaPosition(toMediaTimeMs: mediaTimeMs)
+                let staged = try stagePausedMediaPosition(toMediaTimeMs: mediaTimeMs)
+                publisherTextSeekPin = pin
+                return staged
             }
         }
         // The recording doesn't reach this place (a sentence the map couldn't place), so the article reads on
@@ -1932,7 +2006,7 @@ public final class SessionEngine {
     @discardableResult
     public func beginInterjection(request: MarginCaptureRequest = MarginCaptureRequest()) throws -> SessionSnapshot {
         try require("beginInterjection", category: "interjection", capabilities: ["record_audio", "delegate_interjection_to_canonical_runtime"])
-        guard pendingWrittenInterjection == nil else {
+        guard pendingWrittenInterjection == nil, answeringMark == nil else {
             throw SessionKitError.invalidCommandForState("beginInterjection")
         }
         guard var session = currentSession else { throw SessionKitError.invalidCommandForState("beginInterjection") }
@@ -2244,6 +2318,7 @@ public final class SessionEngine {
             )
             pendingWrittenInterjection = capture
             resumeWhenWrittenCaptureCloses = false
+            writtenCaptureClosesPaused = false
             publish(status: .paused, phase: session.phase)
             return capture
         } catch {
@@ -2266,9 +2341,18 @@ public final class SessionEngine {
     /// it returns the Margin to save instead (`ListenBackThought.make`), or nil to save it as it is. The redirected
     /// Margin gets no podcast anchor evidence. Transcription runs on it as on any voice Margin.
     public var marginRedirect: ((Interjection) -> Interjection?)?
+    /// The last silent mark, so a second tap inside `markRepeatWindow` returns it instead of making another (#6854).
+    var lastMark: Interjection?
+    /// The mark whose spoken answer is being recorded (#6854).
+    var answeringMark: RecordingDraft?
+    /// How long after a line ends this listener's taps come, learned from the lines they corrected.
+    public var markDelayMs = MarkPassage.defaultDelayMs
+
+    /// The written Margin the last Save stored, so the app can ask for its source words.
+    public private(set) var lastSavedWrittenInterjection: Interjection?
 
     @discardableResult
-    public func saveWrittenInterjection(captureId: String, text: String) throws -> SessionSnapshot {
+    public func saveWrittenInterjection(captureId: String, text: String, asksForSourceWords: Bool = false) throws -> SessionSnapshot {
         playbackRequestedAt = now(); defer { playbackRequestedAt = nil } // the resume's first audio counts from here (#357)
         guard let capture = pendingWrittenInterjection, capture.id == captureId,
               let session = currentSession,
@@ -2280,7 +2364,7 @@ public final class SessionEngine {
             throw SessionKitError.invalidCommandForState("saveWrittenInterjection")
         }
         let interjection = Interjection(
-            id: "ij-written-\(capture.id)",
+            id: capture.marginId,
             itemId: capture.itemId,
             sessionId: capture.sessionId,
             targetType: capture.targetType,
@@ -2297,13 +2381,24 @@ public final class SessionEngine {
             status: "active",
             // Written capture does not schedule transcription. A missing
             // cached context is unavailable, never pending background work.
+            // Written capture does not schedule transcription. A missing
+            // cached context is unavailable, never pending background work.
             anchorContextStatus: capture.anchor.mediaTimeMs == nil
                 || !capture.anchor.anchorBefore.isEmpty
                 || !capture.anchor.anchorAfter.isEmpty ? .ready : .unavailable,
             captureKind: .written,
             replyTo: capture.replyTo
         )
-        try repository.saveInterjection(marginRedirect?(interjection) ?? interjection)
+        var written = interjection
+        // Only a caller that goes on to ask for the words may leave them pending (#6854).
+        if asksForSourceWords, written.anchorContextStatus == .unavailable, written.targetType == .item {
+            written.anchorContextStatus = .pending
+            written.keepsSourceWords = true
+        }
+        let stored = marginRedirect?(written) ?? written
+        try repository.saveInterjection(stored)
+        if stored.keepsSourceWords == true { keepHeardWords(for: stored) }
+        lastSavedWrittenInterjection = stored
         return closeWrittenCapture(capture, session: session)
     }
 
@@ -2471,9 +2566,11 @@ public final class SessionEngine {
               session.itemId == capture.itemId else {
             throw SessionKitError.invalidCommandForState("cancelWrittenInterjection")
         }
-        try restoreWrittenInterjectionTransport(wasPlaying: capture.wasPlaying || resumeWhenWrittenCaptureCloses, session: session)
+        try restoreWrittenInterjectionTransport(
+            wasPlaying: !writtenCaptureClosesPaused && (capture.wasPlaying || resumeWhenWrittenCaptureCloses), session: session)
         pendingWrittenInterjection = nil
         resumeWhenWrittenCaptureCloses = false
+        writtenCaptureClosesPaused = false
         return snapshot
     }
 
@@ -2494,6 +2591,7 @@ public final class SessionEngine {
             wasPlaying: false, replyTo: capture.replyTo
         )
         pendingWrittenInterjection = restored
+        writtenCaptureClosesPaused = false // a new Margin decides for itself (#6777)
         publish(status: .paused, phase: session.phase)
         return restored
     }
@@ -2990,6 +3088,7 @@ public final class SessionEngine {
         currentSession = session
         try persistSession(session)
         pendingWrittenInterjection = capture
+        writtenCaptureClosesPaused = false // a new Margin decides for itself (#6777)
         publish(status: .paused, phase: session.phase)
         return capture
     }
@@ -3502,6 +3601,7 @@ public final class SessionEngine {
             interjection.cleanedTranscript = nil
             interjection.tidyDecision = nil // new words, so a new proposal may be offered (#4339)
             interjection.displayText = transcript
+            interjection.takeLineFromAnswer(transcript)
         }
         return snapshot
     }
@@ -3520,6 +3620,7 @@ public final class SessionEngine {
             interjection.cleanedTranscript = nil
             interjection.tidyDecision = nil // new words, so a new proposal may be offered (#4339)
             interjection.displayText = alignedTranscript.text
+            interjection.takeLineFromAnswer(alignedTranscript.text)
         }
         return snapshot
     }
@@ -3610,6 +3711,12 @@ public final class SessionEngine {
                 playbackRateObserved: interjection.anchor.playbackRateObserved
             )
             let context = SourceAnchorContextResolver.resolve(mediaTimeMs: mediaTimeMs, timeline: normalized)
+            if interjection.mark != nil {
+                // A mark keeps whole lines around the tap, and a line the listener chose stays put (#6854).
+                interjection.fillMarkLines(from: MarkLineSource(segments: normalized.segments), delayMs: markDelayMs)
+                if interjection.anchorContextStatus != .ready { interjection.anchorContextStatus = .unavailable }
+                return
+            }
             interjection.anchor.mediaTimeMs = resolved.mediaTimeMs
             interjection.anchor.playbackRateObserved = resolved.playbackRateObserved
             if let context {
@@ -3802,7 +3909,10 @@ public final class SessionEngine {
     @discardableResult
     public func restoreInterjection(interjectionId: String, sessionId: String? = nil) throws -> SessionSnapshot {
         try updateInterjection(interjectionId, sessionId: sessionId) { interjection in
-            if interjection.status == "deleted" { interjection.status = "active" }
+            guard interjection.status == "deleted" else { return }
+            // A tapped point is a Margin from the start, answered or not (#6854).
+            let waiting = interjection.mark != nil && interjection.mark?.answeredAt == nil && interjection.answersStop == nil
+            interjection.status = waiting ? Interjection.markStatus : "active"
         }
         publish(status: snapshot.status, phase: snapshot.phase)
         return snapshot
@@ -4480,7 +4590,7 @@ public final class SessionEngine {
 
     private func playbackTargetType(for item: Item) -> TargetType { Self.targetType(of: item) }
 
-    private static func targetType(of item: Item) -> TargetType {
+    static func targetType(of item: Item) -> TargetType {
         if item.mediaType == TargetType.transcriptBackedMedia.rawValue || item.media?.url != nil {
             return .transcriptBackedMedia
         }
@@ -4573,7 +4683,7 @@ public final class SessionEngine {
         Self.targetId(of: item, targetType: targetType)
     }
 
-    private static func targetId(of item: Item, targetType: TargetType) -> String {
+    static func targetId(of item: Item, targetType: TargetType) -> String {
         guard targetType == .transcriptBackedMedia || targetType == .browserOwnedMedia else {
             return item.id
         }
@@ -4821,13 +4931,41 @@ public final class SessionEngine {
         return isPartialGeneratedTextMedia(item: item(for: session), timeline: sourceTranscriptTimeline(for: session))
     }
 
+    /// The session plays a file that is only the start of a longer one still being made: a starter narration, or the
+    /// weekly Listen Back's opening (#6498). Its end is where the rest goes on, so reaching it, or resuming in its last
+    /// instant, holds the place there instead of finishing the item.
+    private func playsAPartialRender(_ session: Session) -> Bool {
+        if isPartialGeneratedTextPlayback(session) { return true }
+        guard session.currentTargetType == .transcriptBackedMedia || session.currentTargetType == .browserOwnedMedia,
+              let item = item(for: session) else { return false }
+        return ListenBackItem.isOpening(item)
+    }
+
     private func generatedTextSourcePercent(for session: Session, textStart: Int?) -> Int {
         let text = item(for: session)?.text ?? ""
         return percent(for: max(0, min(textStart ?? session.position.charOffset, text.count)), text: text)
     }
 
-    private func generatedTextOffset(mediaTimeMs: Int, timeline: TranscriptTimeline) -> Int {
-        PreparedNarrationFallback.textOffset(mediaTimeMs: mediaTimeMs, timeline: timeline)
+    /// The text place `mediaTimeMs` reaches in an article's narration. A publisher's recording maps through its own plan,
+    /// which places the sentences its map left out (#6744); generated narration through its timeline. While a plan is
+    /// held, `sourceTranscriptTimeline` gives the plan's own timeline, so the two never disagree.
+    private func generatedTextOffset(mediaTimeMs: Int, timeline: TranscriptTimeline, session: Session) -> Int {
+        if let publisher = publisherPlayback[session.itemId] {
+            let offset = publisher.textOffset(mediaTimeMs: mediaTimeMs)
+            // A seek to a text place may land a little before the time asked for, in the sentence before (a left-out
+            // sentence's start is only a few characters' share past its neighbour's end). Until the recording is past
+            // the seek's reach, the place reads as the one asked for, so "Play from here" lights the tapped sentence.
+            // Only the place shown and kept here is held; the map itself stays exact both ways (#6744).
+            if let pin = publisherTextSeekPin, pin.itemId == session.itemId {
+                if mediaTimeMs > pin.mediaTimeMs + PublisherAudioPlayback.seekToleranceMs || offset >= pin.charOffset {
+                    publisherTextSeekPin = nil
+                } else if mediaTimeMs >= pin.mediaTimeMs - PublisherAudioPlayback.seekToleranceMs {
+                    return pin.charOffset
+                }
+            }
+            return offset
+        }
+        return PreparedNarrationFallback.textOffset(mediaTimeMs: mediaTimeMs, timeline: timeline)
     }
 
     private func mediaPercent(_ mediaTimeMs: Int, durationMs: Int?) -> Int {
@@ -4894,7 +5032,7 @@ public final class SessionEngine {
     }
 
     static func publisherChapterId(source: PublisherChapterSource, index: Int) -> String {
-        "ch-publisher-\(source.rawValue)-\(String(format: "%03d", index + 1))"
+        "\(TimelineRailSortKey.publisherChapterIdPrefix)\(source.rawValue)-\(String(format: "%03d", index + 1))"
     }
 
     private func sourceImportItem(
@@ -4960,7 +5098,8 @@ public final class SessionEngine {
     }
 
     private func reimportedItem(_ found: Item, from candidate: LinkResolutionCandidate, listenerAdded: Bool) -> Item {
-        var existing = found
+        // A followed public show can name itself as the source next; the audio kept here still came from the paid feed.
+        var existing = AutomaticSourceAccess.keepingPrivateFeedMark(found)
         // Explicit import also restores a trashed item, without rebuilding
         // it and discarding its existing media/transcript association.
         existing.deletedAt = nil
@@ -5108,7 +5247,7 @@ public final class SessionEngine {
         let position = playbackPosition(for: session)
         snapshot.sourceProgressPercent = progress.sourcePercent
         let completedFullTarget = playbackIsComplete(for: session)
-            && !isPartialGeneratedTextPlayback(session)
+            && !playsAPartialRender(session)
         snapshot.currentPlaybackProgressPercent = completedFullTarget ? 100 : progress.currentPercent
         snapshot.currentMediaTimeMs = position.mediaTimeMs
         snapshot.currentPlaybackDurationMs = position.durationMs
@@ -5279,7 +5418,6 @@ public final class SessionEngine {
         if let publisher, recordFailure {
             publisherAudioUnavailable[item.id] = (publisher.recording.audioURL, now())
         }
-        let publisherTimeline = publisher?.timeline
         if publisher != nil {
             publisherPlayback[item.id] = nil
         }
@@ -5294,9 +5432,15 @@ public final class SessionEngine {
         }
         currentItem = detached
         let timelineDescribesTarget = targetIsCurrentRender
+        // A publisher's recording reads its place through the plan, which places the sentences its map left out, so the
+        // app's voice reads on from the sentence that was lit, not from the start of a run of left-out ones (#6744).
+        var from = session
+        if let publisher, let mediaTimeMs = session.position.mediaTimeMs {
+            from.position.charOffset = publisher.textOffset(mediaTimeMs: mediaTimeMs)
+        }
         var reading = PreparedNarrationFallback.liveSpeechSession(
-            from: session, item: detached,
-            timeline: publisherTimeline ?? (timelineDescribesTarget ? sourceTranscriptTimeline(for: session) : nil)
+            from: from, item: detached,
+            timeline: publisher != nil ? nil : (timelineDescribesTarget ? sourceTranscriptTimeline(for: session) : nil)
         )
         reading.position.chapterId = chapterId(for: reading.position.charOffset)
         currentSession = reading
@@ -5476,7 +5620,7 @@ public final class SessionEngine {
         return audio.currentPlaybackPosition()?.textStart ?? audio.currentCharOffset()
     }
 
-    private func playbackPosition(for session: Session) -> PlaybackPosition {
+    func playbackPosition(for session: Session) -> PlaybackPosition {
         let audioPosition = audio.currentPlaybackPosition()
         let protectedPosition = protectedPosition.position(for: session)
         let positionIsPending = protectedPosition != nil
@@ -5577,7 +5721,7 @@ public final class SessionEngine {
                     playbackRateObserved: session.playbackRate
                 )
                 let textStart = isTextBackedMedia(item(for: session))
-                    ? generatedTextOffset(mediaTimeMs: mediaTimeMs, timeline: timeline)
+                    ? generatedTextOffset(mediaTimeMs: mediaTimeMs, timeline: timeline, session: session)
                     : resolved.startChar
                 return PlaybackPosition(
                     itemId: session.itemId,
@@ -5703,7 +5847,7 @@ public final class SessionEngine {
         throw SessionKitError.invalidCommandForState("buildExport")
     }
 
-    private func nextSessionId(itemId: String) -> String {
+    func nextSessionId(itemId: String) -> String {
         if let memory = repository as? InMemorySessionRepository {
             let next = memory.sessions.values.filter { $0.itemId == itemId }.count + 1
             return "session-\(itemId)-gate1-\(String(format: "%03d", next))"
@@ -5711,7 +5855,7 @@ public final class SessionEngine {
         return "session-\(itemId)-\(UUID().uuidString)"
     }
 
-    private func currentInterjectionTarget(for session: Session) -> (type: InterjectionTargetType, id: String) {
+    func currentInterjectionTarget(for session: Session) -> (type: InterjectionTargetType, id: String) {
         switch session.currentTargetType {
         case .assistantTurnTTS:
             return (.assistantTurn, session.currentTargetId)
@@ -5945,7 +6089,7 @@ public final class SessionEngine {
         return boundary
     }
 
-    private func interjectionPercent(
+    func interjectionPercent(
         for session: Session,
         targetType: InterjectionTargetType,
         targetId: String,
@@ -6051,7 +6195,7 @@ public final class SessionEngine {
     }
 
     /// One Margin of a session, read by id where the store can (#2509) instead of decoding every Margin of the session.
-    private func loadInterjection(_ id: String, inSession sessionId: String) throws -> Interjection? {
+    func loadInterjection(_ id: String, inSession sessionId: String) throws -> Interjection? {
         if let reader = repository as? InterjectionByIdReading,
            let found = try reader.loadInterjection(id: id, sessionId: sessionId) {
             return found
@@ -6513,7 +6657,7 @@ public final class SessionEngine {
                 playbackRateObserved: session.playbackRate
             )
             let textStart = isTextBackedMedia(item(for: session))
-                ? generatedTextOffset(mediaTimeMs: clamped, timeline: timeline)
+                ? generatedTextOffset(mediaTimeMs: clamped, timeline: timeline, session: session)
                 : resolved.startChar
             updated.position = Position(
                 charOffset: textStart,
@@ -6681,7 +6825,7 @@ public final class SessionEngine {
                 playbackRateObserved: playbackPosition.playbackRate
             )
             let textStart = isTextBackedMedia(item(for: session))
-                ? generatedTextOffset(mediaTimeMs: mediaTimeMs, timeline: timeline)
+                ? generatedTextOffset(mediaTimeMs: mediaTimeMs, timeline: timeline, session: session)
                 : resolved.startChar
             updated.position.chapterId = resolved.chapterId
             updated.position.charOffset = textStart
@@ -6825,7 +6969,7 @@ public final class SessionEngine {
             updated.phase = .finished
             updated.status = "finished"
         case .transcriptBackedMedia, .browserOwnedMedia:
-            if isPartialGeneratedTextPlayback(session) {
+            if playsAPartialRender(session) {
                 let duration = mediaDurationMs(for: session)
                 updated = mediaSession(session, movedTo: duration ?? session.position.mediaTimeMs ?? 0)
                 updated.phase = .itemPlayback
@@ -7310,6 +7454,9 @@ public final class SessionEngine {
         if unsavedProgressSessionId == stamped.id { unsavedProgressSessionId = nil }
         if stamped.completionPercent >= ItemFinishedRule.listenedPercent,
            completionPercentIsMeasured(stamped),
+           // The end of a partial render (the week's opening, #6498) is not the item heard, and reloading the stored
+           // record here would swap in a longer one the player isn't on yet (audit on db41e25).
+           !playsAPartialRender(stamped),
            var item = try? repository.loadItem(id: stamped.itemId),
            item.sourceCompletedAt == nil,
            // A session finished before the item was added again, saved once more as it closes, isn't new listening.

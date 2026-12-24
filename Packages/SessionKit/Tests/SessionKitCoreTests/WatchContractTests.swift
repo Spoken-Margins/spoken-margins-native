@@ -73,12 +73,14 @@ final class WatchContractTests: XCTestCase {
         XCTAssertEqual(ledger.holdingIds, ["m1"], "kept")
     }
 
-    func testAHelloThatDoesntAnswerAMarginMakesItDueAtOnce() {
+    func testAHelloThatDoesntAnswerAMarginMakesItDueAfterTenMinutes() {
         var ledger = ledgerWithOneSent()
         ledger.record(transfer("m2"), fileName: "m2.m4a", now: t0)
         _ = ledger.markSent("m2", now: t0)
-        ledger.unansweredAfterHello(answered: ["m2"], inFlight: [])
-        XCTAssertEqual(ledger.due(now: t0.addingTimeInterval(5), inFlight: []), ["m1"])
+        _ = ledger.markSent("m1", now: t0) // a second send with no answer: the plain wait is now 20 minutes (#6551)
+        _ = ledger.markSent("m2", now: t0)
+        ledger.unansweredAfterHello(answered: ["m2"], inFlight: [], now: t0.addingTimeInterval(600))
+        XCTAssertEqual(ledger.due(now: t0.addingTimeInterval(600), inFlight: []), ["m1"])
     }
 
     func testADuplicateAnswerChangesNothingAndDeletesNothingTwice() {
@@ -125,6 +127,20 @@ final class WatchContractTests: XCTestCase {
         XCTAssertTrue(ledger.filed.isEmpty)
         ledger.record(transfer("m1"), fileName: "m1.m4a", now: t0)
         XCTAssertTrue(ledger.holdingIds.isEmpty, "a deleted id never comes back")
+    }
+
+    func testARecordingLeftAfterFilingOrDeletingIsSpareNotAMarginToSend() {
+        // #6521: the Watch writes the ledger before it removes the recording, so an app ended between the two leaves a
+        // spare file. The next launch removes it instead of holding it again as a Margin with nowhere to go.
+        var ledger = ledgerWithOneSent()
+        XCTAssertFalse(ledger.isSettled("m1"), "still held: its recording is the only copy")
+        XCTAssertEqual(ledger.apply(answer("m1", .filed), now: t0), .filed(fileName: "m1.m4a"))
+        XCTAssertTrue(ledger.isSettled("m1"))
+
+        var deleting = ledgerWithOneSent("m2")
+        _ = deleting.delete("m2")
+        XCTAssertTrue(deleting.isSettled("m2"))
+        XCTAssertFalse(deleting.isSettled("never-recorded"), "an unknown recording is adopted, not removed")
     }
 
     func testAnAnswerForAMarginThisWatchNeverRecordedIsIgnored() {

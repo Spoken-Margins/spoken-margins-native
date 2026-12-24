@@ -15,6 +15,7 @@ import json
 import re
 import sys
 import unittest
+import unittest.mock
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -99,6 +100,26 @@ def routes_for(*bundles, tip=HEAD):
                        f'issues/{n}/events': b['events'], f'pulls/{n}/files': b['files'],
                        f'commits/{sha}/check-runs': b['check_runs'], f'commits/{sha}/statuses': b.get('statuses', [])})
     return routes
+
+
+class ScopeLoadsTestScopeOnce(unittest.TestCase):
+    """#6444: scope_of loaded test-scope.py afresh for every PR, which threw away its cache of stripped Swift sources,
+    so one snapshot rescanned every Swift file once per open PR."""
+
+    def test_two_prs_share_one_test_scope_module(self):
+        loads = []
+        real = status.importlib.util.module_from_spec
+
+        def counted(spec):
+            loads.append(spec.name)
+            return real(spec)
+        status._TEST_SCOPE.clear()
+        self.addCleanup(status._TEST_SCOPE.clear)
+        with unittest.mock.patch.object(status.importlib.util, 'module_from_spec', counted):
+            first = status.scope_of(['scripts/sm_sweep.py'])
+            second = status.scope_of(['docs/areas.md'])
+        self.assertTrue(first['known'] and second['known'], (first, second))
+        self.assertEqual(loads, ['sm_status_test_scope'])
 
 
 class RecordedPullRequests(unittest.TestCase):

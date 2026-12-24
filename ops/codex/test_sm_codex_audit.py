@@ -17,6 +17,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 from unittest.mock import patch
 from pathlib import Path
 
@@ -1231,6 +1232,26 @@ class HostedAudit(unittest.TestCase):
         self.assertIn("merge-policy.yml", calls[0][2])
         self.assertEqual(calls[1][:4], ["gh", "run", "rerun", "12"])
 
+    def test_a_skipped_run_is_never_the_one_re_run(self):
+        # #5699: a newer pull_request run whose job its `if` skipped (as a title-only edit's did before 9bed581's audit)
+        # posts no merge policy status when re-run, so the audit's verdict would never reach the check.
+        runs = {"workflow_runs": [
+            {"id": 21, "status": "completed", "conclusion": "failure", "created_at": "2026-12-13T10:00:00Z"},
+            {"id": 22, "status": "completed", "conclusion": "skipped", "created_at": "2026-12-13T11:00:00Z"}]}
+        calls = []
+
+        def run(cmd, **kwargs):
+            calls.append(cmd)
+            return SimpleNamespace(returncode=0, stdout=json.dumps(runs), stderr="")
+        with patch.object(A, "run", side_effect=run):
+            self.assertEqual(A.rerun_merge_policy("c" * 40), "merge policy check re-run")
+        self.assertEqual(calls[1][:4], ["gh", "run", "rerun", "21"])
+        only_skipped = {"workflow_runs": [runs["workflow_runs"][1]]}
+        with patch.object(A, "run", return_value=SimpleNamespace(returncode=0, stdout=json.dumps(only_skipped),
+                                                                  stderr="")) as single:
+            self.assertEqual(A.rerun_merge_policy("c" * 40), "no merge policy check to re-run")
+            self.assertEqual(single.call_count, 1)
+
     def test_the_merge_policy_rerun_leaves_a_running_check_and_a_missing_workflow_alone(self):
         for answer, said in ((SimpleNamespace(returncode=0, stdout=json.dumps({"workflow_runs": [
                                  {"id": 1, "status": "in_progress", "created_at": "x"}]}), stderr=""),
@@ -1422,6 +1443,29 @@ class MergePolicyHeldPrAudit(unittest.TestCase):
         self.assertGreater(len(held), 50)  # the tree has audio, persistence and packet files; fewer means the walk broke
         for p in held:
             self.assertTrue(A.risky_areas([p]), f"{p} is held for an audit by the merge policy but not risky here")
+
+    def test_the_policy_waits_for_exactly_the_files_this_script_audits(self):
+        # Both ways (#6834): a file audited here but not waited for merged past a blocking finding; a file waited for
+        # but not audited holds its PR for ever.
+        rules = A.lane_merge_rules
+        scope = self.scope()
+        tracked = subprocess.run(["git", "ls-files", "-z"], cwd=self.ROOT, capture_output=True, text=True,
+                                 check=True).stdout.split("\0")
+        nowhere = Path("/nonexistent-tree-for-scope-categories")
+        differ = []
+        for p in filter(None, tracked):
+            one = {"files": [{"path": p, "category": scope.classify_path(nowhere, p).category}],
+                   "lane_paths": [p] if scope.is_lane_path(p) else []}
+            picked = bool(A.risky_areas([p])) or A.touches_owner_tap([{"filename": p}])
+            if bool(rules.merge_blockers(one, [], "a" * 40)) != picked:
+                differ.append(p)
+        self.assertEqual(differ, [])
+
+    def test_a_blocking_audit_asks_the_bridge_to_dequeue(self):
+        sent = []
+        with mock.patch.object(A, "dispatch_workflow", lambda *args: sent.append(args) or ""):
+            self.assertEqual(A.request_dequeue(6790), "dequeue requested")
+        self.assertEqual(sent, [("merge-queue-label-bridge.yml", "pr=6790")])
 
 
 class OwnerTapPrAudit(unittest.TestCase):

@@ -143,8 +143,9 @@ public enum ImportedPodcastPlacement {
     }
 
     /// Stores a pass's placements on the layer's Margins and records which file they were made for. A
-    /// verified placement on the same known file survives a weaker result (see
-    /// `PodcastAnchorFusionResolver.preservingVerifiedPlacement`). Then the Margins that sent only a
+    /// verified placement on the same known file survives a result that finds no place (see
+    /// `PodcastAnchorFusionResolver.preservingVerifiedPlacement`). A kept placement then counts in the sender's order
+    /// against this pass's new ones (`withdrawingOrderConflicts`). Then the Margins that sent only a
     /// clock time are placed, or left unplaced, against the placements as they are after that merge
     /// (`placingClockOnlyMargins`), so a placement kept from an earlier pass counts as evidence about the
     /// clock just as one found now does. The layer's status is worked out from the Margins as stored, not
@@ -154,17 +155,27 @@ public enum ImportedPodcastPlacement {
         to records: [ImportedCommentaryInterjection],
         layer: inout ImportedCommentaryLayer,
         recipientDigest: String,
-        hasTranscript: Bool,
         recipientDurationMs: Int? = nil
     ) -> [ImportedCommentaryInterjection] {
         var updated = records
+        var kept: Set<String> = []
         for index in updated.indices {
             if let resolution = placements[updated[index].packageScopedId] {
+                let previous = updated[index].resolution
                 updated[index].resolution = PodcastAnchorFusionResolver.preservingVerifiedPlacement(
-                    previous: updated[index].resolution, proposed: resolution,
+                    previous: previous, proposed: resolution,
                     previousEdition: layer.resolvedRecipientEditionSHA256,
-                    currentEdition: recipientDigest, hasTranscript: hasTranscript)
+                    currentEdition: recipientDigest)
+                if updated[index].resolution == previous {
+                    kept.insert(updated[index].packageScopedId)
+                }
             }
+        }
+        let ordered = withdrawingOrderConflicts(
+            Dictionary(uniqueKeysWithValues: updated.map { ($0.packageScopedId, $0.resolution) }),
+            records: updated, kept: kept, candidates: Set(placements.keys))
+        for index in updated.indices {
+            if let resolution = ordered[updated[index].packageScopedId] { updated[index].resolution = resolution }
         }
         let clockPlaced = placingClockOnlyMargins(
             Dictionary(uniqueKeysWithValues: updated.map { ($0.packageScopedId, $0.resolution) }),
@@ -178,6 +189,37 @@ public enum ImportedPodcastPlacement {
         layer.resolvedRecipientEditionSHA256 = recipientDigest
         layer.sourceResolutionStatus = layerStatus(for: updated.map(\.resolution))
         return updated
+    }
+
+    /// The order check over the placements the layer will hold (#6398): a placement kept from an earlier pass can't
+    /// break the sender's order against this pass's new ones. In a reversed pair a guess goes first
+    /// (`isApproximatePlacement`), then a placement this pass changed, and the one saved earlier (`kept`: stored as it
+    /// was) stays; a Margin the listener placed is never withdrawn. Two placements this pass changed were already
+    /// checked against each other in `fuse`. Only this pass's Margins (`candidates`) are withdrawn: a Margin it didn't
+    /// look at keeps its place, as before.
+    static func withdrawingOrderConflicts(
+        _ resolutions: [String: ImportedAnchorResolution],
+        records: [ImportedCommentaryInterjection],
+        kept: Set<String>,
+        candidates: Set<String>
+    ) -> [String: ImportedAnchorResolution] {
+        let placed = records.compactMap { record -> PodcastAnchorFusionResolver.OrderedPlacement? in
+            guard let resolution = resolutions[record.packageScopedId],
+                  PodcastAnchorFusionResolver.isInlinePlacement(resolution), !resolution.isAmbiguous,
+                  let recipient = resolution.localMediaTimeMs,
+                  let sender = record.anchorEvidence.mediaTimeMs else { return nil }
+            let rank: Int?
+            if resolution.evidenceClass == .recipientConfirmed || !candidates.contains(record.packageScopedId) {
+                rank = nil
+            } else if resolution.isApproximatePlacement {
+                rank = 0
+            } else {
+                rank = kept.contains(record.packageScopedId) ? nil : 1
+            }
+            return .init(id: record.packageScopedId, sender: sender, recipient: recipient, rank: rank)
+        }
+        return PodcastAnchorFusionResolver.withdrawing(
+            PodcastAnchorFusionResolver.orderConflicts(placed), from: resolutions)
     }
 
     /// What a layer's Margins add up to: resolved when every one plays inline, ambiguous when any is

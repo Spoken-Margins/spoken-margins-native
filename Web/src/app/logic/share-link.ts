@@ -8,6 +8,8 @@ import { DAMAGED_MESSAGE, PART, keyFromFragment, openPart } from '../../packet/s
 export const LINK_MESSAGES = Object.freeze({
   damaged: DAMAGED_MESSAGE,
   expired: 'This link has expired. Ask your friend to share it again.',
+  /** The sender withdrew the link (#6274): the server's 410 says `{"error":"withdrawn"}`. */
+  withdrawn: 'Your friend withdrew this link. It no longer opens. If you’d still like it, ask them to send it again.',
   offline: 'You’re offline. Reconnect, then open the link again.',
   server: 'The server had a problem. Try again in a minute.',
   notALink: 'That isn’t a Spoken Margins link. A link looks like https://…/l/… with a # part.',
@@ -15,7 +17,17 @@ export const LINK_MESSAGES = Object.freeze({
 });
 
 /** Why a link didn't open, for a screen that words it its own way (the arrival page). */
-export type ShareLinkFailure = 'damaged' | 'expired' | 'offline' | 'server' | 'off' | 'other';
+export type ShareLinkFailure = 'damaged' | 'expired' | 'withdrawn' | 'offline' | 'server' | 'off' | 'other';
+
+/** Whether a 410's body is the server's `{"error":"withdrawn"}` (#6274). A server from before says otherwise, or nothing. */
+async function saysWithdrawn(response: Response): Promise<boolean> {
+  try {
+    const body: unknown = await response.json();
+    return typeof body === 'object' && body !== null && (body as { error?: unknown }).error === 'withdrawn';
+  } catch {
+    return false;
+  }
+}
 
 export class ShareLinkError extends Error {
   readonly reason: ShareLinkFailure;
@@ -81,33 +93,6 @@ export const LINK_EXPIRES_HEADER = 'X-SM-Link-Expires';
 /** The header a link server that keeps opened marks sends with the packet, as `1` (#5275). */
 export const LINK_OPENED_HEADER = 'X-SM-Link-Opened';
 
-/** What the footer says when no usable expiry day reached the page (an older server, a missing or odd header). */
-export const LINK_FOOTER_DEFAULT = 'This link works for 30 days.';
-
-/**
- * The footer sentence for a link. With a valid expiry day: "This link works until 6 December." in the browser's
- * locale, with the year only when it isn't this year. Anything else keeps the old 30-day wording.
- */
-export function linkFooterText(expires: string | undefined, now: Date = new Date(), locale?: string | string[]): string {
-  const match = expires === undefined ? null : /^(\d{4})-(\d{2})-(\d{2})$/.exec(expires);
-  if (!match) return LINK_FOOTER_DEFAULT;
-  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const date = new Date(Date.UTC(year, month - 1, day, 12));
-  // Reject a day that rolled over (2026-02-31) rather than word a date nobody meant.
-  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return LINK_FOOTER_DEFAULT;
-  try {
-    const words = new Intl.DateTimeFormat(locale, {
-      day: 'numeric',
-      month: 'long',
-      ...(year === now.getUTCFullYear() ? {} : { year: 'numeric' as const }),
-      timeZone: 'UTC',
-    }).format(date);
-    return `This link works until ${words}.`;
-  } catch {
-    return LINK_FOOTER_DEFAULT;
-  }
-}
-
 /**
  * As openSharedPacket, and the expiry day the server sent with it, if it sent one (only the day, never a time), and
  * whether the server keeps opened marks (#5275).
@@ -127,6 +112,7 @@ export async function openSharedPacketWithExpiry(
   } catch {
     throw new ShareLinkError(LINK_MESSAGES.offline, 'offline');
   }
+  if (response.status === 410 && (await saysWithdrawn(response))) throw new ShareLinkError(LINK_MESSAGES.withdrawn, 'withdrawn');
   if (response.status === 404 || response.status === 410) throw new ShareLinkError(LINK_MESSAGES.expired, 'expired');
   // The server answers 503 while links are switched off: nothing will change in a minute, so it isn't "try again".
   if (response.status === 503) throw new ShareLinkError(LINK_MESSAGES.off, 'off');

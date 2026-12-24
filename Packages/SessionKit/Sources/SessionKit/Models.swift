@@ -232,6 +232,10 @@ public struct LinkResolutionCandidate: Codable, Equatable, Sendable {
     public var publisherBlocked: Bool?
     /// The episode's own web page, then its description's links (#5712, `EpisodeLinkedTextPage.episodeLinks`).
     public var episodeLinks: [String]
+    /// The episode's own picture (`itunes:image` / `media:thumbnail` on its feed entry), https only (#6025).
+    public var itemImageURL: String?
+    /// The show's picture (the feed's `itunes:image` or `<image><url>`, else Apple's `artworkUrl600`), https only (#6025).
+    public var showImageURL: String?
 
     public init(
         sourceLink: SourceLink,
@@ -246,7 +250,9 @@ public struct LinkResolutionCandidate: Codable, Equatable, Sendable {
         publisherChapterCollections: [PublisherChapterCollection] = [],
         confidence: Double,
         publisherBlocked: Bool? = nil,
-        episodeLinks: [String] = []
+        episodeLinks: [String] = [],
+        itemImageURL: String? = nil,
+        showImageURL: String? = nil
     ) {
         self.sourceLink = sourceLink
         self.title = title
@@ -261,6 +267,16 @@ public struct LinkResolutionCandidate: Codable, Equatable, Sendable {
         self.confidence = confidence
         self.publisherBlocked = publisherBlocked
         self.episodeLinks = episodeLinks
+        self.itemImageURL = Self.httpsLink(itemImageURL)
+        self.showImageURL = Self.httpsLink(showImageURL)
+    }
+
+    /// A picture link kept only when it is https with a host (#6025): the artwork store keeps nothing else.
+    public static func httpsLink(_ value: String?) -> String? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty,
+              let components = URLComponents(string: value), components.scheme?.lowercased() == "https",
+              !(components.host ?? "").isEmpty else { return nil }
+        return value
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -277,6 +293,8 @@ public struct LinkResolutionCandidate: Codable, Equatable, Sendable {
         case confidence
         case publisherBlocked
         case episodeLinks
+        case itemImageURL
+        case showImageURL
     }
 
     public init(from decoder: Decoder) throws {
@@ -294,6 +312,8 @@ public struct LinkResolutionCandidate: Codable, Equatable, Sendable {
         confidence = try container.decode(Double.self, forKey: .confidence)
         publisherBlocked = try container.decodeIfPresent(Bool.self, forKey: .publisherBlocked)
         episodeLinks = try container.decodeIfPresent([String].self, forKey: .episodeLinks) ?? []
+        itemImageURL = Self.httpsLink(try container.decodeIfPresent(String.self, forKey: .itemImageURL))
+        showImageURL = Self.httpsLink(try container.decodeIfPresent(String.self, forKey: .showImageURL))
     }
 }
 
@@ -1021,6 +1041,12 @@ public enum MediaTimelineAnchorResolver {
             .sorted { $0.startMs < $1.startMs }
             .last
         let segmentIndex = segment.flatMap { selected in sortedSegments.firstIndex(where: { $0.id == selected.id }) }
+        // An untimed published transcript is one block for the whole episode: no words at all beat wrong ones (#6800).
+        if SourceTranscriptParsing.isUntimedBlock(segmentId: segment?.id) {
+            return MediaResolvedAnchor(
+                mediaTimeMs: clampedTime, chapterId: chapter?.id, transcriptSegmentId: segment?.id,
+                startChar: 0, endChar: 0, anchorBefore: "", anchorAfter: "", playbackRateObserved: playbackRateObserved)
+        }
         let nextSegmentText = segmentIndex.flatMap { index -> String? in
             guard sortedSegments.indices.contains(index + 1) else { return nil }
             return sortedSegments[index + 1].text
@@ -1369,6 +1395,71 @@ public struct CapturedPodcastAnchorEvidence: Codable, Equatable, Sendable, Ident
     }
 }
 
+// A silent mark (#6854). Here, not in Marks.swift: stored types live in the files the shipped-build check watches.
+public enum MarkStance: String, Codable, Sendable, CaseIterable {
+    case agree, disagree, question
+
+    public var title: String {
+        switch self {
+        case .agree: "Agree"
+        case .disagree: "Disagree"
+        case .question: "Question"
+        }
+    }
+}
+
+/// One sentence of the passage around a mark: a transcript line (times) or a sentence of the item's text (characters).
+public struct MarkLine: Codable, Equatable, Sendable {
+    public var text: String
+    public var startMs: Int?
+    public var endMs: Int?
+    public var startChar: Int?
+
+    public init(text: String, startMs: Int? = nil, endMs: Int? = nil, startChar: Int? = nil) {
+        self.text = text
+        self.startMs = startMs
+        self.endMs = endMs
+        self.startChar = startChar
+    }
+}
+
+public struct MarginMark: Codable, Equatable, Sendable {
+    /// A string, so a stance a later build adds does not stop this one reading the row. Read `stance`.
+    public var stanceValue: String?
+    /// The playing time at the tap. `anchor.mediaTimeMs` moves to the marked line; this does not.
+    public var tappedAtMs: Int?
+    /// The character being read at the tap, for an item whose words are its text.
+    public var tappedAtChar: Int?
+    public var lines: [MarkLine]?
+    public var markedLine: Int?
+    /// The listener tapped the line. Words that arrive later never move it.
+    public var listenerChoseLine: Bool?
+    /// "Don't ask about this one".
+    public var leftAt: Date?
+    public var answeredAt: Date?
+
+    private enum CodingKeys: String, CodingKey {
+        case stanceValue = "stance"
+        case tappedAtMs, tappedAtChar, lines, markedLine, listenerChoseLine, leftAt, answeredAt
+    }
+
+    public init(stance: MarkStance? = nil, tappedAtMs: Int? = nil, tappedAtChar: Int? = nil) {
+        stanceValue = stance?.rawValue
+        self.tappedAtMs = tappedAtMs
+        self.tappedAtChar = tappedAtChar
+    }
+
+    public var stance: MarkStance? {
+        get { stanceValue.flatMap(MarkStance.init(rawValue:)) }
+        set { stanceValue = newValue?.rawValue }
+    }
+
+    public var markedText: String? {
+        guard let lines, let markedLine, lines.indices.contains(markedLine) else { return nil }
+        return lines[markedLine].text
+    }
+}
+
 public struct Interjection: Codable, Equatable, Sendable {
     public var id: String
     public var itemId: String
@@ -1402,8 +1493,29 @@ public struct Interjection: Codable, Equatable, Sendable {
     public var privateSharingNote: String? = nil
     /// Missing values predate written Margins and retain audio-recording semantics.
     public var captureKind: InterjectionCaptureKind? = nil
-    /// Set when this Margin answers someone's shared Margin (#472). Build 29 ignores it.
-    public var replyTo: MarginReplyLink? = nil
+    /// Set when this Margin answers someone's shared Margin (#472), or one of an assistant's decisions (#6345). Build 29
+    /// ignores it. Stored in two keys: a friend's Margin under `replyTo`, a decision (a stop) under `stopAnswer`, so a build
+    /// that predates decisions never finds a stop's digest in `replyTo` and puts it in a packet, which a recipient would
+    /// refuse whole. Everything in the app reads and writes this one property.
+    public var replyTo: MarginReplyLink? {
+        get { friendReplyTo ?? stopAnswer }
+        set {
+            if newValue?.namesAStop == true {
+                stopAnswer = newValue
+                friendReplyTo = nil
+            } else {
+                friendReplyTo = newValue
+                stopAnswer = nil
+            }
+        }
+    }
+    /// The stored link to a friend's Margin (key `replyTo`). Read `replyTo`.
+    private var friendReplyTo: MarginReplyLink? = nil
+    /// The stored link to the decision this Margin answers (#6345): its stop set's digest and stop. Local only; packets,
+    /// exports and older builds never read the key. Read `replyTo`, or `answersStop`.
+    private var stopAnswer: MarginReplyLink? = nil
+    /// The decision (a stop) this Margin answers, or nil.
+    public var answersStop: MarginReplyLink? { stopAnswer }
     /// The packets this Margin went out in, so replies that come back link to it. Never exported.
     public var sharedAs: [MarginPacketIdentity]? = nil
     /// The author's answer to the tidy version of this spoken Margin (#4339). Never exported. Build 29 ignores it.
@@ -1411,6 +1523,11 @@ public struct Interjection: Codable, Equatable, Sendable {
     /// The slot of a paper's Paper note this Margin fills (#4340). Local to the listener: packets build their own Margin
     /// shape and never carry it. Optional, so Margins saved before it existed decode, and Build 29 ignores the key.
     public var paperRole: PaperNoteRole? = nil
+    /// Set on a silent mark, answered or not (#6854). Local to the listener; packets build their own Margin shape.
+    public var mark: MarginMark? = nil
+    /// A written Margin made since #6854 asks for the source's words around it, as a spoken one does. Older written
+    /// Margins carry nothing and are left alone, or they would all start transcribing at once.
+    public var keepsSourceWords: Bool? = nil
     /// Where a Margin moved from a live session came from (#4233). Not in the stored row and not part of `==`: the store
     /// attaches it from a record of its own on every read, so a build that predates it still reads and saves the row
     /// unchanged. Nil for every Margin made on the item.
@@ -1427,9 +1544,13 @@ public struct Interjection: Codable, Equatable, Sendable {
         case id, itemId, sessionId, targetType, targetId, createdAt, roughPercent, anchor, audioPath, audioStatus
         case transcriptionStatus, transcript, cleanedTranscript, displayText, status, anchorContextStatus
         case alignedTranscript, podcastAnchorEvidence, sourceExactEditionSHA256, podcastAnchorEvidenceCaptureStatus
-        case podcastAnchorEvidenceFailureReason, isStarredForSharing, privateSharingNote, captureKind, replyTo, sharedAs
+        case podcastAnchorEvidenceFailureReason, isStarredForSharing, privateSharingNote, captureKind, sharedAs
+        case friendReplyTo = "replyTo"
+        case stopAnswer
         case paperRole
         case tidyDecision
+        case mark
+        case keepsSourceWords
     }
 
     public init(
@@ -1460,7 +1581,8 @@ public struct Interjection: Codable, Equatable, Sendable {
         replyTo: MarginReplyLink? = nil,
         sharedAs: [MarginPacketIdentity]? = nil,
         paperRole: PaperNoteRole? = nil,
-        tidyDecision: MarginTidyDecision? = nil
+        tidyDecision: MarginTidyDecision? = nil,
+        mark: MarginMark? = nil
     ) {
         self.id = id
         self.itemId = itemId
@@ -1490,6 +1612,7 @@ public struct Interjection: Codable, Equatable, Sendable {
         self.sharedAs = sharedAs
         self.paperRole = paperRole
         self.tidyDecision = tidyDecision
+        self.mark = mark
     }
 }
 
@@ -1528,6 +1651,8 @@ public struct MarginTidyDecision: Codable, Equatable, Sendable {
 }
 
 public struct WrittenInterjectionCapture: Equatable, Sendable {
+    /// The id the Margin gets when this capture is saved (`SessionEngine.saveWrittenInterjection`).
+    public var marginId: String { "ij-written-\(id)" }
     public let id: String
     public let sessionId: String
     public let itemId: String

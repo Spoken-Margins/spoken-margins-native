@@ -8,7 +8,8 @@ import { downloadFile } from '../download.ts';
 import { useRestoreFocus } from '../focus.ts';
 import { BackIcon, CloseIcon, DownIcon, DownloadIcon, ForwardIcon, MicIcon, PauseIcon, PenIcon, PlayIcon, ShareIcon, StopIcon } from '../icons.tsx';
 import { withCopyLength } from '../logic/copy-length.ts';
-import { arrivedLengthNote, cueFor, friendMargins, leading, marginSenderName, possessive, senderName } from '../logic/arrival.ts';
+import { LEAD_IN_SECONDS, arrivedLengthNote, cueFor, friendMargins, leading, marginSenderName, possessive, senderName } from '../logic/arrival.ts';
+import { FriendEndTastersOnDemand } from './FriendEndTastersOnDemand.tsx';
 import { landingOffer, type Landing } from '../logic/import.ts';
 import { marginRows, nextMargin, opensOnMarginsTab, playQueue, startFor, unheardCount, type NextMargin, type Row } from '../logic/margins-control-center.ts';
 import { nextSpeed, timelineFraction, timelinePosts } from '../logic/library.ts';
@@ -43,6 +44,7 @@ import { services } from '../services.ts';
 import { useUi } from '../ui.tsx';
 import { voicePlaceholder } from '../../shared/placeholder.ts';
 import { MarginsControlList, NextMarginPill } from './MarginsTab.tsx';
+import { copyLength, inlineMarginClock, landingWithin, playsAfterOthers } from '../logic/margin-autoplay.ts';
 import { secondListen, type SecondListen } from '../logic/quiet-listen.ts';
 import { isPlaceholder, prefillOverPlaceholder, voiceMarginOnStop, withWords } from '../logic/voice-words.ts';
 import { TranscriptionNote, useTranscription } from '../transcription.tsx';
@@ -70,6 +72,7 @@ function useLandingLabel(landing: Landing | undefined): string | undefined {
     played: playedLanding !== undefined && playedLanding === landing,
     marginArrived: player.arrived !== undefined,
     loading: player.loading,
+    length: copyLength(player.measuredDuration, player.time),
   });
   return landing && label ? label : undefined;
 }
@@ -278,7 +281,7 @@ export function NowPlaying({
   if (!episode) return null;
   const show = data.shows.find((s) => s.id === episode.showId);
   const margins = data.margins.filter((m) => m.episodeId === episode.id).sort((a, b) => a.atSeconds - b.atSeconds);
-  const rows = marginRows(margins);
+  const rows = marginRows(margins, copyLength(player.measuredDuration, player.time));
   // Off for this listen, it opens on Now (#5689), and so it does after a start pressed on the arrival (#5801).
   let tab: PlaybackTab = opensOnMarginsTab(rows) && !player.quiet && !openOnNow ? 'margins' : 'now';
   if (pinnedTab?.episodeId === episode.id) tab = pinnedTab.tab;
@@ -291,7 +294,7 @@ export function NowPlaying({
   // Every move here is a button the listener pressed: the row's Jump and the Next Margin pill. Nothing moves by itself.
   const startRow = (row: Row) => {
     const start = startFor(row, rows, autoplay, player.now() * 1000);
-    if (start) player.startMargins(start.seekToMs / 1000, { atSeconds: start.atMs / 1000, queue: start.queue });
+    if (start) player.startMargins(start.seekToMs / 1000, { atSeconds: start.atMs / 1000, queue: start.queue, ...(start.here && { here: true }) });
   };
   const pressNext = (pressed: NextMargin) =>
     player.startMargins(pressed.destinationMs / 1000, { atSeconds: pressed.marginTimeMs / 1000, queue: playQueue(rows, pressed.firstToPlayId, autoplay) });
@@ -303,8 +306,10 @@ export function NowPlaying({
   // card (one ask at a time), and never in place of the saved card (Cole, 2026-11-06).
   const cueNow = cueFor(margins, player.time, friendMargins(margins)[0]?.author, {
     failed: player.failed,
+    notListed: player.notListed,
     heardWithoutEpisode: player.withoutEpisode === 'done',
     measuredLengthSeconds: player.measuredLengthSeconds,
+    copyLengthSeconds: copyLength(player.measuredDuration, player.time),
   });
   const done =
     cueNow?.kind === 'after-last' &&
@@ -319,9 +324,17 @@ export function NowPlaying({
     nowCard(margins, cueNow, savedCard, flow.box ? { sender: flow.box.sender } : undefined).saved === undefined
       ? { who: cueNow.who }
       : undefined;
-  const pressAgain = (chosen: SecondListen) => player.startMargins(chosen.seekToMs / 1000, { atSeconds: chosen.atMs / 1000, queue: chosen.queue });
+  const pressAgain = (chosen: SecondListen) =>
+    player.startMargins(chosen.seekToMs / 1000, { atSeconds: chosen.atMs / 1000, queue: chosen.queue, ...(chosen.here && { here: true }) });
   const unheard = unheardCount(rows);
   const duration = player.duration;
+  // The show no longer lists the episode (#6545): Play, the skips, the speed and the scrubber fade where they stand and
+  // ignore taps, since nothing can play it. Nothing moves; the lane keeps "Hear <sender>'s Margins".
+  const gone = player.notListed;
+  const goneClass = gone ? ' is-gone' : '';
+  // Play stays live while the friend's Margins play over the missing episode, so the listener can pause them (#6545).
+  const playGone = gone && !player.playing && player.withoutEpisode !== 'playing';
+  const playGoneClass = playGone ? ' is-gone' : '';
   const remaining = duration ? Math.max(0, duration - player.time) : undefined;
   // A Margin begun while a friend's plays or shows, or within 20 seconds after, answers it (owner 2026-10-25, #473).
   // Record stops a playing friend clip first, so the microphone does not record it; Write lets it play on.
@@ -341,7 +354,10 @@ export function NowPlaying({
     const resume = player.interruptForRecording().resume || player.playing;
     if (kind === 'write') player.pause();
     const reply = choiceFor(friend);
-    setComposer({ kind, at: friend.atSeconds, answer: true, parent: friend, ...(reply && { reply }), ...(resume && { resume }) });
+    // A Margin with no time in this copy is answered at the nearest end of it, so the answer has a place here (#6556).
+    const length = copyLength(player.measuredDuration, player.time);
+    const at = playsAfterOthers(friend, length) ? Math.min(Math.max(0, friend.atSeconds || 0), length ?? 0) : friend.atSeconds;
+    setComposer({ kind, at, answer: true, parent: friend, ...(reply && { reply }), ...(resume && { resume }) });
   };
   const replyFromRow = (friend: Margin) => startAnswer('record', friend);
   const box = flow.box;
@@ -394,7 +410,7 @@ export function NowPlaying({
             type="button"
             className="button button-primary lane-button"
             onClick={() => {
-              if (landing) player.seek(landing.at);
+              if (landing) player.seek(landingWithin(landing.at, player.measuredDuration, LEAD_IN_SECONDS));
               player.play();
             }}
           >
@@ -464,7 +480,7 @@ export function NowPlaying({
       },
     }),
     ...(offer && {
-      answer: { who: leading(flow.who), at: formatClock(offer.margin.atSeconds), words: offer.margin.text ?? 'A spoken Margin' },
+      answer: { who: leading(flow.who), at: inlineMarginClock(offer.margin, copyLength(player.measuredDuration, player.time)), words: offer.margin.text ?? 'A spoken Margin' },
     }),
     ...(sent && { sent: sent.rest }),
     ...(savedSentence !== undefined && { saved: savedSentence }),
@@ -540,14 +556,15 @@ export function NowPlaying({
         {/* A quote link's card sits above the scrubber, where the listener looks first (#6376, screens 7 and 8). */}
         <QuoteCard episodeId={episode.id} />
 
-        <div className="timeline">
+        <div className={`timeline${goneClass}`}>
           <QuoteDiamonds episodeId={episode.id} duration={duration} />
           {/* The posts are for pointing at. They stay out of the tab order and the screen reader's path,
               because "Margins in this episode" below lists the same Margins, each one a button that plays
               from its moment; reading both would say every Margin twice. */}
           {margins.length > 0 && (
             <div className="timeline-ticks" aria-hidden="true">
-              {timelinePosts(margins, duration, 44 / Math.max(trackWidth, 44)).map((post) => (
+              {/* A Margin that plays after the others has no place on the track (as in the app, which gives it no time). */}
+              {timelinePosts(margins.filter((m) => !playsAfterOthers(m, copyLength(player.measuredDuration, player.time))), duration, 44 / Math.max(trackWidth, 44)).map((post) => (
                 <button
                   key={post.margins[0].id}
                   type="button"
@@ -556,7 +573,9 @@ export function NowPlaying({
                   data-at={post.atSeconds}
                   style={{ left: `${post.fraction * 100}%` }}
                   title={post.margins.map((m) => `${formatClock(m.atSeconds)} ${m.text ?? 'Voice Margin'}`).join('\n')}
-                  onClick={() => player.seek(post.atSeconds)}
+                  onClick={() => {
+                    if (!gone) player.seek(post.atSeconds);
+                  }}
                 />
               ))}
             </div>
@@ -570,10 +589,13 @@ export function NowPlaying({
             step={1}
             value={Math.min(player.time, duration ?? player.time)}
             disabled={!duration}
+            aria-disabled={gone || undefined}
             aria-label="Position"
             aria-valuetext={`${formatClock(player.time)} of ${formatClock(duration ?? 0)}`}
             style={{ '--fill': `${timelineFraction(player.time, duration) * 100}%` } as CSSProperties}
-            onChange={(event) => player.seek(Number(event.target.value))}
+            onChange={(event) => {
+              if (!gone) player.seek(Number(event.target.value));
+            }}
           />
           <div className="timeline-times">
             <span data-testid="elapsed">{formatClock(player.time)}</span>
@@ -585,23 +607,24 @@ export function NowPlaying({
           {/* Speed sits on the right: on an iPhone the volume indicator slides in over the left edge (#3037). The
               spacer on the left keeps Play centred. */}
           <span className="speed-button-spacer" aria-hidden="true" />
-          <button type="button" className="icon-button transport-skip" aria-label={`Back ${skipSeconds} seconds`} onClick={() => player.skip(-skipSeconds)}>
+          <button type="button" className={`icon-button transport-skip${goneClass}`} aria-disabled={gone || undefined} aria-label={`Back ${skipSeconds} seconds`} onClick={() => !gone && player.skip(-skipSeconds)}>
             <BackIcon seconds={skipSeconds} />
           </button>
           <button
             ref={playRef}
             type="button"
-            className={`play-button${player.loading ? ' is-loading' : ''}`}
+            className={`play-button${player.loading ? ' is-loading' : ''}${playGoneClass}`}
             aria-label={player.playing ? 'Pause' : 'Play'}
             aria-busy={player.loading || undefined}
-            onClick={player.toggle}
+            aria-disabled={playGone || undefined}
+            onClick={() => !playGone && player.toggle()}
           >
             {player.playing ? <PauseIcon size={30} /> : <PlayIcon size={30} />}
           </button>
-          <button type="button" className="icon-button transport-skip" aria-label={`Forward ${skipSeconds} seconds`} onClick={() => player.skip(skipSeconds)}>
+          <button type="button" className={`icon-button transport-skip${goneClass}`} aria-disabled={gone || undefined} aria-label={`Forward ${skipSeconds} seconds`} onClick={() => !gone && player.skip(skipSeconds)}>
             <ForwardIcon seconds={skipSeconds} />
           </button>
-          <button type="button" className="speed-button" aria-label={`Speed ${player.rate} times. Change speed`} onClick={() => player.setRate(nextSpeed(player.rate))}>
+          <button type="button" className={`speed-button${goneClass}`} aria-disabled={gone || undefined} aria-label={`Speed ${player.rate} times. Change speed`} onClick={() => !gone && player.setRate(nextSpeed(player.rate))}>
             {player.rate}×
           </button>
         </div>
@@ -636,6 +659,17 @@ export function NowPlaying({
             </>
           )}
         </section>
+        {/* "A good part next" (#6490): a friend's episode heard to its end, none of their Margins unheard (those come first,
+            as the second listen offers them) and nothing asked of them any more (#5802). Not while a Margin sounds: one
+            that ends the episode counts as heard when it starts, and its answer offer follows it. Last on the page, so
+            its arrival moves nothing. */}
+        {friendMargins(margins).length > 0 && (
+          <FriendEndTastersOnDemand
+            show={atEnd && !arrivedNow && unheard === 0 && !flow.offer && !flow.sent && !composer}
+            seed={episode.pageUrl ?? episode.audioUrl ?? episode.title}
+            itemUrl={episode.pageUrl}
+          />
+        )}
       </div>
       )}
 
@@ -703,13 +737,13 @@ export function NowPlaying({
                 </span>
                 {/* Back and forward beside Play/Pause, as on Now (Cole, 2026-12-04, #5801). */}
                 <span className="mc-dock-transport">
-                  <button type="button" className="icon-button transport-skip" aria-label={`Back ${skipSeconds} seconds`} onClick={() => player.skip(-skipSeconds)}>
+                  <button type="button" className={`icon-button transport-skip${goneClass}`} aria-disabled={gone || undefined} aria-label={`Back ${skipSeconds} seconds`} onClick={() => !gone && player.skip(-skipSeconds)}>
                     <BackIcon seconds={skipSeconds} />
                   </button>
-                <button ref={playRef} type="button" className="mc-dock-play" aria-label={player.playing ? 'Pause' : 'Play'} onClick={player.toggle}>
+                <button ref={playRef} type="button" className={`mc-dock-play${playGoneClass}`} aria-disabled={playGone || undefined} aria-label={player.playing ? 'Pause' : 'Play'} onClick={() => !playGone && player.toggle()}>
                   {player.playing ? <PauseIcon size={24} /> : <PlayIcon size={24} />}
                 </button>
-                  <button type="button" className="icon-button transport-skip" aria-label={`Forward ${skipSeconds} seconds`} onClick={() => player.skip(skipSeconds)}>
+                  <button type="button" className={`icon-button transport-skip${goneClass}`} aria-disabled={gone || undefined} aria-label={`Forward ${skipSeconds} seconds`} onClick={() => !gone && player.skip(skipSeconds)}>
                     <ForwardIcon seconds={skipSeconds} />
                   </button>
                 </span>
@@ -1100,8 +1134,9 @@ function ReplyBoxActions({
  * No row when the Margin answers nothing.
  */
 function ReplyRow({ choice, onToggle }: { choice: ReplyChoice | undefined; onToggle: () => void }) {
+  const player = usePlayer();
   if (!choice) return null;
-  const row = replyRow(choice);
+  const row = replyRow(choice, copyLength(player.measuredDuration, player.time));
   return (
     <div className="reply-row">
       <p className="reply-row-line" role="status">
@@ -1759,6 +1794,7 @@ function RecordMargin({
 export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
   const player = usePlayer();
   if (!player.episode) return null;
+  const miniGone = player.notListed && !player.playing && player.withoutEpisode !== 'playing';
   return (
     <div className="mini-player">
       <span className="mini-progress" aria-hidden="true">
@@ -1768,7 +1804,13 @@ export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
         <span className="mini-title">{player.episode.title}</span>
         <span className="mini-time">{formatClock(player.time)}</span>
       </button>
-      <button type="button" className="icon-button" aria-label={player.playing ? 'Pause' : 'Play'} onClick={player.toggle}>
+      <button
+        type="button"
+        className={`icon-button${miniGone ? ' is-gone' : ''}`}
+        aria-disabled={miniGone || undefined}
+        aria-label={player.playing ? 'Pause' : 'Play'}
+        onClick={() => !miniGone && player.toggle()}
+      >
         {player.playing ? <PauseIcon /> : <PlayIcon />}
       </button>
     </div>

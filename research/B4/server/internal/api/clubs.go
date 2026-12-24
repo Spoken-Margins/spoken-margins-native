@@ -344,5 +344,5 @@ func (s *Server) getClubItem(w http.ResponseWriter, r *http.Request) {
 	}
 	defer f.Close()
 	w.Header().Set("Content-Type", "application/octet-stream")
-	http.ServeContent(w, r, "", time.Time{}, f)
+	http.ServeContent(s.pacedDownload(w), r, "", time.Time{}, f)
 }

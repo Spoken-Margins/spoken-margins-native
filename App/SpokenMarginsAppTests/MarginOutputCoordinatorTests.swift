@@ -315,6 +315,43 @@ final class MarginOutputCoordinatorTests: XCTestCase {
         ], "old first, then grown")
     }
 
+    /// A project (#6061) takes only the Margins the listener filed in it, so it is never a notes folder for every Margin
+    /// (audit on 6b28604): it doesn't count as a connected folder, a folder pick refuses it rather than say
+    /// "Margins already go to House", and the first-Margin sheet's first note ("Show in Files") never writes the item's
+    /// unfiled Margins into it, which no later pass would take back (Design rule 8).
+    func testAProjectIsNeverWhereEveryMarginGoes() async throws {
+        let f = try Fixture()
+        try f.addMargin("m-1", text: "An unfiled thought.")
+        let folder = try f.folder("House")
+        var project = GrownNotesDestination(name: "House", bookmark: try f.bookmark(folder), notesSubfolder: nil, linksNotes: false)
+        project.filedOnly = true
+        try GrownNotesDestinationStore(fileURL: f.root.appendingPathComponent("destinations.json").appendingPathExtension("grown-notes.json"))
+            .save([project])
+        let coordinator = try f.makeCoordinator([])
+        defer { coordinator.stop() }
+        try await pollUntil { coordinator.grownDestinations.count == 1 }
+
+        XCTAssertEqual(coordinator.projects.map(\.id), [project.id])
+        XCTAssertTrue(coordinator.everyMarginFolders.isEmpty, "a project is not where every Margin goes")
+        XCTAssertFalse(coordinator.hasNotesFolder, "with only a project, unfiled Margins are kept in the app")
+
+        // Grow your notes' folder pick (rule 3, off the main thread since #5641) and Settings' older Add Destination
+        // both refuse it.
+        let repick = await coordinator.pickGrownFolder(folder, route: .anotherFolder)
+        XCTAssertEqual(repick, .failed(MarginFilingWords.folderTaken(by: "House")), "Grow your notes refuses a project's folder")
+        XCTAssertNil(coordinator.addDestination(folder: folder), "Add Destination refuses it too")
+        XCTAssertEqual(coordinator.notice?.message, MarginFilingWords.folderTaken(by: "House"))
+        XCTAssertTrue(coordinator.destinations.isEmpty, "no every-Margin destination added beside the project")
+        XCTAssertEqual(coordinator.grownDestinations.map(\.id), [project.id], "and nothing grown beside it")
+
+        let pick = MarginOutputCoordinator.GrownPick(
+            destinationID: project.id, created: false, name: "House", notesFolderName: "House", alreadyWriting: true)
+        let first = await coordinator.writeFirstGrownNote(pick, itemID: "item-1", marginID: "m-1")
+        XCTAssertEqual(first, .success(nil))
+        _ = await coordinator.finishGrown(project.id, shape: .margin, firstWrite: true, itemID: "item-1", marginID: "m-1")
+        XCTAssertEqual(try f.notes(in: folder), [], "nothing unfiled is written into the project's folder")
+    }
+
     /// A switched notes folder's page asks for its older notes' count, so "Rename N Notes" can come (#6255). The count was
     /// asked for by a `.task` on a `Group` whose children were all hidden until it came, so it never was; the Destination
     /// row, which is always on the page, asks now, and the card is drawn. The count is the test's own: the renamer's is
@@ -342,6 +379,46 @@ final class MarginOutputCoordinatorTests: XCTestCase {
         try await pollUntil { asked.value && self.contentHeight(counted) > self.contentHeight(none) + 60 }
         XCTAssertTrue(asked.value, "the page asked how many older notes can be renamed")
         XCTAssertGreaterThan(contentHeight(counted), contentHeight(none) + 60, "\"Rename 3 Notes\" is drawn on the page")
+    }
+
+    /// #6356: "Link notes for Obsidian" on a grown folder's page. Turning it on saves the switch and finds the vault the
+    /// notes folder sits in, without moving where the notes go; turning it off keeps the vault for a later on.
+    func testTurningGrownLinksOnFindsTheVaultAndNeverMovesTheNotes() async throws {
+        let f = try Fixture()
+        let vault = try f.folder("Vault")
+        try FileManager.default.createDirectory(at: vault.appendingPathComponent(".obsidian"), withIntermediateDirectories: true)
+        let picked = vault.appendingPathComponent("Reading", isDirectory: true)
+        try FileManager.default.createDirectory(at: picked, withIntermediateDirectories: true)
+        let grown = GrownNotesDestination(
+            name: "Reading", bookmark: try f.bookmark(picked), notesSubfolder: "Spoken Margins", linksNotes: false
+        )
+        let storeURL = f.root.appendingPathComponent("destinations.json").appendingPathExtension("grown-notes.json")
+        try GrownNotesDestinationStore(fileURL: storeURL).save([grown])
+        let coordinator = try f.makeCoordinator([])
+        defer { coordinator.stop() }
+        try await pollUntil { coordinator.grownRows.first?.needsAccess == false }
+
+        coordinator.setGrownLinks(of: grown.id, linksNotes: true)
+        XCTAssertEqual(coordinator.grownDestination(grown.id)?.linksNotes, true, "the switch moves at once")
+        try await pollUntil { coordinator.grownDestination(grown.id)?.vaultName == "Vault" }
+        let on = try XCTUnwrap(coordinator.grownDestination(grown.id))
+        XCTAssertEqual(on.pathInVault, "Reading/Spoken Margins")
+        XCTAssertEqual(on.notesSubfolder, "Spoken Margins", "where the notes go never moves")
+        try await pollUntil { (try? GrownNotesDestinationStore(fileURL: storeURL).load().first?.vaultName) == "Vault" }
+        let saved = try XCTUnwrap(try GrownNotesDestinationStore(fileURL: storeURL).load().first)
+        XCTAssertEqual(saved.vaultName, "Vault", "the vault found is saved")
+        XCTAssertEqual(saved.linksNotes, true)
+        XCTAssertEqual(saved.notesSubfolder, "Spoken Margins")
+
+        coordinator.setGrownLinks(of: grown.id, linksNotes: false)
+        let off = try XCTUnwrap(coordinator.grownDestination(grown.id))
+        XCTAssertFalse(off.linksNotes)
+        XCTAssertEqual(off.vaultName, "Vault")
+        XCTAssertEqual(off.notesSubfolder, "Spoken Margins")
+        try await pollUntil { (try? GrownNotesDestinationStore(fileURL: storeURL).load().first?.linksNotes) == false }
+        let savedOff = try XCTUnwrap(try GrownNotesDestinationStore(fileURL: storeURL).load().first)
+        XCTAssertFalse(savedOff.linksNotes, "the switch off is saved")
+        XCTAssertEqual(savedOff.vaultName, "Vault")
     }
 
     /// The folder page in a Form, as `MarginOutputDestinationScreen` holds it, in a window of its own.

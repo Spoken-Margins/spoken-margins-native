@@ -27,7 +27,7 @@ POSITION_DERIVED = (
     "marginMomentPositionMs", "currentChapter", "playbackHeaderTitle", "playbackChapterHeaderTitle",
     "isCurrentTimelineChapter", "isCurrentTimelineListeningMapScene", "nextPlaybackMediaChapter",
     "nextPlaybackChapter", "canJumpToNextChapter", "chapterRowForwardControl", "canUseEndOfChapterSleepTimer",
-    "playbackCompletionPresence", "pinnedMarginCard", "canGoToNextMargin",
+    "playbackCompletionPresence", "pinnedMarginCard", "floatingMarginCard", "canGoToNextMargin",
 )
 POSITION_READ = re.compile(POSITION_FIELDS + r"|model\.(?:" + "|".join(POSITION_DERIVED) + r")\b")
 VIEW_START = re.compile(r"^(?:(?:private|fileprivate|public|internal)\s+)?struct\s+(\w+)\s*:\s*[^{]*\bView\b[^{]*\{", re.M)

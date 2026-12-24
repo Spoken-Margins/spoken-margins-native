@@ -112,7 +112,7 @@ export interface ReadPacketResult {
   /**
    * The text-anchored Margins that carry a rough place, as complete Margins (voice clip, words, author) whose
    * `atSeconds` is a placeholder 0: the sender's percent of the way through the article says where each belongs once
-   * the length of the audio that plays it is known (placeByPercent in the app's import logic).
+   * the length of the audio that plays it is known (placeByPercent in app/logic/place-percent.ts).
    */
   percentMargins: PercentMargin[];
   /**
@@ -613,6 +613,8 @@ export async function readPacket(input: Uint8Array | ArrayBuffer | Blob, options
     ...(item.publishedAt != null && { publishedAt: item.publishedAt }),
     ...(item.showTitle != null && { showTitle: item.showTitle }),
     ...(item.publisher != null && { publisher: item.publisher }),
+    // The show's feed, so a moved audio address can be found again there (#6545). A newsletter's feed holds no audio.
+    ...(item.source?.sourceType === 'podcast_feed' && { sourceFeedUrl: item.source.canonicalURL }),
   };
   return { packageId: m.packageId, contentDigest: digest, createdAt: m.createdAt, ...(sender && { sender }), item, episode, margins, textMargins, percentMargins, pageMargins, conversationIds };
 }

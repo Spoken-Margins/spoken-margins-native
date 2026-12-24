@@ -24,8 +24,16 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
     }
 
     public struct Held: Codable, Equatable, Sendable, Identifiable {
+        /// What the Watch holds (#6527): a spoken Margin with its recording, or a Mark, which has none.
+        public enum Kind: String, Codable, Equatable, Sendable {
+            case margin
+            case mark
+        }
+
         public var transfer: WatchMarginTransfer
-        /// The recording's file name in the Watch's recordings folder.
+        /// The recording's file name in the Watch's recordings folder. A Mark's names no file that exists
+        /// (`<id>.mark`), never an empty name, which resolves to the recordings folder itself: a build that doesn't know
+        /// Marks then finds no file to send or remove, and every file operation here asks `recordingFileName` instead.
         public var fileName: String
         public var status: Status
         /// When it was saved, by the Watch's clock.
@@ -35,8 +43,18 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
         /// what a phone before #6532 said for a recording it had thrown away at the refusal, so it is no proof the phone
         /// holds it. Absent in state saved by an earlier build.
         public var refusedFor: String?
+        /// Absent in every row saved before #6527, and for a spoken Margin: those read as a Margin.
+        public var kind: Kind?
+        /// Sends since the phone last filed or refused it, or the listener tapped Retry: the backoff's count (#6551).
+        /// Absent in rows saved by an earlier build, which read as 0.
+        public var unansweredSends: Int?
 
         public var id: String { transfer.id }
+
+        public var isMark: Bool { kind == .mark }
+
+        /// The recording to send or remove, or nil for a Mark, which has none. Every file operation reads this.
+        public var recordingFileName: String? { isMark ? nil : fileName }
     }
 
     /// A Margin the phone filed: kept, without audio, so the Watch can say where it went.
@@ -175,6 +193,8 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
         case ignored
         /// The phone filed it: delete this recording file.
         case filed(fileName: String)
+        /// The phone filed a Mark (#6527): there is no file to delete.
+        case filedMark
         /// The transfer was damaged: it is sent again on the next turn.
         case willResend
         /// The phone refused it: it waits with Retry and Delete.
@@ -219,8 +239,17 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
     /// The ids the Watch still holds, for "hello".
     public var holdingIds: [String] { held.map(\.id) }
 
-    /// Margins not yet filed: the "1 waiting" count on Home.
+    /// The phone filed it, or the listener deleted it here, and the Watch holds it no more: a recording left on disk
+    /// with this id is spare. One the app ended before removing is cleared at the next launch (#6521).
+    public func isSettled(_ id: String) -> Bool {
+        held(id) == nil && (filed.contains { $0.id == id } || deleted.contains(id))
+    }
+
+    /// Margins not yet filed: the "1 waiting" count on Home. Marks count too (#6527).
     public var waitingCount: Int { held.count }
+
+    /// The recording file names the Watch still holds, for the launch's orphan check. A Mark names none.
+    public var recordingFileNames: Set<String> { Set(held.compactMap(\.recordingFileName)) }
 
     // MARK: Recording and sending
 
@@ -230,15 +259,29 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
         held.append(Held(transfer: transfer, fileName: fileName, status: .saved, savedAt: now))
     }
 
-    /// The ids to hand to WatchConnectivity now, oldest first: never sent, failed, or sent `retryAfter` ago with no
-    /// answer and no longer in WatchConnectivity's own queue (`inFlight`). A rejected Margin waits for Retry.
+    /// A Mark tapped on the Watch (#6527): held like a Margin, sent as a message, never as a file.
+    public mutating func recordMark(_ transfer: WatchMarginTransfer, now: Date) {
+        guard held(transfer.id) == nil, !deleted.contains(transfer.id), !filed.contains(where: { $0.id == transfer.id }) else { return }
+        var mark = transfer
+        mark.durationMs = 0
+        mark.sha256 = ""
+        held.append(Held(
+            transfer: mark, fileName: "\(WatchMarginTransfer.safeFileStem(mark.id)).mark", status: .saved, savedAt: now, kind: .mark
+        ))
+    }
+
+    /// The ids to hand to WatchConnectivity now, oldest first: never sent, failed, or sent with no answer for this
+    /// row's backoff (`retryDelay`) and no longer in WatchConnectivity's own queue (`inFlight`). A rejected Margin waits
+    /// for Retry.
     public func due(now: Date, inFlight: Set<String>) -> [String] {
         held.compactMap { item in
             switch item.status {
             case .saved:
                 return inFlight.contains(item.id) ? nil : item.id
             case .sent(let at):
-                guard !inFlight.contains(item.id), now.timeIntervalSince(at) >= WatchContract.retryAfter else { return nil }
+                guard !inFlight.contains(item.id), now.timeIntervalSince(at) >= WatchContract.retryDelay(unansweredSends: item.unansweredSends ?? 0) else {
+                    return nil
+                }
                 return item.id
             case .rejected:
                 return nil
@@ -252,6 +295,7 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
         if case .rejected = held[index].status { return nil }
         held[index].transfer.attempt = sentBefore(held[index]) ? held[index].transfer.attempt + 1 : held[index].transfer.attempt
         held[index].status = .sent(at: now)
+        held[index].unansweredSends = (held[index].unansweredSends ?? 0) + 1
         held[index].lastError = nil
         return held[index].transfer
     }
@@ -261,22 +305,43 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
         return true
     }
 
-    /// WatchConnectivity gave up on a transfer: it goes back to "saved" and is sent again on the next turn.
-    public mutating func transferFailed(_ id: String, error: String) {
+    /// How many failed transfers in a row are sent again at once, before the backoff applies (#6551).
+    public static let failuresResentAtOnce = 3
+
+    /// WatchConnectivity gave up on a transfer. It goes back to "saved" and is sent again on the next turn, until it has
+    /// gone unanswered more than `failuresResentAtOnce` times: then it waits out its backoff. With `phoneFull`
+    /// (`WCError.insufficientSpace`) it is refused, as when the phone answers that it has no room (#6551).
+    public mutating func transferFailed(_ id: String, error: String, phoneFull: Bool = false, now: Date = Date()) {
         guard let index = held.firstIndex(where: { $0.id == id }), case .sent = held[index].status else { return }
-        held[index].status = .saved
+        if phoneFull {
+            refuse(index, reason: WatchMarginAnswer.notStoredWords)
+        } else if (held[index].unansweredSends ?? 0) <= Self.failuresResentAtOnce {
+            held[index].status = .saved
+        } else {
+            held[index].status = .sent(at: now) // the wait runs from the failure, however long the transfer was held
+        }
         held[index].lastError = error
     }
 
-    /// After a "hello" whose reply didn't answer these ids, they are due at once unless WatchConnectivity still holds
-    /// them (WATCH.md 3.6 point 3).
-    public mutating func unansweredAfterHello(answered: Set<String>, inFlight: Set<String>) {
+    /// After a "hello" whose reply didn't answer these ids, one sent `retryAfter` or longer ago is due at once unless
+    /// WatchConnectivity still holds it (WATCH.md 3.6 point 3). One sent more recently waits, so opening the app over and
+    /// over doesn't send the whole recording each time (#6551).
+    public mutating func unansweredAfterHello(answered: Set<String>, inFlight: Set<String>, now: Date = Date()) {
         for index in held.indices where !answered.contains(held[index].id) && !inFlight.contains(held[index].id) {
-            if case .sent = held[index].status {
+            if case .sent(let at) = held[index].status, now.timeIntervalSince(at) >= WatchContract.retryAfter {
                 held[index].status = .saved
                 held[index].lastError = "not answered after hello"
             }
         }
+    }
+
+    /// A recording found at launch that can't be played (#6434): held with the reason, waiting for Retry or Delete like
+    /// a Margin the phone refused, so the listener sees it and it is never sent on its own. Retry sends it as it is.
+    public mutating func holdUnplayable(_ transfer: WatchMarginTransfer, fileName: String, reason: String, now: Date) {
+        guard held(transfer.id) == nil else { return } // never a Margin already held
+        record(transfer, fileName: fileName, now: now)
+        guard let index = held.firstIndex(where: { $0.id == transfer.id }) else { return }
+        refuse(index, reason: reason)
     }
 
     // MARK: The phone's answers
@@ -306,10 +371,12 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
                 place: Filed.Place(answer: answer), positionMs: answer.positionMs
             ))
             filed = Array(filed.suffix(Self.filedKept))
-            return .filed(fileName: item.fileName)
+            guard let fileName = item.recordingFileName else { return .filedMark }
+            return .filed(fileName: fileName)
         }
         if !answer.receipt.confirmsDelivery {
-            held[index].status = .saved
+            // The first damaged copy is sent again at once; one that keeps arriving damaged backs off (#6551).
+            held[index].status = (item.unansweredSends ?? 0) <= 1 ? .saved : .sent(at: now)
             held[index].lastError = "phone_\(answer.receipt.status.rawValue)"
             return .willResend
         }
@@ -320,6 +387,7 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
     private mutating func refuse(_ index: Int, reason: String) {
         held[index].status = .rejected(reason: reason)
         held[index].refusedFor = reason
+        held[index].unansweredSends = nil
     }
 
     // MARK: The listener's Retry and Delete
@@ -328,16 +396,22 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
     public mutating func retry(_ id: String) {
         guard let index = held.firstIndex(where: { $0.id == id }) else { return }
         held[index].status = .saved
+        held[index].unansweredSends = nil
         held[index].lastError = "retried by the listener"
     }
 
-    /// Delete: the Watch lets go of it. Returns the recording's file name to remove.
+    /// Delete: the Watch lets go of it. Returns the recording's file name to remove (nil for a Mark, or when not held).
     public mutating func delete(_ id: String) -> String? {
+        remove(id)?.recordingFileName
+    }
+
+    /// Delete, returning what was held, so the caller removes a recording only when there is one (#6527).
+    public mutating func remove(_ id: String) -> Held? {
         guard let index = held.firstIndex(where: { $0.id == id }) else { return nil }
         let item = held.remove(at: index)
         deleted.append(item.id)
         deleted = Array(deleted.suffix(500))
-        return item.fileName
+        return item
     }
 
     // MARK: Showing it
@@ -403,6 +477,118 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
         guard (2...3).contains(parts.count), parts.allSatisfy({ $0 != nil }) else { return nil }
         let seconds = parts.compactMap { $0 }.reduce(0) { $0 * 60 + $1 }
         return seconds * 1_000
+    }
+}
+
+// MARK: A phone with no room (#6551)
+
+extension WatchMarginLedger {
+    /// The ids of rows now refused. Compared before and after an answer, it says when a row has just been refused, which
+    /// is when the Watch taps the wrist: a repeat of the same refusal is not news.
+    public var refusedIds: Set<String> {
+        Set(held.compactMap { item in
+            if case .rejected = item.status { return item.id }
+            return nil
+        })
+    }
+
+    /// The Margin whose state the line above the buttons and the status room show: the one recorded last, else, after
+    /// the app restarted and forgot it, the newest refused Margin.
+    public func shownMarginId(lastMarginId: String?) -> String? {
+        if let lastMarginId { return lastMarginId }
+        let refused = refusedIds
+        return held.filter { !$0.isMark && refused.contains($0.id) }.max { $0.savedAt < $1.savedAt }?.id
+    }
+
+    /// The link to Waiting at the end of Home: "1 not filed" when any held row is refused, else "2 waiting".
+    public struct WaitingLink: Equatable, Sendable {
+        public var words: String
+        public var symbol: String
+        public var spoken: String
+    }
+
+    public var waitingLink: WaitingLink? {
+        guard !held.isEmpty else { return nil }
+        let refused = refusedIds.count
+        guard refused > 0 else {
+            return WaitingLink(words: "\(held.count) waiting", symbol: "hourglass", spoken: "\(held.count) waiting. Opens Waiting.")
+        }
+        return WaitingLink(
+            words: "\(refused) not filed", symbol: "exclamationmark.triangle", spoken: "\(refused) not filed. Opens Waiting."
+        )
+    }
+}
+
+// MARK: Marks and the Waiting row (#6527, #6525)
+
+extension WatchMarginLedger {
+    /// The ids of held Marks to send now, by the same rule as recordings (`due`). They go as messages, never files.
+    public func dueMarks(now: Date, inFlight: Set<String> = []) -> [String] {
+        due(now: now, inFlight: inFlight).filter { held($0)?.isMark == true }
+    }
+
+    /// The one-line state trailing the Mark row while the last Mark is news (#6527 item 3): a symbol whose shape carries
+    /// the state, and for a filed Mark where it landed ("at 1:10"). Nil once it is no longer news, so the row reads
+    /// plain "Mark" again. Its height never changes.
+    public struct MarkState: Equatable, Sendable {
+        public var symbol: String
+        /// "at 1:10", or nil.
+        public var words: String?
+        /// For VoiceOver: "Marked, filed in Budget meeting, about 1:10".
+        public var spoken: String
+    }
+
+    public func markState(_ id: String, now: Date) -> MarkState? {
+        guard isNews(id, now: now) else { return nil }
+        if let item = held(id) {
+            switch item.status {
+            case .rejected(let reason):
+                return MarkState(symbol: "exclamationmark.triangle", words: nil, spoken: "Mark not filed: \(reason)")
+            case .saved, .sent:
+                let display: Display = now.timeIntervalSince(item.savedAt) >= WatchContract.waitingAfter ? .waitingForIPhone : .savedOnWatch
+                return MarkState(symbol: display.symbol, words: nil, spoken: "Marked, \(display.words.lowercased())")
+            }
+        }
+        guard let done = filed.last(where: { $0.id == id }) else { return nil }
+        let place = done.resolvedPlace
+        let positionMs = place == .quick || place == .unknown ? nil : done.positionMs
+        let sentence = done.words.prefix(1).lowercased() + done.words.dropFirst()
+        return MarkState(
+            symbol: "checkmark", words: positionMs.map { "at \(WatchContractFormat.clock(ms: $0))" }, spoken: "Marked, \(sentence)"
+        )
+    }
+}
+
+/// The sheet Delete opens on a Waiting row (#6525): every held Margin is one the phone has not confirmed (filed ones
+/// leave the ledger at once), so Delete always asks first.
+public struct WatchDeleteAsk: Equatable, Sendable {
+    /// "Delete this Margin?", or "Delete this Mark?".
+    public var title: String
+    /// "Not on iPhone yet · 0:18"; a Mark has no length.
+    public var detail: String
+    /// What VoiceOver says for the row's two buttons: "Retry the 10:42 Margin", "Delete the 10:42 Margin".
+    public var retryLabel: String
+    public var deleteLabel: String
+
+    public static let notOnIPhone = "Not on iPhone yet"
+    /// For a refused row: a full phone may hold a copy it couldn't file, so "not on iPhone" isn't known (#6551).
+    public static let notFiled = "Not filed"
+
+    public init(_ item: WatchMarginLedger.Held, timeZone: TimeZone = .current) {
+        let noun = item.isMark ? "Mark" : "Margin"
+        title = "Delete this \(noun)?"
+        var state = Self.notOnIPhone
+        if case .rejected = item.status { state = Self.notFiled }
+        detail = item.isMark ? state : "\(state) · \(WatchContractFormat.clock(ms: item.transfer.durationMs))"
+        let time = WatchContractFormat.timeOfDay(item.transfer.wallStart, timeZone: timeZone)
+        retryLabel = "Retry the \(time) \(noun)"
+        deleteLabel = "Delete the \(time) \(noun)"
+    }
+
+    /// Whether the sheet for `id` still has something to ask about. The phone may file the Margin while the sheet is
+    /// open: then it leaves the ledger, and the sheet closes itself with nothing deleted.
+    public static func stillAsks(_ id: String, in ledger: WatchMarginLedger) -> Bool {
+        ledger.held(id) != nil
     }
 }
 
@@ -594,7 +780,7 @@ public struct WatchSessionModel: Codable, Equatable, Sendable {
             playing.positionMs = playing.position(at: phoneNow)
             playing.positionAt = phoneNow
             playing.isPlaying = transport == .play
-        case .skipBack, .skipForward:
+        case .skipBack, .skipForward, .markPlace:
             return
         }
         board?.nowPlaying = playing
@@ -669,6 +855,18 @@ public struct WatchSessionModel: Codable, Equatable, Sendable {
         local = session // shown running until the phone's board agrees
         lastEnded = nil
         endNote = nil
+        return session.id
+    }
+
+    /// "Your place" set on the Watch (#6527 item 4): the running session's source was at `clockMs` at `at`. Updates the
+    /// Watch's own copy at once, so the state line reads "about 1:23" before the phone answers; the phone's next board
+    /// carries what it set. Returns the session's id, to send, or nil when no session runs.
+    public mutating func setClock(clockMs: Int, at: Date, now: Date) -> String? {
+        guard let (session, _) = running(now: now) else { return nil }
+        let sinceStart = WatchContract.milliseconds(seconds: max(0, at.timeIntervalSince(session.startedAt)))
+        let start = clockMs - sinceStart
+        if local?.id == session.id { local?.startPositionMs = start }
+        if board?.running?.id == session.id { board?.running?.startPositionMs = start }
         return session.id
     }
 

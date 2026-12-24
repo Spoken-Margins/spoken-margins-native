@@ -11,7 +11,7 @@ final class PacketOpenFailureSheetContentTests: XCTestCase {
     func testEveryDownloadFailureMapsToItsOwnRow() {
         let expected: [ShareLinkPacketDownloader.Failure: Content.Row] = [
             .offline: .offline, .expired: .expired, .serverProblem: .serverProblem, .switchedOff: .switchedOff,
-            .expiredOrUnreachable: .unavailable, .cutOff: .cutOff, .damaged: .linkDamaged,
+            .expiredOrUnreachable: .unavailable, .cutOff: .cutOff, .damaged: .linkDamaged, .withdrawn: .withdrawn,
         ]
         XCTAssertEqual(Set(expected.keys), Set(ShareLinkPacketDownloader.Failure.allCases), "a new failure needs a row")
         for (failure, row) in expected {
@@ -35,6 +35,7 @@ final class PacketOpenFailureSheetContentTests: XCTestCase {
             (.fileTooBig, "This file is too big to open.", "Ask your friend to send fewer Margins at a time."),
             (.fileDoesNotMatchLibrary, "These Margins don't match your copy.",
              "Check you have the same copy and edition, then open them again. If it still fails, ask your friend to send them again."),
+            (.withdrawn, "Your friend withdrew this link.", "It no longer opens. If you'd still like it, ask them to send it again."),
         ]
         XCTAssertEqual(Set(table.map(\.0)), Set(Content.Row.allCases), "every row is in the table")
         for (row, headline, line) in table {

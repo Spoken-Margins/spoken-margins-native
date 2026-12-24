@@ -169,6 +169,20 @@ final class AppColorContrastCoverageTests: XCTestCase {
         return found
     }
 
+    /// #6505: `evergreen` turns dark green in light mode, and the player's background stays dark green, so a quote link's
+    /// marks there use `listeningEvergreen`. The one `evergreen` left is Keep's label, on its own soft green capsule.
+    func testAQuoteLinksMarksOnThePlayerDontChangeWithTheAppearance() throws {
+        XCTAssertEqual(AppSemanticColorRGB.listeningEvergreen.light, AppSemanticColorRGB.evergreen.dark)
+        XCTAssertEqual(AppSemanticColorRGB.listeningEvergreen.dark, AppSemanticColorRGB.evergreen.dark)
+        let sources = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().appendingPathComponent("../../../../App/SpokenMarginsApp/Sources/SpokenMarginsApp")
+        for (file, expected) in [("PlaybackQuoteLinkCard.swift", 1), ("QuoteLinkNoteRow.swift", 0), ("MarginsTabRowView.swift", 0),
+                                 ("PinnedMarginCardView.swift", 0), ("PlaybackPositionSlider.swift", 0), ("PlaybackBarRenderer.swift", 0)] {
+            let text = try String(contentsOf: sources.appendingPathComponent(file).standardized, encoding: .utf8)
+            XCTAssertEqual(text.components(separatedBy: "AppColors.evergreen").count - 1, expected, file)
+        }
+    }
+
     func testTheSwipeTintGuardSeesEveryWayToTintASwipeButton() {
         let check = Self.swipeTintsThatAreNotSwipeTokens(in:)
         XCTAssertEqual(check(".swipeActions(edge: .leading) { Button(action: a) { Label(\"A\", systemImage: \"x\") }.tint(AppColors.evergreen) }"), ["AppColors.evergreen"])
@@ -340,6 +354,10 @@ final class AppColorContrastCoverageTests: XCTestCase {
         "ListenBackNowView.swift",
         // The Library's meeting card is drawn on the Live session's always-dark listening background (#6059).
         "MeetingSuggestionCard.swift",
+        // A quote link's note row, drawn only in the player's Now tab and Margins pane (#6505).
+        "QuoteLinkNoteRow.swift",
+        // The filing chip and file-all bar draw the listening look on the Margins tab and the Live session, and the app's own look elsewhere (#6061).
+        "MarginFilingViews.swift",
         // "Without the screen" draws its first landing place, the live session, on the always-dark listening
         // background, with the listening secondary note (#5877).
         "MarginsAwayHelp.swift",

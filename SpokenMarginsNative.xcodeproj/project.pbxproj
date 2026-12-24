@@ -39,6 +39,7 @@
 		5CDAE601AA8B28F47829D3C6 /* substack-shared-text-feed.xml in Resources */ = {isa = PBXBuildFile; fileRef = 50026D96CAC3D753625277E0 /* substack-shared-text-feed.xml */; };
 		5D420626A6A49CF830E8B408 /* SessionKitAudio in Frameworks */ = {isa = PBXBuildFile; productRef = 9547A66336D57411F645B986 /* SessionKitAudio */; };
 		5D95BA749F6192AADE344274 /* items in Resources */ = {isa = PBXBuildFile; fileRef = C715B5A788ED6FA76A27C38E /* items */; };
+		5E83E84A90385B638FBD3FFF /* SecureWebLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5CF64111231B37547405736 /* SecureWebLink.swift */; };
 		5E894548E5C48572F8F55264 /* icon-512.png in Resources */ = {isa = PBXBuildFile; fileRef = 57C1F61B420E53CF05698E57 /* icon-512.png */; };
 		60CCBE5FA9DA3D41F34CEE77 /* capabilities in Resources */ = {isa = PBXBuildFile; fileRef = 24A38466A3585C2A50A7F79A /* capabilities */; };
 		619015F5E8AF963DD2866EE3 /* licenses in Resources */ = {isa = PBXBuildFile; fileRef = 1FB65F7C5B34151CFB025D14 /* licenses */; };
@@ -55,6 +56,7 @@
 		6F5DFC5F4C769E46FE30EFBD /* SamplePaper in Resources */ = {isa = PBXBuildFile; fileRef = 450D9E2747B8329A14932166 /* SamplePaper */; };
 		71B86095F8D6F351C9B266F6 /* WatchOneTapRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60B1E4E7560C333DF4DBE526 /* WatchOneTapRecord.swift */; };
 		743C3A98AF0A4F6C6CEB0477 /* sharing-loop-sam-margin.spokenmargins in Resources */ = {isa = PBXBuildFile; fileRef = 12BCAD96EDD33184A779F29E /* sharing-loop-sam-margin.spokenmargins */; };
+		74CE4ECF69B039FF0A1366F3 /* ShareAttemptFailure.swift in Sources */ = {isa = PBXBuildFile; fileRef = 838F9A73D3449159D88A569D /* ShareAttemptFailure.swift */; };
 		759A636FBB051FE185153C48 /* CompactCommandInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FCE0AD069AAE865F7860A7D /* CompactCommandInbox.swift */; };
 		76005D25F3CFA0070E96DA24 /* ClipboardIntakeClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCF082C6D01456C6743B188A /* ClipboardIntakeClassifier.swift */; };
 		78065128412B4F94A3B7B6FD /* LiveSessionMarkInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4862005D70FCAAD37CE521AA /* LiveSessionMarkInbox.swift */; };
@@ -75,6 +77,7 @@
 		93BDBE3759E50512647FCCB2 /* Defuddle-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 3D2052181FEAFB56EB0856FA /* Defuddle-LICENSE.txt */; };
 		9DF71AB10602E88078877626 /* PlainTextFileDecoding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 261FBCD93B6140C45A4FF81F /* PlainTextFileDecoding.swift */; };
 		9FE17F8300119034A6AD207E /* HandoffPayloadID.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5AF12F186E8287BA758AD29 /* HandoffPayloadID.swift */; };
+		A064620F4281DD81A01AF1FF /* PageNothingToHear.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CE3782224A2549DADF2EBC6 /* PageNothingToHear.swift */; };
 		A2D0366161FA302E7139746D /* SharedTextIntake.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45170E0354730F22BB2E258A /* SharedTextIntake.swift */; };
 		A391E3C44188F2FE5A49C93B /* ptts in Frameworks */ = {isa = PBXBuildFile; productRef = 893FEBD7410AEC3A77FCF5FA /* ptts */; };
 		A469E0E81FDD0D6EC7A18332 /* GoogleDocCopyStepsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E65ABD32023B87E177B038D /* GoogleDocCopyStepsView.swift */; };
@@ -232,6 +235,7 @@
 		56AD3FBAE5A4EBD7B16F6BFC /* icon-128.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icon-128.png"; sourceTree = "<group>"; };
 		57C1F61B420E53CF05698E57 /* icon-512.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icon-512.png"; sourceTree = "<group>"; };
 		5990E7D7943F6BA780972F84 /* MeetingDocTitle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingDocTitle.swift; sourceTree = "<group>"; };
+		5CE3782224A2549DADF2EBC6 /* PageNothingToHear.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageNothingToHear.swift; sourceTree = "<group>"; };
 		5E65ABD32023B87E177B038D /* GoogleDocCopyStepsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleDocCopyStepsView.swift; sourceTree = "<group>"; };
 		5FCE0AD069AAE865F7860A7D /* CompactCommandInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompactCommandInbox.swift; sourceTree = "<group>"; };
 		60B1E4E7560C333DF4DBE526 /* WatchOneTapRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchOneTapRecord.swift; sourceTree = "<group>"; };
@@ -239,6 +243,7 @@
 		6EADF0ADF906AD86C7BAA9FB /* SharedPDFTooLarge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedPDFTooLarge.swift; sourceTree = "<group>"; };
 		742BEE6988765C9B1F078C8B /* icon-256.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icon-256.png"; sourceTree = "<group>"; };
 		79C73610A77492D5B579839B /* Kitten */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Kitten; path = App/SpokenMarginsApp/Resources/Kitten; sourceTree = SOURCE_ROOT; };
+		838F9A73D3449159D88A569D /* ShareAttemptFailure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareAttemptFailure.swift; sourceTree = "<group>"; };
 		8C1BFB86196C5C1BE2E52BEF /* Defuddle-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Defuddle-LICENSE.txt"; sourceTree = "<group>"; };
 		8F367ACB3F416E7998733B56 /* sharing-loop-sam-reply.spokenmargins */ = {isa = PBXFileReference; path = "sharing-loop-sam-reply.spokenmargins"; sourceTree = "<group>"; };
 		8F3CB8553EF550E6A50DC56F /* Kokoro */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Kokoro; path = App/SpokenMarginsApp/Resources/Kokoro; sourceTree = SOURCE_ROOT; };
@@ -271,6 +276,7 @@
 		E27FC6FB39AAC1CB4DA4C07C /* LiveSessionActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSessionActivityWidget.swift; sourceTree = "<group>"; };
 		E3D5265FADF5995640D6FB31 /* SpokenMarginsGate2Widget.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SpokenMarginsGate2Widget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		E5AD04B5CEC7D78CB0C182A5 /* TranscriptImportMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptImportMessage.swift; sourceTree = "<group>"; };
+		E5CF64111231B37547405736 /* SecureWebLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecureWebLink.swift; sourceTree = "<group>"; };
 		E7145068260B70B5F88F4D76 /* Gate2LiveActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Gate2LiveActivityWidget.swift; sourceTree = "<group>"; };
 		EE29274792FFFC88EA74C157 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		F0AF86B9FA2A9FA945010CAD /* GoogleDocStepsPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleDocStepsPalette.swift; sourceTree = "<group>"; };
@@ -566,7 +572,10 @@
 				554AB90C8F67E25771B27AE9 /* ListenerErrorText.swift */,
 				4862005D70FCAAD37CE521AA /* LiveSessionMarkInbox.swift */,
 				5990E7D7943F6BA780972F84 /* MeetingDocTitle.swift */,
+				5CE3782224A2549DADF2EBC6 /* PageNothingToHear.swift */,
 				261FBCD93B6140C45A4FF81F /* PlainTextFileDecoding.swift */,
+				E5CF64111231B37547405736 /* SecureWebLink.swift */,
+				838F9A73D3449159D88A569D /* ShareAttemptFailure.swift */,
 				B7320FFAE0B872D361CC2789 /* SharedAudioHandoffFolder.swift */,
 				560D52A721FF5CC518CC1D21 /* SharedFileBatchFolder.swift */,
 				6EADF0ADF906AD86C7BAA9FB /* SharedPDFTooLarge.swift */,
@@ -1150,7 +1159,10 @@
 				9FE17F8300119034A6AD207E /* HandoffPayloadID.swift in Sources */,
 				EDDCF26F9D6C48C4A0082CFC /* ListenerErrorText.swift in Sources */,
 				41572750371458FB46B2BF6C /* MeetingDocTitle.swift in Sources */,
+				A064620F4281DD81A01AF1FF /* PageNothingToHear.swift in Sources */,
 				9DF71AB10602E88078877626 /* PlainTextFileDecoding.swift in Sources */,
+				5E83E84A90385B638FBD3FFF /* SecureWebLink.swift in Sources */,
+				74CE4ECF69B039FF0A1366F3 /* ShareAttemptFailure.swift in Sources */,
 				B83FE4278E98C22E2A7E57FB /* ShareSheetRouting.swift in Sources */,
 				4107C26D658CC87B390521AA /* SharedAudioHandoffFolder.swift in Sources */,
 				55C079B996E489E154D8A07A /* SharedFileBatchFolder.swift in Sources */,
@@ -1245,7 +1257,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.spokenmargins.native;
 				REMOVE_STATIC_EXECUTABLES_FROM_EMBEDDED_BUNDLES = YES;
 				SDKROOT = iphoneos;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES)) $(SM_CLUB_CREATION_CONDITIONS_$(SM_CLUB_CREATION)) $(SM_QUOTE_LINKS_CONDITIONS_$(SM_QUOTE_LINKS))";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES)) $(SM_CLUB_CREATION_CONDITIONS_$(SM_CLUB_CREATION)) $(SM_QUOTE_LINKS_CONDITIONS_$(SM_QUOTE_LINKS)) $(SM_SIRI_TOOLS_CONDITIONS_$(SM_SIRI_TOOLS))";
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -1286,7 +1298,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.spokenmargins.native.tests;
 				SDKROOT = iphoneos;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES)) $(SM_CLUB_CREATION_CONDITIONS_$(SM_CLUB_CREATION)) $(SM_QUOTE_LINKS_CONDITIONS_$(SM_QUOTE_LINKS))";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES)) $(SM_CLUB_CREATION_CONDITIONS_$(SM_CLUB_CREATION)) $(SM_QUOTE_LINKS_CONDITIONS_$(SM_QUOTE_LINKS)) $(SM_SIRI_TOOLS_CONDITIONS_$(SM_SIRI_TOOLS))";
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/SpokenMarginsApp.app/SpokenMarginsApp";
 			};
@@ -1374,7 +1386,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.spokenmargins.native;
 				REMOVE_STATIC_EXECUTABLES_FROM_EMBEDDED_BUNDLES = YES;
 				SDKROOT = iphoneos;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES)) $(SM_CLUB_CREATION_CONDITIONS_$(SM_CLUB_CREATION)) $(SM_QUOTE_LINKS_CONDITIONS_$(SM_QUOTE_LINKS))";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES)) $(SM_CLUB_CREATION_CONDITIONS_$(SM_CLUB_CREATION)) $(SM_QUOTE_LINKS_CONDITIONS_$(SM_QUOTE_LINKS)) $(SM_SIRI_TOOLS_CONDITIONS_$(SM_SIRI_TOOLS))";
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -1503,6 +1515,9 @@
 				SM_SHARE_LINK_CREATION = YES;
 				SM_SHARE_LINK_CREATION_CONDITIONS_NO = "";
 				SM_SHARE_LINK_CREATION_CONDITIONS_YES = SM_SHARE_LINK_CREATION;
+				SM_SIRI_TOOLS = NO;
+				SM_SIRI_TOOLS_CONDITIONS_NO = "";
+				SM_SIRI_TOOLS_CONDITIONS_YES = SM_SIRI_TOOLS;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
@@ -1614,6 +1629,9 @@
 				SM_SHARE_LINK_CREATION = NO;
 				SM_SHARE_LINK_CREATION_CONDITIONS_NO = "";
 				SM_SHARE_LINK_CREATION_CONDITIONS_YES = SM_SHARE_LINK_CREATION;
+				SM_SIRI_TOOLS = NO;
+				SM_SIRI_TOOLS_CONDITIONS_NO = "";
+				SM_SIRI_TOOLS_CONDITIONS_YES = SM_SIRI_TOOLS;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
@@ -1634,7 +1652,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.spokenmargins.native.tests;
 				SDKROOT = iphoneos;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES)) $(SM_CLUB_CREATION_CONDITIONS_$(SM_CLUB_CREATION)) $(SM_QUOTE_LINKS_CONDITIONS_$(SM_QUOTE_LINKS))";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES)) $(SM_CLUB_CREATION_CONDITIONS_$(SM_CLUB_CREATION)) $(SM_QUOTE_LINKS_CONDITIONS_$(SM_QUOTE_LINKS)) $(SM_SIRI_TOOLS_CONDITIONS_$(SM_SIRI_TOOLS))";
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/SpokenMarginsApp.app/SpokenMarginsApp";
 			};

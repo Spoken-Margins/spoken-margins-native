@@ -86,7 +86,7 @@ struct DraftChangesCardView: View {
         VStack(spacing: 0) {
             // The slot's one rule (`NowPinnedSlot`): a friend's Margin card or a footnote card keeps it; the run waits.
             if let active = model.draftChanges, active.run.itemId == model.snapshot.itemId,
-               NowPinnedSlot(friendsMarginCardShowing: model.pinnedMarginCard != nil, footnoteCardShowing: model.footnoteCard != nil,
+               NowPinnedSlot(friendsMarginCardShowing: model.marginCardHoldsSlot, footnoteCardShowing: model.footnoteCard != nil,
                              recordingIsLocked: false).isFreeForDraftChanges {
                 DraftChangesCardBody(
                     active: active,

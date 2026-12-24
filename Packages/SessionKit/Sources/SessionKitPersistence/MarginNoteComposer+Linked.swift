@@ -122,6 +122,7 @@ extension MarginNoteComposer {
                     ($0.createdAt ?? .distantPast, $0.id) < ($1.createdAt ?? .distantPast, $1.id)
                 }
                 var margins: [(margin: ExportInterjection, person: String?)] = []
+                var stanceLines: [String: String] = [:]
                 var exportItem: ExportItem?
                 for itemSession in itemSessions {
                     let export = ItemMarginNote.inListeningOrder(try engine.buildExport(options: itemNoteOptions(sessionId: itemSession.id)))
@@ -135,6 +136,10 @@ extension MarginNoteComposer {
                         let person = personStem(for: margin.transcript ?? "")
                         if let person { touchedPeople.insert(person) }
                         margins.append((margin, person))
+                        // The listener's own stance on a mark they answered (#6854): their notes only, never a packet.
+                        if let stance = try store.loadInterjection(id: id, sessionId: itemSession.id)?.mark?.stance {
+                            stanceLines[id] = "Stance: \(stance.title)"
+                        }
                     }
                 }
                 guard let exportItem, !margins.isEmpty else { continue }
@@ -145,7 +150,7 @@ extension MarginNoteComposer {
                         itemID: item.id, title: exportItem.title, externalReference: exportItem.externalReference,
                         author: exportItem.author, noteID: hub.noteID, stem: hub.stem,
                         publisherStem: publisher(item).flatMap { hubs.publishers[VaultNoteNames.matchKey($0)]?.stem },
-                        margins: margins, completedAt: completedAt
+                        margins: margins, completedAt: completedAt, stanceLines: stanceLines
                     ),
                     fileName: hub.stem + ".md", nameStyle: AutomaticMarginWriter.linkedStyle, clash: .skip
                 ))
@@ -164,7 +169,8 @@ extension MarginNoteComposer {
                 hubNotes.append(Note(
                     id: hub.noteID,
                     markdown: LinkedMarginNote.source(
-                        itemID: item.id, title: item.title, externalReference: item.externalReference, author: author,
+                        itemID: item.id, title: item.title,
+                        externalReference: AutomaticSourceAccess.sendableLink(item.externalReference, of: item), author: author,
                         noteID: hub.noteID, stem: hub.stem, publisherStem: publisherHub?.stem
                     ),
                     fileName: hub.stem + ".md", nameStyle: AutomaticMarginWriter.linkedStyle, clash: .skip, counts: false

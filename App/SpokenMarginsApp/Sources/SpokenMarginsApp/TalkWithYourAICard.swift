@@ -84,7 +84,7 @@ struct TalkWithYourAICard: View {
         Button(action: send) {
             HStack(spacing: 12) {
                 Image(systemName: "bubble.left.and.text.bubble.right")
-                    .font(.footnote)
+                    .slotGlyphFont(13)
                     .foregroundStyle(AppColors.text)
                     .frame(width: 30, height: 30)
                     .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 9, style: .continuous))

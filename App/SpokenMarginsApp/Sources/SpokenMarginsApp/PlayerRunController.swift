@@ -115,8 +115,13 @@ enum PlayerRunController {
             self.model?.recordDeveloperDiagnostic("transport.watch_ignored", ["command": transport.rawValue])
             return
         }
+        // A mark changes nothing that plays, so it also leaves any resume hold as it is (#6854).
+        guard let command = transport.compactCommand else {
+            model.markThisPlace(showsStrip: false)
+            return
+        }
         let before = WatchMarginResumeHold.Player(snapshot: model.snapshot)
-        model.dispatchGate2CompactCommand(transport.compactCommand, origin: "watch")
+        model.dispatchGate2CompactCommand(command, origin: "watch")
         // A Watch pause that stopped a playing item is held, so Done on the Watch's Margin can play it again (#6695).
         // Any other Watch command ends the hold; the listener's other moves are caught by the hold's own checks.
         watchMarginHold = transport == .pause
@@ -165,8 +170,8 @@ enum PlayerRunController {
         recorder.runs(at: now)
     }
 
-    /// Writes a placement onto its item. True when it is there; false leaves nothing written.
-    static func fileOntoPlayerItem(_ placement: LiveSessionFileWorker.PlayerPlacement) -> Bool {
+    /// Writes a placement onto its item. True when it is there; false leaves nothing written, and `onFailure` gets why.
+    static func fileOntoPlayerItem(_ placement: LiveSessionFileWorker.PlayerPlacement, onFailure: (any Error) -> Void) -> Bool {
         guard let model, let store = model.store else { return false }
         // Taken while the week's Listen Back played: a thought on the source of the Margin being heard (#5630).
         let redirect: (Interjection) -> Interjection? = { [weak model] draft in
@@ -196,6 +201,7 @@ enum PlayerRunController {
             }
         } catch {
             model.diagnostics["playerItemMargin"] = "filed as quick: \(SafeErrorText.describe(error))"
+            onFailure(error)
             return false
         }
         model.diagnostics["playerItemMargin"] = "placed \(saved.id)"

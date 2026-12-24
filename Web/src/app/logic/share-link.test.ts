@@ -80,6 +80,25 @@ test('server answers become the share page’s plain messages', async () => {
   await assert.rejects(openSharedPacket(link, offline), { message: LINK_MESSAGES.offline, reason: 'offline' });
 });
 
+test('a link its sender withdrew says so; every other ending reads as expired (#6274)', async () => {
+  const link = linkFor(vector.linkURL);
+  const answering = (status: number, body: string) =>
+    (async () => new Response(body, { status, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+  await assert.rejects(openSharedPacket(link, answering(410, '{"error":"withdrawn"}\n')), {
+    message: LINK_MESSAGES.withdrawn,
+    reason: 'withdrawn',
+  });
+  assert.match(LINK_MESSAGES.withdrawn, /^Your friend withdrew this link\. It no longer opens\./);
+  for (const [status, body] of [
+    [410, '{"error":"expired_or_removed"}'],
+    [410, ''],
+    [410, 'not json'],
+    [404, '{"error":"withdrawn"}'],
+  ] as const) {
+    await assert.rejects(openSharedPacket(link, answering(status, body)), { message: LINK_MESSAGES.expired, reason: 'expired' }, `${status} ${body}`);
+  }
+});
+
 test('which text is a share link, which is a damaged one, and which is neither', () => {
   const id = '0123456789abcdef0123456789abcdef';
   const kinds: Array<[string, string, string?]> = [

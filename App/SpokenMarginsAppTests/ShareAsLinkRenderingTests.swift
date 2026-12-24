@@ -42,6 +42,16 @@ final class ShareAsLinkRenderingTests: XCTestCase {
         XCTAssertNil(checker.seed(link: try XCTUnwrap(URL(string: "https://seeded-link.invalid/x")), outcome: .plays))
     }
 
+    /// The sent-links seed (#6274, `-SMSeedSentLinks`) stays out of every launch without its argument: the app's own
+    /// status is the real one, and a heading's seed call adds nothing.
+    func testTheSentLinksSeedIsOffWithoutItsArgument() {
+        XCTAssertNil(SentLinksUITestSeed.answer)
+        XCTAssertNil(SentLinksUITestSeed.status())
+        let before = SentLinkStatus.shared.records.count
+        SentLinksUITestSeed.seedIfNeeded(itemID: "item")
+        XCTAssertEqual(SentLinkStatus.shared.records.count, before)
+    }
+
     /// #3751 audit: sharing by link recorded no share signal (#483), though the file sheet does. The link's sheet now
     /// reports a completed share, and only a completed one.
     func testTheLinkSheetReportsACompletedShareOnly() {

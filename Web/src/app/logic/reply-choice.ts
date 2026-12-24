@@ -4,6 +4,7 @@
 // independent and back, and says what id goes on the saved Margin. Plain TypeScript with no DOM, so `npm run test:web`
 // covers it.
 import type { Margin } from '../../shared/model.ts';
+import { playsAfterOthers } from './margin-autoplay.ts';
 import { replyingCaption, replyTo, STOP_REPLYING, NOT_A_REPLY } from './reply-words.ts';
 
 /** The friend's Margin a new Margin was begun against, and whether the listener still means it as an answer. */
@@ -64,10 +65,12 @@ export type ReplyRow =
   | { readonly replying: true; readonly caption: string; readonly stop: string }
   | { readonly replying: false; readonly line: string; readonly resume: string };
 
-export function replyRow(choice: ReplyChoice): ReplyRow {
+export function replyRow(choice: ReplyChoice, copyLengthSeconds?: number): ReplyRow {
   const { parent } = choice;
   if (choice.replying) {
-    return { replying: true, caption: replyingCaption(parent.author, parent.text ?? '', parent.atSeconds), stop: STOP_REPLYING };
+    // A Margin with no time in this copy is named without one: the sender's time is not a place here (#6556).
+    const at = playsAfterOthers(parent, copyLengthSeconds) ? undefined : parent.atSeconds;
+    return { replying: true, caption: replyingCaption(parent.author, parent.text ?? '', at), stop: STOP_REPLYING };
   }
   return { replying: false, line: NOT_A_REPLY, resume: replyTo(parent.author) };
 }

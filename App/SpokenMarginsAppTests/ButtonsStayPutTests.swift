@@ -45,6 +45,28 @@ final class ButtonsStayPutTests: XCTestCase {
         }
     }
 
+    // MARK: - A notes folder page's Obsidian switch (#6356)
+
+    /// The Test Desk on #6789: with a folder's page scrolled to its end, turning "Link notes for Obsidian" off moved the
+    /// switch and everything above it down by about 39 points, because the picture under it was 124 points tall with
+    /// links on and 84 with links off. The picture keeps one height, so the switch stays under the finger. (At
+    /// accessibility sizes the pages leave the picture out.)
+    func testTheObsidianSwitchStaysPutWhenItsPictureChanges() async throws {
+        for size in [DynamicTypeSize.large, .xxxLarge] {
+            var frames: [CGRect] = []
+            for linked in [true, false] {
+                // `frames` pins it to the window's bottom, as the page is when scrolled to its end.
+                let view = VStack(spacing: 8) {
+                    Toggle("Link notes for Obsidian", isOn: .constant(linked)).accessibilityIdentifier("probe.linkNotes")
+                    ObsidianLinksPreview(linked: linked, people: false)
+                }
+                .padding()
+                frames.append(try await frame(of: "probe.linkNotes", in: view, size: size, window: Self.phone))
+            }
+            assertSame(frames, "Link notes for Obsidian", size)
+        }
+    }
+
     // MARK: - Compact dock: the start's status
 
     func testCompactDockTransportAndAddAMarginStayWhenTheStartsStatusComesAndGoes() async throws {
@@ -142,6 +164,30 @@ final class ButtonsStayPutTests: XCTestCase {
             .background(AppColors.listeningBackground)
     }
 
+    // MARK: - Find the good parts: Manage a set that asks (#6345)
+
+    /// The Manage sheet's bar for a set with decisions: Send answers and Done stay put when the answers finish loading in
+    /// the background (audit 1 on b687538). Before, Send answers arrived on top and Done dropped into Remove's place.
+    func testTheManageBarStaysPutWhenADecisionSetsAnswersLoad() async throws {
+        let ids = ["goodParts.sendAnswers", "goodParts.done"]
+        for window in [Self.phone, Self.small] {
+            for size in [DynamicTypeSize.large, .accessibility3] {
+                var perState: [[CGRect]] = []
+                for ready in [false, true] {
+                    let bar = VStack(spacing: 10) {
+                        GoodPartsManageBar(hasDecisions: true, asker: "Claude", answersReady: ready,
+                                           sendAnswers: {}, close: {}, remove: {})
+                    }
+                    .padding(.horizontal, 20)
+                    perState.append(try await frames(of: ids, in: bar, size: size, window: window))
+                }
+                for (index, id) in ids.enumerated() {
+                    assertSame(perState.map { $0[index] }, id, size, window)
+                }
+            }
+        }
+    }
+
     // MARK: - Hear what changed (#6006)
 
     /// The run's card on Now: Next change and Play on stay put as the run hops from a change a Margin asked for to one none
@@ -192,6 +238,90 @@ final class ButtonsStayPutTests: XCTestCase {
         }
     }
 
+    // MARK: - A collection row: its stop line and why (#6467)
+
+    /// A collection row's stop line and the AI's why can land after the row is drawn (stops go on once the items are in).
+    /// The row's title and ▶ stay where they were with no lines, a stop line, or a stop line and a long why, at the default
+    /// and the largest text sizes: the lines go under the top line (under the ▶ line at accessibility sizes).
+    func testACollectionRowsTitleAndPlayStayWhenItsStopAndWhyLinesArrive() async throws {
+        var item = LibraryItemRow(
+            id: "row", title: "Soil Food Web Basics, and the long way round to a second line of title", status: "Ready",
+            canDelete: true, hasContinuationSession: false, continuationProgressPercent: nil, isCompleted: false,
+            mediaType: "article", hasNativeAudio: false, sourceTitle: "example.org")
+        item.textCharacterCount = 35_000
+        let stopLine = Text("4 stops · 1 heard before").font(.footnote)
+        let why = CollectionEntryWhyRow(
+            why: "Answers chapter 2: biology, not minerals, drives fertility, and pushes back on the piece before it.", by: "Claude")
+        let footers: [AnyView?] = [nil, AnyView(stopLine), AnyView(VStack(alignment: .leading, spacing: 4) { stopLine; why })]
+        let ids = ["library.row.row", "queue.start.row"]
+        for size in [DynamicTypeSize.large, .accessibility5] {
+            var perFooter: [[CGRect]] = []
+            for footer in footers {
+                let row = ExperienceLibraryCompactRow(
+                    row: item, isLoadedItem: false, isPlayingNow: false, showsFinishedCheck: true, playbackSpeed: 1,
+                    spokenNoteFolders: SpokenNoteFolderLedger(), onOpen: {}, onPlay: {}, onComplete: {}, onMarkUnfinished: {},
+                    onMarkMarginsHeard: {}, onPrepareOffline: {}, onPlayNext: {}, onAddToQueue: {}, onAddToCollection: {},
+                    onDelete: {}, place: LibraryRowPlace(visible: "2", spoken: "2 of 9")
+                ).withFooter(footer)
+                // Top-aligned in a scroll view, as the collection's list holds it: at AX5 the row and its lines are
+                // taller than the window, which a plain pinned stack would centre and shift as a whole.
+                perFooter.append(try await frames(of: ids, in: row, size: size, window: Self.phone, scrolls: true))
+            }
+            for (index, id) in ids.enumerated() { assertSame(perFooter.map { $0[index] }, id, size) }
+        }
+    }
+
+    // MARK: - A link note's card (#6653 audit)
+
+    /// Play reaching a quote link's note raises "Link note · about 31:05" for 30 s and takes it away. It floats over the top of
+    /// Now (`floatingCard`), so the quote link card's Keep and More, and a Nearby Margins row under them, hold still whether
+    /// the card is up or not. In the pinned slot it pushed them all down by its height and back up 30 s later.
+    func testALinkNotesCardMovesNoButtonOnNowWhenPlayRaisesIt() async throws {
+        let note = QuoteLinkNotes.Note(
+            id: QuoteLinkNotes.arrivingId(2), number: 2, note: "The counterpoint", quote: nil, timeMs: 1_865_000, heard: false)
+        let landing = try XCTUnwrap(QuoteLinkNotes.landing(note, itemId: "item-1"))
+        let card = landing.card(noun: .episode)
+        XCTAssertTrue(card.subject.floatsOverPane)
+        let ids = ["probe.keep", "probe.more", "probe.goTo"]
+        for window in [Self.phone, Self.small] {
+            for size in [DynamicTypeSize.large, .accessibility1, .accessibility5] {
+                var perState: [[CGRect]] = []
+                for showing in [false, true] {
+                    let now = VStack(spacing: 12) {
+                        Text("Found it. About here.")
+                        HStack {
+                            Button("Keep") {}.accessibilityIdentifier("probe.keep")
+                            Button("2 more link notes") {}.accessibilityIdentifier("probe.more")
+                        }
+                        Button("Go to 31:05") {}.accessibilityIdentifier("probe.goTo")
+                    }
+                    .frame(maxWidth: .infinity)
+                    .floatingCard(maxHeight: 400) {
+                        if showing {
+                            PinnedMarginCardBody(card: card, detail: card.detail, isReview: false, navigationLocked: false, perform: { _ in })
+                        }
+                    }
+                    perState.append(try await frames(of: ids, in: now, size: size, window: window, pinnedTop: true))
+                }
+                for (index, id) in ids.enumerated() { assertSame(perState.map { $0[index] }, id, size, window) }
+            }
+        }
+    }
+
+    /// #6505: at the largest size Keep broke as "Kee / p" beside the eyebrow. Keep and ✕ share one top row, Keep on one line.
+    func testTheQuoteLinkCardsKeepAndDismissShareOneTopRowAtTheLargestSize() async throws {
+        let fragment = "episode=https%3A%2F%2Fa.example%2Fep.mp3&at=23:10&note=The+turn&by=Claude"
+        guard case .success(let link) = QuoteLink.parse(fragment: fragment) else { return XCTFail("parse refused") }
+        let state = QuoteLinkCardState(link: link, finding: .aboutHere(atMs: 1_390_000))
+        for window in [Self.phone, Self.small] {
+            let card = QuoteLinkCard(state: state, keep: {}, dismiss: {})
+            let found = try await frames(of: ["quoteLink.keep", "quoteLink.dismiss"], in: card, size: .accessibility5,
+                                         window: window, pinnedTop: true)
+            XCTAssertEqual(found[0].midY, found[1].midY, accuracy: 1, "Keep and ✕ are not on one row (\(window))")
+            XCTAssertGreaterThan(found[0].width, found[0].height, "Keep broke in two (\(window))")
+        }
+    }
+
     // MARK: - Mounting
 
     private struct ControlsMissing: Error {}
@@ -213,19 +343,24 @@ final class ButtonsStayPutTests: XCTestCase {
 
     /// Mounts `view` pinned to the bottom of a window, as a dock is (or to the top, as Now's pinned cards are), and reads the
     /// controls' frames once they hold still.
+    /// With `scrolls`, `view` sits at the top of a vertical scroll view, as a list row does, so content taller than the
+    /// window runs on below it instead of being centred.
     private func frames(of ids: [String], in view: some View, size: DynamicTypeSize, window size2: CGSize,
-                        pinnedTop: Bool = false) async throws -> [CGRect] {
+                        pinnedTop: Bool = false, scrolls: Bool = false) async throws -> [CGRect] {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size2)
-        window.rootViewController = UIHostingController(rootView: AnyView(
-            VStack(spacing: 0) {
+        let root: AnyView = scrolls
+            ? AnyView(ScrollView(.vertical) { view.frame(maxWidth: .infinity, alignment: .top) }
+                .environment(\.dynamicTypeSize, size))
+            : AnyView(VStack(spacing: 0) {
                 if !pinnedTop { Spacer(minLength: 0) }
                 view
                 if pinnedTop { Spacer(minLength: 0) }
             }
-            .environment(\.dynamicTypeSize, size)))
+            .environment(\.dynamicTypeSize, size))
+        window.rootViewController = UIHostingController(rootView: root)
         window.makeKeyAndVisible()
         let mounted = MountedTree(window: window, previousKeyWindow: previousKeyWindow)
         defer { mounted.close() }

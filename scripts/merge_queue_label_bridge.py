@@ -76,6 +76,10 @@ try:  # the workflow checks out this file and owner_review_tap.py; without the l
     import owner_review_tap
 except ImportError:  # pragma: no cover
     owner_review_tap = None
+try:  # the audit's verdict (#6834); the workflow checks it out, and merge policy holds the PR without it too
+    import lane_merge_rules
+except ImportError:  # pragma: no cover
+    lane_merge_rules = None
 
 LABEL = 'automerge'
 OWNER_TAP = 'owner-tap'  # the owner's tap on a PR only he merges; it arms like `automerge` (#4939)
@@ -217,6 +221,14 @@ class GitHub:
             raise Failed(out.strip()[-300:])
         return out
 
+    def audit_comments(self, number):
+        """The comments an audit verdict may be read from: those of the lane's trusted authors."""
+        code, out = self.call('read', ['api', f'repos/{self.repo}/issues/{number}/comments', '--paginate', '--jq', '.[]'])
+        if code:
+            raise Failed(out.strip()[-300:])
+        found = [json.loads(line) for line in out.splitlines() if line.strip()]
+        return [c for c in found if lane_merge_rules.trusted_comment(c)]
+
     def comment(self, number, body):
         code, out = self.call('comment', ['pr', 'comment', str(number), '--repo', self.repo, '--body', body])
         if code:
@@ -346,12 +358,23 @@ def hold_commit(github, pr, out):
     print(f'#{number}: commit {head[:7]} failed alone {OWN_FAILURE_LIMIT} times; held until a new push', file=out)
 
 
+def audit_blocks(github, pr):
+    """Whether the newest audit of the PR's head has blocking findings."""
+    return bool(lane_merge_rules) and bool(
+        lane_merge_rules.blocking_audit(github.audit_comments(pr['number']), pr.get('headRefOid') or ''))
+
+
 def queue(github, pr, out=sys.stdout, rearmed=False):
     """Queue one armed PR. True when it is queued, set to merge, or rightly left alone."""
     number = pr['number']
     if pr.get('state') != 'OPEN':
         print(f'#{number}: not open, nothing to do', file=out)
         return True
+    # First, armed or not: a Merge tapped by hand queues a PR with no label. A merge group that passed `merge policy`
+    # before the audit posted would still merge (#6834). The label stays, so a clean audit of this head queues it again.
+    if (armed(pr) or pr.get('mergeQueueEntry') or pr.get('autoMergeRequest')) and audit_blocks(github, pr):
+        print(f'#{number}: the audit of its head has blocking findings, not queued', file=out)
+        return take_out(github, pr, out)
     if not armed(pr):
         handed = [name for name in HANDOFF_LABELS if name in labels(pr)]
         if handed and (pr.get('autoMergeRequest') or pr.get('mergeQueueEntry')):

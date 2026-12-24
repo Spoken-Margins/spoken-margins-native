@@ -8,7 +8,9 @@ import { writePacket } from '../../packet/write.ts';
 import { readFileSync } from 'node:fs';
 import { demuxAac, muxM4a } from '../../packet/m4a.ts';
 import { learnVoiceKeys } from './voice-key.ts';
-import { UNNAMED_SENDER, clipsToCompare, findEpisode, importSummary, isSharedHolderTitle, landingOffer, packetShowFor, placeByPercent, placeImport, previewMargins, sharedShowFor, unnamedAuthorFor } from './import.ts';
+import { UNNAMED_SENDER, clipsToCompare, findEpisode, importSummary, isSharedHolderTitle, landingOffer, packetShowFor, placeImport, sharedShowFor, unnamedAuthorFor } from './import.ts';
+import { placeByPercent } from './place-percent.ts';
+import { previewMargins } from './preview-margins.ts';
 
 const show: Show = { id: 'feed:https://feeds.test/show.rss', kind: 'podcast', title: 'Show', feedUrl: 'https://feeds.test/show.rss', followedAt: 'T0' };
 const mine: Episode = {
@@ -129,6 +131,9 @@ test('after a file opens, Now Playing offers to start at the first Margin until 
   const landing = { episodeId: 'e1', at: 83.6 };
   const waiting = { episodeId: 'e1', playing: false, played: false, marginArrived: false, loading: false };
   assert.equal(landingOffer(landing, waiting), 'Play from the first Margin, at 1:23');
+  // Past the end of this copy there is no such time to name (#6556).
+  assert.equal(landingOffer(landing, { ...waiting, length: 60 }), 'Play to the first Margin');
+  assert.equal(landingOffer(landing, { ...waiting, length: 600 }), 'Play from the first Margin, at 1:23');
   assert.equal(landingOffer(landing, { ...waiting, playing: true }), undefined);
   // Paused again after playing (by the listener, or by a friend's clip the browser blocked): no second Play (#3254).
   assert.equal(landingOffer(landing, { ...waiting, played: true }), undefined);

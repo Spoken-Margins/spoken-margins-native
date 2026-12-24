@@ -7,7 +7,13 @@ import SessionKit
 /// no blank row (#3597). The buttons take the flattest rows that keep every title whole (#5707). The words and the
 /// buttons are `PinnedMarginCard`; this only draws them.
 struct PinnedMarginCardView: View {
+    /// Where this copy draws (#6653 audit). The slot above the title takes the cards that hold the slot; a card that comes
+    /// and goes by itself as play moves on (`Subject.floatsOverPane`, a link note's) floats over the pane's top instead, so
+    /// it moves no button. The player puts one copy in each place; each draws only its own cards.
+    enum Placement { case slot, floating }
+
     @EnvironmentObject private var model: Gate1AppModel
+    var placement: Placement = .slot
     @State private var playbackTick = 0 // bumped by each progress tick: the countdown follows the playhead (#2074)
     @State private var caughtUpShare: PlainTextShare? // "Let Cole know" on the caught-up card (#4785)
     /// Says a line to VoiceOver. A test's own, so it can show the first card is announced (#6255).
@@ -24,9 +30,9 @@ struct PinnedMarginCardView: View {
         // has 0 spacing too, so an empty slot still takes no room.
         VStack(spacing: 0) {
             // The voice's own clock runs while the episode is paused, so no playback tick moves this: refresh twice a second.
-            if model.pinnedMarginCard != nil {
+            if drawnCard != nil {
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                    if let card = model.pinnedMarginCard { content(card) }
+                    if let card = drawnCard { content(card) }
                 }
                 .followsPlaybackClock(model.playbackClock, tick: $playbackTick) // only while a card is up, as before
             }
@@ -37,11 +43,20 @@ struct PinnedMarginCardView: View {
         // say so once, when the card enters that stage or another Margin replaces it (#3728). `VoiceOverAnnouncements`
         // decides; the stages that play aloud, and a guided Margin's 420 ms beat, stay silent. The key carries the Margin's
         // id because two single-Margin packets from one sender make equal cards, and `onChange` ignores equal values.
-        .onChange(of: announcementKey) { previous, key in
-            let guided = model.pendingImportedCommentary.map(model.effectiveRevealMode) == .guided
-            if let text = VoiceOverAnnouncements.marginCard(from: previous, to: key, playsByItself: guided) {
-                announce(text)
-            }
+        .onChange(of: announcementKey) { previous, key in sayEntering(from: previous, to: key) }
+        .onChange(of: floatingAnnouncementKey) { previous, key in sayEntering(from: previous, to: key) }
+    }
+
+    private var drawnCard: PinnedMarginCard? {
+        placement == .slot ? model.pinnedMarginCard : model.floatingMarginCard
+    }
+
+    /// Said once, by the slot's copy, which is mounted on every pane, wherever the card draws.
+    private func sayEntering(from previous: VoiceOverAnnouncements.CardKey, to key: VoiceOverAnnouncements.CardKey) {
+        guard placement == .slot else { return }
+        let guided = model.pendingImportedCommentary.map(model.effectiveRevealMode) == .guided
+        if let text = VoiceOverAnnouncements.marginCard(from: previous, to: key, playsByItself: guided) {
+            announce(text)
         }
     }
 
@@ -49,7 +64,14 @@ struct PinnedMarginCardView: View {
         VoiceOverAnnouncements.CardKey(
             card: model.pinnedMarginCard,
             marginID: model.pendingImportedCommentary?.interjection.id ?? model.playingImportedCommentary?.interjection.id
-                ?? model.shownSilentMarginLanding?.marginId) // a second landing on a Margin from the same sender is announced too (#4934)
+                // A second landing on a Margin from the same sender is announced too (#4934). A floating card's landing has
+                // its own key, so it never makes the slot's card be said again (#6849 audit).
+                ?? model.shownSilentMarginLanding.flatMap { $0.subject.floatsOverPane ? nil : $0.marginId })
+    }
+
+    private var floatingAnnouncementKey: VoiceOverAnnouncements.CardKey {
+        let card = model.floatingMarginCard
+        return VoiceOverAnnouncements.CardKey(card: card, marginID: card == nil ? nil : model.shownSilentMarginLanding?.marginId)
     }
 
     private func content(_ card: PinnedMarginCard) -> some View {
@@ -61,6 +83,10 @@ struct PinnedMarginCardView: View {
     /// The one line under the headline: what is wrong with the Margin first (being placed, an approximate place), then
     /// what a reply answers, then what the stage means.
     private func detail(_ card: PinnedMarginCard) -> String {
+        // A floating card is about its own note, never the friend's Margin or moment the slot is on.
+        if card.subject.floatsOverPane { return card.detail }
+        // An assistant's question says the question itself in every stage (#6345).
+        if card.decision != nil { return card.detail }
         // A Margin waiting for a tap shows what it says, so the listener can choose. One that plays by itself after a beat
         // keeps the card's own line: it would change the card's height for 420 ms.
         if card.stage == .waitingForTap, let pending = model.pendingImportedCommentary,
@@ -103,13 +129,16 @@ struct PinnedMarginCardView: View {
         case .keepListening, .stopReview, .stopPlayingMine: model.endMarginMoment()
         case .listen: model.listenToPendingImportedCommentary()
         case .dismiss: model.skipPendingImportedCommentary()
-        case .dismissSilentMargin: model.dismissSilentMarginLanding()
+        case .dismissSilentMargin:
+            if placement == .slot, model.decisionAnsweredCard != nil { model.dismissDecisionAnsweredCard() } else { model.dismissSilentMarginLanding() }
         case .nextStop: model.goToNextTrailStop()
         case .startEarlier: model.startMarginEarlier()
         case .letFriendKnow:
             if case .caughtUp(_, _, let text, _) = model.pinnedMarginCard?.stage { caughtUpShare = PlainTextShare(text: text) }
         case .dismissCaughtUp: model.noteCatchUp(.dismissed)
         case .changeMarginDestination: model.reopenMarginDestination()
+        case .answer(let choice): model.answerDecisionOnCard(with: choice)
+        case .undoAnswer: model.undoDecisionAnswer()
         }
     }
 
@@ -149,16 +178,26 @@ struct PinnedMarginCardBody: View {
 
     var body: some View {
         PinnedCardHeightCap(maxHeight: min(Self.maxContentHeight, playerCap ?? Self.maxContentHeight)) {
-            VStack(alignment: .leading, spacing: 8) {
-                // The words scroll inside the card once they would push it past its cap; the buttons are always whole.
+            if isQuestion && dynamicTypeSize.isAccessibilitySize {
+                // At the largest sizes the choices alone can fill the card and leave the question no room, so the whole
+                // card scrolls, question first (#6345, Test Desk on 90065dea).
                 ViewThatFits(in: .vertical) {
-                    words
-                    ScrollView { words }
+                    wordsAndButtons
+                    ScrollView { wordsAndButtons }
                         .scrollBounceBehavior(.basedOnSize)
                 }
-                buttons
-                    .fixedSize(horizontal: false, vertical: true)
-                    .layoutPriority(1)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    // The words scroll inside the card once they would push it past its cap; the buttons are always whole.
+                    ViewThatFits(in: .vertical) {
+                        words
+                        ScrollView { words }
+                            .scrollBounceBehavior(.basedOnSize)
+                    }
+                    buttons
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
+                }
             }
         }
         .padding(12)
@@ -180,18 +219,27 @@ struct PinnedMarginCardBody: View {
         .background(AppColors.listeningBackground)
     }
 
+    private var wordsAndButtons: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            words
+            buttons.fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     /// The stages whose detail line is a Margin's own words, which can be long.
     private var capsDetail: Bool {
         if case .silentHere = card.stage { return true }
         return card.stage == .waitingForTap
     }
 
+    private var isQuestion: Bool { card.decision?.question == detail }
+
     /// The headline, the position and the detail line.
     private var words: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: icon)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(isLinkNote ? AppColors.listeningEvergreen : Color.white)
                     .accessibilityHidden(true)
                 Text(card.headline)
                     .font(.headline)
@@ -206,25 +254,38 @@ struct PinnedMarginCardBody: View {
                 Spacer(minLength: 8)
                 // The kept card's Change sits where a position would (#5554 Design, Screen 4); under the detail at large sizes.
                 if !isLargeText, let change = card.headlineAction { changeButton(change) }
-                if let position = card.position {
+                if let position = card.trailingPosition {
                     Text(position)
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.85))
                         .accessibilityIdentifier(isReview ? "review.progress" : "marginCard.position")
                 }
             }
-            detailText
-                .font(.footnote)
-                .foregroundStyle(.white.opacity(0.85))
-                // The transcript of a Margin waiting for a tap, or of a silent one the listener went to (#4934), is capped at every
-                // size, so Listen and Dismiss stay on the screen.
-                .lineLimit(capsDetail ? (isLargeText ? 4 : 2) : (isLargeText ? nil : 2))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                // VoiceOver reads the plain words. The inline icon (`detailText`) is only a picture of the control the words name.
-                .accessibilityLabel(detail)
-                .accessibilityFocused($focusedPart, equals: .detail)
-                .accessibilityIdentifier("marginCard.detail")
+            // The detail, and under an assistant's question its own status line, share one colour.
+            VStack(alignment: .leading, spacing: 4) {
+                detailText
+                    // An assistant's question is set in the serif title style, as the Design's board draws it (#6345).
+                    .font(isQuestion ? .system(.title3, design: .serif).weight(.semibold) : .footnote)
+                    // The transcript of a Margin waiting for a tap, or of a silent one the listener went to (#4934), is capped at every
+                    // size, so Listen and Dismiss stay on the screen. An assistant's question is never capped: it is what the
+                    // choices answer (#6345, audit 4 on b687538).
+                    .lineLimit(card.decision != nil ? nil : capsDetail ? (isLargeText ? 4 : 2) : (isLargeText ? nil : 2))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    // VoiceOver reads the plain words. The inline icon (`detailText`) is only a picture of the control the words name.
+                    .accessibilityLabel(detail)
+                    .accessibilityFocused($focusedPart, equals: .detail)
+                    .accessibilityIdentifier("marginCard.detail")
+                // Under an assistant's question, its own line: "✓ Answered: …" or "No default: …", so neither cuts the other.
+                if let status = card.decisionStatus {
+                    Text(status)
+                        .font(.footnote.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .accessibilityIdentifier("marginCard.decision.status")
+                }
+            }
+            .foregroundStyle(.white.opacity(0.85))
             if isLargeText, let change = card.headlineAction { changeButton(change) }
         }
         // The written card turning into the kept card: the icon, the detail and Change cross-fade (#5554). Still under
@@ -259,9 +320,15 @@ struct PinnedMarginCardBody: View {
         return Text("\(parts.before)\(Image(systemName: "square.and.arrow.up"))\u{00A0}\(parts.after)")
     }
 
+    private var isLinkNote: Bool {
+        if case .linkNote = card.subject { return true }
+        return false
+    }
+
     private var icon: String {
         // A stop someone marked (#5475): sparkles for an AI's, a person for a person's, whatever the stage.
         if case .stop(_, let maker) = card.subject { return maker == .person ? "person.crop.circle" : "sparkles" }
+        if case .linkNote = card.subject { return "diamond" } // a quote link's note (#6505): the bar's and the rows' shape
         return switch card.stage {
         case .speaking, .reading, .voicePaused, .loading: "waveform"
         case .failed: "exclamationmark.triangle"
@@ -357,9 +424,21 @@ struct PinnedMarginCardBody: View {
 
     /// No line limit and no shrinking: a title wider than its button wraps, centred.
     private func label(_ action: PinnedMarginCard.Action, fills: Bool) -> some View {
-        Label(action.title, systemImage: Self.symbol(action.job))
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: fills ? .infinity : nil)
+        Group {
+            if case .answer = action.job {
+                // A choice carries no tick, which would read as picked. The default is filled and has a dot (#6345 board).
+                HStack(spacing: 6) {
+                    if action.prominence == .primary {
+                        Image(systemName: "circle.fill").font(.system(size: 8)).accessibilityHidden(true)
+                    }
+                    Text(action.title)
+                }
+            } else {
+                Label(action.title, systemImage: Self.symbol(action.job))
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: fills ? .infinity : nil)
     }
 
     /// The identifiers the UI tests already look for, kept on the same jobs.
@@ -378,6 +457,8 @@ struct PinnedMarginCardBody: View {
         case .letFriendKnow: "pinnedCard.letFriendKnow"
         case .dismissCaughtUp: "pinnedCard.dismissCaughtUp"
         case .changeMarginDestination: "marginCard.changeMarginDestination"
+        case .answer: "marginCard.decision.choice"
+        case .undoAnswer: "marginCard.decision.undo"
         }
     }
 
@@ -392,6 +473,8 @@ struct PinnedMarginCardBody: View {
         // A message, not Margins: the share arrow means only Share Margins on the player (#5601).
         case .letFriendKnow: "paperplane"
         case .changeMarginDestination: "tray.full"
+        case .answer: "checkmark"
+        case .undoAnswer: "arrow.uturn.backward"
         case .nextStop: "forward.end.fill"
         }
     }

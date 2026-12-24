@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Network
 import SessionKit
@@ -16,7 +17,51 @@ final class QuoteLinkArrival: ObservableObject {
     }
 
     @Published private(set) var card: Card?
+    /// The stretch being listened to while the card says "Finding these words…": a soft band on the bar (#6505).
+    @Published private(set) var hearing: Hearing?
+    /// Bumped by a tap on the card's "More" line: the player opens its Margins tab at the first link note (#6505).
+    @Published private(set) var linkNotesRequests = 0
+    /// The last request the Margins tab scrolled for, so a tab opened later scrolls once and a redraw never again.
+    private(set) var linkNotesRequestsHandled = 0
     private var listening: Task<Void, Never>?
+
+    struct Hearing: Equatable {
+        let itemId: String
+        let window: QuoteSearchPlan.Window
+    }
+
+    /// For views that draw the card's notes without observing this object (`onReceive`).
+    var cardUpdates: Published<Card?>.Publisher { $card }
+    var hearingUpdates: Published<Hearing?>.Publisher { $hearing }
+    var linkNotesRequestUpdates: Published<Int>.Publisher { $linkNotesRequests }
+
+    /// The card's link notes for `itemId` before Keep (`QuoteLinkNotes.arriving`): none for another item or no card.
+    static func notes(_ card: Card?, itemId: String) -> [QuoteLinkNotes.Note] {
+        guard let card, card.itemId == itemId else { return [] }
+        return QuoteLinkNotes.arriving(
+            link: card.link, finding: card.state.finding, estimateMs: card.estimateMs, isKept: card.state.isKept)
+    }
+
+    /// The card's "More" line: the Margins tab opens at the first link note.
+    func showLinkNotes() { linkNotesRequests &+= 1 }
+
+    /// Whether the Margins tab still owes a scroll to the link notes; true once per request.
+    func takeLinkNotesRequest() -> Bool {
+        guard linkNotesRequestsHandled != linkNotesRequests else { return false }
+        linkNotesRequestsHandled = linkNotesRequests
+        return true
+    }
+
+    /// The finder is listening to `window` of `itemId` (nil: between windows, or done).
+    func nowHearing(_ window: QuoteSearchPlan.Window?, itemId: String) {
+        guard isFinding, card?.itemId == itemId else { return hearingStopped() }
+        let next = window.map { Hearing(itemId: itemId, window: $0) }
+        if hearing != next { hearing = next }
+    }
+
+    private func hearingStopped() {
+        if hearing != nil { hearing = nil }
+    }
     /// The newest tapped link's number. Each tap opens its episode on its own task and those finish in any order, so an
     /// arrival shows its card, cues the player and settles only while it is still the newest.
     private var arrival = 0
@@ -33,6 +78,7 @@ final class QuoteLinkArrival: ObservableObject {
     func show(_ card: Card) {
         listening?.cancel()
         listening = nil
+        hearingStopped()
         self.card = card
     }
 
@@ -46,6 +92,7 @@ final class QuoteLinkArrival: ObservableObject {
         guard card?.itemId == itemId else { return }
         card?.state.finding = finding
         listening = nil
+        hearingStopped()
     }
 
     /// Play before the quote was found (Default taken 5): listening stops and the episode plays from the estimate.
@@ -53,6 +100,7 @@ final class QuoteLinkArrival: ObservableObject {
         guard let card, card.itemId == itemId, card.state.finding == .finding else { return }
         listening?.cancel()
         listening = nil
+        hearingStopped()
         self.card?.state.finding = .aboutHere(atMs: card.estimateMs)
     }
 
@@ -62,6 +110,7 @@ final class QuoteLinkArrival: ObservableObject {
     func dismiss() {
         listening?.cancel()
         listening = nil
+        hearingStopped()
         card = nil
         pendingCue = nil
     }
@@ -85,7 +134,8 @@ final class QuoteLinkArrival: ObservableObject {
 /// Listens for a quote link's first quote in the listener's own copy (#6376, `docs/quote-links.md` "How far to
 /// listen"): 30-second windows from `QuoteSearchPlan`, transcribed on the phone with the same window transcription the
 /// linked-page mapper uses (#5712), matched with `QuoteHeardMatch` after each window. Stops at the first place found,
-/// when the plan runs out, or when cancelled. Only the first stop is listened for (Default taken 3).
+/// when the plan runs out, or when cancelled. Only the first stop is listened for (Default taken 3). An ad-shifted
+/// podcast taster listens the same way, forward only (#6608).
 @MainActor
 enum QuoteLinkFinder {
     enum Result: Equatable {
@@ -98,12 +148,15 @@ enum QuoteLinkFinder {
 
     static func find(
         quote: String, audioURL: URL, itemId: String, durationMs: Int?, estimateMs: Int,
-        transcriber: any SourceTranscriptionClient
+        transcriber: any SourceTranscriptionClient, forwardOnly: Bool = false,
+        hearing: @MainActor (QuoteSearchPlan.Window?) -> Void = { _ in }
     ) async -> Result {
-        // A link tap never raises the Speech Recognition prompt (Design "Device conditions").
+        // The band goes whenever the listening ends, found or not (#6505).
+        defer { hearing(nil) }
+        // A link or taster tap never raises the Speech Recognition prompt (Design "Device conditions").
         guard SpeechRecognitionAccess.isAuthorized else { return .aboutHere }
         let network: QuoteSearchPlan.Network = audioURL.isFileURL ? .wifi : await QuoteLinkNetwork.current()
-        let plan = QuoteSearchPlan(estimateMs: estimateMs, durationMs: durationMs, network: network)
+        let plan = QuoteSearchPlan(estimateMs: estimateMs, durationMs: durationMs, network: network, forwardOnly: forwardOnly)
         guard !plan.windows.isEmpty else { return .aboutHere }
         let caches = LinkedPageTranscriptMapper.WindowCaches(itemId: itemId)
         defer { caches.removeTheOnesThisRunMade() }
@@ -112,6 +165,7 @@ enum QuoteLinkFinder {
         for window in plan.windows {
             guard !Task.isCancelled else { return .aboutHere }
             caches.willTranscribe(start: window.startMs)
+            hearing(window) // the band on the bar covers the stretch being heard (#6505)
             let timeline: TranscriptTimeline
             do {
                 timeline = try await transcriber.transcribeSourceAudioWindow(

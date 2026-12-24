@@ -327,6 +327,8 @@ public enum LiveMarginMove {
         ("sharedAs", { now, _ in !(now.sharedAs ?? []).isEmpty }),
         ("tidyDecision", { $0.tidyDecision != $1.tidyDecision }),
         ("paperRole", { $0.paperRole != $1.paperRole }),
+        ("mark", { $0.mark != $1.mark }),
+        ("keepsSourceWords", { $0.keepsSourceWords != $1.keepsSourceWords }),
         // Missed tries removed on the Margin sheet (#5593): the words became a shorter start of the moved copy's. A
         // transcription that finished meanwhile writes other words, not a shorter start, and is not the listener's.
         ("transcript", { now, moved in
@@ -354,7 +356,8 @@ public enum LiveMarginMove {
         "podcastAnchorEvidence": "the evidence job (never for a moved Margin)",
         "sourceExactEditionSHA256": "the evidence job", "podcastAnchorEvidenceCaptureStatus": "the move: unavailable",
         "podcastAnchorEvidenceFailureReason": "the evidence job", "captureKind": "fixed by the move",
-        "replyTo": "fixed at capture: a moved Margin answers nothing new",
+        "friendReplyTo": "fixed at capture: a moved Margin answers nothing new",
+        "stopAnswer": "fixed at capture: a moved Margin answers no new question (#6345)",
         "movedOrigin": "the move's own record (not stored on the row)",
     ]
 

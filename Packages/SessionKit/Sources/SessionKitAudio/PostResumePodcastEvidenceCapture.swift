@@ -254,6 +254,16 @@ final class PostResumePodcastEvidenceTapContext: @unchecked Sendable {
         }
     }
 
+    /// The heard minute alone, with no anchor signature (#6854).
+    func beginHeardWindow(_ request: PostResumeAudioSampleRequest) -> Bool {
+        drainTapWork()
+        return lock.withLock {
+            guard heardRecorder != nil else { return false }
+            heardRecorder?.begin(request)
+            return true
+        }
+    }
+
     func captureBufferedPreInterjection(_ request: PostResumeAudioSampleRequest) -> Bool {
         // Called when a Margin finishes and before playback resumes, so the rolling minute ends at the anchor,
         // plus the half second or so the tap decoded ahead of the clock (#1133).

@@ -26,6 +26,8 @@ public struct RecordingDraft: Codable, Equatable, Sendable {
     /// The Margin this recording answers, so a recovered reply is still threaded under its parent. Optional, so
     /// draft files written before replies existed still decode.
     public var replyTo: MarginReplyLink?
+    /// Set when this recording answers a silent mark (#6854), so a recovery fills the mark instead of adding a Margin.
+    public var answersMarkId: String? = nil
 
     public init(
         id: String = UUID().uuidString,
@@ -224,6 +226,15 @@ public struct RecordingDraftReconciler {
             marked.state = .unrecoverable
             try journal.write(marked)
             return .unreadable(firstTime: true)
+        }
+        if let markId = draft.answersMarkId,
+           var mark = try repository.loadInterjections(sessionId: draft.sessionId).first(where: { $0.id == markId }) {
+            mark.takeSpokenAnswer(audioRef: ref, at: draft.createdAt)
+            mark = OrphanedTranscription.settled(mark) ?? mark
+            try repository.saveInterjection(mark)
+            onRecovered(mark.sessionId, mark.id)
+            try journal.remove(id: draft.id)
+            return .recovered(interjectionId: mark.id)
         }
         // Its id is picked as it is stored, past every id the session holds, live or set aside (#6182).
         let unsaved = Interjection(

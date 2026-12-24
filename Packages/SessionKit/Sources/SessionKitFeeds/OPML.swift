@@ -435,9 +435,7 @@ public enum OPMLImportPlanner {
     /// The follow path requires https (ATS). An http feed is offered as https; if the host
     /// has no https, following fails visibly instead of silently downgrading.
     static func httpsFeedURL(_ raw: String) -> String {
-        guard var components = URLComponents(string: raw), components.scheme?.lowercased() == "http" else { return raw }
-        components.scheme = "https"
-        return components.string ?? raw
+        FeedHTTPSUpgrade.string(raw)
     }
 }
 

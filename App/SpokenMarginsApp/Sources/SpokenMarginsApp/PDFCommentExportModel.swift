@@ -30,6 +30,9 @@ final class PDFCommentExportModel: ObservableObject, Identifiable {
     let itemTitle: String
     let document: PDFCommentExportState.Document
     private let itemId: String
+    /// The item's `externalReference`, or the name of the file chosen in this sheet, so the copy is never offered under
+    /// the source file's own name (#6890).
+    private var sourceReference: String?
     /// The kept file the copy is made from; nil for a PDF this iPhone has no copy of until the listener chooses one.
     private var original: URL?
     /// Where an accepted chosen PDF is kept (#4338, PR 6).
@@ -51,7 +54,7 @@ final class PDFCommentExportModel: ObservableObject, Identifiable {
     private var reported: Bool?
 
     init(
-        itemId: String, itemTitle: String, original: URL?, margins: [Interjection],
+        itemId: String, itemTitle: String, sourceReference: String?, original: URL?, margins: [Interjection],
         store: SQLiteSessionStore?, originals: ItemOriginalStore? = nil,
         document: PDFCommentExportState.Document = .pdf, defaults: UserDefaults = .standard
     ) {
@@ -59,6 +62,7 @@ final class PDFCommentExportModel: ObservableObject, Identifiable {
         self.state = PDFCommentExportState(plan: MarginCommentPlan(entries: []), spots: nil, document: document)
         self.itemId = itemId
         self.itemTitle = itemTitle
+        self.sourceReference = sourceReference
         self.original = original
         self.originals = originals
         self.margins = margins
@@ -191,6 +195,7 @@ final class PDFCommentExportModel: ObservableObject, Identifiable {
             switch decided {
             case .success(let (kept, preview)):
                 original = kept
+                sourceReference = url.lastPathComponent
                 placements = preview.placements
                 // `self.plan`, not the copy checked against: a tidy version answered while the file was checked has
                 // already changed its words (#4339). Where comments land does not depend on the words.
@@ -208,7 +213,8 @@ final class PDFCommentExportModel: ObservableObject, Identifiable {
         let (plan, placements, document) = (plan, placements, document)
         let ids = state.includedIds
         let author = state.authorForComments
-        let fileName = PDFCommentExportFileName.make(title: itemTitle, document: document)
+        let fileName = PDFCommentExportFileName.make(
+            title: itemTitle, document: document, sourceReference: sourceReference)
         Task {
             let built: Result<PDFCommentShareFile, Error> = await Task.detached(priority: .userInitiated) {
                 Result {

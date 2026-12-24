@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "interjection.v1",
+  "id": "written-answer-001",
+  "itemId": "item-written",
+  "sessionId": "session-written",
+  "targetType": "item",
+  "targetId": "item-written",
+  "createdAt": "2026-09-10T12:00:00Z",
+  "roughPercent": 42,
+  "anchor": {
+    "anchorType": "text",
+    "startChar": 12,
+    "endChar": 18,
+    "anchorBefore": "Before",
+    "anchorAfter": "After"
+  },
+  "audio": {
+    "status": "discarded",
+    "path": null,
+    "durationMs": null
+  },
+  "captureKind": "written",
+  "transcriptionStatus": "transcribed",
+  "transcript": "Wait a week",
+  "cleanedTranscript": null,
+  "status": "active",
+  "error": null,
+  "stopAnswer": {
+    "conversationId": "conv-answer-001",
+    "parentPackageDigest": "ai-stops:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "parentPackageScopedId": "stop-2"
+  }
+}

@@ -69,7 +69,9 @@ extension Gate1AppModel {
                 if imported, sourceLinkURL.trimmingCharacters(in: .whitespacesAndNewlines) == submittedURL {
                     sourceLinkURL = ""
                 }
-                let awaitsCandidateReview = sourceLinkCandidateReview?.request.inputURL == parsedURL.absoluteString
+                // The review's request holds the https address the link was opened at (#6533).
+                let openedAt = ArxivPaperLink.openingURL(for: SecureWebLink(parsedURL)?.url ?? parsedURL)
+                let awaitsCandidateReview = sourceLinkCandidateReview?.request.inputURL == openedAt.absoluteString
                 if awaitsCandidateReview {
                     sourceLinkImportState = "review"
                     sourceLinkImportMessage = "Choose the matching podcast episode."
@@ -149,7 +151,8 @@ extension Gate1AppModel {
         let imported = importResolvedSourceLink(request: review.request, result: selected, startSession: review.startSession)
         sourceLinkImportState = imported ? "success" : "failure"
         sourceLinkImportMessage = imported ? "Source added." : (lastError ?? "This source could not be added.")
-        if imported, sourceLinkURL.trimmingCharacters(in: .whitespacesAndNewlines) == review.request.inputURL {
+        let typed = sourceLinkURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if imported, typed == review.request.inputURL || SecureWebLink(typed)?.url.absoluteString == review.request.inputURL {
             sourceLinkURL = ""
         }
     }

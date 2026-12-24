@@ -54,6 +54,8 @@ struct MarginOutputDestinationsSection<Trailing: View>: View {
     /// Readwise sends Margins too (#172); its row shows while it is sending (#4342). Each row watches its own sync.
     let readwise: ReadwiseHighlightSync
     @Binding var info: SettingsInfoDisclosure
+    /// New Project's sheet is asked of the screen's host, never attached inside the Form's row (#5615).
+    @Environment(\.listRowPresenter) private var presenter
     /// Rows drawn after Add Notes Folder, in the same section ("More Places for Margins").
     @ViewBuilder var trailing: () -> Trailing
 
@@ -70,12 +72,21 @@ struct MarginOutputDestinationsSection<Trailing: View>: View {
                 }
             }
             // Folders set up through "Grow your notes" (#6004); their page is the same screen, with the two pictures.
-            ForEach(coordinator.grownRows) { row in
+            ForEach(coordinator.grownRows.filter { !$0.destination.filedOnly }) { row in
                 NavigationLink {
                     MarginOutputDestinationScreen(coordinator: coordinator, id: row.id)
                         .miniPlayerKeepOut()
                 } label: {
-                    GrownNotesDestinationRow(row: row)
+                    MarginOutputDestinationRow(grown: row)
+                }
+            }
+            // Projects (#6061): folders that take only the Margins filed in them, in the same "out" list.
+            ForEach(coordinator.grownRows.filter(\.destination.filedOnly)) { row in
+                NavigationLink {
+                    MarginOutputDestinationScreen(coordinator: coordinator, id: row.id)
+                        .miniPlayerKeepOut()
+                } label: {
+                    ProjectDestinationRow(row: row)
                 }
             }
             // After the folders: Zotero, then Readwise, each only while it is sending (#4342).
@@ -90,13 +101,23 @@ struct MarginOutputDestinationsSection<Trailing: View>: View {
             ) {
                 // Adding opens the "Grow your notes" screens (#6004), which Settings presents outside the Form.
                 Button { coordinator.requestGrowNotes() } label: {
-                    Label(coordinator.destinations.isEmpty && coordinator.grownDestinations.isEmpty ? "Choose Notes Folder" : "Add Notes Folder", systemImage: "plus")
+                    Label(coordinator.destinations.isEmpty && coordinator.everyMarginFolders.isEmpty ? "Choose Notes Folder" : "Add Notes Folder", systemImage: "plus")
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .accessibilityIdentifier("settings.marginOutput.add")
             }
+            // New Project (#6061): a folder that takes only the Margins filed in it; the phone suggests which.
+            Button {
+                presenter?.present(id: "marginOutput.newProject") { [coordinator] in NewProjectSheet(coordinator: coordinator) }
+            } label: {
+                Label("New Project", systemImage: "plus")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("settings.marginOutput.newProject")
             trailing()
             if let notice = coordinator.notice { StatusMessageText(message: notice.message, isFailure: notice.isFailure) }
         } header: {
@@ -108,9 +129,29 @@ struct MarginOutputDestinationsSection<Trailing: View>: View {
 /// One notes folder on Notes & Files (#5553): a tile-and-chevron door with the folder's name and one line that names
 /// its Obsidian state, so an Obsidian user finds the way to the switches. Its words come from
 /// `MarginOutputDestinationRowWords`; `scripts/tests/test_notes_folder_row.py` holds the row to them.
-private struct MarginOutputDestinationRow: View {
-    let row: MarginOutputCoordinator.Row
+/// A folder set up through "Grow your notes" draws the same row (#6356), its line leading with its notes folder and shape.
+struct MarginOutputDestinationRow: View {
+    let state: MarginOutputDestinationState
+    let words: MarginOutputDestinationRowWords
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(row: MarginOutputCoordinator.Row) {
+        state = MarginOutputDestinationState(needsAccess: row.needsAccess, isFailure: row.status.isFailure, isEnabled: row.destination.isEnabled)
+        words = MarginOutputDestinationRowWords(
+            name: row.destination.name, state: state, failureMessage: row.status.message,
+            scope: row.destination.scope, linksNotes: row.destination.linksNotes)
+    }
+
+    init(grown row: MarginOutputCoordinator.GrownRow) {
+        state = MarginOutputDestinationState(
+            needsAccess: row.needsAccess, isFailure: row.status.isFailure, folderMissing: row.folderMissing,
+            isEnabled: row.destination.isEnabled)
+        words = MarginOutputDestinationRowWords(
+            grownName: row.destination.name, state: state, failureMessage: row.status.message,
+            notesFolder: row.destination.notesFolderName(pickedName: row.folderName),
+            shape: row.destination.shapeChosen ? GrowNotesShapeButton.title(row.destination.shape) : nil,
+            linksNotes: row.destination.linksNotes, folderMissing: row.folderMissing)
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -131,16 +172,6 @@ private struct MarginOutputDestinationRow: View {
         .accessibilityValue(words.value)
         .accessibilityHint(MarginOutputDestinationRowWords.hint)
         .accessibilityIdentifier("settings.marginOutput.destination")
-    }
-
-    private var state: MarginOutputDestinationState {
-        MarginOutputDestinationState(needsAccess: row.needsAccess, isFailure: row.status.isFailure, isEnabled: row.destination.isEnabled)
-    }
-
-    private var words: MarginOutputDestinationRowWords {
-        MarginOutputDestinationRowWords(
-            name: row.destination.name, state: state, failureMessage: row.status.message,
-            scope: row.destination.scope, linksNotes: row.destination.linksNotes)
     }
 
     @ViewBuilder private var line: some View {
@@ -269,7 +300,8 @@ struct MarginOutputDestinationScreen: View {
                 Section {
                     Button("Remove Notes Folder", role: .destructive) { confirmRemove() }
                 }
-            } else if coordinator.grownDestination(id) != nil {
+            } else if let grown = coordinator.grownDestination(id) {
+                if grown.filedOnly { ProjectFieldsSection(coordinator: coordinator, id: id) }
                 GrownNotesDestinationSections(coordinator: coordinator, id: id)
             }
         }

@@ -17,7 +17,8 @@
 // A read that can't reach the publisher rejects. A read the app won't make rejects with `READ_REFUSED` (an app built before
 // a kind existed refuses it the same way). No page without the handler reads anything.
 import type { ReadTransport } from '../sources/native-http.ts';
-import { DEFAULT_MAX_BYTES, ReadTooLarge } from '../sources/read.ts';
+import { ReadTooLarge } from '../sources/errors.ts';
+import { DEFAULT_MAX_BYTES } from '../sources/read.ts';
 
 /** The kinds of read that answer with a page's text. */
 export type CheckTextReadKind = 'page' | 'apple-lookup' | 'feed';

@@ -79,7 +79,8 @@ struct SaveFromSafariSheet: View {
         if let item = added.lazy.compactMap({ id in model.libraryItems.first { $0.id == id } }).first { return item }
         guard sheetResult == .ours else { return nil }
         let sample = SaveFromSafariCoach.samplePageURL.absoluteString
-        return model.libraryItems.first { $0.sourceURL == sample }
+        // A shared page keeps its address in the source reference, not the source URL (#5626, #6919).
+        return model.libraryItems.first { $0.addresses.isPage(sample) }
     }
 
     private var state: SaveFromSafariCoachState {
