@@ -33,6 +33,15 @@ struct MarginsAwayHelp: View {
         Way.allCases.filter { $0 != .watch || watchPaired }
     }
 
+    /// The Headphones toggle as a view of the one stored setting Settings' picker also writes: on is Add a Margin,
+    /// off is Skip forward. Not shown while the setting marks the place, which a switch can't say (#6854).
+    static func headphoneToggle(_ stored: Binding<String>) -> Binding<Bool> {
+        Binding(
+            get: { HeadphoneDoublePressAction(storedValue: stored.wrappedValue).addsMargin },
+            set: { stored.wrappedValue = HeadphoneDoublePressAction(addsMargin: $0).rawValue }
+        )
+    }
+
     @AppStorage(HeadphoneDoublePressAction.storageKey) private var headphoneDoublePress = HeadphoneDoublePressAction.default.rawValue
     /// Set by tests; otherwise read from WatchConnectivity on appear.
     private let watchPairedOverride: Bool?
