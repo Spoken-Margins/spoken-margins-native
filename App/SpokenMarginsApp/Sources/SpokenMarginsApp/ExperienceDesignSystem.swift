@@ -359,6 +359,16 @@ extension View {
     }
 }
 
+extension View {
+    /// For a symbol in a fixed slot (a circle, a tile, a row's icon column): a fixed point size, since grown with the
+    /// text it spills out of the slot onto the words (#6886, #6899). The words beside it still grow. Pass the default
+    /// size of the text style it stands in for. It is a fixed font and not a `dynamicTypeSize` limit: that limit left a
+    /// symbol with no font of its own at full AX5 size on the Your AI tiles.
+    func slotGlyphFont(_ size: CGFloat, weight: Font.Weight = .regular) -> some View {
+        font(.system(size: size, weight: weight))
+    }
+}
+
 /// A text field whose placeholder is drawn in the app's secondary text colour. SwiftUI's default placeholder is a
 /// system grey: 1.73:1 on the input fill in light mode and 2.48:1 in dark (#3738). The call shape is `TextField`'s, so a
 /// field changes by its name alone. Alerts keep the plain `TextField`: the system draws their fields.

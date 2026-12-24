@@ -196,33 +196,137 @@ final class KeepTogetherSheetLayoutTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(letters.lowerBound - tickEnd, 8, "\(row.label ?? ""): letters at \(letters)")
         }
     }
+}
 
-    private struct Pixel { let r, g, b: Int }
+/// #6899: more large-text leftovers on the same sheet, on Your AI and on "Where are your notes?". The symbols are hidden
+/// from accessibility, so where they are drawn is read from pixels.
+@MainActor
+final class LargestTextLeftoverLayoutTests: XCTestCase {
+    private var automation: Int32?
 
-    /// The first and last x, in points, of the pixels in `rect` that match.
-    private func columns(in window: UIWindow, _ rect: CGRect, matching: (Pixel) -> Bool) -> ClosedRange<CGFloat>? {
-        let scale = 2
-        let width = Int(rect.width) * scale, height = Int(rect.height) * scale
-        var bytes = [UInt8](repeating: 0, count: width * height * 4)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = CGFloat(scale)
-        format.preferredRange = .standard
-        let image = UIGraphicsImageRenderer(bounds: rect, format: format).image { _ in
-            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-        }
-        guard let cgImage = image.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(
-                data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return nil }
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-        var found: ClosedRange<Int>?
-        for x in 0..<width where (0..<height).contains(where: { y in
-            let i = (y * width + x) * 4
-            return matching(Pixel(r: Int(bytes[i]), g: Int(bytes[i + 1]), b: Int(bytes[i + 2])))
-        }) {
-            found = (found?.lowerBound ?? x)...x
-        }
-        return found.map { (rect.minX + CGFloat($0.lowerBound) / CGFloat(scale))...(rect.minX + CGFloat($0.upperBound + 1) / CGFloat(scale)) }
+    override func setUp() async throws { automation = AccessibilityAutomation.enable() }
+    override func tearDown() async throws { if let automation { AccessibilityAutomation.set(automation) } }
+
+    private func mount(_ view: some View, width: CGFloat? = nil) throws -> MountedTree {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: width ?? scene.screen.bounds.width, height: 2_000)
+        window.overrideUserInterfaceStyle = .light
+        window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
+        window.rootViewController = UIHostingController(
+            rootView: view.environment(\.sizeCategory, .accessibilityExtraExtraExtraLarge))
+        window.makeKeyAndVisible()
+        return MountedTree(window: window, previousKeyWindow: previousKeyWindow)
     }
+
+    private func model() -> Gate1AppModel {
+        Gate1AppModel(
+            audioPlaybackClient: NoopAudioPlaybackClient(),
+            databaseURLOverride: FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).sqlite"))
+    }
+
+    private func font(_ style: UIFont.TextStyle) -> UIFont {
+        UIFont.preferredFont(forTextStyle: style, compatibleWith: UITraitCollection(
+            preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge))
+    }
+
+    func testAtAX5TheCollectionNameWraps() async throws {
+        let request = AssignmentKeepTogetherState.Request(
+            files: [.init(id: "a", title: "Essay 2 prompt", kind: "Word"), .init(id: "b", title: "Sunday opening", kind: "Word")],
+            firstPicked: "a", assignmentID: "a", name: "Essay 2 prompt", play: nil)
+        let mounted = try mount(AssignmentKeepTogetherSheet(request: request).environmentObject(model()))
+        defer { mounted.close() }
+
+        _ = try await mounted.waitForNode("the name field") { $0.identifier == "keepTogether.name" }
+        let oneAndAHalf = font(.body).lineHeight * 1.5
+        var field = CGRect.zero
+        // The sheet fills the name in as it appears, so the field is waited for until it holds the name.
+        try await pollUntil {
+            field = mounted.nodes().first { $0.identifier == "keepTogether.name" }?.frame ?? .zero
+            return field.height > oneAndAHalf
+        }
+        XCTAssertGreaterThan(field.height, oneAndAHalf, "the name is on one line: \(field)")
+    }
+
+    func testAtAX5EachStepLabelKeepsItsWordsWhole() async throws {
+        let mounted = try mount(RoundTripStrip(stage: .copied, animates: false), width: 353)
+        defer { mounted.close() }
+
+        for label in [AIBriefJob.stepCopied, AIBriefJob.stepAsk, AIBriefJob.stepPaste] {
+            let node = try await mounted.waitForNode(label) { $0.label == label }
+            let longest = label.split(separator: " ").map {
+                (String($0) as NSString).size(withAttributes: [.font: font(.caption1)]).width
+            }.max() ?? 0
+            XCTAssertGreaterThanOrEqual(node.frame.width, longest.rounded(.down), "\(label) has \(node.frame.width) pt")
+        }
+    }
+
+    func testAtAX5AJobTilesSymbolStaysInItsCircle() async throws {
+        let model = model()
+        let mounted = try mount(NavigationStack { YourAISettingsScreen(model: model) }.environmentObject(model))
+        defer { mounted.close() }
+
+        for tile in [AIBriefJob.Tile.newShows, .crashCourse] {
+            let node = try await mounted.waitForNode(tile.title) { $0.identifier == tile.identifier }
+            var drawn: ClosedRange<CGFloat>?
+            // The tiles rise in on a first open, so the symbol is waited for.
+            try await pollUntil {
+                drawn = columns(in: mounted.window, node.frame) { isEvergreen($0) }
+                return drawn != nil
+            }
+            let symbol = try XCTUnwrap(drawn, "no symbol was drawn")
+            // The 40 pt circle starts 14 pt into the tile.
+            XCTAssertGreaterThanOrEqual(symbol.lowerBound, node.frame.minX + 14, "\(tile.title): \(symbol) in \(node.frame)")
+            XCTAssertLessThanOrEqual(symbol.upperBound, node.frame.minX + 54, "\(tile.title): \(symbol) in \(node.frame)")
+        }
+    }
+
+    func testAtAX5ANotesPlaceSymbolStaysClearOfItsWords() async throws {
+        for symbol in ["point.3.connected.trianglepath.dotted", "folder", "books.vertical", "text.book.closed"] {
+            let mounted = try mount(GrowNotesPlaceRowLabel(symbol: symbol, title: "Notes", caption: nil, busy: false))
+            defer { mounted.close() }
+
+            let row = try await mounted.waitForNode("the \(symbol) row") { $0.label?.contains("Notes") == true }
+            let drawn = try XCTUnwrap(columns(in: mounted.window, mounted.window.bounds) { isEvergreen($0) }, "no symbol")
+            // The row spans the window, and its words start 54 pt in: 14 of padding, the 26 pt column and 14 of air. The
+            // row's own frame can be just its words, so the window's edge is the measure.
+            XCTAssertGreaterThanOrEqual(drawn.lowerBound, 6, "\(symbol): \(drawn), words in \(row.frame)")
+            XCTAssertLessThanOrEqual(drawn.upperBound, 46, "\(symbol): \(drawn), words in \(row.frame)")
+        }
+    }
+}
+
+private func isEvergreen(_ pixel: Pixel) -> Bool {
+    abs(pixel.r - 20) <= 8 && abs(pixel.g - 77) <= 8 && abs(pixel.b - 54) <= 8
+}
+
+private struct Pixel { let r, g, b: Int }
+
+/// The first and last x, in points, of the pixels in `rect` that match.
+@MainActor
+private func columns(in window: UIWindow, _ rect: CGRect, matching: (Pixel) -> Bool) -> ClosedRange<CGFloat>? {
+    let scale = 2
+    let width = Int(rect.width) * scale, height = Int(rect.height) * scale
+    var bytes = [UInt8](repeating: 0, count: width * height * 4)
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = CGFloat(scale)
+    format.preferredRange = .standard
+    let image = UIGraphicsImageRenderer(bounds: rect, format: format).image { _ in
+        _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+    }
+    guard let cgImage = image.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB),
+          let context = CGContext(
+            data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return nil }
+    context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+    var found: ClosedRange<Int>?
+    for x in 0..<width where (0..<height).contains(where: { y in
+        let i = (y * width + x) * 4
+        return matching(Pixel(r: Int(bytes[i]), g: Int(bytes[i + 1]), b: Int(bytes[i + 2])))
+    }) {
+        found = (found?.lowerBound ?? x)...x
+    }
+    return found.map { (rect.minX + CGFloat($0.lowerBound) / CGFloat(scale))...(rect.minX + CGFloat($0.upperBound + 1) / CGFloat(scale)) }
 }
