@@ -2,6 +2,7 @@ package com.spokenmargins.settings
 
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -13,6 +14,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.spokenmargins.contracts.AppSettings
@@ -20,7 +24,7 @@ import com.spokenmargins.contracts.SettingsRules
 import java.text.DateFormat
 import java.util.Date
 
-internal const val TERMS_FILE = "SPOKEN_MARGINS_TERMS_OF_USE.txt"
+internal const val TERMS_FILE = "SPOKEN_MARGINS_TERMS_ANDROID.txt"
 
 internal data class Licence(val file: String, val title: String, val detail: String)
 
@@ -47,6 +51,18 @@ internal fun termsStatus(settings: AppSettings, rules: SettingsRules?): String {
     } else "Not agreed yet"
 }
 
+/** A screen reader moves through long text a paragraph at a time, and jumps between its numbered headings. */
+@Composable
+private fun Paragraphs(text: String, style: TextStyle = MaterialTheme.typography.bodyLarge) {
+    val paragraphs = remember(text) { text.split(Regex("\\n\\s*\\n")).map { it.trim('\n', '\r') }.filter { it.isNotEmpty() } }
+    for (paragraph in paragraphs) Text(
+        paragraph, style = style,
+        modifier = if (Heading.matches(paragraph)) Modifier.semantics { heading() } else Modifier,
+    )
+}
+
+private val Heading = Regex("""\d{1,2}\. [^\n.]{1,60}""")
+
 @Composable
 internal fun AboutPage(settings: AppSettings, rules: SettingsRules?, open: (String) -> Unit, back: () -> Unit) = Page("About", back) {
     Group(note = "Spoken Margins reads, plays and records on this phone. There is no AI provider or API key to set up.") {
@@ -54,7 +70,7 @@ internal fun AboutPage(settings: AppSettings, rules: SettingsRules?, open: (Stri
         Divide()
         ActionRow("Open-source licences") { open(Pages.LICENCES) }
         Divide()
-        ActionRow("Version", value = versionOf(LocalContext.current), opens = false) {}
+        ValueRow("Version", versionOf(LocalContext.current))
     }
 }
 
@@ -66,7 +82,7 @@ internal fun TermsPage(
 ) = Page("Terms of Use", back) {
     val context = LocalContext.current
     val text = remember { assetText(context, TERMS_FILE) }
-    Text(text ?: "The Terms are missing from this build, so James and Lily can't be turned on.")
+    if (text == null) Text("The Terms are missing from this build, so James and Lily can't be turned on.") else Paragraphs(text)
     if (rules != null && settings.termsAcceptedVersion != rules.termsVersion && text != null) {
         Button(
             onClick = {
@@ -95,7 +111,9 @@ internal fun LicencePage(file: String, back: () -> Unit) {
     Page(Licences.find { it.file == file }?.title ?: "Licence", back) {
         val text = remember(file) { assetText(context, file) }
         SelectionContainer {
-            Text(text ?: "This notice is missing from the build.", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Paragraphs(text ?: "This notice is missing from the build.", MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+            }
         }
     }
 }

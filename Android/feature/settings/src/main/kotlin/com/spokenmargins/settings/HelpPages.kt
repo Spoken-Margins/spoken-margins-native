@@ -77,7 +77,7 @@ internal fun HelpPage(services: Services, rules: SettingsRules?, back: () -> Uni
         var open by rememberSaveable { mutableStateOf<String?>(null) }
         topics.forEachIndexed { index, topic ->
             if (index > 0) Divide()
-            ActionRow(topic.question, detail = topic.answer.takeIf { open == topic.question }, opens = false) {
+            ActionRow(topic.question, detail = topic.answer.takeIf { open == topic.question }, opens = false, expanded = open == topic.question) {
                 open = if (open == topic.question) null else topic.question
             }
         }

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -72,7 +73,7 @@ class FirstRunScreenTest {
     @Test fun skipLeavesAndDoesNotComeBack() {
         newListener()
         show()
-        compose.onNodeWithText("Skip").performClick()
+        compose.onNodeWithContentDescription("Skip the guide").performClick()
         compose.waitForIdle()
         assertTrue(done)
         assertEquals(listOf("started", "finish"), events)
@@ -84,7 +85,7 @@ class FirstRunScreenTest {
         runBlocking { fakes.settings.update { it.copy(firstRunDone = false) } }
         show()
         compose.onNodeWithText("You sent this").assertIsDisplayed()
-        compose.onNodeWithText("Play").performClick()
+        compose.onNodeWithContentDescription("Play ${Samples.article.title}").performClick()
         compose.waitForIdle()
         assertEquals(Samples.article.id, fakes.player.state.value.itemId)
         assertEquals(listOf("back", "nowPlaying"), navigator.calls)
@@ -97,7 +98,7 @@ class FirstRunScreenTest {
         compose.onNodeWithText("A podcast").performClick()
         compose.onNodeWithText("Name of a show").performTextInput("salt")
         compose.onNodeWithText("Search").performClick()
-        compose.onNodeWithText("Listen").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Listen to Long Now Radio").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(Samples.episode.id, fakes.player.state.value.itemId)
         assertEquals("soundStarted", events.last())
@@ -174,6 +175,17 @@ class FirstRunScreenTest {
             "see (https://example.com/a)." to "https://example.com/a", "https://example.com/a?q=1&r=2#s" to "https://example.com/a?q=1&r=2#s",
             "https://example.com/café" to "https://example.com/café", "example.com" to null, "ftp://example.com" to null, "" to null, null to null,
         )) assertEquals(pasted, link, linkIn(pasted))
+    }
+
+    @Test @Config(qualifiers = "w320dp-h568dp-xhdpi")
+    fun atDoubleTextOnASmallPhoneEveryTileCanBeReached() {
+        newListener()
+        RuntimeEnvironment.setFontScale(2f)
+        show(offline = true)
+        for (title in listOf("A podcast", "An article", "A PDF or doc", "How it works")) {
+            compose.onNodeWithText(title).performScrollTo().assertIsDisplayed()
+        }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/small-large-pick-end.png")
     }
 
     private fun shoot(step: Step, name: String, dark: Boolean = false, scale: Float = 1f, arrival: Boolean = false) {

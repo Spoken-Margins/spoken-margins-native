@@ -3,6 +3,7 @@ package com.spokenmargins.settings
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,6 +22,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.spokenmargins.contracts.AppSettings
@@ -56,7 +60,7 @@ internal fun StoragePage(
             Text("${bytes(report.usedBytes)} used", style = MaterialTheme.typography.headlineSmall)
             LinearProgressIndicator(
                 progress = { (report.usedBytes.toFloat() / (settings.storageLimitGB * GB)).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Share of your storage budget used" },
             )
             Note("Kept: ${bytes(report.protectedBytes)}. Can be made again: ${bytes(report.reproducibleBytes)}.")
             if (report.usedBytes > settings.storageLimitGB * GB) Text(
@@ -77,7 +81,7 @@ internal fun StoragePage(
     if (report.categories.isNotEmpty()) Group("By kind") {
         report.categories.forEachIndexed { index, category ->
             if (index > 0) Divide()
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(category.title, Modifier.weight(1f))
                 Note(bytes(category.bytes))
             }
@@ -90,9 +94,14 @@ internal fun StoragePage(
                 if (index > 0) Divide()
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp)) {
                     Text(item.title)
-                    Row {
-                        TextButton({ scope.launch { services.library.restore(listOf(item.id)) } }) { Text("Restore") }
-                        TextButton({ deleting = item }) { Text("Delete for good", color = MaterialTheme.colorScheme.error) }
+                    FlowRow {
+                        TextButton(
+                            { scope.launch { services.library.restore(listOf(item.id)) } },
+                            Modifier.semantics { contentDescription = "Restore ${item.title}" },
+                        ) { Text("Restore", Modifier.clearAndSetSemantics {}) }
+                        TextButton({ deleting = item }, Modifier.semantics { contentDescription = "Delete ${item.title} for good" }) {
+                            Text("Delete for good", Modifier.clearAndSetSemantics {}, color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }

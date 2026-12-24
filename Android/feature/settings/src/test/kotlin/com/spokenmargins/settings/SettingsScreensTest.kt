@@ -1,6 +1,12 @@
 package com.spokenmargins.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -102,11 +108,11 @@ class SettingsScreensTest {
     @Test fun deletingForGoodNeedsASecondTap() {
         runBlocking { fakes.library.moveToTrash(listOf("item-paper")) }
         show { SettingsScreen(services, navigator, Pages.STORAGE) }
-        compose.onNodeWithText("Delete for good").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Delete Attention in noisy rooms for good").performScrollTo().performClick()
         assertEquals(1, fakes.library.trash.value.size)
         compose.onNodeWithText("Cancel").performClick()
         assertEquals(1, fakes.library.trash.value.size)
-        compose.onNodeWithText("Restore").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Restore Attention in noisy rooms").performScrollTo().performClick()
         compose.waitForIdle()
         assertTrue(fakes.library.items.value.any { it.id == "item-paper" })
     }
@@ -126,8 +132,36 @@ class SettingsScreensTest {
 
     @Test fun theTermsAndEveryLicenceShipInTheApp() {
         val context = RuntimeEnvironment.getApplication()
-        assertTrue(assetText(context, TERMS_FILE)!!.contains("Version 1.0"))
+        val terms = assetText(context, TERMS_FILE)!!
+        assertTrue(terms.contains("Version 1.0"))
+        for (iPhoneOnly in listOf("Apple Standard", "EULA", "iOS", "App Store Usage", "Support & Privacy")) {
+            assertTrue(iPhoneOnly, iPhoneOnly !in terms)
+        }
         for (licence in Licences) assertTrue(licence.file, !assetText(context, licence.file).isNullOrBlank())
+    }
+
+    @Test @Config(qualifiers = "w320dp-h568dp-xhdpi")
+    fun atDoubleTextOnASmallPhoneTheLastThingOnEachPageCanBeReached() {
+        RuntimeEnvironment.setFontScale(2f)
+        var page by mutableStateOf("")
+        show { key(page) { if (page == "voices") VoicesScreen(services, navigator) else SettingsScreen(services, navigator, page) } }
+        for ((shown, last) in listOf(
+            Pages.ROOT to "About", Pages.NOTES to "Add from a link or file", Pages.LISTENING to "Download on Wi-Fi only",
+            Pages.STORAGE to "Nothing here.", Pages.PRIVACY to "Copyright and DMCA", Pages.HELP to "Support",
+            Pages.ABOUT to "Version", Pages.LICENCES to "Sample paper", "voices" to "Downloaded voices run on this phone",
+        )) {
+            page = shown
+            compose.onNodeWithText(last, substring = true).performScrollTo().assertIsDisplayed()
+            compose.onRoot().captureRoboImage("build/outputs/roborazzi/small-large-${shown.ifEmpty { "root" }.replace('/', '-')}-end.png")
+        }
+        page = Pages.TERMS
+        compose.onNodeWithText("Agree and Enable On-Device Voice").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun theTermsReadByParagraphWithHeadings() {
+        show { SettingsScreen(services, navigator, Pages.TERMS) }
+        compose.onNodeWithText("3. On-device synthesized voice").assert(isHeading())
+        compose.onNodeWithText("8. Support").assert(isHeading())
     }
 
     // Screenshots: light, dark and 200% text for every screen.

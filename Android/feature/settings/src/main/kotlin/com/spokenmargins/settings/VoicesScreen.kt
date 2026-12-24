@@ -31,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.spokenmargins.contracts.AppSettings
@@ -126,7 +128,7 @@ fun VoicesScreen(services: Services, navigator: Navigator) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(chosen, onClick = null, enabled = ready)
-                            Column(Modifier.padding(start = 12.dp)) {
+                            Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
                                 Text(voice.name, style = MaterialTheme.typography.titleMedium)
                                 Note(about(voice.engine))
                                 val size = if (voice.downloadBytes > 0) Formatter.formatShortFileSize(context, voice.downloadBytes) else null
@@ -147,7 +149,8 @@ fun VoicesScreen(services: Services, navigator: Navigator) {
                         }
                     }
                     if (voice.state == Voice.State.Downloading) LinearProgressIndicator(
-                        progress = { voice.progress ?: 0f }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        progress = { voice.progress ?: 0f },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics { contentDescription = "Downloading ${voice.name}" },
                     )
                     val buttons = Modifier.padding(start = 40.dp)
                     when (voice.state) {

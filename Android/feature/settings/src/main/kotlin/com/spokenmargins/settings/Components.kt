@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 
 /** A page with its title, scrolling. The root screen has no [onBack]. */
@@ -87,10 +88,11 @@ internal fun Divide() = HorizontalDivider(Modifier.padding(horizontal = 16.dp))
 @Composable
 internal fun ActionRow(
     title: String, detail: String? = null, icon: ImageVector? = null, value: String? = null, opens: Boolean = true,
-    destructive: Boolean = false, enabled: Boolean = true, onClick: () -> Unit,
+    destructive: Boolean = false, enabled: Boolean = true, expanded: Boolean? = null, onClick: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { if (expanded != null) stateDescription = if (expanded) "Expanded" else "Collapsed" }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 14.dp))
@@ -105,6 +107,15 @@ internal fun ActionRow(
             if (detail != null) Note(detail)
         }
         if (opens) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** A fact with nothing to tap, read as one. */
+@Composable
+internal fun ValueRow(title: String, value: String) {
+    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Note(value)
     }
 }
 
@@ -151,7 +162,7 @@ internal fun <T> ChoiceRow(title: String, choices: List<Pair<T, String>>, select
 internal fun Confirm(title: String, message: String, action: String, onDismiss: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text(title) },
-    text = { Text(message) },
+    text = { Text(message, Modifier.verticalScroll(rememberScrollState())) },
     confirmButton = { TextButton({ onDismiss(); onConfirm() }) { Text(action) } },
     dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
 )

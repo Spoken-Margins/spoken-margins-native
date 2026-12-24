@@ -56,6 +56,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -175,7 +178,9 @@ internal fun FirstRunScreen(services: Services, navigator: Navigator, start: Ste
                 eyebrow?.uppercase().orEmpty(), style = MaterialTheme.typography.labelMedium, color = MarginTheme.colors.evergreen,
                 modifier = Modifier.weight(1f).semantics { guide.spoken?.let { contentDescription = it } },
             )
-            TextButton(::skip, Modifier.heightIn(min = 48.dp)) { Text("Skip") }
+            TextButton(::skip, Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Skip the guide" }) {
+                Text("Skip", Modifier.clearAndSetSemantics {})
+            }
         }
         val card = arrival
         when (step) {
@@ -247,13 +252,13 @@ private fun Card(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, e
     // Named, or the theme's equal panel colours would make every word in a card the secondary grey.
     val ink = MaterialTheme.colorScheme.onSurface
     if (onClick == null) Surface(modifier, MaterialTheme.shapes.large, color, ink, border = border) { Column(content = content) }
-    else Surface(onClick, modifier, enabled, MaterialTheme.shapes.large, color, ink, border = border) { Column(content = content) }
+    else Surface(onClick, modifier.semantics { role = Role.Button }, enabled, MaterialTheme.shapes.large, color, ink, border = border) { Column(content = content) }
 }
 
 @Composable
 private fun Pick(offline: Boolean, enabled: Boolean, onTile: (Tile) -> Unit) {
     Title("What do you want to hear first?")
-    if (offline) Card(Modifier.fillMaxWidth()) {
+    if (offline) Card(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.CloudOff, contentDescription = null)
             Text("Offline. A PDF and How it works still work.", Modifier.padding(start = 10.dp))
@@ -295,9 +300,11 @@ private fun Arrival(item: LibraryItem, enabled: Boolean, onPlay: () -> Unit, onO
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item.sourceTitle?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
             Text(item.title, style = MaterialTheme.typography.titleLarge)
-            Button(onPlay, Modifier.fillMaxWidth().heightIn(min = 50.dp), enabled = enabled) {
+            Button(
+                onPlay, Modifier.fillMaxWidth().heightIn(min = 50.dp).semantics { contentDescription = "Play ${item.title}" }, enabled = enabled,
+            ) {
                 Icon(Icons.Outlined.PlayArrow, contentDescription = null)
-                Text("Play")
+                Text("Play", Modifier.clearAndSetSemantics {})
             }
         }
     }
@@ -339,7 +346,9 @@ private fun PodcastStep(services: Services, offline: Boolean, enabled: Boolean, 
         Column(Modifier.padding(14.dp)) {
             Text(show.title, style = MaterialTheme.typography.titleMedium)
             show.author?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            OutlinedButton({ onListen(show) }, Modifier.heightIn(min = 48.dp), enabled = enabled) { Text("Listen") }
+            OutlinedButton(
+                { onListen(show) }, Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Listen to ${show.title}" }, enabled = enabled,
+            ) { Text("Listen", Modifier.clearAndSetSemantics {}) }
         }
     }
 }
