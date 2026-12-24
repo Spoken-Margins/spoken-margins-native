@@ -586,6 +586,13 @@ struct PlaybackScreen: View {
                     .hiddenUnderMarkStrip(model.markCenter)
             }
         }
+        // One other way to make a Margin, after a save (#6809). Over the pane like the pill, so it moves nothing. It
+        // hides under the mark strip, as the pill does (#6854).
+        .overlay(alignment: .bottom) {
+            AnyView(MarginWayTipSlot(
+                allowed: selectedPane == .now && !timelineDock.hidesDock && !nowBandShowsBackToPlaying)
+                .hiddenUnderMarkStrip(model.markCenter))
+        }
         // Behind its own `AnyView`, like the pane's other deep subtrees (#5993).
         .overlay(alignment: .bottom) {
             AnyView(MarkStripSlot(center: model.markCenter, lift: selectedPane == .now && nowBandShowsBackToPlaying ? 56 : 0))

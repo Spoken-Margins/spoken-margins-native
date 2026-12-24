@@ -82,6 +82,7 @@ struct Gate1RootView: View {
         }
         .background(AppColors.background.ignoresSafeArea())
         .modifier(AppFeedbackPresentation())
+        .modifier(MarginWayTipLeaves(model: model)) // #6809
         .onAppear {
             LaunchRecorder.shared?.markRootAppeared()
             // The Library read runs off the main thread (#3752); the first-run opening is set up once the Library is in.
