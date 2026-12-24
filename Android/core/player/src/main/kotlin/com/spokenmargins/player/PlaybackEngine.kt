@@ -30,7 +30,7 @@ private sealed interface SleepTimer {
     data object EndOfItem : SleepTimer
 }
 
-private class Loaded(val item: LibraryItem, val text: ItemText?, val chapters: List<Chapter>) {
+private class Loaded(val item: LibraryItem, val text: ItemText?, var chapters: List<Chapter>) {
     var margins: List<Margin> = emptyList()
 
     /** Margins at or before this place (milliseconds, or UTF-16 offset for text) have had their turn. */
@@ -75,6 +75,9 @@ class PlaybackEngine(
     private var loadGeneration = 0
     private var marginsJob: Job? = null
     private var voiceJob: Job? = null
+
+    /** Margins reached at the same spot, still to be heard after the one playing. */
+    private var waiting = emptyList<Margin>()
     private var ticker: Job? = null
     private var savedAtMs = 0L
     private var arrived: Pair<String, Long>? = null
@@ -269,16 +272,22 @@ class PlaybackEngine(
 
     override fun skip(deltaMs: Long) = seekTo(transport.positionMs + deltaMs)
 
-    override fun nextChapter() {
-        val starts = chapterStarts()
-        starts.firstOrNull { it > transport.positionMs + 500 }?.let(::seekTo)
+    override fun nextChapter() = withChapters { starts -> starts.firstOrNull { it > transport.positionMs + 500 }?.let(::seekTo) }
+
+    // As a music player does: back to this chapter's start, or to the one before when already near it.
+    override fun previousChapter() = withChapters { starts ->
+        if (starts.isNotEmpty()) seekTo(starts.lastOrNull { it < transport.positionMs - 3_000 } ?: 0)
     }
 
-    override fun previousChapter() {
-        // As a music player does: back to this chapter's start, or to the one before when already near it.
-        val starts = chapterStarts()
-        if (starts.isEmpty()) return
-        seekTo(starts.lastOrNull { it < transport.positionMs - 3_000 } ?: 0)
+    /** Reads the chapters again first: a Listening Map can be built or pasted while the item is playing. */
+    private fun withChapters(act: (List<Long>) -> Unit) {
+        val there = loaded ?: return
+        scope.launch {
+            val chapters = library.chapters(there.item.id)
+            if (loaded !== there) return@launch
+            there.chapters = chapters
+            act(chapterStarts())
+        }
     }
 
     private fun chapterStarts(): List<Long> {
@@ -312,6 +321,7 @@ class PlaybackEngine(
             val then = after(mode)
             stopVoice()
             transport.pause()
+            waiting = emptyList()
             hear(listOf(margin), then, automatic = false)
         }
     }
@@ -319,8 +329,12 @@ class PlaybackEngine(
     override fun stopMargin() {
         val at = mode as? Mode.InMargin ?: return
         stopVoice()
-        // Skipping one that started by itself plays on; stopping one the listener asked for leaves the source paused.
-        finishMargin(if (at.automatic) at.then else Mode.Paused)
+        // Skipping one that started by itself goes on to the next one there, or plays on; stopping one the listener
+        // asked for leaves the source paused.
+        val rest = waiting
+        waiting = emptyList()
+        if (at.automatic && rest.isNotEmpty()) hear(rest, at.then, automatic = true)
+        else finishMargin(if (at.automatic) at.then else Mode.Paused)
     }
 
     /** Ends a Margin in progress without starting the source. */
@@ -334,7 +348,9 @@ class PlaybackEngine(
     private fun leaveMargin() {
         val at = mode as? Mode.InMargin ?: return
         stopVoice()
-        finishMargin(at.then)
+        waiting = emptyList()
+        // A Margin the listener paused leaves the source paused too.
+        finishMargin(if (at.voicePaused && !at.interrupted) Mode.Paused else at.then)
     }
 
     private fun stopVoice() {
@@ -346,7 +362,8 @@ class PlaybackEngine(
         if (!focus.request()) return finishMargin(Mode.Paused)
         voiceJob = scope.launch {
             val constants = rules.constants()
-            for (margin in queue) {
+            for ((index, margin) in queue.withIndex()) {
+                waiting = queue.drop(index + 1)
                 become(Mode.InMargin(margin.id, then, automatic))
                 try {
                     voice.play(sound(margin), speed)
@@ -530,7 +547,7 @@ class PlaybackEngine(
         tick()
     }
 
-    override fun sleepAtEndOfChapter() = sleepAtEnd(ofChapter = true)
+    override fun sleepAtEndOfChapter() = withChapters { sleepAtEnd(ofChapter = true) }
     override fun sleepAtEndOfItem() = sleepAtEnd(ofChapter = false)
 
     private fun sleepAtEnd(ofChapter: Boolean) {
