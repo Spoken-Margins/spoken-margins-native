@@ -173,7 +173,8 @@ jobs:
             printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
             trap 'rm -f ~/.ssh/deploy_key' EXIT
             box=$RUNNER_TEMP/box.txt
-            if ! ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            ops/server-deploy/wait-for-server.sh "$DEPLOY_HOST"
+            if ! ssh -i ~/.ssh/deploy_key -o ConnectTimeout=20 -o ConnectionAttempts=3 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
                 "smci@${DEPLOY_HOST}" "smserver $SHA --dry-run" > "$box" 2>&1; then
               cat "$box"; echo "::error::the box's dry run failed"; exit 1
             fi
@@ -250,7 +251,8 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
           trap 'rm -f ~/.ssh/deploy_key' EXIT
-          box() { ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes "smci@${DEPLOY_HOST}" "$1"; }
+          ops/server-deploy/wait-for-server.sh "$DEPLOY_HOST"
+          box() { ssh -i ~/.ssh/deploy_key -o ConnectTimeout=20 -o ConnectionAttempts=3 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes "smci@${DEPLOY_HOST}" "$1"; }
           if [ "$BUILD" = true ]; then
             echo "::group::smserver at $SHA"
             box "smserver $SHA" || { echo "::endgroup::"; echo "::error::the deploy failed; sm-deploy's last lines say whether the previous smserver is back"; exit 1; }
