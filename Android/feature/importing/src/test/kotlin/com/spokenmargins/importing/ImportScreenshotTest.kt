@@ -57,7 +57,7 @@ class ImportScreenshotTest {
     }
 
     @Composable private fun Outcomes(state: ImportState) = ImportOutcomes(state, {}, {}, {}, {})
-    @Composable private fun Shared(state: ImportState) = ImportOutcomes(state, {}, null, {}, {})
+    @Composable private fun Shared(state: ImportState) = ImportOutcomes(state, {}, null, {}, {}, openLabel = "Open Spoken Margins")
     @Composable private fun Screen(state: ImportState) = AddContent(state, {}, {}, {}, { _, _ -> }, {}) { Outcomes(state) }
 
     @Test fun add() = capture("add") { Screen(ImportState()) }

@@ -42,6 +42,7 @@ fun ImportOutcomes(
     onChoose: (EpisodeChoice) -> Unit,
     onCancelReview: () -> Unit,
     modifier: Modifier = Modifier,
+    openLabel: String = "Open",
 ) {
     Column(modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         state.working?.let {
@@ -58,7 +59,7 @@ fun ImportOutcomes(
                 }
                 Text(item.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({ onOpen(item) }, Modifier.heightIn(min = 48.dp)) { Text("Open") }
+                    Button({ onOpen(item) }, Modifier.heightIn(min = 48.dp)) { Text(openLabel) }
                     item.show?.takeIf { onFollow != null }?.let { show ->
                         OutlinedButton({ onFollow?.invoke(show) }, Modifier.heightIn(min = 48.dp)) { Text("Follow ${show.title}") }
                     }

@@ -9,6 +9,7 @@ import com.spokenmargins.contracts.ImportResult
 import com.spokenmargins.contracts.Importer
 import com.spokenmargins.contracts.Pasted
 import com.spokenmargins.contracts.Show
+import com.spokenmargins.contracts.StoreChanges
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -70,7 +71,7 @@ class SwiftImporter internal constructor(private val context: Context, private v
         "added" -> ImportResult.Added(
             outcome.itemId!!, outcome.alreadyHere, outcome.title,
             outcome.showFeedURL?.let { Show(it, outcome.showTitle.orEmpty()) },
-        )
+        ).also { StoreChanges.changed() }
         "packet" -> ImportResult.Packet(outcome.path ?: outcome.url!!)
         "choose" -> ImportResult.Choose(
             outcome.url!!,

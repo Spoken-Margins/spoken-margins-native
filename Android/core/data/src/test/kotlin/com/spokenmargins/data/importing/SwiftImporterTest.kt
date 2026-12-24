@@ -9,6 +9,7 @@ import com.spokenmargins.contracts.ImportRequest
 import com.spokenmargins.contracts.ImportResult
 import com.spokenmargins.contracts.LibraryItem
 import com.spokenmargins.contracts.Pasted
+import com.spokenmargins.contracts.StoreChanges
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -62,7 +63,9 @@ class SwiftImporterTest {
     private suspend fun library() = SwiftCore.call<List<LibraryItem>>("library.list")
 
     @Test fun pastedTextIsAddedOnceAndReadsBack() = runTest {
+        val before = StoreChanges.version.value
         val first = added(ImportRequest.PlainText("Tides", "The sea rises twice a day. The moon pulls it."))
+        assertEquals("the Library is told to re-read", before + 1, StoreChanges.version.value)
         assertEquals("Tides", first.title)
         assertEquals(listOf(first.itemId), library().map { it.id })
     }

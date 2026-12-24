@@ -60,6 +60,7 @@ class ShareActivity : ComponentActivity() {
                         onFollow = null,
                         onChoose = model::choose,
                         onCancelReview = ::finish,
+                        openLabel = "Open Spoken Margins",
                     )
                 }
             }
