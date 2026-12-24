@@ -83,6 +83,23 @@ extension CoreDispatchSuites {
             #expect(after["readAloud"] as? Bool == false)
         }
 
+        @Test func aMarkIsSavedOnceAndWritingAnswersIt() async throws {
+            let store = try await open()
+            var item = Item(id: "item-4", title: "Tides", mediaType: "text", text: "One. Two.", externalReference: nil, status: "ready")
+            item.createdAt = Date()
+            try store.saveItem(item)
+            let place: [String: Any] = ["itemId": item.id, "place": ["charStart": 0]]
+            _ = try await call("margins.mark", place)
+            _ = try await call("margins.mark", place)
+            let marked = try #require(try await rows().first)
+            #expect(try await rows().count == 1)
+            #expect(marked["mark"] as? Bool == true)
+            _ = try await call("margins.editText", ["id": try #require(marked["id"]), "text": "Why one?"])
+            let answered = try #require(try await rows().first)
+            #expect(answered["mark"] as? Bool == false)
+            #expect(answered["text"] as? String == "Why one?")
+        }
+
         @Test func theCaptureRulesAreTheIPhones() async throws {
             _ = try await call("margins.capture.begin", ["nowMs": 0])
             let quiet = try #require(try await call("margins.capture.observe", ["nowMs": 2_500, "running": true, "capturedMs": 0]) as? [String: Any])

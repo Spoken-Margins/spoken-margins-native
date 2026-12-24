@@ -25,12 +25,10 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.annotation.Config
 import java.io.File
 
 /** The recorder with the real Swift rules and real files; the microphone, recognizer and phone are stand-ins. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
 class AndroidMarginRecorderTest {
     @get:Rule val folder = TemporaryFolder()
     private val frames = M4a.framesFromAdts(File(javaClass.getResource("/tone.aac")!!.toURI()))

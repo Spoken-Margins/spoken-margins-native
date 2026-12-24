@@ -33,9 +33,12 @@ enum MarginHandlers {
         var transcriptFailed = false
         var readAloud = true
         var context: String?
+        /// A tapped point with no words yet (#6854).
+        var mark = false
     }
 
     struct ListInput: Decodable { let itemId: String? }
+    struct Mark: Decodable { let itemId: String; let place: Place }
     struct ID: Codable { let id: String }
     struct AddWritten: Decodable { let itemId: String; let place: Place; let text: String; let replyToId: String? }
     struct AddSpoken: Decodable { let itemId: String; let place: Place; let audioPath: String; let replyToId: String? }
@@ -78,6 +81,18 @@ enum MarginHandlers {
             }
             return try row(id: id)
         },
+        "margins.mark": method { (input: Mark) in
+            let store = try CoreContext.current().store
+            // Two presses within a second are one mark, as on iPhone (`SessionEngine.markRepeatWindow`).
+            if let last = try store.loadUnansweredMarks().last(where: { $0.itemId == input.itemId }),
+               Date().timeIntervalSince(last.createdAt) < 1 {
+                return ID(id: "\(last.sessionId)::\(last.id)")
+            }
+            return try atPlace(itemId: input.itemId, place: input.place) { engine in
+                let mark = try engine.markPlace()
+                return ID(id: "\(mark.sessionId)::\(mark.id)")
+            }
+        },
         "margins.namesAudio": method { (input: NamesAudio) in
             let stored = try storedPath(input.audioPath)
             return try CoreContext.current().store.allMarginAudioPaths().contains(stored)
@@ -95,6 +110,10 @@ enum MarginHandlers {
                 }
                 margin.displayText = text
                 margin.tidyDecision = nil
+                if margin.status == Interjection.markStatus {
+                    margin.status = "active"
+                    margin.mark?.answeredAt = Date()
+                }
             }
             return Nothing()
         },
@@ -195,7 +214,12 @@ enum MarginHandlers {
             for alias in entry.interjection.alsoSharedAs ?? [] { parents[alias] = entry.id }
         }
 
-        var rows = entries.privateRows.map { entry -> Row in
+        let marks = try store.loadUnansweredMarks().compactMap { mark -> MarginCollection.PrivateEntry? in
+            guard let item = byId[mark.itemId], item.deletedAt == nil else { return nil }
+            return MarginCollection.PrivateEntry(interjection: mark, itemTitle: item.title, sessionDate: nil)
+        }
+
+        var rows = (entries.privateRows + marks).map { entry -> Row in
             let margin = entry.interjection
             let item = byId[margin.itemId]
             let isAudio = margin.anchor.mediaTimeMs != nil
@@ -212,7 +236,8 @@ enum MarginHandlers {
                 starred: margin.isStarredForSharing == true,
                 replyToId: margin.replyTo.flatMap { parents[$0.parent] },
                 transcriptFailed: margin.audioPath != nil && margin.transcriptionStatus == "failed",
-                context: MarginCollection.sourceContext(anchorBefore: margin.anchor.anchorBefore, anchorAfter: margin.anchor.anchorAfter))
+                context: MarginCollection.sourceContext(anchorBefore: margin.anchor.anchorBefore, anchorAfter: margin.anchor.anchorAfter),
+                mark: margin.status == Interjection.markStatus)
         }
         rows += entries.sharedRows.map { entry -> Row in
             let margin = entry.interjection
@@ -281,10 +306,24 @@ enum MarginHandlers {
         itemId: String, place: Place, replyToId: String?,
         save: (SessionEngine, WrittenInterjectionCapture) throws -> Interjection?
     ) throws -> String {
+        let reply = try replyToId.flatMap(replyLink)
+        return try atPlace(itemId: itemId, place: place) { engine in
+            let capture = try engine.beginWrittenInterjection(replyTo: reply)
+            do {
+                guard let saved = try save(engine, capture) else { throw CoreFailure("not_saved", "The Margin wasn't saved.") }
+                return "\(saved.sessionId)::\(saved.id)"
+            } catch {
+                _ = try? engine.cancelWrittenInterjection(captureId: capture.id)
+                throw error
+            }
+        }
+    }
+
+    /// Runs `body` with an engine whose session is at `place`.
+    private static func atPlace<T>(itemId: String, place: Place, _ body: (SessionEngine) throws -> T) throws -> T {
         let store = try CoreContext.current().store
         let item = try store.loadItem(id: itemId)
         guard item.deletedAt == nil else { throw CoreFailure("not_found", "That item is in Recently Deleted.") }
-        let reply = try replyToId.flatMap(replyLink)
 
         let isAudio = item.media?.url != nil || item.mediaType == TargetType.transcriptBackedMedia.rawValue
             || item.mediaType == TargetType.browserOwnedMedia.rawValue
@@ -309,14 +348,7 @@ enum MarginHandlers {
 
         let engine = try engine()
         try engine.inspectSession(sessionId: session.id)
-        let capture = try engine.beginWrittenInterjection(replyTo: reply)
-        do {
-            guard let saved = try save(engine, capture) else { throw CoreFailure("not_saved", "The Margin wasn't saved.") }
-            return "\(saved.sessionId)::\(saved.id)"
-        } catch {
-            _ = try? engine.cancelWrittenInterjection(captureId: capture.id)
-            throw error
-        }
+        return try body(engine)
     }
 
     private static func newSession(for item: Item, isAudio: Bool, id: String) -> Session {

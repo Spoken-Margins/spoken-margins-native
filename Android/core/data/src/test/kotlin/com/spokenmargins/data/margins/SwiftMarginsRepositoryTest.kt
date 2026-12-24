@@ -5,11 +5,17 @@ import com.spokenmargins.contracts.Margin
 import com.spokenmargins.contracts.MarginDraft
 import com.spokenmargins.contracts.MarginPlace
 import com.spokenmargins.contracts.RecordingFiles
+import com.spokenmargins.contracts.StoreChanges
 import com.spokenmargins.contracts.Transcriber
 import com.spokenmargins.contracts.Transcript
 import com.spokenmargins.contracts.TranscriptWord
 import com.spokenmargins.contracts.UnsavedRecording
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -82,6 +88,16 @@ class SwiftMarginsRepositoryTest {
         assertEquals(listOf(margin.id), repository.forItem(item).first().map { it.id })
     }
 
+    @Test fun aMarkedSpotShowsAsAMarkUntilItIsWrittenOn() = runTest {
+        val item = openWithArticle()
+        val repository = repository(Words(null))
+        repository.mark(item, MarginPlace(charStart = article.indexOf("The sea")))
+        val mark = repository.all.first().single()
+        assertTrue(mark.mark)
+        repository.editText(mark.id, "Why the sea?")
+        assertEquals(false, repository.all.first().single().mark)
+    }
+
     @Test fun starEditDeleteAndUndo() = runTest {
         val item = openWithArticle()
         val repository = repository(Words(null))
@@ -142,5 +158,21 @@ class SwiftMarginsRepositoryTest {
         val files = Files(orphans = listOf(orphan))
         assertEquals(1, repository(Words(null), files).all.first().size)
         assertEquals(listOf(path), files.saved)
+    }
+
+    @Test fun aScreenAlreadyOpenSeesWhatSomethingElseWrote() = runTest(UnconfinedTestDispatcher()) {
+        val item = openWithArticle()
+        val screen = repository(Words(null))
+        var rows = emptyList<Margin>()
+        backgroundScope.launch { screen.all.collect { rows = it } }
+        screen.all.first()
+        // Another writer, such as an accepted packet, goes to the same database and only says that it did.
+        SwiftCore.call<JsonObject, JsonElement>("margins.addWritten", JsonObject(mapOf(
+            "itemId" to JsonPrimitive(item), "place" to JsonObject(mapOf("charStart" to JsonPrimitive(0))),
+            "text" to JsonPrimitive("From elsewhere"))))
+        StoreChanges.changed()
+        screen.all.first { it.isNotEmpty() }
+        withContext(Dispatchers.Default) { withTimeout(10_000) { while (rows.isEmpty()) delay(5) } }
+        assertEquals(listOf("From elsewhere"), rows.map { it.text })
     }
 }
