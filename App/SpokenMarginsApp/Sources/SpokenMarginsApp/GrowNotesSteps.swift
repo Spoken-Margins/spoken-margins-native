@@ -512,10 +512,11 @@ struct GrowNotesPlaceRowLabel: View {
                     HStack {
                         glyph
                         Spacer(minLength: 8)
-                        trailing
                     }
                     words
                 }
+                // Laid over, not in the row, so VoiceOver still says the words before "Writing your note".
+                .overlay(alignment: .topTrailing) { trailing }
                 .padding(.vertical, 12)
             } else {
                 HStack(spacing: 14) {

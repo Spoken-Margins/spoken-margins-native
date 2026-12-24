@@ -289,8 +289,8 @@ final class LargestTextLeftoverLayoutTests: XCTestCase {
 
             let row = try await mounted.waitForNode("the \(symbol) row") { $0.label?.contains("Notes") == true }
             let drawn = try XCTUnwrap(columns(in: mounted.window, mounted.window.bounds) { isEvergreen($0) }, "no symbol")
-            // The row spans the window, and its words start 54 pt in: 14 of padding, the 26 pt column and 14 of air. The
-            // row's own frame can be just its words, so the window's edge is the measure.
+            // The symbol keeps its 26 pt column, 14 pt in (at this size the words sit below it, #6918). The row's own
+            // frame can be just its words, so the window's edge is the measure.
             XCTAssertGreaterThanOrEqual(drawn.lowerBound, 6, "\(symbol): \(drawn), words in \(row.frame)")
             XCTAssertLessThanOrEqual(drawn.upperBound, 46, "\(symbol): \(drawn), words in \(row.frame)")
         }
