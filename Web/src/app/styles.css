@@ -2827,6 +2827,7 @@ body:not(:has(.mini-player)) .toasts {
    those words take the second, at every width, so they never squeeze the name away (#6864). */
 .mc-head.mc-long {
   flex-wrap: wrap;
+  row-gap: 0;
 }
 
 .mc-head.mc-long::after {
@@ -2896,7 +2897,9 @@ body:not(:has(.mini-player)) .toasts {
     display: none;
   }
 
-  .mc-head.mc-long > * {
+  /* As specific as the two rules above that set 2, so the words read before the state again. */
+  .mc-head.mc-long > .mc-to,
+  .mc-head.mc-long > span:not([class]) {
     order: 0;
   }
 

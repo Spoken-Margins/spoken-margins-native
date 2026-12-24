@@ -353,6 +353,8 @@ test('very large text on a narrow phone: a Margins row keeps its sender’s name
               state,
               height: Math.round(el.getBoundingClientRect().height),
               name: name.getBoundingClientRect().width,
+              // Stacked, the time's line is above the line of "Heard" or "Playing".
+              timeFirst: state === 'unheard' || time.getBoundingClientRect().top <= mark.getBoundingClientRect().top,
               spills: [...el.querySelectorAll('span')].filter((s) => s.getBoundingClientRect().right > right + 1).map((s) => s.textContent),
             };
           });
@@ -362,6 +364,8 @@ test('very large text on a narrow phone: a Margins row keeps its sender’s name
         expect(sideways, `sideways scroll, ${at}`).toBeLessThanOrEqual(0);
         for (const s of seen) {
           expect(s.name, `name width, ${s.state}, ${at}`).toBeGreaterThan(root * 1.5);
+          // Stacked, at large text. (At 16px a long head keeps the state on the name's line.)
+          if (root > 16) expect(s.timeFirst, `the time before the state, ${s.state}, ${at}`).toBe(true);
           expect(s.spills, `past the row’s edge, ${s.state}, ${at}`).toEqual([]);
           expect(s.height, `head height, ${s.state}, ${at}`).toBe(seen[0].height);
         }
