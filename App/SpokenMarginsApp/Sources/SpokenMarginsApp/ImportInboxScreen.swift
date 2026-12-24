@@ -79,8 +79,17 @@ struct ImportInboxScreen: View, Equatable {
         Button {
             if let url = model.openingInSafari(entry) { openURL(url) }
         } label: {
-            Label("Open in Safari", systemImage: "safari")
-                .frame(minHeight: 44)
+            // At the largest text the symbol goes above, so the words get the whole row and no word breaks.
+            let stacks = dynamicTypeSize.isAccessibilitySize
+            let layout = stacks ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 6))
+            layout {
+                Image(systemName: "safari")
+                Text("Open in Safari")
+                    .multilineTextAlignment(.center)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: stacks ? .infinity : nil, minHeight: 44)
         }
         .buttonStyle(.bordered)
         .tint(AppColors.evergreen)

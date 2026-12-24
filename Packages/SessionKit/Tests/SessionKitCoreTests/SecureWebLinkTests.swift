@@ -2,6 +2,10 @@ import Foundation
 import XCTest
 import SessionKit
 
+private struct LeftHTTPS: SiteNotSecureReporting {
+    let isSiteNotSecure = true
+}
+
 /// An http or subscription link another app shares, as the https address the app opens (#6533, #6756).
 final class SecureWebLinkTests: XCTestCase {
     func testEachNeighbouringAddress() {
@@ -82,6 +86,18 @@ final class SecureWebLinkTests: XCTestCase {
                                    .quarantined(reason: SecureWebLink.notSecureReason), "\(code)")
                 }
             }
+        }
+    }
+
+    func testAnHTTPSAddressThatRedirectsToHTTPIsNotSecure() {
+        let bare = LeftHTTPS()
+        let wrapped = LinkArticleFallbackError(extractorFailure: "moved", extractorError: bare)
+        for error in [bare as Error, wrapped] {
+            XCTAssertEqual(PendingHandoffRetryPolicy.outcome(for: error, network: .online),
+                           .quarantined(reason: SecureWebLink.notSecureReason))
+            XCTAssertEqual(PendingHandoffRetryPolicy.notSecureOffer(for: error, sharedAs: "http://a.example/p")?.url.absoluteString,
+                           "http://a.example/p")
+            XCTAssertNil(PendingHandoffRetryPolicy.notSecureOffer(for: error, sharedAs: "http://a.example/feed"))
         }
     }
 

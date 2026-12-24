@@ -149,6 +149,14 @@ final class ShareSheetRoutingTests: XCTestCase {
         }
     }
 
+    func testALinkWithNoSpaceAfterAShortLabelIsStillALink() throws {
+        for address in ["https://example.com/episode/12", "https://example.com/http-basics"] {
+            let result = try route([textProvider("Listen:" + address)], into: try folder("destination"))
+
+            assertLink(result, address, safari: nil)
+        }
+    }
+
     func testAnHTTPPDFLinkIsSentAsHTTPS() throws {
         let result = try route([linkProvider("http://example.com/paper.pdf")], into: try folder("destination"))
 

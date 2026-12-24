@@ -152,7 +152,8 @@ extension Gate1AppModel {
             sourceLinkSafariOffer = offer
             return
         }
-        guard let reason = Self.safariOfferReason(for: error) else { return }
+        // A feed or an audio file that can't be opened securely gets no offer: Safari can't hand one back.
+        guard !PendingHandoffRetryPolicy.isNotSecure(error), let reason = Self.safariOfferReason(for: error) else { return }
         sourceLinkSafariOffer = OpenInSafariOffer(url: url, reason: reason)
     }
 

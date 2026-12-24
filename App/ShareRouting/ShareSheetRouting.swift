@@ -520,10 +520,8 @@ struct ShareSheetRouting: Sendable {
             return sharedURLImport(url, forcePDF: presentsPDF)
         }
         // A link with no space before it ("Listen:https://…") isn't a word of its own to the classifier; the detector finds it.
-        // One web link only: a subscription link in text must be alone, and two links are the listener's text (#6533).
-        if text.range(of: #"(?i)\b(feed|itpc|pcast|podcasts?):"#, options: .regularExpression) == nil,
-           text.lowercased().components(separatedBy: "http").count == 2,
-           let url = firstURL(in: text), text.count < url.absoluteString.count + 20 {
+        // One link only: two are the listener's text, and a subscription link in text must be alone (#6533).
+        if let url = soleURL(in: text), text.count < url.absoluteString.count + 20 {
             return sharedURLImport(url, forcePDF: presentsPDF)
         }
         switch route {
@@ -892,6 +890,15 @@ struct ShareSheetRouting: Sendable {
         candidate.identifier == SpokenMarginsPackageHandoffStore.uniformTypeIdentifier
             || ((candidate.provider.suggestedName ?? "") as NSString).pathExtension.lowercased()
                 == SpokenMarginsPackageHandoffStore.fileExtension
+    }
+
+    /// The one link in `text`, when there is only one and it isn't a subscription link.
+    private func soleURL(in text: String) -> URL? {
+        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        guard detector?.numberOfMatches(in: text, options: [], range: range) == 1,
+              let url = firstURL(in: text), !SecureWebLink.isSubscription(url.absoluteString) else { return nil }
+        return url
     }
 
     private func firstURL(in text: String) -> URL? {

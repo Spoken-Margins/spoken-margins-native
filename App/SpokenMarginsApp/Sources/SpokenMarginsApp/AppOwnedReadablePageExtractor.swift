@@ -34,6 +34,11 @@ enum ReadablePageExtractionError: Error, LocalizedError, Equatable {
     }
 }
 
+extension ReadablePageExtractionError: SiteNotSecureReporting {
+    /// The https page redirected to http, which the read stops before any load (#6533).
+    var isSiteNotSecure: Bool { self == .pageLeftHTTPS }
+}
+
 /// Loads an article in an ephemeral WebKit data store. Remote scripts and
 /// subresources are blocked; only the app-bundled, pinned Defuddle capture
 /// script executes after the top-level document finishes loading.

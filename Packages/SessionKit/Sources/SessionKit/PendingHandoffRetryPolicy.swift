@@ -61,7 +61,10 @@ public enum PendingHandoffRetryPolicy {
 
     /// True when `error`, or an error it wraps, says the site can't be opened over https (#6533).
     public static func isNotSecure(_ error: any Error) -> Bool {
-        urlCode(error, in: SecureWebLink.notSecureURLErrorCodes, depth: 0) != nil
+        if urlCode(error, in: SecureWebLink.notSecureURLErrorCodes, depth: 0) != nil { return true }
+        // An https address that redirects to http: the article read stops it before any load, with its own error.
+        let read = (error as? LinkArticleFallbackError)?.extractorError ?? error
+        return (read as? any SiteNotSecureReporting)?.isSiteNotSecure == true
     }
 
     /// The Add sheet's Safari offer for a site that can't be opened over https (#6533), for an address as the listener
@@ -155,6 +158,11 @@ public enum PendingHandoffRetryPolicy {
         guard count > 0 else { return nil }
         return "\(count) link\(count == 1 ? "" : "s") waiting for a connection"
     }
+}
+
+/// An error from outside this module that can say the site can't be opened over https (#6533).
+public protocol SiteNotSecureReporting: Error {
+    var isSiteNotSecure: Bool { get }
 }
 
 /// The link resolved, but to something Spoken Margins can't play (a Spotify-only episode, a page with no audio).
