@@ -353,7 +353,10 @@ private struct ReplyAnswerMenuPresentations: ViewModifier {
     func body(content: Content) -> some View {
         content
             .trackedSheet(item: Binding(get: { reporting }, set: { if $0 == nil, reporting != nil { action = nil } })) { entry in
-                ReplyReportSheet(replyBoxes: replyBoxes, boxId: entry.boxId, seq: entry.seq, layerID: entry.id)
+                // `canStop` is false exactly when the box's record is closed, the state the card's own sheet reads (#6146).
+                ReplyReportSheet(
+                    replyBoxes: replyBoxes, boxId: entry.boxId, seq: entry.seq,
+                    answersStopped: !entry.canStop, layerID: entry.id)
             }
             .confirmationDialog(
                 ReplyArrivalWords.stopConfirmTitle,
