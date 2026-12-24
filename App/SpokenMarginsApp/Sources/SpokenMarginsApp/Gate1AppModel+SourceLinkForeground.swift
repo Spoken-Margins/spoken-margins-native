@@ -166,6 +166,7 @@ extension Gate1AppModel {
                 if let itemId = snapshot.itemId {
                     schedulePodcastDownloadIfNeeded(itemId: itemId)
                     let resolved = engine.lastLinkResolutionResult
+                    recordImportedArtwork(itemId: itemId, candidate: resolved?.selectedCandidate)
                     scheduleSourceTranscriptImportIfAvailable(
                         resolved?.selectedCandidate?.transcriptLinks ?? resolved?.candidates.flatMap(\.transcriptLinks) ?? [],
                         itemId: itemId
@@ -237,6 +238,7 @@ extension Gate1AppModel {
                 diagnostics["sourceTranscriptionStatus"] = sourceTranscriptStatus
                 if let itemId = snapshot.itemId {
                     schedulePodcastDownloadIfNeeded(itemId: itemId)
+                    recordImportedArtwork(itemId: itemId, candidate: result.selectedCandidate)
                     scheduleSourceTranscriptImportIfAvailable(
                         result.selectedCandidate?.transcriptLinks ?? result.candidates.flatMap(\.transcriptLinks),
                         itemId: itemId

@@ -10,13 +10,14 @@ final class StructuredEpisodePageTests: XCTestCase {
     private static let audio = "https://media.example-host.fm/abc123/ep261.mp3"
     private static let page = "https://example.org/podcast/episodes/two-bills/"
 
-    private static func html(audio: String = audio, apple: Bool = true) -> String {
+    private static func html(audio: String = audio, apple: Bool = true, image: String = "", ogImage: String? = nil) -> String {
         """
         <html><head><title>Two bills | Example Podcast</title>
+        \(ogImage.map { #"<meta property="og:image" content="\#($0)">"# } ?? "")
         <link rel="alternate" type="application/rss+xml" title="Blog" href="https://example.org/feed/">
         <script type="application/ld+json" class="yoast-schema-graph">{"@context":"https://schema.org","@graph":[
           {"@type":"WebPage","@id":"\(page)"},
-          {"@type":"PodcastEpisode","name":"#261 – Two bills","datePublished":"2026-12-18",
+          {"@type":"PodcastEpisode","name":"#261 – Two bills","datePublished":"2026-12-18",\(image)
            "partOfSeries":{"@type":"PodcastSeries","name":"Example Podcast"},
            "associatedMedia":{"@type":"AudioObject","contentUrl":"\(audio.replacingOccurrences(of: "/", with: "\\/"))"}}]}
         </script></head><body><p>A short teaser.</p>
@@ -55,6 +56,27 @@ final class StructuredEpisodePageTests: XCTestCase {
             XCTAssertEqual(result.selectedCandidate?.audioURL, Self.audio)
             XCTAssertEqual(result.selectedCandidate?.title, "#261 – Two bills")
             XCTAssertEqual(result.selectedCandidate?.showTitle, "Example Podcast")
+        }
+    }
+
+    /// #6025, audit on fdbdf0c: the page names a picture, so the episode is recorded with it; with none the audio row
+    /// draws the tile, since a site icon never stands in for audio.
+    func testThePagesPictureIsTheEpisodesPicture() async throws {
+        let cases: [(image: String, og: String?, expected: String?, why: String)] = [
+            (#""image":{"@type":"ImageObject","url":"https://cdn.example.org/ep261.jpg"},"#, "https://example.org/og.jpg",
+             "https://cdn.example.org/ep261.jpg", "the episode's own image wins"),
+            (#""image":"/wp-content/ep261.png","#, nil, "https://example.org/wp-content/ep261.png", "a relative image, resolved"),
+            (#""image":["https://cdn.example.org/a.jpg","https://cdn.example.org/b.jpg"],"#, nil,
+             "https://cdn.example.org/a.jpg", "the first of a list"),
+            ("", "https://example.org/og.jpg", "https://example.org/og.jpg", "no image: the page's og:image"),
+            (#""image":"http://insecure.example.org/a.jpg","#, nil, nil, "only https pictures are kept"),
+            ("", nil, nil, "no picture named"),
+        ]
+        for row in cases {
+            for result in try await resolve(html: Self.html(apple: false, image: row.image, ogImage: row.og)) {
+                XCTAssertEqual(result.selectedCandidate?.sourceLink.provider, "episode_page", row.why)
+                XCTAssertEqual(result.selectedCandidate?.itemImageURL, row.expected, row.why)
+            }
         }
     }
 
