@@ -15,6 +15,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.spokenmargins.contracts.ItemKind
@@ -31,6 +32,7 @@ class PlaybackService : MediaLibraryService() {
     internal var session: MediaLibrarySession? = null
         private set
     private var justMarked: Job? = null
+    internal val car: MediaLibrarySession.Callback = Car()
 
     private val host get() = application as PlayerHost
 
@@ -40,7 +42,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         if (!hosted) return
-        val builder = MediaLibrarySession.Builder(this, host.playback.sessionPlayer, Car())
+        val builder = MediaLibrarySession.Builder(this, host.playback.sessionPlayer, car)
             .setMediaButtonPreferences(buttons(marked = false))
         packageManager.getLaunchIntentForPackage(packageName)?.let {
             builder.setSessionActivity(PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE))
@@ -139,7 +141,8 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?) =
-            later { LibraryResult.ofItem(folder(ROOT, "Spoken Margins"), params) }
+            // Answered at once: a car, System UI or Bluetooth blocks the main thread until it is.
+            Futures.immediateFuture(LibraryResult.ofItem(folder(ROOT, "Spoken Margins"), params))
 
         override fun onGetChildren(
             session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int,

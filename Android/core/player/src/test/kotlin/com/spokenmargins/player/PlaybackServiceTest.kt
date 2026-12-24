@@ -6,6 +6,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaBrowser
 import androidx.media3.session.MediaConstants
+import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.ListenableFuture
 import com.spokenmargins.contracts.MarginPlace
@@ -71,6 +72,19 @@ class PlaybackServiceTest {
         assertTrue(runCatching { service.get().resolve(said("no such thing")) }.isFailure)
         service.destroy()
         Unit
+    }
+
+    // Media3 1.11.2's MediaLibraryServiceLegacyStub.onGetRoot blocks the main thread until this future completes,
+    // so it must be complete on return: System UI, Bluetooth and cars all ask.
+    @Test fun theRootIsAnsweredWithoutWaitingForTheMainThread() {
+        val service = service()
+        val session = service.get().session!!
+        val caller = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
+            "com.android.systemui", 0, 0, 0, 0, false, android.os.Bundle.EMPTY, false)
+        val root = service.get().car.onGetLibraryRoot(session, caller, null)
+        assertTrue(root.isDone)
+        assertEquals(PlaybackService.ROOT, root.get().value!!.mediaId)
+        service.destroy()
     }
 
     @Test fun theCarsMarkButtonSavesTheSpot() {
