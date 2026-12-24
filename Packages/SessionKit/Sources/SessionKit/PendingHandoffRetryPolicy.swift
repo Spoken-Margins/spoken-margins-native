@@ -17,7 +17,7 @@ public enum PendingHandoffRetryPolicy {
         .callIsActive
     ]
 
-    #if os(Linux)
+    #if os(Linux) || os(Android)
     // swift-corelibs-foundation doesn't define the constant; nothing there fills it, so only tests use this.
     static let multipleUnderlyingErrorsKey = "NSMultipleUnderlyingErrorsKey"
     #else

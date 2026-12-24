@@ -1,3 +1,6 @@
+#if canImport(Android)
+import Android
+#endif
 import Foundation
 
 /// What the writer remembers about one note in one destination's folder (#3661).

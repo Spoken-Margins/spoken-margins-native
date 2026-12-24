@@ -1,3 +1,6 @@
+#if canImport(Android)
+import Android
+#endif
 import Foundation
 
 /// Why one attempt of the share extension's walk handed off nothing, when the file was the right kind (#6562).

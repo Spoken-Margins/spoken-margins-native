@@ -1,3 +1,6 @@
+#if canImport(Android)
+import Android
+#endif
 import Foundation
 #if canImport(Darwin)
 import Darwin
@@ -34,7 +37,7 @@ public enum OpenDescriptorCensus {
     /// The most descriptors this process may have open (`RLIMIT_NOFILE`, soft).
     public static func softLimit() -> Int {
         var limit = rlimit()
-        #if canImport(Darwin)
+        #if canImport(Darwin) || canImport(Android)
         guard getrlimit(RLIMIT_NOFILE, &limit) == 0 else { return 256 }
         #else
         guard getrlimit(__rlimit_resource_t(RLIMIT_NOFILE.rawValue), &limit) == 0 else { return 256 }
