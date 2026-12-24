@@ -831,7 +831,7 @@ struct GrowNotesWrittenScreen: View {
     }
 }
 
-/// "Delivering" or "Paused", in Settings' words (`GrownNotesDestinationRow`), glyph and word always both shown (#5641).
+/// "Delivering" or "Paused", in Settings' state words (`MarginOutputDestinationState`), glyph and word always both shown (#5641).
 /// Paused is drawn in text, not secondaryText: secondaryText on its own 14% fill over bone is 4.1:1 in light mode
 /// (`AppColorContrastAudit.tintedFillPairs`, "notes folder paused label").
 struct GrowNotesDeliveryLabel: View {
@@ -871,35 +871,6 @@ enum GrowNotesOpener {
 
 // MARK: - Settings: a grown folder
 
-/// A grown folder's row in Settings › Notes & Files.
-struct GrownNotesDestinationRow: View {
-    let row: MarginOutputCoordinator.GrownRow
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        // The same tile and name as the other notes folders on Notes & Files (#5553); its line keeps #6004's words.
-        HStack(spacing: 12) {
-            if !dynamicTypeSize.isAccessibilitySize {
-                SettingsTile(symbol: "folder", tint: AppColors.evergreen)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.destination.name).font(.headline).foregroundStyle(AppColors.text)
-                if row.needsAccess {
-                    FailureMessageLabel("Needs folder access").font(.footnote)
-                } else {
-                    Text(summary).font(.footnote).foregroundStyle(AppColors.secondaryText)
-                }
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var summary: String {
-        let shape = row.destination.shapeChosen ? GrowNotesShapeButton.title(row.destination.shape) : "Notes"
-        return "\(row.folderName) · \(shape) · \(row.destination.isEnabled ? "Delivering" : "Paused")"
-    }
-}
-
 /// A grown folder's page: the two pictures in place of the Shape rows (neither ticked until one is picked; picking one
 /// changes only later Margins), then delivery. Drawn inside `MarginOutputDestinationScreen`'s Form.
 struct GrownNotesDestinationSections: View {
@@ -908,6 +879,7 @@ struct GrownNotesDestinationSections: View {
     /// Its folder picker and Remove question open from the destination screen, outside its Form (#5615): on these
     /// sections they closed whenever the Form re-hosted the rows, the #5610 class.
     @Environment(\.listRowPresenter) private var presenter
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Where the notes folder sits ("My Vault", "iCloud Drive"), read once the page appears.
     @State private var place: String?
     /// The folder's older `Margin-<digest>.md` notes, for "Rename N Notes" (#5551).
@@ -988,6 +960,35 @@ struct GrownNotesDestinationSections: View {
                 .disabled(row.needsAccess && !row.destination.isEnabled)
                 Button("Remove Destination", role: .destructive) { confirmRemove(row.destination.name) }
             }
+            obsidianSection(row)
+        }
+    }
+
+    /// The older folder's Obsidian section (#5553), last on the page so nothing above it moves (#6356). Always there; the
+    /// switch is disabled, not hidden, while the folder can't be reached (#6478). No person-notes switch: the grown writer
+    /// writes no notes for people.
+    private func obsidianSection(_ row: MarginOutputCoordinator.GrownRow) -> some View {
+        Section {
+            Toggle(isOn: Binding(
+                get: { row.destination.linksNotes },
+                set: { on in withMotion(.easeOut(duration: 0.45)) { coordinator.setGrownLinks(of: id, linksNotes: on) } }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Link notes for Obsidian")
+                    Text(MarginNoteCoverage.linkNotesLine)
+                        .font(.footnote)
+                        .foregroundStyle(AppColors.secondaryText)
+                }
+            }
+            .disabled(row.needsAccess || row.folderMissing)
+            .accessibilityIdentifier("settings.grownNotes.linkNotes")
+            if !dynamicTypeSize.isAccessibilitySize {
+                ObsidianLinksPreview(linked: row.destination.linksNotes, people: false)
+            }
+        } header: {
+            Text("Obsidian")
+        } footer: {
+            Text(MarginNoteCoverage.editedNotesFooter)
         }
     }
 
