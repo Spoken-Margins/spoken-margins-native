@@ -24,6 +24,19 @@ enum ClubPosting {
         HiddenSendersKeeper(directory: try sendersDirectory())
     }
 
+    /// Hide this Margin, or (with no Margin named) this sender, on this phone only.
+    static func hide(layerId: String, marginId: String?) throws {
+        let store = try CoreContext.current().store
+        guard let layer = try store.loadImportedCommentaryLayer(id: layerId) else { return }
+        var keeper = try hiddenSenders()
+        if let marginId {
+            guard let margin = try store.loadImportedCommentaryInterjections(layerId: layerId).first(where: { $0.id == marginId }) else { return }
+            _ = keeper.hideMargin(margin.id, senderLabel: layer.displayLabel, text: margin.approvedTranscript)
+        } else {
+            _ = keeper.hide(layer.senderId, displayLabel: layer.displayLabel)
+        }
+    }
+
     /// One id per club on this phone, never the phone's share id.
     static func senderID(clubId: String) throws -> String? {
         SenderIdentityFileStore<SenderIDLedger>.ledger(in: try sendersDirectory()).clubSenderID(clubId: clubId)

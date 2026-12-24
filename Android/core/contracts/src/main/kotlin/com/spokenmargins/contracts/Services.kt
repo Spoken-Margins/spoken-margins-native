@@ -12,6 +12,9 @@ interface Services {
     val transcriber: Transcriber
     val sharing: SharingRepository
     val settings: SettingsRepository
+
+    /** Null in a build with no book clubs. */
+    val clubs: ClubsRepository? get() = null
 }
 
 /** Where a screen can send the listener. `:app` implements it, so features never depend on each other. */
@@ -29,4 +32,5 @@ interface Navigator {
     fun openCapture(written: Boolean = false, replyToId: String? = null)
     fun openVoices()
     fun openExport()
+    fun openClub(clubId: String) {}
 }

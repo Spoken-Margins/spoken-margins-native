@@ -11,6 +11,9 @@ import SessionKitSharing
 enum ClubHandlers {
     static let table: [String: CoreHandler] = {
         var table: [String: CoreHandler] = [
+            "clubs.words": method { (_: Nothing) in ClubSheetWords() },
+            "clubs.hideMargin": method { (input: Hide) in try ClubPosting.hide(layerId: input.layerId, marginId: input.marginId); return Nothing() },
+            "clubs.hideSender": method { (input: Hide) in try ClubPosting.hide(layerId: input.layerId, marginId: nil); return Nothing() },
             "clubs.overview": method { (input: Device) in try await ClubRuntime.shared.overview(input) },
             "clubs.agree": method { (_: Nothing) in try ClubRuntime.shared.agree(); return Nothing() },
             "clubs.link": method { (input: LinkText) in try await ClubRuntime.shared.read(link: input.text) },
@@ -44,6 +47,24 @@ enum ClubHandlers {
 
     // MARK: Inputs
 
+    struct Hide: Decodable { let layerId: String; let marginId: String? }
+    struct ClubSheetWords: Encodable {
+        let consentTitle = ClubConsentCopy.title, consent = ClubConsentCopy.message, serverKeepsLink = ClubWords.serverKeepsLink
+        let keyLine = ClubWords.keyLine, removeLine = ClubWords.removeLine, hearAllLine = ClubWords.hearAllLine
+        let postWarning = ClubWords.postWarning, followRowTitle = ClubWords.followRowTitle
+        let followRowNote = ClubWords.followRowFootnote
+        let startTitle = ClubWords.startTitle, clubNameLabel = ClubWords.clubNameLabel
+        let clubNamePlaceholder = ClubWords.clubNamePlaceholder, yourNameLabel = ClubWords.yourNameLabel
+        let startButton = ClubWords.startButton, joinEyebrow = ClubWords.joinEyebrow, joinTitle = ClubWords.joinTitle
+        let joinButton = ClubWords.joinButton, notNow = ClubWords.notNow, agreeButton = ClubConsentCopy.accept
+        let hideMarginMessage = FriendArrivalWords.hideMarginMessage
+        let reportMarginTitle = ClubWords.reportMarginTitle, reportClubTitle = ClubWords.reportClubTitle
+        let reportMarginFootnote = ClubWords.reportMarginFootnote, reportClubFootnote = ClubWords.reportClubFootnote
+        let reportCategoryLabel = ReplyArrivalWords.reportCategorySection, reportReasonLabel = ReplyArrivalWords.reportReasonSection
+        let reportSend = ReplyArrivalWords.reportSend
+        let reportCategories = ReplyReportCategory.allCases.map { Category(id: $0.rawValue, title: $0.title) }
+    }
+    struct Category: Encodable { let id: String; let title: String }
     struct Device: Decodable { let appBuild: Int }
     struct ClubID: Decodable { let clubId: String }
     struct LinkText: Decodable { let text: String }

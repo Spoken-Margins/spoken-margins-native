@@ -15,6 +15,7 @@ extensions.configure<ApplicationExtension> {
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     buildFeatures.compose = true
+    buildFeatures.buildConfig = true
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
@@ -24,7 +25,7 @@ extensions.configure<ApplicationExtension> {
 
 dependencies {
     for (name in listOf("bridge", "data", "design", "player", "voices", "recording")) implementation(project(":core:$name"))
-    for (name in listOf("library", "importing", "following", "nowplaying", "margins", "sharing", "settings", "notes", "friends", "firstrun"))
+    for (name in listOf("library", "importing", "following", "nowplaying", "margins", "sharing", "settings", "notes", "friends", "firstrun", "clubs"))
         implementation(project(":feature:$name"))
     implementation(libs.navigation.compose)
     testImplementation(libs.junit)
