@@ -199,10 +199,11 @@ struct ShareSheetRouting: Sendable {
     ) {
         let candidateType = UTType(candidate.identifier)
         if isSpokenMarginsPackage(candidate) {
-            candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, _ in
+            candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, error in
                 guard let url else {
-                    report(.failed(ShareAttemptFailure(
-                        kind: .packet, reason: .providerGaveNothing, fileName: candidate.provider.suggestedName)))
+                    let name = candidate.provider.suggestedName
+                    report(.failed(ShareAttemptFailure.handOver(error, kind: .packet, fileName: name)
+                        ?? ShareAttemptFailure(kind: .packet, reason: .providerGaveNothing, fileName: name)))
                     return
                 }
                 do {
@@ -221,7 +222,7 @@ struct ShareSheetRouting: Sendable {
             return
         }
         if candidateType?.conforms(to: .pdf) == true {
-            candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, _ in
+            candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, error in
                 if let url {
                     // Over the share's limit (#6446): kept by the walk, which still tries a link; never "could not read this share".
                     if let tooLarge = pdfTooLarge(fileURL: url, suggestedName: candidate.provider.suggestedName) {
@@ -233,7 +234,10 @@ struct ShareSheetRouting: Sendable {
                         report(persistedPDFCopy(from: url, suggestedName: candidate.provider.suggestedName).outcome)
                     }
                 } else {
-                    loadCandidateItem(candidate, detail: detail, report: report)
+                    loadCandidateItem(
+                        candidate,
+                        instead: ShareAttemptFailure.handOver(error, kind: .pdf, fileName: candidate.provider.suggestedName),
+                        detail: detail, report: report)
                 }
             }
             return
@@ -241,11 +245,14 @@ struct ShareSheetRouting: Sendable {
         // An audio file is copied as it is, never decoded here: the app imports it (#5683). Matched by its type or by the
         // name the share gave it, so an MP3 a share registers only as generic data still goes.
         if isAudioCandidate(candidate) {
-            candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, _ in
+            candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, error in
                 if let url {
                     report(audioOutcome(copying: url, candidate: candidate))
                 } else {
-                    loadCandidateItem(candidate, detail: detail, report: report)
+                    loadCandidateItem(
+                        candidate,
+                        instead: ShareAttemptFailure.handOver(error, kind: .audio, fileName: candidate.provider.suggestedName),
+                        detail: detail, report: report)
                 }
             }
             return
@@ -253,11 +260,14 @@ struct ShareSheetRouting: Sendable {
         // A meeting transcript file is copied as it is, never read here: the app parses it. A `.vtt`, `.srt` or `.docx`
         // is named by the share, whatever type it is registered as (#2997).
         if let name = transcriptFileName(of: candidate) {
-            candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, _ in
+            candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, error in
                 if let url {
                     report(transcriptOutcome(copying: url, name: name))
                 } else {
-                    loadCandidateItem(candidate, detail: detail, report: report)
+                    loadCandidateItem(
+                        candidate,
+                        instead: ShareAttemptFailure.handOver(error, kind: .transcript, fileName: candidate.provider.suggestedName),
+                        detail: detail, report: report)
                 }
             }
             return
@@ -265,7 +275,7 @@ struct ShareSheetRouting: Sendable {
         // A named Markdown or text file is read as a file. Plain text with no file name is loaded
         // as a string below, so its title comes from its first words, not a temporary file name.
         if candidateType?.conforms(to: .text) == true, SharedTextIntake.namesTextFile(candidate.provider.suggestedName) {
-            candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, _ in
+            candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, error in
                 do {
                     if let url,
                        let payload = try browserPayloadFromFile(
@@ -275,17 +285,37 @@ struct ShareSheetRouting: Sendable {
                        ) {
                         report(.content(.browserText(payload)))
                     } else {
-                        loadCandidateItem(candidate, detail: detail, report: report)
+                        let failure = url == nil
+                            ? ShareAttemptFailure.handOver(error, kind: .textFile, fileName: candidate.provider.suggestedName)
+                            : nil
+                        loadCandidateItem(candidate, instead: failure, detail: detail, report: report)
                     }
                 } catch {
-                    // A text file too large or in an encoding the decoder won't read (#6457): kept by the walk, which says
-                    // so only if nothing else in the share is usable (#6477).
+                    // A text file that is empty, too large, unreadable or in an encoding the decoder won't read (#6457,
+                    // #6562): kept by the walk, which says so only if nothing else in the share is usable (#6477).
                     report(.failed(error))
                 }
             }
             return
         }
         loadCandidateItem(candidate, detail: detail, report: report)
+    }
+
+    /// The file representation gave no file, so the item is tried. If that yields nothing either, `failure` says why
+    /// the file never came (#6562).
+    private func loadCandidateItem(
+        _ candidate: ProviderCandidate,
+        instead failure: ShareAttemptFailure?,
+        detail: @escaping CandidateDetail,
+        report: @escaping CandidateReport
+    ) {
+        loadCandidateItem(candidate, detail: detail) { outcome in
+            if case .nothing = outcome, let failure {
+                report(.failed(failure))
+            } else {
+                report(outcome)
+            }
+        }
     }
 
     private func loadCandidateItem(
@@ -572,9 +602,24 @@ struct ShareSheetRouting: Sendable {
         }
     }
 
+    private static let sharedFileAddressPrefix = "shared-file://share-sheet/"
+
+    /// Why a shared text file's hand-off couldn't be written (#6562): the text file's copy into the App Group, so a full
+    /// disk is said under the file's name, not the hand-off's. Text from a page or another app keeps its own error.
+    static func textHandoffFailure(_ error: Error, payload: BrowserTextSharePayload) -> Error {
+        let address = payload.source.url
+        guard address.hasPrefix(sharedFileAddressPrefix) else { return error }
+        let encoded = String(address.dropFirst(sharedFileAddressPrefix.count))
+        return copyFailure(error, kind: .textFile, fileName: encoded.removingPercentEncoding)
+    }
+
+    private func copyFailure(_ error: Error, kind: ShareAttemptFailure.Kind, fileName: String?) -> ShareAttemptFailure {
+        Self.copyFailure(error, kind: kind, fileName: fileName)
+    }
+
     /// A failed copy with its reason (#6562). An App Group that can't be opened is no fault of the file, so it gets the
     /// generic failure line rather than "try sharing it again".
-    private func copyFailure(_ error: Error, kind: ShareAttemptFailure.Kind, fileName: String?) -> ShareAttemptFailure {
+    private static func copyFailure(_ error: Error, kind: ShareAttemptFailure.Kind, fileName: String?) -> ShareAttemptFailure {
         if let storeError = error as? SourceLinkHandoffStoreError, case .appGroupUnavailable = storeError {
             return ShareAttemptFailure(kind: kind, reason: .appGroupUnavailable, fileName: fileName)
         }
@@ -710,9 +755,16 @@ struct ShareSheetRouting: Sendable {
         if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > PlainTextFileDecoding.shareExtensionMaximumBytes {
             throw PlainTextFileRefusal(.tooLargeToShare(megabytes: PlainTextFileDecoding.shareExtensionMaximumBytes / 1_000_000), fileName: shownName)
         }
-        guard let data = try? Data(contentsOf: url) else { return nil }
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            throw ShareAttemptFailure.copy(error, kind: .textFile, fileName: shownName)
+        }
         guard let text = PlainTextFileDecoding.decode(data) else { throw PlainTextFileRefusal(.unreadable, fileName: shownName) }
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw TranscriptImportMessage(.empty, fileName: shownName)
+        }
         let isMarkdown = fileExtension == "md" || fileExtension == "markdown"
         let sourceFileName = suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
             ? suggestedName!
@@ -724,7 +776,7 @@ struct ShareSheetRouting: Sendable {
             captureMode: isMarkdown ? "markdown_file" : "plain_text_file",
             contentFormat: isMarkdown ? "markdown" : "plain_text",
             source: .init(
-                url: "shared-file://share-sheet/\(encodedFileName)",
+                url: "\(Self.sharedFileAddressPrefix)\(encodedFileName)",
                 title: sourceTitle.isEmpty ? "Shared File" : sourceTitle
             ),
             text: text

@@ -181,7 +181,9 @@ extension Gate1AppModel {
     /// Reports interrupted, unexpectedly short or unverified saved audio without claiming a capture cause.
     /// `finalizedRecordingIntegrity()` only hands back what the recorder measured when it stopped, so the verdict
     /// is known here with no file read; the labels name which step a stall is in.
-    func reportMarginSaved(_ verdict: MarginCaptureSupervisor.SaveVerdict) {
+    /// `playsBack` is hear it land's answer: its card and the Margin's own voice say it was saved, so a success banner
+    /// would only cover the card (#6812). It is held back, and said if the playback doesn't start. A warning always shows.
+    func reportMarginSaved(_ verdict: MarginCaptureSupervisor.SaveVerdict, playsBack: Bool = false) {
         let labels = hangTelemetry.labels
         let integrity = labels.scoped("marginSave.integrity") { () -> FinalizedRecordingIntegrity? in
             let integrity = engine?.finalizedRecordingIntegrity()
@@ -197,12 +199,18 @@ extension Gate1AppModel {
             message = "Margin saved, but part of it may be missing."
         } else {
             (haptic, cue, isWarning) = (.saved, MarginOutcomeCue(verdict: .save), false)
-            message = "Margin saved. Transcription is continuing in the background."
+            message = Self.marginSavedNews
         }
         labels.scoped("marginSave.haptic") { AppHaptics.play(haptic) }
         labels.scoped("marginSave.cue") { startOutcomeCue(cue) }
         labels.scoped("marginSave.status") {
-            if isWarning { reportWarning(message, savesMargin: true) } else { reportConfirmation(message, savesMargin: true) }
+            HearItLandState.shared.savedNewsIsHeld = playsBack && !isWarning
+            if isWarning { reportWarning(message, savesMargin: true) }
+            else if playsBack {
+                reportSuccess(message) // the status line and Diagnostics, no banner
+                withdrawTranscriptionFailureCoveredBySave()
+            }
+            else { reportConfirmation(message, savesMargin: true) }
         }
     }
 
@@ -464,10 +472,11 @@ extension Gate1AppModel {
             refreshSelectedItemInBackground()
             labels.scoped("marginSave.onboarding") { recordSavedInterjectionForOnboarding() }
             labels.scoped("marginSave.transcription") { transcribeAndRecordSavedSpokenMargin(endedByPhrase: endedByPhrase, hearItLandWillRun: willPlayBack) }
-            labels.scoped("marginSave.report") { reportMarginSaved(verdict) }
+            labels.scoped("marginSave.report") { reportMarginSaved(verdict, playsBack: willPlayBack) }
             recordLandmarkClipsForNewestMargin() // #6017
         }
         if !snapshot.isRecording {
+            if saved != nil { MarginWayTipController.shared.marginSaved(hadSavedBefore: hadSavedBefore) } // #6809
             clearRecordingPresentation()
             refreshMarginRowsInBackground(forItem: snapshot.itemId)
             resumeHeldMarginVoice(held)
@@ -512,21 +521,49 @@ extension Gate1AppModel {
 
     /// A written Margin that answers a shared one when `reply` is set (#473).
     func beginWrittenMargin(answering explicitReply: MarginReplyDraft?) {
-        let reply = explicitReply ?? sharedMarginThisMarginAnswers() // heard over it or just before (#473)
+        beginWrittenMargin(answering: explicitReply, entry: .onScreen)
+    }
+
+    /// `entry`: `.handsFree` for Siri and Shortcuts, which never move the screen or cut a voice off (#6414). A voice held
+    /// here plays on when the written Margin is saved or cancelled (`WrittenMarginStartPolicy`).
+    func beginWrittenMargin(answering explicitReply: MarginReplyDraft?, entry: WrittenMarginStartPolicy.Entry) {
+        var reply = explicitReply ?? sharedMarginThisMarginAnswers() // heard over it or just before (#473)
         guard !recordingNavigationIsLocked, !isMarginCaptureCoolingDown else { return } // the pencil sits beside Add a Margin (#148)
-        // Writing during a friend's Margin answers it (#6157), by the Reply path: the source moves to the Margin's
-        // place, the voice stops, and the written Margin opens as a reply there. That path calls back here with the
-        // voice stopped, so this runs once. After the shield above, so the second tap of a double-tapped Save, landing
-        // on the pencil as her voice resumes, still does nothing (audit on 604a142). A stop's Margin answers no one
-        // (#5475), so it keeps the refusal below.
+        // After the shield above, so the second tap of a double-tapped Save, landing on the pencil as her voice resumes,
+        // still does nothing (audit on 604a142).
         // A friend's voice Add a Margin held, switched to writing (#6777), stays where it is: the written Margin opens at its
         // place (the hand-off moved the source there) and answers it, and the voice plays on after.
-        let voiceStaysHeld = playingImportedCommentary != nil && marginCapture.voiceHeldForWriting != nil
-        if explicitReply == nil, !voiceStaysHeld, let playing = playingImportedCommentary, !playing.layer.isStopLayer {
+        var heldVoiceHere = false
+        switch WrittenMarginStartPolicy.plan(entry: entry, sounding: writtenMarginSounding, replyAlreadyChosen: explicitReply != nil,
+                                             voiceKeptForWriting: marginCapture.voiceHeldForWriting != nil) {
+        case .writeAtSource:
+            break
+        case .replyOnScreen:
+            // Writing during a friend's Margin answers it (#6157), by the Reply path: the source moves to the Margin's
+            // place, the voice stops, and the written Margin opens as a reply there. That path calls back here with the
+            // voice stopped, so this runs once.
+            guard let playing = playingImportedCommentary else { return }
             return replyToSharedMargin(playing.interjection, in: playing.layer, inWriting: true)
-        }
-        guard snapshot.skimBridgeState == nil, playingImportedCommentary == nil || voiceStaysHeld else {
+        case .holdVoiceAndReply:
+            // Siri or a Shortcut (#6414): her voice is paused and held as for a spoken Margin over her (#1672), the
+            // source moves to her place, and the reply is written there. The screen stays where it was. The held voice is
+            // then kept for after the writing, so Save and Cancel play it on (#6777).
+            guard let playing = playingImportedCommentary else { return }
+            let answering = MarginReplyDraft(parent: playing.interjection, in: playing.layer)
+            guard handOffPlayingMarginToRecording() else { return } // the move failed: her voice plays on, nothing is written
+            let held = heldMarginVoice
+            marginVoiceHeldForRecording = nil // no recording is coming
+            keepHeldSharedVoiceForWriting(held)
+            heldVoiceHere = marginCapture.voiceHeldForWriting != nil
+            reply = answering ?? reply
+        case .refuse(.returnToSource):
             reportFailure("Return to the source before writing a Margin.")
+            return
+        case .refuse(.sourceNotInLibrary): // the Reply path's own words, so both entries refuse alike
+            reportFailure("The source for this shared Margin isn't in your Library.")
+            return
+        case .refuse(.noPlaceForReply):
+            reportFailure("This shared Margin has no position in your copy, so a reply can't be placed.")
             return
         }
         do {
@@ -545,6 +582,7 @@ extension Gate1AppModel {
             clearRecordingPresentation()
         } catch {
             streamingSpeechQueue.resumeAfterInterjection()
+            if heldVoiceHere { playOnVoiceHeldForWriting() } // no draft will open to play it on (#6414)
             reportFailure(error, context: "Written Margin could not start")
         }
     }
@@ -612,6 +650,7 @@ extension Gate1AppModel {
 
     func saveWrittenMargin(text: String) {
         guard let draft = writtenMarginDraft, let engine else { return }
+        let hadSavedBefore = isOnboardingStepComplete(.firstInterjection) // read before this save marks it (#6809)
         do {
             handItemReturnToHeldVoice(engine) // before the save plays the item under a friend's held voice (#6777)
             snapshot = try engine.saveWrittenInterjection(captureId: draft.capture.id, text: text)
@@ -623,11 +662,13 @@ extension Gate1AppModel {
             refreshMarginRowsInBackground(forItem: draft.capture.itemId)
             recordLandmarkClipsForNewestMargin() // #6017
             settleCardHeldByCapture(answering: draft.reply?.link) // #6350
-            playOnVoiceHeldForWriting() // #6777
-            hearItLandAfterWrittenSave(itemId: draft.capture.itemId, atMs: draft.capture.anchor.mediaTimeMs) // card + "first Margin heard" (#4713, #4711)
+            let overHeldVoice = marginCapture.voiceHeldForWriting != nil // read before the next line lets it go
+            playOnVoiceHeldForWriting() // #6777, #6414
+            hearItLandAfterWrittenSave(itemId: draft.capture.itemId, atMs: draft.capture.anchor.mediaTimeMs, overHeldVoice: overHeldVoice) // card + "first Margin heard" (#4713, #4711)
             // After the card: it reads "had saved before" first, as the spoken save does (#4713). A written save is a first
             // Margin too, so the first-Margin prompt and its ring end with it (#6338).
             recordSavedInterjectionForOnboarding()
+            MarginWayTipController.shared.marginSaved(hadSavedBefore: hadSavedBefore) // #6809
             if draft.priorWasPlaying && snapshot.status == .paused {
                 AppHaptics.play(.warning)
                 reportWarning("Margin saved. Playback is paused; tap Play to continue.", savesMargin: true)

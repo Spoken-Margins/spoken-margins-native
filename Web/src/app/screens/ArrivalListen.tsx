@@ -37,6 +37,7 @@ import { usePlayer } from '../player.tsx';
 import { LeadInLine } from './MarginsTab.tsx';
 import { QUIET_START, quietStartSpoken } from '../logic/quiet-listen.ts';
 import { FriendHelpLink } from './FriendHelpLink.tsx';
+import { FriendEndTastersOnDemand } from './FriendEndTastersOnDemand.tsx';
 import { AnswerOfferRow, AppOffer, Pitch, SentCard } from './AnswerOffer.tsx';
 import type { SendTo } from './AnswerSend.tsx';
 import { CardAnswer } from './CardAnswer.tsx';
@@ -488,6 +489,18 @@ export function ArrivalListen(props: ArrivalListenProps) {
               </section>
             )}
           </>
+        )}
+        {/* "A good part next" (#6490): once the whole run is heard (`again`: not after one row's Hear this one) and nothing is
+            asked of the friend any more (#5802).
+            Above the app card, which arrives at the same moment or later (so it never pushes this); while the card is up the
+            section's room is held, so a first arrival after the card (one row's Hear, an answer, then Hear all) never pushes it. */}
+        {!none && (
+          <FriendEndTastersOnDemand
+            show={run.state === 'finished' && run.again && !offer && !answering && sentIndex === undefined}
+            seed={address ?? read.episode.title}
+            itemUrl={address}
+            keepRoom={appCard}
+          />
         )}
         {appCard && (
           <AppOffer

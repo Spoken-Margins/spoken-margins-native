@@ -45,6 +45,28 @@ final class ButtonsStayPutTests: XCTestCase {
         }
     }
 
+    // MARK: - A notes folder page's Obsidian switch (#6356)
+
+    /// The Test Desk on #6789: with a folder's page scrolled to its end, turning "Link notes for Obsidian" off moved the
+    /// switch and everything above it down by about 39 points, because the picture under it was 124 points tall with
+    /// links on and 84 with links off. The picture keeps one height, so the switch stays under the finger. (At
+    /// accessibility sizes the pages leave the picture out.)
+    func testTheObsidianSwitchStaysPutWhenItsPictureChanges() async throws {
+        for size in [DynamicTypeSize.large, .xxxLarge] {
+            var frames: [CGRect] = []
+            for linked in [true, false] {
+                // `frames` pins it to the window's bottom, as the page is when scrolled to its end.
+                let view = VStack(spacing: 8) {
+                    Toggle("Link notes for Obsidian", isOn: .constant(linked)).accessibilityIdentifier("probe.linkNotes")
+                    ObsidianLinksPreview(linked: linked, people: false)
+                }
+                .padding()
+                frames.append(try await frame(of: "probe.linkNotes", in: view, size: size, window: Self.phone))
+            }
+            assertSame(frames, "Link notes for Obsidian", size)
+        }
+    }
+
     // MARK: - Compact dock: the start's status
 
     func testCompactDockTransportAndAddAMarginStayWhenTheStartsStatusComesAndGoes() async throws {
@@ -140,6 +162,30 @@ final class ButtonsStayPutTests: XCTestCase {
             clock: { _ in LiveSessionDockClock(main: "1:06:40", caption: caption, accessibility: "Session time 1:06:40") },
             end: {}, resume: {}, record: {}, write: {})
             .background(AppColors.listeningBackground)
+    }
+
+    // MARK: - Find the good parts: Manage a set that asks (#6345)
+
+    /// The Manage sheet's bar for a set with decisions: Send answers and Done stay put when the answers finish loading in
+    /// the background (audit 1 on b687538). Before, Send answers arrived on top and Done dropped into Remove's place.
+    func testTheManageBarStaysPutWhenADecisionSetsAnswersLoad() async throws {
+        let ids = ["goodParts.sendAnswers", "goodParts.done"]
+        for window in [Self.phone, Self.small] {
+            for size in [DynamicTypeSize.large, .accessibility3] {
+                var perState: [[CGRect]] = []
+                for ready in [false, true] {
+                    let bar = VStack(spacing: 10) {
+                        GoodPartsManageBar(hasDecisions: true, asker: "Claude", answersReady: ready,
+                                           sendAnswers: {}, close: {}, remove: {})
+                    }
+                    .padding(.horizontal, 20)
+                    perState.append(try await frames(of: ids, in: bar, size: size, window: window))
+                }
+                for (index, id) in ids.enumerated() {
+                    assertSame(perState.map { $0[index] }, id, size, window)
+                }
+            }
+        }
     }
 
     // MARK: - Hear what changed (#6006)

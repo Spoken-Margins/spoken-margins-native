@@ -215,8 +215,10 @@ struct AssignmentKeepTogetherSheet: View {
                         .strokeBorder(isAssignment ? AppColors.evergreen : AppColors.border, lineWidth: 1.5)
                         .background(Circle().fill(isAssignment ? AppColors.evergreen : Color.clear))
                     if isAssignment {
+                        // Fixed, to fit the 24 pt circle: a text style grew the check past it at large sizes, and the
+                        // circle with it, onto the file's name (#6886).
                         Image(systemName: "checkmark")
-                            .font(.caption.weight(.bold))
+                            .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(AppColors.onEvergreen)
                             .accessibilityHidden(true)
                     }

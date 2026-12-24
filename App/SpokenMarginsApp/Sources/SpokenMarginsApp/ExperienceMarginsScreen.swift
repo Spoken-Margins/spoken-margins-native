@@ -1,6 +1,7 @@
 import SwiftUI
 import SessionKit
 import SessionKitPersistence
+import SessionKitSharing
 
 /// The listener's Margins, grouped by item, and the Margins friends shared.
 ///
@@ -40,6 +41,8 @@ struct ExperienceMarginsScreen: View, Equatable {
     @State private var selectedSharedMargin: SharedMarginRow?
     /// The item whose reading view is open, from a group's "Read all" (#5685).
     @State private var readingItem: MarginsReadingTarget?
+    /// The item whose "Links you sent" sheet is open, from its "Link sent …" line (#6274).
+    @State private var sentLinksItem: SentLinksTarget?
     @State private var markdownFileURL: URL?
     @State private var isPreparingExportAll = false
     @State private var choosingPaperTableFormat = false
@@ -232,6 +235,9 @@ struct ExperienceMarginsScreen: View, Equatable {
             .trackedSheet(item: $selectedMargin) { row in
                 ExperienceMarginDetailView(row: row).environmentObject(model)
             }
+            .trackedSheet(item: $sentLinksItem) { target in
+                SentLinksSheet(target: target)
+            }
             .trackedSheet(item: $selectedSharedMargin) { row in
                 SharedMarginDetailView(row: row).environmentObject(model)
             }
@@ -379,10 +385,14 @@ struct ExperienceMarginsScreen: View, Equatable {
         VStack(alignment: .leading, spacing: 6) {
             groupHeadingRow(group)
             if let line = sentLinks.line(forItem: group.itemID, receiptsOn: showsOpenedReceipts) {
-                SentLinkLineView(line: line, itemID: group.itemID)
+                SentLinkLineView(line: line, itemID: group.itemID) {
+                    sentLinksItem = SentLinksTarget(itemID: group.itemID, itemTitle: group.itemTitle)
+                }
             }
             sendRepliesButton(group, offer: offer)
         }
+        // The Test Desk's offline sent links (#6274): a no-op without `-SMSeedSentLinks`, and in every Release build.
+        .task { SentLinksUITestSeed.seedIfNeeded(itemID: group.itemID) }
     }
 
     /// "Share replies with Ana" (or "Share your Margins with Ana") under an item whose Margins the listener has answered or added since they opened a
@@ -492,7 +502,10 @@ struct ExperienceMarginsScreen: View, Equatable {
                     if model.hasActiveSession { model.openPlayback() } else { model.openLibrary() }
                 } else { model.marginCollectionQuery = MarginCollectionQuery() }
             }
-        } else {
+        } else if sentLinks.loaded {
+            // The groups wait for the sent-link file (one small read), so a "Link sent …" line is there from the first
+            // frame and never pushes "Share replies" and the rows below when it lands (#6274). The screen's
+            // `.task { await sentLinks.runChecks() }` reads it (runChecks loads first, whatever the switch says); keep it.
             ForEach(inputs.groups) { group in
                 VStack(alignment: .leading, spacing: 0) {
                     groupHeading(group, offer: inputs.replyBackOffers[group.itemID])
@@ -593,7 +606,11 @@ struct ExperienceMarginsScreen: View, Equatable {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(row.needsAttention ? AppColors.coral : AppColors.text)
                         .multilineTextAlignment(.leading)
-                    if row.interjection.replyTo != nil {
+                    if row.interjection.answersStop != nil {
+                        Label("Answer to a question", systemImage: "checkmark.bubble")
+                            .font(.caption)
+                            .foregroundStyle(AppColors.secondaryText)
+                    } else if row.interjection.replyTo != nil {
                         Label("Reply to a shared Margin", systemImage: "arrowshape.turn.up.left")
                             .font(.caption)
                             .foregroundStyle(AppColors.secondaryText)
@@ -619,7 +636,7 @@ struct ExperienceMarginsScreen: View, Equatable {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(row.interjection.replyTo == nil ? "My Margin" : "My reply to a shared Margin"). \(row.captionDescription().trimmingCharacters(in: CharacterSet(charactersIn: "."))). \(row.needsAttention && row.preview == row.attentionDescription ? "" : "\(row.preview). ")\(itemTitle).")
+        .accessibilityLabel("\(Self.ownRowKind(row.interjection)). \(row.captionDescription().trimmingCharacters(in: CharacterSet(charactersIn: "."))). \(row.needsAttention && row.preview == row.attentionDescription ? "" : "\(row.preview). ")\(itemTitle).")
         // The star and the photo on the row are pictures; the listener hears them as the row's value.
         .accessibilityValue(MarginRowAccessibility.value(
             starred: row.interjection.isStarredForSharing == true,
@@ -1012,7 +1029,7 @@ struct SharedMarginDetailView: View {
     /// The model's current copy, so placement progress updates while the sheet is open (#872).
     private var current: SharedMarginRow { model.sharedMarginRows.first { $0.id == row.id } ?? row }
 
-    private enum ReplyKind { case voice, written }
+    private enum ReplyKind: Equatable { case voice, written, choice(String) }
 
     /// The Margin this one answers, when this Margin is itself a reply and the parent is in the Library (#473).
     private var parentContext: MarginThreadPresentation.ParentContext? {
@@ -1022,6 +1039,13 @@ struct SharedMarginDetailView: View {
 
     private var isReplyWithoutParent: Bool {
         row.interjection.replyLinks?.isEmpty == false && parentContext == nil
+    }
+
+    /// "✦ Claude asks · 9 min in" for an assistant's decision; nil for any other Margin.
+    private var decisionEyebrow: String? {
+        guard row.layer.isStopLayer, row.interjection.decision != nil else { return nil }
+        let by = SilentMarginLanding.subject(for: row.layer).name ?? "Your AI"
+        return DecisionAnswers.askingEyebrow(by: by, minutesIn: row.interjection.resolution.localStartChar.map(StopLayerPlan.minutesIn(offset:)))
     }
 
     /// The sheet closes first and the recorder opens when it has gone, as Open Item does.
@@ -1034,8 +1058,15 @@ struct SharedMarginDetailView: View {
         NavigationStack {
             List {
                 Section {
-                    Label("Shared · \(row.collectionLabel)", systemImage: row.layer.isStopLayer ? "sparkles" : "person.2")
-                        .font(.subheadline)
+                    if let eyebrow = decisionEyebrow {
+                        // "✦ Claude asks · 9 min in" over the question (#6345 Design, "Margins tab row sheet").
+                        Text(eyebrow)
+                            .font(.subheadline)
+                            .accessibilityIdentifier("sharedMargin.decision.eyebrow")
+                    } else {
+                        Label("Shared · \(row.collectionLabel)", systemImage: row.layer.isStopLayer ? "sparkles" : "person.2")
+                            .font(.subheadline)
+                    }
                     Text(row.interjection.shownTranscript)
                         .font(.system(.title3, design: .serif))
                         .textSelection(.enabled)
@@ -1084,6 +1115,27 @@ struct SharedMarginDetailView: View {
                             .accessibilityIdentifier("sharedMargin.replyWritten.button")
                     } footer: {
                         Text("Your reply is saved at this moment and goes out with the Margins. Their recording is not sent again.")
+                    }
+                }
+                // An assistant's question is answered here too (#6345): the answer stays on this phone until Send answers.
+                if current.layer.itemId != nil, current.layer.isStopLayer, current.interjection.decision != nil,
+                   SharedMarginReplyPlace(current.interjection) != nil {
+                    Section {
+                        // The choices, tappable as on the card: the default first, marked by its filled dot and its words.
+                        ForEach(current.interjection.decision.map(DecisionAnswers.choices) ?? []) { choice in
+                            Button(choice.title, systemImage: choice.isDefault ? "largecircle.fill.circle" : "circle") {
+                                pendingReply = .choice(choice.title)
+                                dismiss()
+                            }
+                            .accessibilityLabel(choice.accessibilityLabel)
+                            .accessibilityIdentifier("sharedMargin.decision.choice.\(choice.isDefault ? "default" : choice.title)")
+                        }
+                        Button("Answer", systemImage: "mic.fill") { reply(inWriting: false) }
+                            .accessibilityIdentifier("sharedMargin.answer.button")
+                        Button("Answer in writing", systemImage: "square.and.pencil") { reply(inWriting: true) }
+                            .accessibilityIdentifier("sharedMargin.answerWritten.button")
+                    } footer: {
+                        Text("Your answer is saved at this moment and stays on this phone until you send your answers.")
                     }
                 }
                 Section {
@@ -1152,7 +1204,11 @@ struct SharedMarginDetailView: View {
                 if shouldOpenItem, let itemID = row.layer.itemId { model.openItemFromTap(id: itemID) }
                 if goesToMargin { model.goToSharedMargin(current) }
                 goesToMargin = false
-                if let pendingReply { model.replyToSharedMargin(current, inWriting: pendingReply == .written) }
+                switch pendingReply {
+                case .choice(let words)?: model.answerDecisionAtItsPlace(current.interjection, in: current.layer, words: words)
+                case .voice?, .written?: model.replyToSharedMargin(current, inWriting: pendingReply == .written)
+                case nil: break
+                }
                 pendingReply = nil
             }
         }
@@ -1270,28 +1326,47 @@ struct MarginsScopeRow: View, Equatable {
 }
 
 /// "Link sent today", or "Link sent today · Opened" with an open envelope, under an item's heading (#5275, Screen A).
-/// Static text: the words carry the meaning, and the icon and the accent colour only back them up.
+/// A plain button with a chevron (#6274): it opens "Links you sent", where a link can be withdrawn. The words carry the
+/// meaning; the icon and the evergreen colour only back them up.
 private struct SentLinkLineView: View {
     let line: SentLinkLine
     let itemID: String
+    let open: () -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
-            if line.showsOpenedIcon, let split = line.text.range(of: " · ") {
-                Text(line.text[..<split.lowerBound])
-                Text("·")
-                Image(systemName: "envelope.open")
-                    .foregroundStyle(AppColors.accent)
-                    .accessibilityHidden(true)
-                Text(line.text[split.upperBound...])
-            } else {
-                Text(line.text)
-            }
+        Button(action: open) {
+            words
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .font(.footnote)
-        .foregroundStyle(AppColors.secondaryText)
+        .foregroundStyle(AppColors.evergreen)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(line.accessibilityLabel)
+        .accessibilityHint("Shows the links you sent for this, and lets you withdraw one.")
+        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("margins.sentLink.\(itemID)")
+    }
+
+    /// One Text, symbols inline, so at accessibility sizes the line wraps between words like a sentence and never
+    /// breaks inside one ("opene/d" at AX5 when the words were separate views beside the chevron, #6274).
+    private var words: Text {
+        let chevron = Text(Image(systemName: "chevron.right")).font(.footnote.weight(.bold)).foregroundStyle(AppColors.secondaryText)
+        if line.showsOpenedIcon, let split = line.text.range(of: " · ") {
+            let sent = String(line.text[..<split.lowerBound]), opened = String(line.text[split.upperBound...])
+            let envelope = Text(Image(systemName: "envelope.open")).foregroundStyle(AppColors.accent)
+            return Text("\(sent) · \(envelope) \(opened)\u{00A0}\(chevron)")
+        }
+        return Text("\(line.text)\u{00A0}\(chevron)")
+    }
+}
+
+extension ExperienceMarginsScreen {
+    /// What VoiceOver calls one of the listener's own rows: an answer to an assistant's question (#6345), a reply, or a Margin.
+    static func ownRowKind(_ margin: Interjection) -> String {
+        if margin.answersStop != nil { return "My answer to a question" }
+        if margin.replyTo != nil { return "My reply to a shared Margin" }
+        return "My Margin"
     }
 }

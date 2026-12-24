@@ -21,6 +21,8 @@ public enum MarginThreadPresentation {
         public let note: String?
         /// The reply names more than one parent. It shows under the first one that is here.
         public let isFork: Bool
+        /// Where the Margin starts in the listener's text, timed or not (`MarginsControlCenter.Row.textPlace`, #6775).
+        public var textPlace: Int? = nil
 
         public var id: String {
             switch reference {
@@ -127,7 +129,7 @@ public enum MarginThreadPresentation {
             let note = orphans.contains(reference) ? missingParentNote : nil
             rows.append(Row(
                 reference: reference, depth: depth, senderLabel: node.senderLabel, text: node.text,
-                createdAt: node.createdAt, timeMs: node.timeMs, note: note, isFork: isFork
+                createdAt: node.createdAt, timeMs: node.timeMs, note: note, isFork: isFork, textPlace: node.textPlace
             ))
             for child in (children[reference] ?? []).sorted(by: byCreation) { walk(child, depth: depth + 1) }
         }
@@ -189,6 +191,9 @@ public enum MarginThreadPresentation {
         /// Where an untimed Margin starts in the listener's text, in characters: a friend's matched there, or your own
         /// on the text. Nil for a timed Margin, so it only orders Margins with no time (#6752).
         var textOffset: Int? = nil
+        /// Where the Margin starts in the listener's text, timed or not, for the Margin clock on text read aloud (#6775).
+        /// Not the sort key above, which is set for untimed Margins only.
+        var textPlace: Int? = nil
         var sortKey: String {
             switch reference {
             case .local(let id): return "local-\(id)"
@@ -214,6 +219,8 @@ public enum MarginThreadPresentation {
             let reference = MarginReference.local(MarginsControlCenter.localReferenceId(margin))
             // A Margin with no place (#4233) stores a 0 that is not a time: it follows the timed ones, by creation.
             let timeMs = margin.hasPlace ? margin.anchor.mediaTimeMs.flatMap { $0 >= 0 ? $0 : nil } : nil
+            let textPlace = margin.hasPlace && margin.anchor.anchorType == .text && margin.anchor.startChar >= 0
+                ? margin.anchor.startChar : nil
             result[reference] = Node(
                 reference: reference,
                 senderLabel: MarginLayerSynthesis.ownSenderLabel,
@@ -222,14 +229,15 @@ public enum MarginThreadPresentation {
                 timeMs: timeMs,
                 place: localPlace(of: margin, row: localPlaces[margin.sessionScopedId]),
                 // Your own Margin on the text, untimed, sits at its passage among a friend's (#6752).
-                textOffset: timeMs == nil && margin.hasPlace && margin.anchor.anchorType == .text && margin.anchor.startChar >= 0
-                    ? margin.anchor.startChar : nil
+                textOffset: timeMs == nil ? textPlace : nil,
+                textPlace: textPlace
             )
         }
         for margin in importedMargins {
             guard let layer = liveLayers[margin.layerId] else { continue }
             let reference = MarginReference.imported(margin.id)
             let timeMs = playsAtMs(margin, in: layer, clock: sharedClock)
+            let textPlace = SharedMarginSessionPlace(margin, clock: .text)?.position
             result[reference] = Node(
                 reference: reference,
                 senderLabel: MarginLayerSynthesis.label(layer.displayLabel),
@@ -237,7 +245,8 @@ public enum MarginThreadPresentation {
                 createdAt: margin.createdAt,
                 timeMs: timeMs,
                 place: importedPlace(of: margin),
-                textOffset: timeMs == nil ? SharedMarginSessionPlace.localText(margin)?.offset : nil
+                textOffset: timeMs == nil ? SharedMarginSessionPlace.localText(margin)?.offset : nil,
+                textPlace: textPlace
             )
         }
         return result
@@ -301,18 +310,32 @@ public struct MarginReplyDraft: Equatable, Sendable {
     /// Where the sender was in their source when they left the Margin, for naming one that has no words (#3890).
     public let parentTimeMs: Int?
 
-    /// Nil for a stop (#5475): it came from no one's packet, so nothing answers it, from any route (the reply button, a
-    /// moment's or the shared player's 20 s window, a reopened draft).
-    public init?(parent: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer) {
-        guard !layer.isStopLayer else { return nil }
+    /// Whether the parent is one of an assistant's decisions (#6345): the answer goes back to the assistant, never in a packet.
+    public let answersDecision: Bool
+    /// The decision's place among its set's decisions, in reading order ("2 of 3"); nil for a reply, or a set of one.
+    public let decisionPlace: DecisionAnswers.Place?
+    /// Who asks the decision, as its card names them: the set's `by`, or "your AI" (`stopContributorName`). Nil for a reply.
+    public let decisionAsker: String?
+
+    /// Nil for a plain stop (#5475): it came from no one's packet, so nothing answers it, from any route (the reply button,
+    /// a moment's or the shared player's 20 s window, a reopened draft). A decision is the one stop that takes an answer
+    /// (#6345); its link names the stop and is stored apart from friend replies (`Interjection.answersStop`). `siblings`
+    /// are the stops of the parent's set, for the decision's "2 of 3".
+    public init?(parent: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, siblings: [ImportedCommentaryInterjection] = []) {
+        guard !layer.isStopLayer || parent.decision != nil else { return nil }
+        answersDecision = layer.isStopLayer
+        decisionPlace = layer.isStopLayer ? DecisionAnswers.place(of: parent, among: siblings) : nil
+        decisionAsker = layer.isStopLayer ? layer.stopContributorName : nil
         link = parent.replyLink(in: layer)
         parentSenderLabel = MarginLayerSynthesis.label(layer.displayLabel)
         parentText = parent.approvedTranscript
         parentTimeMs = parent.anchorEvidence.mediaTimeMs.flatMap { $0 >= 0 ? $0 : nil }
     }
 
-    /// One line for the recording and writing screens (`MarginReplyWords.replyingCaption`).
+    /// One line for the recording and writing screens (`MarginReplyWords.replyingCaption`); for a decision, the Design's
+    /// caption "✦ Answering Claude · 2 of 3", with the question on a line of its own.
     public var caption: String {
-        MarginReplyWords.replyingCaption(senderLabel: parentSenderLabel, parentText: parentText, parentTimeMs: parentTimeMs)
+        if answersDecision, let decisionAsker { return MarginReplyWords.answeringCaption(asker: decisionAsker, place: decisionPlace) }
+        return MarginReplyWords.replyingCaption(senderLabel: parentSenderLabel, parentText: parentText, parentTimeMs: parentTimeMs)
     }
 }

@@ -197,14 +197,16 @@ final class ReplyBoxCoordinator: ObservableObject {
         }
     }
 
-    /// A link was made with a box (`ShareLinkSender`): keep its record, off the main thread. A record that can't be saved
-    /// leaves the link working; the box's answers are then never collected, and it ends with the link.
-    func keep(_ record: ReplyBoxRecord) {
-        guard let store = try? openStoreNow() else { return }
-        Task { [weak self] in
-            _ = try? await StoreReader(store).read { try $0.saveReplyBox(record) }
-            await self?.reloadRecords()
-        }
+    /// A link was made with a box (`ShareLinkSender`): keep its record, off the main thread, before the link is offered.
+    /// False when the store can't be opened or the save fails; the sender then gets no link, because the box's key lives
+    /// only in this record and its answers could never be collected (#6185).
+    func keep(_ record: ReplyBoxRecord) async -> Bool {
+        let kept = await ReplyBoxKeeping.save(record, in: { [weak self] in
+            guard let self else { throw CancellationError() }
+            return try await self.openStore()
+        })
+        if kept { await reloadRecords() }
+        return kept
     }
 
     // MARK: Card D and sheet E

@@ -11,6 +11,9 @@ struct ObsidianLinksPreview: View {
     let linked: Bool
     let people: Bool
 
+    /// The linked picture's height; the unlinked one is centred in the same room.
+    static let height: CGFloat = 124
+
     @State private var drawn: CGFloat
     @State private var shown: Bool
     @State private var personDrawn: CGFloat
@@ -30,7 +33,9 @@ struct ObsidianLinksPreview: View {
             if linked { linkedPicture } else { unlinkedPicture }
         }
         .frame(maxWidth: 329, alignment: .leading)
-        .frame(height: linked ? 124 : 84)
+        // One height for both states (#6356): flipping the switch never moves a control. With the page scrolled to its
+        // end, a picture 40 points shorter with links off pulled everything above it, the switch included, down.
+        .frame(height: Self.height)
         .frame(maxWidth: .infinity, alignment: .leading)
         .onChange(of: linked) { _, now in
             drawn = 0

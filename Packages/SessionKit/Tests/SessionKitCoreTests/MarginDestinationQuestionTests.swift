@@ -23,6 +23,14 @@ final class MarginDestinationQuestionTests: XCTestCase {
         return defaults
     }
 
+    /// My notes, finished: a notes folder is set up in its step (#6339: nothing is stored until then).
+    @discardableResult
+    private func chooseNotes(_ q: MarginDestinationQuestion, context: Context = Context()) -> MarginDestinationSetup {
+        let setup = q.answer(.notes, context: context)
+        q.settleStep(notesPlaces: ["grown:new"])
+        return setup
+    }
+
     override func tearDown() {
         for suite in suites { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         suites = []
@@ -43,7 +51,7 @@ final class MarginDestinationQuestionTests: XCTestCase {
     func testMyNotesFromSettingsWithAGrownFolderStillRisesOnce() {
         let defaults = makeDefaults()
         let settings = MarginDestinationQuestion(defaults: defaults)
-        XCTAssertEqual(settings.answer(.notes, context: Context(fromSettings: true)), .notesStep)
+        XCTAssertEqual(chooseNotes(settings, context: Context(fromSettings: true)), .notesStep)
         let q = MarginDestinationQuestion(defaults: defaults)
         func rises(_ connected: Bool) -> Bool {
             q.shouldPresent(firstMarginHeardColdInstall: true, appActive: true, somethingPresented: false,
@@ -142,6 +150,9 @@ final class MarginDestinationQuestionTests: XCTestCase {
             var asked = context
             if answer == .ai { asked.fromSettings = true }
             XCTAssertEqual(q.answer(answer, context: asked), setup, answer.rawValue)
+            // #6339: only In the app is recorded at the tap; a step's answer is held until the step is finished.
+            XCTAssertEqual(q.pendingAnswer, answer.opensStep ? answer : nil, answer.rawValue)
+            q.completeStep()
             XCTAssertEqual(q.current, answer, answer.rawValue)
         }
     }
@@ -152,13 +163,13 @@ final class MarginDestinationQuestionTests: XCTestCase {
 
     func testAnswerIsStoredUnderItsKey() {
         let defaults = makeDefaults()
-        _ = MarginDestinationQuestion(defaults: defaults).answer(.notes, context: Context())
+        chooseNotes(MarginDestinationQuestion(defaults: defaults))
         XCTAssertEqual(defaults.string(forKey: "marginDestinationV1"), "notes")
     }
 
     func testAnswerSurvivesARelaunch() {
         let defaults = makeDefaults()
-        _ = MarginDestinationQuestion(defaults: defaults).answer(.notes, context: Context())
+        chooseNotes(MarginDestinationQuestion(defaults: defaults))
         XCTAssertEqual(MarginDestinationQuestion(defaults: defaults).current, .notes)
     }
 
@@ -167,7 +178,8 @@ final class MarginDestinationQuestionTests: XCTestCase {
         XCTAssertEqual(q.answer(.notes, context: Context()), .notesStep)
         XCTAssertEqual(q.answer(.notes, context: Context()), .none)
         XCTAssertEqual(q.answer(.keepHere, context: Context()), .none, "a second tap on another row is part of the burst")
-        XCTAssertEqual(q.current, .notes)
+        XCTAssertEqual(q.pendingAnswer, .notes)
+        XCTAssertNil(q.current, "nothing stored before the step is finished (#6339)")
     }
 
     /// #5610: An AI pushes a step; Back to the list and My notes must open My notes and replace the answer, from
@@ -179,7 +191,8 @@ final class MarginDestinationQuestionTests: XCTestCase {
             XCTAssertEqual(q.answer(.notes, context: context), .none, "still the burst before Back")
             q.backToList()
             XCTAssertEqual(q.answer(.notes, context: context), .notesStep, "fromSettings \(context.fromSettings)")
-            XCTAssertEqual(q.current, .notes)
+            XCTAssertEqual(q.pendingAnswer, .notes)
+            XCTAssertEqual(q.current, .ai, "An AI, Back, My notes: nothing replaced until My notes is set up (#6339)")
             XCTAssertEqual(q.answer(.keepHere, context: context), .none, "one answer per visit to the list")
         }
         // From Settings: My notes, Back, then A book club replaces it (#5873: the first run doesn't offer a club).
@@ -189,12 +202,14 @@ final class MarginDestinationQuestionTests: XCTestCase {
         XCTAssertEqual(q.answer(.club, context: context), .none, "still the burst before Back")
         q.backToList()
         XCTAssertEqual(q.answer(.club, context: context), .clubStep)
+        XCTAssertEqual(q.pendingAnswer, .club)
+        q.completeStep()
         XCTAssertEqual(q.current, .club)
     }
 
     func testBackToTheListBeforeAnyAnswerChangesNothingOnFirstRun() {
         let defaults = makeDefaults()
-        MarginDestinationQuestion(defaults: defaults).answer(.notes, context: Context())
+        chooseNotes(MarginDestinationQuestion(defaults: defaults))
         let q = MarginDestinationQuestion(defaults: defaults)
         q.backToList()
         XCTAssertEqual(q.answer(.keepHere, context: Context()), .none, "an answer stored by an earlier sheet still stands")
@@ -203,10 +218,155 @@ final class MarginDestinationQuestionTests: XCTestCase {
 
     func testFirstTimeAnswerAfterAnAnswerWasStoredDoesNothing() {
         let defaults = makeDefaults()
-        _ = MarginDestinationQuestion(defaults: defaults).answer(.notes, context: Context())
+        chooseNotes(MarginDestinationQuestion(defaults: defaults))
         let again = MarginDestinationQuestion(defaults: defaults)
         XCTAssertEqual(again.answer(.keepHere, context: Context()), .none)
         XCTAssertEqual(again.current, .notes)
+    }
+
+    // MARK: Leaving a step unfinished (#6339)
+
+    /// How the listener leaves a step without finishing it.
+    private enum Leave: CaseIterable {
+        /// Back to the list, then the sheet closes (a swipe on first run, Cancel in Settings).
+        case backThenClose
+        /// The sheet closes from inside the step.
+        case closeFromStep
+    }
+
+    /// One sheet: open `destination`'s step, leave it unfinished, close the sheet the way the presenters do
+    /// (`settleStep`, then `skip`). `notesPlaces` stays the same throughout: nothing was set up.
+    private func openAndLeave(_ destination: MarginDestination, context: Context, leave: Leave, defaults: UserDefaults,
+                              notesPlaces: Set<String>) -> MarginDestinationSetup {
+        let q = MarginDestinationQuestion(defaults: defaults)
+        let setup = q.answer(destination, context: context, notesPlaces: notesPlaces)
+        if leave == .backThenClose {
+            q.settleStep(notesPlaces: notesPlaces)
+            q.backToList()
+        }
+        q.settleStep(notesPlaces: notesPlaces)
+        q.skip(context: context)
+        return setup
+    }
+
+    /// Done when 1, 3 and 5: a row per destination with a step, per way out, per earlier answer, with and without a notes
+    /// folder already set up. The stored answer, the Settings value and the checkmark read as they did before the sheet,
+    /// and across a relaunch. Before #6339 the tap stored the answer, so "A person", Back, a swipe read "A person".
+    func testLeavingAnyStepUnfinishedLeavesTheAnswerAsItWas() {
+        let stepDestinations: [MarginDestination] = [.notes, .person, .ai, .club]
+        let earlier: [String?] = [nil, "skipped", "keep_here", "notes", "person", "ai", "club"]
+        let firstRun = Context(marginOffersShare: true, clubScreenExists: true)
+        let settings = Context(marginOffersShare: true, fromSettings: true, clubScreenExists: true)
+        var opened = 0
+        for destination in stepDestinations {
+            for stored in earlier {
+                for context in [firstRun, settings] {
+                    // The first-run sheet is only ever shown with no answer stored.
+                    if !context.fromSettings && stored != nil { continue }
+                    for folders in [Set<String>(), ["grown:old"]] {
+                        for leave in Leave.allCases {
+                            let defaults = makeDefaults()
+                            if let stored { defaults.set(stored, forKey: "marginDestinationV1") }
+                            let before = MarginDestinationQuestion(defaults: defaults)
+                            let hasFolder = !folders.isEmpty
+                            let valueBefore = before.settingsValue(hasNotesFolder: hasFolder)
+                            let tickBefore = before.displayedAnswer(hasNotesFolder: hasFolder)
+                            let row = "\(destination.rawValue) from \(stored ?? "nil") settings=\(context.fromSettings) "
+                                + "folder=\(hasFolder) \(leave)"
+
+                            let setup = openAndLeave(destination, context: context, leave: leave, defaults: defaults,
+                                                     notesPlaces: folders)
+                            guard setup != .none else { continue } // a hidden answer (An AI, a first-run club)
+                            opened += 1
+
+                            let after = MarginDestinationQuestion(defaults: defaults) // a relaunch
+                            // A first-run swipe records "skipped", which reads "In the app" (#5554), as it always did.
+                            let expected = stored ?? (context.fromSettings ? nil : "skipped")
+                            XCTAssertEqual(defaults.string(forKey: "marginDestinationV1"), expected, row)
+                            if stored != nil || context.fromSettings {
+                                XCTAssertEqual(after.settingsValue(hasNotesFolder: hasFolder), valueBefore, row)
+                                XCTAssertEqual(after.displayedAnswer(hasNotesFolder: hasFolder), tickBefore, row)
+                            } else {
+                                XCTAssertEqual(after.settingsValue(hasNotesFolder: hasFolder),
+                                               hasFolder ? "My notes" : "In the app", row)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        XCTAssertGreaterThan(opened, 40, "the table reached the steps it means to check")
+    }
+
+    /// The issue's own steps: A person → Send it to someone → Back → swipe. Settings reads "In the app", never "A person".
+    func testAPersonThenBackThenASwipeReadsInTheApp() {
+        let defaults = makeDefaults()
+        let q = MarginDestinationQuestion(defaults: defaults)
+        XCTAssertEqual(q.answer(.person, context: Context(marginOffersShare: true)),
+                       .personStep(sendThisMargin: true, findSomething: false, note: nil))
+        q.settleStep(notesPlaces: [])
+        q.backToList()
+        q.settleStep(notesPlaces: [])
+        q.skip(context: Context())
+        let relaunched = MarginDestinationQuestion(defaults: defaults)
+        XCTAssertEqual(relaunched.morePlacesValue, "In the app")
+        XCTAssertNotEqual(relaunched.displayedAnswer(hasNotesFolder: false), .person)
+        XCTAssertTrue(relaunched.showsKeptNews(handedAction: false, hasNotesFolder: false), "#5554 kept news after a swipe")
+    }
+
+    /// Done when 2: finishing the step still records the answer.
+    func testFinishingAStepRecordsItsAnswer() {
+        // A person: Send this Margin.
+        let person = makeDefaults()
+        let q1 = MarginDestinationQuestion(defaults: person)
+        _ = q1.answer(.person, context: Context(marginOffersShare: true))
+        q1.completeStep()
+        q1.settleStep(notesPlaces: [])
+        q1.skip(context: Context())
+        XCTAssertEqual(MarginDestinationQuestion(defaults: person).current, .person)
+
+        // My notes: a folder set up in the step, then the sheet closes (Done) or Back.
+        for back in [false, true] {
+            let notes = makeDefaults()
+            notes.set("person", forKey: "marginDestinationV1")
+            let q2 = MarginDestinationQuestion(defaults: notes)
+            _ = q2.answer(.notes, context: Context(fromSettings: true), notesPlaces: ["grown:old"])
+            q2.settleStep(notesPlaces: ["grown:old", "readwise"])
+            if back { q2.backToList() }
+            XCTAssertEqual(MarginDestinationQuestion(defaults: notes).current, .notes, "back \(back)")
+        }
+
+        // A book club, started after the sheet handed over.
+        let club = makeDefaults()
+        let q3 = MarginDestinationQuestion(defaults: club)
+        _ = q3.answer(.club, context: Context(fromSettings: true, clubScreenExists: true))
+        q3.settleStep(notesPlaces: [])
+        XCTAssertNil(MarginDestinationQuestion(defaults: club).current, "handing over to the New book club sheet records nothing")
+        MarginDestinationQuestion(defaults: club).record(.club)
+        XCTAssertEqual(MarginDestinationQuestion(defaults: club).current, .club)
+    }
+
+    /// Done when 3 and #5641: a notes folder that was already there, or picked again, doesn't make My notes the answer.
+    func testMyNotesWithOnlyAnExistingFolderRecordsNothing() {
+        let defaults = makeDefaults()
+        defaults.set("person", forKey: "marginDestinationV1")
+        let q = MarginDestinationQuestion(defaults: defaults)
+        _ = q.answer(.notes, context: Context(fromSettings: true), notesPlaces: ["grown:old"])
+        q.settleStep(notesPlaces: ["grown:old"])
+        XCTAssertEqual(MarginDestinationQuestion(defaults: defaults).current, .person)
+    }
+
+    /// #5610 still holds: An AI, Back, then My notes set up records My notes.
+    func testAnAIBackThenMyNotesRecordsMyNotes() {
+        let defaults = choseAI()
+        let q = MarginDestinationQuestion(defaults: defaults)
+        let context = Context(fromSettings: true)
+        XCTAssertEqual(q.answer(.ai, context: context), .yourAIStep)
+        q.settleStep(notesPlaces: [])
+        q.backToList()
+        XCTAssertEqual(q.answer(.notes, context: context), .notesStep)
+        q.settleStep(notesPlaces: ["grown:new"])
+        XCTAssertEqual(MarginDestinationQuestion(defaults: defaults).current, .notes)
     }
 
     // MARK: A person
@@ -255,7 +415,9 @@ final class MarginDestinationQuestionTests: XCTestCase {
 
     func testSettingsShowsPersonWhenItIsTheCurrentAnswer() {
         let defaults = makeDefaults()
-        _ = MarginDestinationQuestion(defaults: defaults).answer(.person, context: Context(quizAvailable: true))
+        let first = MarginDestinationQuestion(defaults: defaults)
+        _ = first.answer(.person, context: Context(quizAvailable: true))
+        first.completeStep()
         let settings = Context(fromSettings: true)
         let q = MarginDestinationQuestion(defaults: defaults)
         XCTAssertTrue(q.visibleAnswers(context: settings).contains(.person))
@@ -313,6 +475,7 @@ final class MarginDestinationQuestionTests: XCTestCase {
         XCTAssertEqual(q.answer(.club, context: firstRun), .none, "a hidden club cannot be answered")
         XCTAssertNil(defaults.string(forKey: "marginDestinationV1"))
         XCTAssertEqual(q.answer(.club, context: Context(fromSettings: true, clubScreenExists: true)), .clubStep)
+        q.record(.club) // a club started from the New book club sheet (#6339)
         let returning = MarginDestinationQuestion(defaults: defaults)
         XCTAssertEqual(returning.visibleAnswers(context: firstRun), [.keepHere, .notes, .club], "a stored club still shows")
     }
@@ -378,7 +541,7 @@ final class MarginDestinationQuestionTests: XCTestCase {
 
     func testSkipNeverOverwritesAnAnswer() {
         let defaults = makeDefaults()
-        _ = MarginDestinationQuestion(defaults: defaults).answer(.notes, context: Context())
+        chooseNotes(MarginDestinationQuestion(defaults: defaults))
         MarginDestinationQuestion(defaults: defaults).skip(context: Context())
         XCTAssertEqual(MarginDestinationQuestion(defaults: defaults).current, .notes)
     }
@@ -396,7 +559,7 @@ final class MarginDestinationQuestionTests: XCTestCase {
         let defaults = makeDefaults()
         _ = MarginDestinationQuestion(defaults: defaults).answer(.keepHere, context: Context())
         let settings = MarginDestinationQuestion(defaults: defaults)
-        XCTAssertEqual(settings.answer(.notes, context: Context(fromSettings: true)), .notesStep)
+        XCTAssertEqual(chooseNotes(settings, context: Context(fromSettings: true)), .notesStep)
         XCTAssertEqual(MarginDestinationQuestion(defaults: defaults).current, .notes)
     }
 
@@ -404,7 +567,7 @@ final class MarginDestinationQuestionTests: XCTestCase {
         let defaults = makeDefaults()
         MarginDestinationQuestion(defaults: defaults).skip(context: Context())
         let settings = MarginDestinationQuestion(defaults: defaults)
-        XCTAssertEqual(settings.answer(.notes, context: Context(fromSettings: true)), .notesStep)
+        XCTAssertEqual(chooseNotes(settings, context: Context(fromSettings: true)), .notesStep)
         XCTAssertEqual(settings.current, .notes)
     }
 

@@ -613,6 +613,8 @@ export async function readPacket(input: Uint8Array | ArrayBuffer | Blob, options
     ...(item.publishedAt != null && { publishedAt: item.publishedAt }),
     ...(item.showTitle != null && { showTitle: item.showTitle }),
     ...(item.publisher != null && { publisher: item.publisher }),
+    // The show's feed, so a moved audio address can be found again there (#6545). A newsletter's feed holds no audio.
+    ...(item.source?.sourceType === 'podcast_feed' && { sourceFeedUrl: item.source.canonicalURL }),
   };
   return { packageId: m.packageId, contentDigest: digest, createdAt: m.createdAt, ...(sender && { sender }), item, episode, margins, textMargins, percentMargins, pageMargins, conversationIds };
 }

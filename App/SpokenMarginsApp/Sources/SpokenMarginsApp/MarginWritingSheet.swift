@@ -39,6 +39,8 @@ struct MarginWritingSheet<Accessory: View>: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
                 cappedAtAccessibilitySizes {
+                    if leadsWithQuestion { replyRow }
+
                     DisclosureGroup {
                         Text(anchorDetail)
                             .font(.subheadline.weight(.semibold))
@@ -51,13 +53,7 @@ struct MarginWritingSheet<Accessory: View>: View {
                     .accessibilityLabel(anchorAccessibilityLabel)
                     .accessibilityIdentifier("writtenMargin.anchor")
 
-                    if let reply {
-                        ExperienceReplyChoiceRow(
-                            choice: reply, captionColor: AppColors.secondaryText, controlColor: AppColors.evergreen,
-                            identifierPrefix: "writtenMargin",
-                            switchReply: toggleReply
-                        )
-                    }
+                    if !leadsWithQuestion { replyRow }
 
                     if let statusLine {
                         Text(statusLine)
@@ -153,10 +149,25 @@ struct MarginWritingSheet<Accessory: View>: View {
                 Text("Your words have not been saved.")
             }
             .accessibilityAction(.escape, requestCancel)
-            .onAppear { isEditing = true }
+            // At the largest sizes the keyboard would leave no room for the question: it waits for a tap on the editor.
+            .onAppear { isEditing = !leadsWithQuestion }
             .miniPlayerKeepOut()
         }
         .tint(AppColors.evergreen)
+    }
+
+    /// This Margin answers an assistant's question and the text is at an accessibility size: what it answers comes first
+    /// and gets more of the screen (#6345, Test Desk on 11e0351e).
+    private var leadsWithQuestion: Bool { dynamicTypeSize.isAccessibilitySize && reply?.decisionQuestion != nil }
+
+    @ViewBuilder private var replyRow: some View {
+        if let reply {
+            ExperienceReplyChoiceRow(
+                choice: reply, captionColor: AppColors.secondaryText, controlColor: AppColors.evergreen,
+                identifierPrefix: "writtenMargin",
+                switchReply: toggleReply
+            )
+        }
     }
 
     /// At accessibility sizes the saved-position line, the reply caption and an error can take most of the screen, and
@@ -169,7 +180,7 @@ struct MarginWritingSheet<Accessory: View>: View {
                 VStack(alignment: .leading, spacing: 16) { content() }
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxHeight: isEditing ? 110 : 220)
+            .frame(maxHeight: isEditing ? (leadsWithQuestion ? 180 : 110) : (leadsWithQuestion ? 340 : 220))
             .fixedSize(horizontal: false, vertical: true)
         } else {
             content()
