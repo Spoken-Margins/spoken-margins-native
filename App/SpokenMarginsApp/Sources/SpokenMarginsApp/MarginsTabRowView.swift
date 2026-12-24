@@ -69,7 +69,7 @@ struct MarginsTabRowView: View {
             }
             // Its project (#6061), on your own Margins in the player; never on a friend's, a stop or Listen Back's week.
             if mode == .playback, row.isYours, !row.isStop, case .local(let marginID) = row.reference {
-                MarginFilingChip(marginID: marginID, surface: .listening)
+                MarginChipRow(marginID: marginID, surface: .listening)
                     .padding(.top, 2)
             }
         }

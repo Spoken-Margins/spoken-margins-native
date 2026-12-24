@@ -142,6 +142,30 @@ final class ButtonsStayPutTests: XCTestCase {
             .background(AppColors.listeningBackground)
     }
 
+    // MARK: - Find the good parts: Manage a set that asks (#6345)
+
+    /// The Manage sheet's bar for a set with decisions: Send answers and Done stay put when the answers finish loading in
+    /// the background (audit 1 on b687538). Before, Send answers arrived on top and Done dropped into Remove's place.
+    func testTheManageBarStaysPutWhenADecisionSetsAnswersLoad() async throws {
+        let ids = ["goodParts.sendAnswers", "goodParts.done"]
+        for window in [Self.phone, Self.small] {
+            for size in [DynamicTypeSize.large, .accessibility3] {
+                var perState: [[CGRect]] = []
+                for ready in [false, true] {
+                    let bar = VStack(spacing: 10) {
+                        GoodPartsManageBar(hasDecisions: true, asker: "Claude", answersReady: ready,
+                                           sendAnswers: {}, close: {}, remove: {})
+                    }
+                    .padding(.horizontal, 20)
+                    perState.append(try await frames(of: ids, in: bar, size: size, window: window))
+                }
+                for (index, id) in ids.enumerated() {
+                    assertSame(perState.map { $0[index] }, id, size, window)
+                }
+            }
+        }
+    }
+
     // MARK: - Hear what changed (#6006)
 
     /// The run's card on Now: Next change and Play on stay put as the run hops from a change a Margin asked for to one none

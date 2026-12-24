@@ -174,6 +174,16 @@ test('the Margins tab: the answer row and the pill take the lane, so the rows ne
   // On the Margins tab, which has no line under Play, the row names the Margin's moment.
   await expect(answer).toContainText('Answer Web fixture · 0:30');
   expect(await frames(), 'with the answer row').toEqual(rest);
+  // The spoken Margin at 2:05 sounds, so it is marked Heard: its row keeps its size, so no button below its words
+  // rises (the live check of 2026-12-23 saw 2 to 6 px). The written one at 0:30 stays unheard here: no browser voice.
+  await page.clock.fastForward(ANSWER_OFFER_MS);
+  await expect(answer).toHaveCount(0);
+  await audioTo(page, 124);
+  const spoken = playing.getByRole('group', { name: 'Web fixture’s Margin at 2:05' });
+  await expect(spoken).toContainText('Playing', { timeout: 30_000 });
+  await expect(answer).toBeVisible({ timeout: 30_000 });
+  await expect(spoken).toContainText('Heard');
+  expect(await frames(), 'once a Margin is marked Heard').toEqual(rest);
   await context.close();
 });
 
@@ -267,4 +277,28 @@ test('the episode can’t play: the line under Play shows its whole first line o
     expect(covered, `controls under "Get help", ${viewport.width}×${viewport.height}`).toEqual([]);
     await context.close();
   }
+});
+
+test('a long sender name never wraps a Margins row’s head, so marking it Heard can’t push its buttons down (#6682)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 375, height: 667 }, hasTouch: true, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await serveFixtures(page);
+  await serveAudio(page, 'https://example.com/podcast/**');
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await playing.getByRole('tab', { name: /Margins/ }).click();
+  const head = playing.getByTestId('mc-row').first().locator('.mc-head');
+  const before = await head.boundingBox();
+  // The head as a heard row draws it, under a name too long to share the line with "Heard".
+  await head.evaluate((el) => {
+    const who = el.querySelector('.mc-who');
+    if (who) who.textContent = 'Bartholomew Montgomery-Featherstonehaugh of the Sunday Book Club';
+    const tag = document.createElement('span');
+    tag.className = 'mc-heardtag';
+    tag.textContent = 'Heard';
+    who?.after(tag);
+  });
+  expect((await head.boundingBox())?.height).toBe(before?.height);
+  await context.close();
 });

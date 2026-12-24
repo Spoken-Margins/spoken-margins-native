@@ -28,6 +28,8 @@ const DIALOG_ROLE = /role=\{?\s*["'`](alert)?dialog["'`]|setAttribute\(\s*["'`]r
 // JSX `<dialog` and DOM `createElement('dialog')`.
 const NATIVE_DIALOG = /<dialog\b|createElement\(\s*["'`]dialog["'`]/g;
 const RESTORE = /useRestoreFocus\(/;
+// A framed page hears its own keys, so its HTML goes through closingOnEscape or Escape inside it does nothing.
+const DEAF_FRAME = /srcDoc=\{(?!\s*closingOnEscape\()|srcDoc=["']/g;
 /** Where a top-level component or helper starts. */
 const COMPONENT_START = /\n(?=(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s|(?:export\s+)?const\s+\w+\s*(?::[^=]+)?=\s*(?:\(|async\s|function|memo\(|forwardRef\())/;
 
@@ -50,6 +52,7 @@ export function layerProblems(path: string, text: string): string[] {
   const problems: string[] = [];
   const roles = count(text, DIALOG_ROLE);
   if (path !== 'Layer.tsx' && roles > (ALLOWED[path] ?? 0)) problems.push(`${path}: draws role="dialog" ${roles} time(s); draw the layer with <Layer> (src/app/Layer.tsx)`);
+  if (count(text, DEAF_FRAME) > 0) problems.push(`${path}: a frame's srcDoc doesn't go through closingOnEscape (src/app/frame-escape.ts)`);
   // Each component that draws a native <dialog> gives focus back itself.
   for (const component of text.split(COMPONENT_START)) {
     if (count(component, NATIVE_DIALOG) > 0 && !RESTORE.test(component)) {
@@ -82,5 +85,7 @@ test('the scan catches each way a layer could forget', () => {
   assert.equal(layerProblems('logic/x.ts', "box.setAttribute('role', 'dialog');").length, 1);
   assert.equal(layerProblems('logic/x.ts', "const d = document.createElement('dialog');").length, 1);
   assert.deepEqual(layerProblems('screens/New.tsx', '<Layer className="x" label="Y" onClose={close}>'), []);
+  assert.equal(layerProblems('screens/New.tsx', '<iframe srcDoc={page} />').length, 1);
+  assert.deepEqual(layerProblems('screens/New.tsx', '<iframe srcDoc={closingOnEscape(page)} />'), []);
   assert.equal(layerProblems('screens/NowPlaying.tsx', '<div role="dialog"></div><div role="dialog"></div>').length, 1);
 });

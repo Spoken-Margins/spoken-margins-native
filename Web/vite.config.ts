@@ -20,7 +20,8 @@ const OPT_IN_DIR = 'assets/opt-in/';
  * animations a friend opens from the app card (#5802, src/app/screens/AnswerOffer.tsx), podcast search, feed reading and
  * voice lookups (#6248, src/app/online-sources.ts), and the share-link page and the Follow sheet (#6248,
  * src/app/screens/Arrival.tsx and FollowSheet.tsx, loaded through src/app/on-demand.ts, which says "offline" when it can't),
- * and what only those import, such as feed and page reading and the listen card's answer panel (#6873).
+ * the tasters at the end of a friend's item (#6490, src/app/screens/FriendEndTastersOnDemand.tsx), and what only the
+ * share-link page and those above import, such as feed and page reading and the listen card's answer panel (#6873).
  */
 const ONLINE_DIR = 'assets/online/';
 /**
@@ -28,7 +29,7 @@ const ONLINE_DIR = 'assets/online/';
  * pages, Apple's lookup, #6873) that the share-link page and online-sources share. A name that changes lands the chunk in
  * the shell, where e2e/pwa.spec.ts counts it.
  */
-const ONLINE_CHUNKS = new Set(['landmark-runtime', 'ink-journeys', 'online-sources', 'Arrival', 'FollowSheet', 'apple']);
+const ONLINE_CHUNKS = new Set(['landmark-runtime', 'ink-journeys', 'online-sources', 'Arrival', 'FollowSheet', 'FriendEndTasters', 'apple']);
 
 /**
  * The Margins tab's constants and control labels, from the cases file SessionKit also runs (part of #3216), so the web
@@ -96,6 +97,11 @@ export default defineConfig({
       output: {
         // The ink animations behind "See what it does" (#5802) load when a friend opens them, so they stay out of the shell too.
         chunkFileNames: (chunk) => (ONLINE_CHUNKS.has(chunk.name) ? `${ONLINE_DIR}[name]-[hash].js` : 'assets/[name]-[hash].js'),
+        // An on-demand chunk's own stylesheet goes with it (the tasters' look, #6490), so it stays out of the shell too.
+        assetFileNames: (asset) =>
+          asset.names.some((name) => name.endsWith('.css') && ONLINE_CHUNKS.has(name.slice(0, -4)))
+            ? `${ONLINE_DIR}[name]-[hash][extname]`
+            : 'assets/[name]-[hash][extname]',
       },
     },
   },

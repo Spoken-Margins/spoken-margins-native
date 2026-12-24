@@ -2802,6 +2802,18 @@ body:not(:has(.mini-player)) .toasts {
   color: var(--listening-secondary);
 }
 
+/* The head is one line whatever the name: "Heard" arrives on its own, and a name wrapping to make room for it would push
+   the row's buttons down (#6682). The names give way with "…". */
+.mc-head > span {
+  white-space: nowrap;
+}
+
+.mc-head > .mc-who,
+.mc-head > .mc-to {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .mc-who {
   color: #fff;
   font-weight: 600;
@@ -2891,15 +2903,14 @@ body:not(:has(.mini-player)) .toasts {
   -webkit-line-clamp: unset;
 }
 
-/* Heard: greyed and a little smaller. Unheard keeps the same weight and size as any row. */
+/* Heard: greyed only. A Margin is marked heard on its own as it plays, so a smaller size would raise every button below
+   it under the listener's finger (#6682). */
 .mc-heard .mc-text {
-  font-size: 0.9375rem;
   color: rgb(255 255 255 / 0.62);
 }
 
 .mc-heard .mc-who {
   color: rgb(255 255 255 / 0.7);
-  font-size: 0.875rem;
 }
 
 .mc-heard .mc-leadin {
