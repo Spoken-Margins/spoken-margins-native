@@ -1,0 +1,160 @@
+package com.spokenmargins.library
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.hasText
+import androidx.test.core.app.ApplicationProvider
+import android.content.Context
+import com.spokenmargins.contracts.fakes.FakeNavigator
+import com.spokenmargins.contracts.fakes.FakeServices
+import com.spokenmargins.contracts.fakes.Samples
+import com.spokenmargins.design.SpokenMarginsTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w400dp-h900dp")
+class LibraryScreenTest {
+    @get:Rule val compose = createComposeRule()
+    private val services = FakeServices()
+    private val navigator = FakeNavigator()
+
+    @Before fun forgetChoices() {
+        ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("library", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    private fun library() = compose.setContent { SpokenMarginsTheme { LibraryScreen(services, navigator) } }
+    private fun item(id: String) = compose.setContent { SpokenMarginsTheme { ItemScreen(services, navigator, id) } }
+    private fun titles() = services.library.items.value.map { it.title }
+    private fun tap(text: String) = compose.onNodeWithText(text).performClick()
+    private fun tapLabel(label: String) = compose.onNodeWithContentDescription(label).performClick()
+    private fun showAllItems() = tap("All items")
+    private fun row(title: String) = compose.onNode(hasContentDescription("$title.", substring = true))
+
+    @Test fun finishedItemsAreHiddenUntilShown() {
+        library()
+        row(Samples.paper.title).assertDoesNotExist()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("1 finished hidden"))
+        tap("Show")
+        row(Samples.paper.title).assertIsDisplayed()
+    }
+
+    @Test fun aCollectionStandsForItsItemsAndOpens() {
+        library()
+        row(Samples.article.title).assertDoesNotExist()
+        tap("Sea things")
+        row(Samples.article.title).assertIsDisplayed()
+        tap("Continue")
+        compose.waitForIdle()
+        assertEquals(Samples.article.id, services.player.state.value.itemId)
+        assertEquals(listOf(Samples.episode.id), services.player.state.value.queue)
+    }
+
+    @Test fun swipeLeftDeletesAndUndoBringsItBack() {
+        library()
+        showAllItems()
+        row(Samples.article.title).performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        assertTrue(Samples.article.title !in titles())
+        tap("Undo")
+        compose.waitForIdle()
+        assertTrue(Samples.article.title in titles())
+    }
+
+    @Test fun swipeRightMarksFinished() {
+        library()
+        showAllItems()
+        row(Samples.article.title).performTouchInput { swipeRight() }
+        compose.waitForIdle()
+        assertTrue(services.library.items.value.single { it.id == Samples.article.id }.finished)
+    }
+
+    @Test fun selectModeActsOnEveryTickedItem() {
+        library()
+        showAllItems()
+        tapLabel("Library options")
+        tap("Select items")
+        tap("Select all")
+        tapLabel("Move to Recently Deleted")
+        compose.waitForIdle()
+        assertEquals(listOf(Samples.paper.title), titles())
+    }
+
+    @Test fun recentlyDeletedRestoresAndAsksBeforeForever() {
+        kotlinx.coroutines.runBlocking { services.library.moveToTrash(listOf(Samples.article.id, Samples.episode.id)) }
+        library()
+        tapLabel("Library options")
+        tap("Recently Deleted")
+        tapLabel("Restore ${Samples.article.title}")
+        compose.waitForIdle()
+        assertTrue(Samples.article.title in titles())
+        tapLabel("Delete ${Samples.episode.title} forever")
+        assertEquals(1, services.library.trash.value.size)
+        compose.onAllNodesWithText("Delete forever")[1].performClick()
+        compose.waitForIdle()
+        assertTrue(services.library.trash.value.isEmpty())
+    }
+
+    @Test fun searchNarrowsAndTheRowOpensTheItem() {
+        library()
+        compose.onNodeWithText("Search title, source, author, or friend").performTextInput("salt")
+        row(Samples.episode.title).performClick()
+        assertEquals(listOf("item:${Samples.episode.id}"), navigator.calls)
+    }
+
+    @Test fun theRowPlaysWithoutOpening() {
+        library()
+        showAllItems()
+        tapLabel("Start ${Samples.article.title}")
+        compose.waitForIdle()
+        assertEquals(Samples.article.id, services.player.state.value.itemId)
+        assertTrue(navigator.calls.isEmpty())
+    }
+
+    @Test fun itemPageSharesTheListenersOwnMargins() {
+        item(Samples.episode.id)
+        tapLabel("Share Margins")
+        assertEquals(listOf("share:${Samples.episode.id}:margin-1"), navigator.calls)
+    }
+
+    @Test fun itemPageSkipsToAFriendsMargins() {
+        item(Samples.episode.id)
+        tap("Skip to Sam's Margins · 1 min")
+        compose.waitForIdle()
+        assertEquals("margin-2", services.player.state.value.playingMarginId)
+        assertEquals(1_310_000L, services.player.state.value.positionMs)
+    }
+
+    @Test fun itemPageFindsAPhraseAndPlaysFromIt() {
+        item(Samples.article.id)
+        tap("Find in text")
+        compose.onNodeWithText("Find in text", substring = false, useUnmergedTree = false)
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("first clock")
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("first clock", substring = true).fetchSemanticsNodes().size > 1 }
+        compose.onAllNodesWithText("The sea was the first clock", substring = true)[0].performClick()
+        compose.waitForIdle()
+        assertEquals(Samples.article.id, services.player.state.value.itemId)
+    }
+
+    @Test fun aDeletedItemSaysSo() {
+        item("nothing")
+        compose.onNodeWithText("Not in your Library").assertIsDisplayed()
+    }
+}
