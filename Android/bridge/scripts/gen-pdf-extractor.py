@@ -84,10 +84,23 @@ def generate():
     )
 
 
+EXTRACTOR = ROOT / "App/SpokenMarginsApp/Sources/SpokenMarginsApp/AppOwnedReadablePageExtractor.swift"
+FALLBACK = ROOT / "Android/core/data/src/main/assets/importing/pageFallback.js"
+
+
+def fallback_script():
+    """The script iPhone runs when the bundled page reader throws, from its Swift string."""
+    match = re.search(r'semanticFallbackJavaScript = #"""\n(.*?)\n    """#', EXTRACTOR.read_text(), re.S)
+    if not match:
+        raise SystemExit("gen-pdf-extractor: the iPhone file no longer has semanticFallbackJavaScript")
+    return "\n".join(line[4:] for line in match.group(1).split("\n")) + "\n"
+
+
 if __name__ == "__main__":
-    text = generate()
-    if "--check" in sys.argv:
-        if not OUTPUT.exists() or OUTPUT.read_text() != text:
-            raise SystemExit("The Android PDF rules are stale: run Android/bridge/scripts/gen-pdf-extractor.py")
-    else:
-        OUTPUT.write_text(text)
+    for output, text in ((OUTPUT, generate()), (FALLBACK, fallback_script())):
+        if "--check" in sys.argv:
+            if not output.exists() or output.read_text() != text:
+                raise SystemExit(f"{output.name} is stale: run Android/bridge/scripts/gen-pdf-extractor.py")
+        else:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(text)

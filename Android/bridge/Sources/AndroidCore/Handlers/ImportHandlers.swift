@@ -60,6 +60,19 @@ enum ImportHandlers {
         var publishedAt: String?
         let text: String
     }
+    struct PageAddress: Decodable { let url: String }
+    /// How to read one page: iPhone's choice of rules, scripts and browser identity.
+    struct PageSetup: Encodable {
+        /// `article`, `chatgpt` or `claude`.
+        let kind: String
+        var userAgent: String?
+        var startScript: String?
+        var readScript: String?
+    }
+    /// The addresses the page's own frame has gone to after the requested one, the newest last.
+    struct Navigation: Decodable { let requested: String; let urls: [String] }
+    struct Refused: Encodable { var message: String? }
+    struct SharedChat: Decodable { let kind: String; let url: String; let source: String; var title: String? }
     struct Audio: Decodable {
         struct Chapter: Decodable { let title: String; let startMs: Int; let endMs: Int }
         let path: String
@@ -79,6 +92,9 @@ enum ImportHandlers {
         "import.classify": method { (input: Content) in classify(input.content) },
         "import.text": method { (input: PastedText) in try reporting { try pasted(input) } },
         "import.link": method { (input: Link) in await link(input) },
+        "import.pageSetup": method { (input: PageAddress) in try pageSetup(input.url) },
+        "import.navigation": method { (input: Navigation) in try navigation(input) },
+        "import.sharedChat": method { (input: SharedChat) in try reporting { try sharedChat(input) } },
         "import.page": method { (input: Page) in try reporting { try page(input) } },
         "import.file": method { (input: PickedFile) in await reportingAsync { try await file(input) } },
         "import.audio": method { (input: Audio) in try reporting { try audio(input) } },
@@ -271,12 +287,47 @@ enum ImportHandlers {
         guard !input.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return .failed("No readable article text was found.")
         }
+        guard input.text.utf8.count <= 1_024 * 1_024 else { return .failed("The article exceeds the 1 MB safety limit.") }
         let handoff = BrowserTextHandoff(
             captureMode: .readablePage,
             source: BrowserTextSource(url: input.url, title: input.title, author: input.author, publishedAt: input.publishedAt),
             text: input.text,
             contentFormat: .markdown,
             requestedContinuation: BrowserTextContinuation(startSession: false, preferredPlaybackOwner: "app"))
+        let item = try engine(try CoreContext.current().store).importBrowserTextInBackground(handoff)
+        return .added(item.id, title: item.title)
+    }
+
+    static func pageSetup(_ address: String) throws -> PageSetup {
+        guard let url = URL(string: address), url.scheme == "https" else { throw CoreFailure("invalid_url", "Article links must use https.") }
+        if ClaudeSharedPage.matches(url) {
+            return PageSetup(kind: "claude", startScript: ClaudeSharedPage.snapshotHookScript, readScript: ClaudeSharedPage.snapshotReadScript)
+        }
+        return PageSetup(kind: ChatGPTSharedPage.matches(url) ? "chatgpt" : "article",
+                         userAgent: ReadablePageBrowserIdentity.userAgent(for: url))
+    }
+
+    /// `ReadablePageNavigationRules`, replayed over the page's navigations so far. The message is iPhone's.
+    static func navigation(_ input: Navigation) throws -> Refused {
+        guard let requested = URL(string: input.requested) else { return Refused(message: "Article links must use https.") }
+        var rules = ReadablePageNavigationRules(requestedURL: requested)
+        for address in input.urls {
+            switch rules.decide(url: URL(string: address), targetIsMainFrame: true, isRedirect: true) {
+            case .load, .skipFrame: continue
+            case .refuse(.pageLeftHTTPS): return Refused(message: "The article page moved to an address that isn't secure (HTTPS).")
+            case .refuse(.handedToAnotherApp): return Refused(message: "The site tried to open the page in another app instead of showing it here.")
+            case .refuse(.tooManyRedirects): return Refused(message: "The article redirected more than five times.")
+            case .refuse(.signInRequired): return Refused(message: "The site asked for a sign-in.")
+            }
+        }
+        return Refused()
+    }
+
+    static func sharedChat(_ input: SharedChat) throws -> Outcome {
+        guard let url = URL(string: input.url) else { return .failed("Article links must use https.") }
+        let handoff = input.kind == "claude"
+            ? try ClaudeSharedPage.handoff(fromSnapshot: input.source, url: url)
+            : try ChatGPTSharedPage.handoff(fromPageSource: input.source, url: url, pageTitle: input.title)
         let item = try engine(try CoreContext.current().store).importBrowserTextInBackground(handoff)
         return .added(item.id, title: item.title)
     }
