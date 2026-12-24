@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.spokenmargins.contracts.AppSettings
+import com.spokenmargins.contracts.EpisodeChoice
 import com.spokenmargins.contracts.GuideState
 import com.spokenmargins.contracts.ImportRequest
 import com.spokenmargins.contracts.ImportResult
@@ -128,6 +129,27 @@ class FirstRunScreenTest {
         assertEquals(ImportRequest.Link("https://example.com/a"), asked.single())
         assertTrue(navigator.calls.isEmpty())
         assertTrue(!done)
+    }
+
+    @Test fun aLinkWithSeveralEpisodesAsksWhichOne() {
+        newListener()
+        val episode = EpisodeChoice("https://example.com/two.mp3", "Part two", "Long Now Radio", durationMs = 61_000, confidence = 0.9)
+        answer = {
+            if ((it as ImportRequest.Link).audioURL == null) ImportResult.Choose(it.url, listOf(episode))
+            else ImportResult.Added("item-article")
+        }
+        copyToClipboard("https://example.com/show")
+        show(Step.Article)
+        compose.onNodeWithText("Paste").performClick()
+        compose.onNodeWithText("Choose the matching episode").performScrollTo().assertIsDisplayed()
+        assertTrue(!done)
+        compose.onNodeWithText("Part two").performScrollTo()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/episodes-light.png")
+        compose.onNodeWithText("Part two").performClick()
+        compose.waitForIdle()
+        assertEquals(ImportRequest.Link("https://example.com/show", episode.audioURL), asked.last())
+        assertEquals(listOf("back", "nowPlaying"), navigator.calls)
+        assertTrue(done)
     }
 
     @Test fun aFriendsLinkOpensItsArrival() {

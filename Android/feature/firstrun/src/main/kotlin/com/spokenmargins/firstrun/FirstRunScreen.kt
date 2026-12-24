@@ -65,6 +65,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.spokenmargins.contracts.EpisodeChoice
 import com.spokenmargins.contracts.GuideState
 import com.spokenmargins.contracts.ImportRequest
 import com.spokenmargins.contracts.ImportResult
@@ -73,6 +74,7 @@ import com.spokenmargins.contracts.Navigator
 import com.spokenmargins.contracts.Services
 import com.spokenmargins.contracts.SourceCandidate
 import com.spokenmargins.design.MarginTheme
+import com.spokenmargins.design.clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -100,6 +102,7 @@ internal fun FirstRunScreen(services: Services, navigator: Navigator, start: Ste
     var looked by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf<String?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
+    var choice by remember { mutableStateOf<ImportResult.Choose?>(null) }
     val offline = remember(step) { offlineNow(context) }
 
     LaunchedEffect(Unit) {
@@ -155,11 +158,15 @@ internal fun FirstRunScreen(services: Services, navigator: Navigator, start: Ste
             }
             is ImportResult.Feed -> play(newestEpisodeItem(services, result.url))
             is ImportResult.Failed -> problem = result.message
+            is ImportResult.Choose -> choice = result
         }
     }
 
     BackHandler {
-        if (step == Step.Pick) skip() else {
+        if (choice != null) {
+            choice = null
+            problem = null
+        } else if (step == Step.Pick) skip() else {
             step = Step.Pick
             problem = null
         }
@@ -170,7 +177,7 @@ internal fun FirstRunScreen(services: Services, navigator: Navigator, start: Ste
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (step != Step.Pick) IconButton({ step = Step.Pick; problem = null }) {
+            if (step != Step.Pick) IconButton({ step = Step.Pick; problem = null; choice = null }) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
             val eyebrow = guide.eyebrow
@@ -197,6 +204,7 @@ internal fun FirstRunScreen(services: Services, navigator: Navigator, start: Ste
                 attempt("Getting the newest episode…") { play(newestEpisodeItem(services, show.feedURL)) }
             }
             Step.Article -> ArticleStep(offline, working == null) {
+                choice = null
                 val link = linkIn(pasted(context))
                 if (link == null) problem = "That wasn’t a link. Copy the page’s address, then paste again."
                 else attempt("Getting the article…") { land(services.importer.import(ImportRequest.Link(link))) }
@@ -219,6 +227,11 @@ internal fun FirstRunScreen(services: Services, navigator: Navigator, start: Ste
                         }
                     },
                 )
+            }
+        }
+        choice?.let { matches ->
+            Episodes(matches.episodes, working == null, onCancel = { choice = null; problem = null }) { episode ->
+                attempt("Getting the episode…") { land(services.importer.import(ImportRequest.Link(matches.url, episode.audioURL))) }
             }
         }
         working?.let {
@@ -366,6 +379,24 @@ private fun ArticleStep(offline: Boolean, enabled: Boolean, onPaste: () -> Unit)
         "Later, you can save a page without copying: in your browser, tap Share, then Spoken Margins.",
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+/** A link that matches several episodes: nothing is added until one is picked. */
+@Composable
+private fun Episodes(episodes: List<EpisodeChoice>, enabled: Boolean, onCancel: () -> Unit, onChoose: (EpisodeChoice) -> Unit) {
+    Text(
+        "Choose the matching episode", style = MaterialTheme.typography.titleLarge,
+        modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
+    )
+    Text("More than one public episode matches this link.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    for (episode in episodes) Card(Modifier.fillMaxWidth(), onClick = { onChoose(episode) }, enabled = enabled) {
+        Column(Modifier.padding(14.dp)) {
+            Text(episode.title, style = MaterialTheme.typography.titleMedium)
+            val detail = listOfNotNull(episode.showTitle, episode.durationMs?.let(::clock), "${(episode.confidence * 100).toInt()}% match")
+            Text(detail.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    TextButton(onCancel, Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
 }
 
 @Composable
