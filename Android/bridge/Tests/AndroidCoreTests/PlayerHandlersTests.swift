@@ -12,6 +12,24 @@ import Testing
         #expect(PlayerHandlers.sentenceStart(in: "", utf16Offset: 0) == 0)
     }
 
+    @Test func textSkipsByTheChosenUnit() {
+        let text = "Salt \u{1F9C2} paid the wages of many soldiers. Then came coins.\nA new paragraph follows here."
+        func at(_ word: String) -> Int { text.utf16.distance(from: text.startIndex, to: text.range(of: word)!.lowerBound) }
+        func skip(_ from: Int, _ unit: String, _ forward: Bool) -> Int {
+            PlayerHandlers.textSkip(in: text, utf16Offset: from, unit: unit, forward: forward)
+        }
+        #expect(skip(3, "sentence", true) == at("Then"))
+        // Barely into a sentence, Back means the one before; well into one, its start.
+        #expect(skip(at("came"), "sentence", false) == 0)
+        #expect(skip(at("soldiers"), "sentence", false) == 0)
+        #expect(skip(at("A new"), "sentence", false) == at("Then"))
+        #expect(skip(at("Then"), "sentence", false) == 0)
+        #expect(skip(3, "paragraph", true) == at("A new"))
+        #expect(skip(at("follows"), "paragraph", true) == text.utf16.count)
+        #expect(skip(3, "section", true) == text.utf16.count)
+        #expect(skip(3, "nonsense", true) == at("Then"))
+    }
+
     @Test func aSleepTimerFadesOverItsLastTenSeconds() {
         func phase(_ remainingMs: Int) -> PlayerHandlers.Phase {
             PlayerHandlers.sleepPhase(.init(remainingMs: remainingMs, chapter: nil, chapterStartsMs: [], positionMs: 0))

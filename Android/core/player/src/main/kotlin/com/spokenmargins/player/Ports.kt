@@ -60,9 +60,32 @@ interface MarginVoice {
     fun resume()
 }
 
+/** How the app shares the speaker. */
+enum class Share { Alone, Mix, MixAndLower }
+
+/** The soft sound a minute before the sleep timer stops. */
+fun interface SleepWarning {
+    suspend fun play()
+}
+
+/**
+ * Settings the player obeys that are not yet in [com.spokenmargins.contracts.AppSettings]. The app maps them from the
+ * Settings store when it wires the player.
+ */
+data class PlayerPreferences(
+    /** Show the Mix with Other Audio control. */
+    val offerMix: Boolean = false,
+    /** What one skip moves by in text: "sentence", "paragraph" or "section". */
+    val skipUnit: String = "sentence",
+    val doublePressMarks: Boolean = false,
+)
+
 /** The phone's audio focus. Losses come back through [PlaybackEngine.onFocusLost] and [PlaybackEngine.onFocusGained]. */
 interface AudioFocus {
     /** False when the system refuses, as Android 17 does to a background app with no playback service. */
     fun request(): Boolean
     fun abandon()
+
+    /** Takes effect at once; [request] asks in the new way from then on. */
+    fun share(share: Share)
 }

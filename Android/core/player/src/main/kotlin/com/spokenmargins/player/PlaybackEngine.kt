@@ -30,7 +30,11 @@ private sealed interface SleepTimer {
     data object EndOfItem : SleepTimer
 }
 
-private class Loaded(val item: LibraryItem, val text: ItemText?, var chapters: List<Chapter>) {
+private class Loaded(
+    val item: LibraryItem, val text: ItemText?, var chapters: List<Chapter>,
+    /** A file made to be heard once: not in the Library, and nothing about it is remembered. */
+    val episode: Boolean = false,
+) {
     var margins: List<Margin> = emptyList()
 
     /** Margins at or before this place (milliseconds, or UTF-16 offset for text) have had their turn. */
@@ -56,6 +60,11 @@ class PlaybackEngine(
     private val rules: PlaybackRules,
     private val downloadedPath: (String) -> String? = { null },
     private val now: () -> Long = System::currentTimeMillis,
+    preferences: Flow<PlayerPreferences> = flowOf(PlayerPreferences()),
+    private val sleepWarning: SleepWarning = SleepWarning {},
+    /** For a Margin started from the headphones. Without them a double press only skips. */
+    private val recorder: MarginRecorder? = null,
+    private val marker: PlaceMarker? = null,
 ) : PlayerController {
     private val mutableState = MutableStateFlow(PlayerState(queue = store.queue, speed = store.speed ?: 1f))
     override val state: StateFlow<PlayerState> = mutableState
@@ -71,6 +80,15 @@ class PlaybackEngine(
     private var pending: Boolean? = null
     private var sleep: SleepTimer? = null
     private var warned = false
+    private var preferred = PlayerPreferences()
+    private var mixing = false
+    private var lowering = false
+    private var voiceLevel = 1f
+    private var fade = 1f
+
+    /** The place a Margin being recorded from the headphones started at. */
+    private var headsetMargin: Pair<String, MarginPlace>? = null
+    private var headsetJob: Job? = null
     private var speed = store.speed ?: 1f
     private var loadGeneration = 0
     private var marginsJob: Job? = null
@@ -94,9 +112,19 @@ class PlaybackEngine(
             override fun onChanged() = publish()
         }
         scope.launch {
+            var default: Float? = null
             settings.settings.collect {
                 current = it
-                if (store.speed == null) applySpeed(it.defaultSpeed)
+                // Choosing a new default in Settings replaces the speed last picked in the player.
+                if (default != null && default != it.defaultSpeed) store.speed = null
+                default = it.defaultSpeed
+                if (store.speed == null) applySpeed(it.defaultSpeed) else publish()
+            }
+        }
+        scope.launch {
+            preferences.collect {
+                preferred = it
+                if (!it.offerMix && mixing) setMix(false) else publish()
             }
         }
     }
@@ -122,6 +150,7 @@ class PlaybackEngine(
         arrived = null
         error = null
         setTimer(null)
+        endMix()
         store.lastItemId = null
         become(Mode.Paused)
     }
@@ -130,11 +159,35 @@ class PlaybackEngine(
         if (mode is Mode.Capturing) return
         val there = loaded
         if (there?.item?.id != itemId) return load(itemId, at, startPlaying = true)
+        pending = null
         endMargin()
         if (at != null) jump(there, at.mediaTimeMs, at.charStart)
         else if (atEnd()) jump(there, 0, 0)
         start()
     }
+
+    override suspend fun playEpisode(path: String, title: String, chapters: List<Chapter>, at: Long) {
+        if (mode is Mode.Capturing) return
+        loadGeneration++ // a load still reading must not take over from this
+        pending = null
+        savePlace()
+        endMargin()
+        become(Mode.Paused)
+        marginsJob?.cancel()
+        val item = LibraryItem(PlayerController.EPISODE_ID, title, "audio", mediaURL = path)
+        loaded = Loaded(item, null, chapters.sortedBy { it.startMs }, episode = true)
+        error = null
+        arrived = null
+        if (sleep is SleepTimer.EndOfChapter) setTimer(null)
+        transport.load(Source.Recording(item.id, path, 0), at)
+        endMix()
+        transport.setSpeed(speed)
+        setFade(1f)
+        start()
+    }
+
+    override suspend fun localAudio(itemId: String): String? =
+        downloadedPath(itemId) ?: library.item(itemId).first()?.mediaURL?.takeIf { it.startsWith("/") }
 
     private suspend fun load(itemId: String, at: MarginPlace?, startPlaying: Boolean) {
         val generation = ++loadGeneration
@@ -162,6 +215,7 @@ class PlaybackEngine(
         savePlace()
         endMargin()
         become(Mode.Paused)
+        if (itemId != loaded?.item?.id) endMix()
         val next = Loaded(item, text, chapters)
         val saved = store.place(itemId)?.takeUnless { it.atEnd(constants.atEndPercent) }
         loaded = next
@@ -180,7 +234,7 @@ class PlaybackEngine(
             next.passed = char - 1L
         }
         transport.setSpeed(speed)
-        transport.setVolume(1f)
+        setFade(1f)
         marginsJob?.cancel()
         marginsJob = scope.launch {
             margins.forItem(itemId).collect { next.margins = it }
@@ -272,6 +326,114 @@ class PlaybackEngine(
 
     override fun skip(deltaMs: Long) = seekTo(transport.positionMs + deltaMs)
 
+    override fun skipForward() = skipByChoice(forward = true)
+    override fun skipBack() = skipByChoice(forward = false)
+
+    private fun skipByChoice(forward: Boolean) {
+        val there = loaded ?: return
+        val text = there.text?.text
+        if (text == null) {
+            val seconds = if (forward) current.skipForwardSeconds else -current.skipBackSeconds
+            return skip(seconds * 1_000L)
+        }
+        scope.launch {
+            val target = rules.textSkip(text, transport.spoken?.first ?: 0, preferred.skipUnit, forward)
+            if (loaded !== there) return@launch
+            // Skipping past the last sentence finishes the item, as hearing it does.
+            if (target >= text.length) ended() else seekToChar(target)
+        }
+    }
+
+    // Mixing with other audio
+
+    override fun setMix(on: Boolean) {
+        if (on && !preferred.offerMix) return
+        mixing = on
+        if (!on) lowering = false
+        applyShare()
+    }
+
+    override fun setLowerOtherAudio(on: Boolean) {
+        if (!mixing) return
+        lowering = on
+        applyShare()
+    }
+
+    override fun setVoiceLevel(level: Float) {
+        voiceLevel = level.coerceIn(0f, 1f)
+        setFade(fade)
+        publish()
+    }
+
+    private fun applyShare() {
+        focus.share(if (!mixing) Share.Alone else if (lowering) Share.MixAndLower else Share.Mix)
+        setFade(fade)
+        if (mode == Mode.Playing && !focus.request()) pause()
+        publish()
+    }
+
+    private fun endMix() {
+        if (!mixing) return
+        mixing = false
+        lowering = false
+        focus.share(Share.Alone)
+    }
+
+    /** The voice's volume: the level chosen while mixing, lowered further as a sleep timer runs out. */
+    private fun setFade(value: Float) {
+        fade = value
+        transport.setVolume(value * if (mixing) voiceLevel else 1f)
+    }
+
+    // The headphones
+
+    val recordingFromHeadphones: Boolean get() = headsetMargin != null
+
+    /** A double press, which reaches Android as "next". What it does is the listener's choice in Settings. */
+    fun onHeadphoneDoublePress() {
+        val there = loaded
+        when {
+            headsetMargin != null -> finishHeadsetMargin()
+            current.headphoneDoublePressAddsMargin && recorder != null && there != null && !there.episode -> startHeadsetMargin()
+            preferred.doublePressMarks && marker != null && there != null -> placeNow()?.let { (itemId, place) ->
+                scope.launch { marker.mark(itemId, place) }
+            }
+            else -> skipForward()
+        }
+    }
+
+    private fun startHeadsetMargin() {
+        val recorder = recorder ?: return
+        if (headsetJob?.isActive == true || mode is Mode.Capturing) return
+        headsetJob = scope.launch {
+            val itemId = loaded?.item?.id ?: return@launch
+            val place = beginCapture()
+            try {
+                recorder.start()
+                headsetMargin = itemId to place
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (refused: Exception) {
+                // Android keeps the microphone from an app that is off screen.
+                notice = "Open Spoken Margins to record a Margin."
+                cancelCapture()
+            }
+        }
+    }
+
+    /** Any headphone press while recording ends the Margin and saves it. */
+    fun finishHeadsetMargin() {
+        val recorder = recorder ?: return
+        val (itemId, place) = headsetMargin ?: return
+        headsetMargin = null
+        headsetJob = scope.launch {
+            val audio = recorder.stop()
+            if (audio == null) return@launch cancelCapture()
+            margins.addSpoken(itemId, place, audio.path)
+            endCapture()
+        }
+    }
+
     override fun nextChapter() = withChapters { starts -> starts.firstOrNull { it > transport.positionMs + 500 }?.let(::seekTo) }
 
     // As a music player does: back to this chapter's start, or to the one before when already near it.
@@ -283,7 +445,7 @@ class PlaybackEngine(
     private fun withChapters(act: (List<Long>) -> Unit) {
         val there = loaded ?: return
         scope.launch {
-            val chapters = library.chapters(there.item.id)
+            val chapters = if (there.episode) there.chapters else library.chapters(there.item.id)
             if (loaded !== there) return@launch
             there.chapters = chapters
             act(chapterStarts())
@@ -414,10 +576,19 @@ class PlaybackEngine(
         }
     }
 
+    /** What is playing and where, without pausing it. Null when nothing is loaded. */
+    fun placeNow(): Pair<String, MarginPlace>? {
+        val there = loaded?.takeUnless { it.episode } ?: return null
+        val at = mode as? Mode.Capturing
+        val positionMs = at?.positionMs ?: transport.positionMs
+        val charStart = if (there.text == null) null else at?.charStart ?: transport.spoken?.first ?: 0
+        return there.item.id to placeAt(there, positionMs, charStart)
+    }
+
     // Making a Margin
 
     override suspend fun beginCapture(): MarginPlace {
-        val there = loaded ?: return MarginPlace()
+        val there = loaded?.takeUnless { it.episode } ?: return MarginPlace()
         (mode as? Mode.Capturing)?.let { return placeAt(there, it.positionMs, it.charStart) }
         val then = after(mode)
         stopVoice()
@@ -520,7 +691,7 @@ class PlaybackEngine(
         transport.pause()
         become(Mode.Paused)
         savePlace(ended = true)
-        library.setFinished(there.item.id, true)
+        if (!there.episode) library.setFinished(there.item.id, true)
         val timedOut = timer is SleepTimer.Until && timer.atMs <= now()
         if (timer is SleepTimer.EndOfItem || timer is SleepTimer.EndOfChapter || timedOut) {
             setTimer(null)
@@ -528,6 +699,7 @@ class PlaybackEngine(
             notice = if (timedOut) "Sleep timer paused playback." else "Stopped at the end of the $noun."
             return publish()
         }
+        if (there.episode) return publish() // the queue waits for the listener's own items
         // Items deleted since they were queued are dropped on the way, so one never jams the queue.
         var rest = store.queue
         while (rest.isNotEmpty()) {
@@ -568,7 +740,7 @@ class PlaybackEngine(
     private fun setTimer(timer: SleepTimer?) {
         sleep = timer
         warned = false
-        transport.setVolume(1f)
+        setFade(1f)
     }
 
     private fun expire() {
@@ -585,7 +757,14 @@ class PlaybackEngine(
         )
         if (sleep !== timer || mode is Mode.Capturing) return
         when (phase.phase) {
-            "fading" -> if (mode == Mode.Playing) transport.setVolume(phase.volume)
+            "warning" -> if (!warned && mode == Mode.Playing) {
+                warned = true
+                scope.launch { runCatching { sleepWarning.play() } }
+            }
+            "fading" -> if (mode == Mode.Playing) {
+                warned = true // a look that first sees the fade skips the sound, which would land on top of it
+                setFade(phase.volume)
+            }
             "ended" -> {
                 val chapter = timer is SleepTimer.EndOfChapter
                 stopVoice()
@@ -634,7 +813,7 @@ class PlaybackEngine(
     /** Heard almost to the end counts as finished, by the iPhone's percentage. */
     private suspend fun markHeardThrough(there: Loaded) {
         val duration = transport.durationMs
-        if (there.markedFinished || duration <= 0 || transport.positionMs * 100 < duration * rules.constants().finishedPercent) return
+        if (there.episode || there.markedFinished || duration <= 0 || transport.positionMs * 100 < duration * rules.constants().finishedPercent) return
         there.markedFinished = true
         library.setFinished(there.item.id, true)
     }
@@ -644,7 +823,7 @@ class PlaybackEngine(
     private fun atEnd() = transport.durationMs > 0 && transport.positionMs >= transport.durationMs - 250
 
     private fun savePlace(ended: Boolean = false) {
-        val there = loaded ?: return
+        val there = loaded?.takeUnless { it.episode } ?: return
         val duration = transport.durationMs
         val position = if (ended) duration else transport.positionMs
         val char = if (there.text == null) null else if (ended) there.text.text.length else transport.spoken?.first
@@ -677,6 +856,10 @@ class PlaybackEngine(
             sleepTimerEndsAtMs = (sleep as? SleepTimer.Until)?.atMs,
             sleepsAtEndOfChapter = sleep is SleepTimer.EndOfChapter,
             sleepsAtEndOfItem = sleep == SleepTimer.EndOfItem,
+            mixOffered = preferred.offerMix,
+            mixing = mixing,
+            loweringOtherAudio = lowering,
+            voiceLevel = voiceLevel,
             queue = store.queue,
             arrivedMarginId = arrived?.first,
             notice = notice,

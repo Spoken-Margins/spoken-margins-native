@@ -7,7 +7,10 @@ enum PlayerHandlers {
         let mediaStepBackMs: Int, finishedPercent: Int, atEndPercent: Int
         /// The two-note chime before a friend's Margin, as a WAV file.
         let chimeWav: String
+        /// The soft sound a minute before the sleep timer stops, as the iPhone's.
+        let sleepWarningWav: String
     }
+    struct Skip: Codable { let text: String; let offset: Int; let unit: String; let forward: Bool }
     struct Sentence: Codable { let text: String; let offset: Int }
     struct Offset: Codable { let offset: Int }
     struct Pause: Codable { let pausedMs: Int }
@@ -36,6 +39,42 @@ enum PlayerHandlers {
         return text.index(text.startIndex, offsetBy: start).utf16Offset(in: text)
     }
 
+    /// Where Back or Forward lands in text, in UTF-16 units. Past the last unit it is the text's length. A sentence is
+    /// the reader's sentence (`PlaybackLivePassage`), a paragraph a line of its own, and a section the iPhone's step of a
+    /// tenth of the text. Back from well inside a unit goes to its start first.
+    static func textSkip(in text: String, utf16Offset: Int, unit: String, forward: Bool) -> Int {
+        let count = text.count
+        let clamped = max(0, min(utf16Offset, text.utf16.count))
+        let offset = min(count, text.distance(from: text.startIndex, to: String.Index(utf16Offset: clamped, in: text)))
+        let resolved = TextSkipRule.resolved(stored: unit)
+        let target: Int
+        if resolved == "section" {
+            let step = max(500, count / 10)
+            target = forward ? min(count, offset + step) : max(0, offset - step)
+        } else {
+            let starts: [Int]
+            if resolved == "paragraph" {
+                var found = [0]
+                var afterBreak = false
+                for (index, character) in text.enumerated() {
+                    if character.isNewline { afterBreak = true }
+                    else if afterBreak && !character.isWhitespace { found.append(index); afterBreak = false }
+                }
+                starts = found
+            } else {
+                starts = PlaybackLivePassage.window(text: text, offset: offset, sentencesBefore: 2, sentencesAfter: 2)
+                    .sentences.map(\.start)
+            }
+            // About two seconds of speech: nearer the start than this, Back means the one before.
+            let justBegun = 30
+            let here = starts.last { $0 <= offset } ?? 0
+            if forward { target = starts.first { $0 > offset } ?? count }
+            else if offset - here >= justBegun { target = here }
+            else { target = starts.last { $0 < here } ?? 0 }
+        }
+        return text.index(text.startIndex, offsetBy: max(0, min(target, count))).utf16Offset(in: text)
+    }
+
     static func sleepPhase(_ input: Sleep, now: Date = Date()) -> Phase {
         let chapters = input.chapterStartsMs.enumerated().map { index, start in
             MediaTimelineChapter(id: String(index), title: "", startMs: start, transcriptSegmentId: "")
@@ -57,13 +96,17 @@ enum PlayerHandlers {
     static let table: [String: CoreHandler] = [
         "player.rules": method { (_: Nothing) in
             Rules(mediaStepBackMs: MarginRejoin.mediaStepBackMs, finishedPercent: ItemFinishedRule.listenedPercent,
-                  atEndPercent: ItemFinishedRule.atEndPercent, chimeWav: SharedMarginCue.doubleChimeWAVData().base64EncodedString())
+                  atEndPercent: ItemFinishedRule.atEndPercent, chimeWav: SharedMarginCue.doubleChimeWAVData().base64EncodedString(),
+                  sleepWarningWav: PlaybackStartChime.wavData().base64EncodedString())
         },
         "player.sentenceStart": method { (input: Sentence) in
             Offset(offset: sentenceStart(in: input.text, utf16Offset: input.offset))
         },
         "player.interruptionStepBack": method { (input: Pause) in
             Step(stepBackMs: InterruptionRewind.rewindMs(pausedForSeconds: Double(input.pausedMs) / 1_000))
+        },
+        "player.textSkip": method { (input: Skip) in
+            Offset(offset: textSkip(in: input.text, utf16Offset: input.offset, unit: input.unit, forward: input.forward))
         },
         "player.sleepPhase": method { (input: Sleep) in sleepPhase(input) },
     ]

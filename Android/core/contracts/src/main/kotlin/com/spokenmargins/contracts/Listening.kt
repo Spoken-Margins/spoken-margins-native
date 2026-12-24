@@ -24,6 +24,13 @@ data class PlayerState(
     val sleepsAtEndOfChapter: Boolean = false,
     /** Set while the sleep timer waits for the item to end. [sleepTimerEndsAtMs] is null for both "end of" timers. */
     val sleepsAtEndOfItem: Boolean = false,
+    /** Whether to show the Mix with Other Audio control: the listener turned it on in Settings. */
+    val mixOffered: Boolean = false,
+    /** Other apps keep playing. It lasts until another item is loaded, and nothing turns it on by itself. */
+    val mixing: Boolean = false,
+    val loweringOtherAudio: Boolean = false,
+    /** The voice's level while mixing, 0 to 1. */
+    val voiceLevel: Float = 1f,
     /** The ids lined up after the current item, in order. */
     val queue: List<String> = emptyList(),
     val error: String? = null,
@@ -67,6 +74,35 @@ interface PlayerController {
 
     /** Ends the session: stops, unloads the item and drops the notification. Its place is kept. */
     fun close() {}
+
+    /** Back or Forward by the listener's own length: seconds in a recording, a sentence, paragraph or section in text. */
+    fun skipForward() = skip(15_000)
+    fun skipBack() = skip(-15_000)
+
+    fun setMix(on: Boolean) {}
+    fun setLowerOtherAudio(on: Boolean) {}
+    fun setVoiceLevel(level: Float) {}
+
+    /**
+     * Plays a finished audio file that isn't a Library item, such as Listen Back's, through the same controls.
+     * [PlayerState.itemId] is [EPISODE_ID] and no place is kept for it.
+     */
+    suspend fun playEpisode(path: String, title: String, chapters: List<Chapter>, at: Long = 0) {}
+
+    /** The file on this phone for a recording, or null when it isn't here. */
+    suspend fun localAudio(itemId: String): String? = null
+
+    companion object {
+        const val EPISODE_ID = "listen-back"
+    }
+}
+
+/**
+ * Saves a place to come back to, with one press and no words: the iPhone's silent mark (#6854). It changes nothing
+ * about what is playing.
+ */
+fun interface PlaceMarker {
+    suspend fun mark(itemId: String, place: MarginPlace)
 }
 
 /** Files of recordings kept for listening with no network. */

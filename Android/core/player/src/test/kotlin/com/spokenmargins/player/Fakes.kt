@@ -11,6 +11,8 @@ object RealRules : PlaybackRules {
     override suspend fun constants() = runBlocking { CoreRules.constants() }
     override suspend fun sentenceStart(text: String, offset: Int) = runBlocking { CoreRules.sentenceStart(text, offset) }
     override suspend fun interruptionStepBackMs(pausedMs: Long) = runBlocking { CoreRules.interruptionStepBackMs(pausedMs) }
+    override suspend fun textSkip(text: String, offset: Int, unit: String, forward: Boolean) =
+        runBlocking { CoreRules.textSkip(text, offset, unit, forward) }
     override suspend fun sleepPhase(remainingMs: Long?, chapter: Int?, chapterStartsMs: List<Long>, positionMs: Long) =
         runBlocking { CoreRules.sleepPhase(remainingMs, chapter, chapterStartsMs, positionMs) }
 }
@@ -75,6 +77,8 @@ class FakeFocus : AudioFocus {
     var requests = 0
     override fun request(): Boolean { requests++; return allow }
     override fun abandon() = Unit
+    var share = Share.Alone
+    override fun share(share: Share) { this.share = share }
 }
 
 class MemoryStore : PlaceStore {
@@ -105,8 +109,13 @@ class Rig(private val test: TestScope, val store: MemoryStore = MemoryStore()) {
     val focus = FakeFocus()
     val scope = CoroutineScope(StandardTestDispatcher(test.testScheduler) + Job())
     var downloaded: String? = null
+    val preferences = MutableStateFlow(PlayerPreferences())
+    var warnings = 0
+    val recorder = FakeRecorder()
+    val marks = mutableListOf<String>()
     val engine = PlaybackEngine(scope, library, margins, settings, transport, voice, focus, store, RealRules,
-        { downloaded }, { test.testScheduler.currentTime })
+        { downloaded }, { test.testScheduler.currentTime }, preferences, { warnings++ }, recorder,
+        { id, _ -> marks += id })
 
     val state get() = engine.state.value
     fun pass(ms: Long) {
