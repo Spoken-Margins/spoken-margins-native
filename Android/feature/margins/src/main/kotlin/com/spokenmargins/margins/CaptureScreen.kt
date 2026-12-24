@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import com.spokenmargins.contracts.EndPhraseHint
+import androidx.compose.material3.IconButton
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Alignment
@@ -132,7 +133,19 @@ internal fun CaptureContent(services: Services, navigator: Navigator, model: Cap
                 }
                 state.answering?.let {
                     val whose = if (it.isFriends) friendName(it.senderName) else "your Margin"
-                    Text("Replying to $whose: “${words(it).take(90)}”")
+                    val switchable = state.phase != CapturePhase.Saving
+                    // The words say which it is; nothing rests on colour.
+                    if (state.notAReply) Column {
+                        Text("Not a reply")
+                        TextButton(onClick = model::switchReply, Modifier.touchTarget, enabled = switchable) {
+                            Text("Reply to $whose", color = accent)
+                        }
+                    } else Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Replying to $whose: “${words(it).take(90)}”", Modifier.weight(1f))
+                        IconButton(onClick = model::switchReply, enabled = switchable) {
+                            Icon(Icons.Outlined.Close, "Stop replying", tint = accent)
+                        }
+                    }
                 }
                 when (state.phase) {
                     CapturePhase.NothingPlaying -> Text("Start listening to something, then add a Margin at that place.")
@@ -164,7 +177,7 @@ internal fun CaptureContent(services: Services, navigator: Navigator, model: Cap
                 if (writing) {
                     val focus = remember { FocusRequester() }
                     LaunchedEffect(Unit) { focus.requestFocus() }
-                    val to = state.answering?.takeIf { it.isFriends }?.let { friendName(it.senderName) }
+                    val to = state.answering?.takeIf { it.isFriends && !state.notAReply }?.let { friendName(it.senderName) }
                     OutlinedTextField(state.draft, model::edit, Modifier.fillMaxWidth().focusRequester(focus), minLines = 5,
                         enabled = state.phase == CapturePhase.Writing,
                         label = { Text(if (to != null && to != "A friend") "What do you want to say to $to?" else "Your Margin") })

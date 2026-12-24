@@ -60,6 +60,7 @@ internal class TestRecorder : MarginRecorder {
     var discarded = 0
     override suspend fun start() { state.value = RecorderState(recording = true, elapsedMs = 2_000) }
     override suspend fun start(draft: MarginDraft) { this.draft = draft; start() }
+    override fun updateDraft(draft: MarginDraft) { this.draft = draft }
     override suspend fun stop() = com.spokenmargins.contracts.RecordedAudio("/fake/new.m4a", 2_000).also { state.value = RecorderState() }
     override suspend fun discard() { discarded++; state.value = RecorderState() }
 }
@@ -123,6 +124,20 @@ class CaptureTest {
         assertEquals(3, count)
         // The recorder already resumed; the screen must not do it again.
         assertFalse(services.player.state.value.playing)
+    }
+
+    @Test fun stopReplyingReachesTheRecorderAndTheSavedMargin() {
+        show(written = false, replyToId = "margin-2")
+        assertEquals("margin-2", recorder.draft!!.replyToId)
+        compose.onNodeWithContentDescription("Stop replying").performClick()
+        // The recorder may save by itself, so it must already know.
+        assertNull(recorder.draft!!.replyToId)
+        compose.onNodeWithText("Reply to Sam").performClick()
+        assertEquals("margin-2", recorder.draft!!.replyToId)
+        compose.onNodeWithContentDescription("Stop replying").performClick()
+        compose.onNodeWithText("Save & resume").performClick()
+        compose.waitForIdle()
+        assertNull(services.margins.all.value.first().replyToId)
     }
 
     @Test fun aWrittenDraftSurvivesLeavingAndIsGoneOnceSaved() {

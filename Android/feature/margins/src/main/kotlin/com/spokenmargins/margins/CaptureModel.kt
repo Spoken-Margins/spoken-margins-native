@@ -57,6 +57,8 @@ data class CaptureState(
     val title: String = "",
     val place: MarginPlace = MarginPlace(),
     val answering: Margin? = null,
+    /** The listener said this is not a reply to [answering] (#473). */
+    val notAReply: Boolean = false,
     val resumes: Boolean = false,
     val draft: String = "",
     /** This Margin is being written, not spoken. */
@@ -93,6 +95,9 @@ class CaptureModel(
     private var resumeEpisode = false
 
     private val draftKey get() = "$itemId|${replyToId.orEmpty()}"
+    /** Whom the Margin answers when saved. */
+    private val replyLink get() = replyToId.takeUnless { state.value.notAReply }
+    private fun marginDraft() = MarginDraft(itemId!!, state.value.place, replyLink)
 
     init {
         viewModelScope.launch { prepare() }
@@ -136,9 +141,12 @@ class CaptureModel(
         mutable.update { it.copy(phase = CapturePhase.Starting, error = null) }
         viewModelScope.launch {
             try {
-                services.recorder.start(MarginDraft(itemId!!, state.value.place, replyToId))
+                val started = marginDraft()
+                services.recorder.start(started)
                 if (writing) return@launch services.recorder.discard()
                 recorderStarted = true
+                // Switched while the microphone was starting.
+                if (marginDraft() != started) services.recorder.updateDraft(marginDraft())
                 mutable.update { it.copy(phase = CapturePhase.Recording) }
                 // A recorder that stops by itself (a call, another app) is said, never shown as still recording.
                 watch = launch { services.recorder.state.collect(::hear) }
@@ -196,7 +204,7 @@ class CaptureModel(
                     return@launch mutable.update { it.copy(phase = CapturePhase.NotCapturing, error = "Nothing was recorded.") }
                 }
                 unsaved = audio
-                services.margins.addSpoken(itemId!!, state.value.place, audio.path, replyToId)
+                services.margins.addSpoken(itemId!!, state.value.place, audio.path, replyLink)
                 unsaved = null
                 finish()
             } catch (error: kotlinx.coroutines.CancellationException) {
@@ -218,6 +226,13 @@ class CaptureModel(
         else -> false
     }
 
+    /** "Stop replying", and back again. The place stays where it was. */
+    fun switchReply() {
+        if (state.value.answering == null || state.value.phase == CapturePhase.Saving) return
+        mutable.update { it.copy(notAReply = !it.notAReply) }
+        if (recorderStarted) services.recorder.updateDraft(marginDraft())
+    }
+
     fun writeInstead() {
         writing = true
         mutable.update { it.copy(phase = CapturePhase.Writing, writing = true, error = null) }
@@ -235,7 +250,7 @@ class CaptureModel(
         mutable.update { it.copy(phase = CapturePhase.Saving, error = null) }
         viewModelScope.launch {
             try {
-                services.margins.addWritten(itemId!!, state.value.place, text, replyToId)
+                services.margins.addWritten(itemId!!, state.value.place, text, replyLink)
                 drafts.save(draftKey, "")
                 finish()
             } catch (error: kotlinx.coroutines.CancellationException) {
@@ -291,7 +306,7 @@ class CaptureModel(
             val audio = unsaved ?: if (recorderStarted) services.recorder.stop() else null
             recorderStarted = false
             unsaved = null
-            if (audio != null && item != null) services.margins.addSpoken(item, place, audio.path, replyToId)
+            if (audio != null && item != null) services.margins.addSpoken(item, place, audio.path, replyLink)
             handBack()
         }
     }
