@@ -324,7 +324,7 @@ test('very large text on a narrow phone: a Margins row keeps its sender’s name
   for (const one of [head, playing.locator('.mc-replies .mc-head')]) expect((await one.boundingBox())?.height).toBeLessThanOrEqual(24);
   for (const root of [16, 24, 32]) {
     for (const who of ['Ada', 'Bartholomew Montgomery-Featherstonehaugh of the Sunday Book Club']) {
-      for (const when of ['0:30', 'Plays after the others']) {
+      for (const when of ['0:30', 'Plays after the others', 'to Ada Lovelace']) {
         // The head as each state draws it: the unheard dot before the name, or "Playing" or "Heard" in the state's place.
         const seen = await head.evaluate((el, { root, who, when }) => {
           document.documentElement.style.fontSize = `${root}px`;
@@ -332,6 +332,8 @@ test('very large text on a narrow phone: a Margins row keeps its sender’s name
           name.textContent = who;
           const time = [...el.children].find((c) => c.tagName === 'SPAN' && !c.className) as HTMLElement;
           time.textContent = when;
+          // A reply to a reply, or a Margin with no time, as the list marks it.
+          el.classList.toggle('mc-long', when !== '0:30');
           return ['unheard', 'playing', 'heard'].map((state) => {
             el.querySelectorAll('.mc-dot, .mc-playtag, .mc-heardtag').forEach((n) => n.remove());
             const mark = document.createElement('span');
@@ -356,6 +358,8 @@ test('very large text on a narrow phone: a Margins row keeps its sender’s name
           });
         }, { root, who, when });
         const at = `${root}px, ${who.slice(0, 11)}, ${when}`;
+        const sideways = await page.locator('.now-playing').evaluate((el) => el.scrollWidth - el.clientWidth);
+        expect(sideways, `sideways scroll, ${at}`).toBeLessThanOrEqual(0);
         for (const s of seen) {
           expect(s.name, `name width, ${s.state}, ${at}`).toBeGreaterThan(root * 1.5);
           expect(s.spills, `past the row’s edge, ${s.state}, ${at}`).toEqual([]);
@@ -364,5 +368,16 @@ test('very large text on a narrow phone: a Margins row keeps its sender’s name
       }
     }
   }
+  await context.close();
+});
+
+test('the arrival’s own list keeps each head on one line on a narrow phone at normal text size (#6864)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 320, height: 667 }, hasTouch: true, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await serveFixtures(page);
+  await page.goto(`${STUB}/l/vectorpdf001#${KEY}`);
+  const heads = page.getByTestId('listen-row').locator('.mc-head');
+  await expect(heads.first()).toBeVisible();
+  for (const head of await heads.all()) expect((await head.boundingBox())?.height).toBeLessThanOrEqual(24);
   await context.close();
 });

@@ -2657,6 +2657,8 @@ body:not(:has(.mini-player)) .toasts {
 
 .mc-filter {
   display: flex;
+  /* At very large text the three don't fit a phone's width; they wrap, never scroll the list sideways (#6864). */
+  flex-wrap: wrap;
   gap: 4px;
   padding: 4px;
   border-radius: 14px;
@@ -2817,8 +2819,33 @@ body:not(:has(.mini-player)) .toasts {
 /* What the narrow head below is measured against: the thread, not the row, so an indented reply at normal text size stays
    on one line. The arrival preview has no threads; its rows are their own. */
 .mc-thread,
-li.mc-row {
+.listen-rows {
   container-type: inline-size;
+}
+
+/* A head that also says who it answers, or that it plays after the others: the name, state and star keep the first line and
+   those words take the second, at every width, so they never squeeze the name away (#6864). */
+.mc-head.mc-long {
+  flex-wrap: wrap;
+}
+
+.mc-head.mc-long::after {
+  content: '';
+  order: 1;
+  flex-basis: 100%;
+}
+
+.mc-head.mc-long > .mc-to,
+.mc-head.mc-long > span:not([class]) {
+  order: 2;
+}
+
+.mc-head.mc-long > .mc-who {
+  flex: 1 1 0;
+}
+
+.mc-head.mc-long > .mc-spacer {
+  display: none;
 }
 
 /* "Playing" or "Heard". Among the head's other words until the row is narrow for its text size. */
@@ -2859,6 +2886,22 @@ li.mc-row {
 
   .mc-spacer {
     display: none;
+  }
+
+  .mc-star {
+    margin: 0 0 0 auto;
+  }
+
+  .mc-head.mc-long::after {
+    display: none;
+  }
+
+  .mc-head.mc-long > * {
+    order: 0;
+  }
+
+  .mc-head.mc-long > .mc-who {
+    flex: 0 0 calc(100% - 14px);
   }
 }
 
