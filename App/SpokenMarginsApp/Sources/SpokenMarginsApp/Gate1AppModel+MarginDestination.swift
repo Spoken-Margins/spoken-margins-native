@@ -66,6 +66,8 @@ extension Gate1AppModel {
         HearItLandState.shared.aftermath.keptInApp(itemId: itemId, atMs: atMs, at: Date())
         objectWillChange.send()
         if savedCardIsOnScreen, case .savedHere(_, .keptInApp)? = pinnedMarginCard?.stage { return }
+        // An assistant's question is on the card and the banner would cover its title: the kept card says it later (#6345).
+        if pinnedMarginCard?.decision != nil { return }
         let banner = UserFeedbackEvent(
             kind: .success, message: PinnedMarginCard.keptInAppDetail,
             action: .init(title: "Change", accessibilityLabel: "Change where your Margins go",

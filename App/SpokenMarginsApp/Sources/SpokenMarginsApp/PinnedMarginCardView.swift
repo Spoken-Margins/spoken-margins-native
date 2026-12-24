@@ -61,6 +61,8 @@ struct PinnedMarginCardView: View {
     /// The one line under the headline: what is wrong with the Margin first (being placed, an approximate place), then
     /// what a reply answers, then what the stage means.
     private func detail(_ card: PinnedMarginCard) -> String {
+        // An assistant's question says the question itself in every stage (#6345).
+        if card.decision != nil { return card.detail }
         // A Margin waiting for a tap shows what it says, so the listener can choose. One that plays by itself after a beat
         // keeps the card's own line: it would change the card's height for 420 ms.
         if card.stage == .waitingForTap, let pending = model.pendingImportedCommentary,
@@ -103,13 +105,16 @@ struct PinnedMarginCardView: View {
         case .keepListening, .stopReview, .stopPlayingMine: model.endMarginMoment()
         case .listen: model.listenToPendingImportedCommentary()
         case .dismiss: model.skipPendingImportedCommentary()
-        case .dismissSilentMargin: model.dismissSilentMarginLanding()
+        case .dismissSilentMargin:
+            if model.decisionAnsweredCard != nil { model.dismissDecisionAnsweredCard() } else { model.dismissSilentMarginLanding() }
         case .nextStop: model.goToNextTrailStop()
         case .startEarlier: model.startMarginEarlier()
         case .letFriendKnow:
             if case .caughtUp(_, _, let text, _) = model.pinnedMarginCard?.stage { caughtUpShare = PlainTextShare(text: text) }
         case .dismissCaughtUp: model.noteCatchUp(.dismissed)
         case .changeMarginDestination: model.reopenMarginDestination()
+        case .answer(let choice): model.answerDecisionOnCard(with: choice)
+        case .undoAnswer: model.undoDecisionAnswer()
         }
     }
 
@@ -149,16 +154,26 @@ struct PinnedMarginCardBody: View {
 
     var body: some View {
         PinnedCardHeightCap(maxHeight: min(Self.maxContentHeight, playerCap ?? Self.maxContentHeight)) {
-            VStack(alignment: .leading, spacing: 8) {
-                // The words scroll inside the card once they would push it past its cap; the buttons are always whole.
+            if isQuestion && dynamicTypeSize.isAccessibilitySize {
+                // At the largest sizes the choices alone can fill the card and leave the question no room, so the whole
+                // card scrolls, question first (#6345, Test Desk on 90065dea).
                 ViewThatFits(in: .vertical) {
-                    words
-                    ScrollView { words }
+                    wordsAndButtons
+                    ScrollView { wordsAndButtons }
                         .scrollBounceBehavior(.basedOnSize)
                 }
-                buttons
-                    .fixedSize(horizontal: false, vertical: true)
-                    .layoutPriority(1)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    // The words scroll inside the card once they would push it past its cap; the buttons are always whole.
+                    ViewThatFits(in: .vertical) {
+                        words
+                        ScrollView { words }
+                            .scrollBounceBehavior(.basedOnSize)
+                    }
+                    buttons
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
+                }
             }
         }
         .padding(12)
@@ -180,11 +195,20 @@ struct PinnedMarginCardBody: View {
         .background(AppColors.listeningBackground)
     }
 
+    private var wordsAndButtons: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            words
+            buttons.fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     /// The stages whose detail line is a Margin's own words, which can be long.
     private var capsDetail: Bool {
         if case .silentHere = card.stage { return true }
         return card.stage == .waitingForTap
     }
+
+    private var isQuestion: Bool { card.decision?.question == detail }
 
     /// The headline, the position and the detail line.
     private var words: some View {
@@ -206,25 +230,38 @@ struct PinnedMarginCardBody: View {
                 Spacer(minLength: 8)
                 // The kept card's Change sits where a position would (#5554 Design, Screen 4); under the detail at large sizes.
                 if !isLargeText, let change = card.headlineAction { changeButton(change) }
-                if let position = card.position {
+                if let position = card.trailingPosition {
                     Text(position)
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.85))
                         .accessibilityIdentifier(isReview ? "review.progress" : "marginCard.position")
                 }
             }
-            detailText
-                .font(.footnote)
-                .foregroundStyle(.white.opacity(0.85))
-                // The transcript of a Margin waiting for a tap, or of a silent one the listener went to (#4934), is capped at every
-                // size, so Listen and Dismiss stay on the screen.
-                .lineLimit(capsDetail ? (isLargeText ? 4 : 2) : (isLargeText ? nil : 2))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                // VoiceOver reads the plain words. The inline icon (`detailText`) is only a picture of the control the words name.
-                .accessibilityLabel(detail)
-                .accessibilityFocused($focusedPart, equals: .detail)
-                .accessibilityIdentifier("marginCard.detail")
+            // The detail, and under an assistant's question its own status line, share one colour.
+            VStack(alignment: .leading, spacing: 4) {
+                detailText
+                    // An assistant's question is set in the serif title style, as the Design's board draws it (#6345).
+                    .font(isQuestion ? .system(.title3, design: .serif).weight(.semibold) : .footnote)
+                    // The transcript of a Margin waiting for a tap, or of a silent one the listener went to (#4934), is capped at every
+                    // size, so Listen and Dismiss stay on the screen. An assistant's question is never capped: it is what the
+                    // choices answer (#6345, audit 4 on b687538).
+                    .lineLimit(card.decision != nil ? nil : capsDetail ? (isLargeText ? 4 : 2) : (isLargeText ? nil : 2))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    // VoiceOver reads the plain words. The inline icon (`detailText`) is only a picture of the control the words name.
+                    .accessibilityLabel(detail)
+                    .accessibilityFocused($focusedPart, equals: .detail)
+                    .accessibilityIdentifier("marginCard.detail")
+                // Under an assistant's question, its own line: "✓ Answered: …" or "No default: …", so neither cuts the other.
+                if let status = card.decisionStatus {
+                    Text(status)
+                        .font(.footnote.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .accessibilityIdentifier("marginCard.decision.status")
+                }
+            }
+            .foregroundStyle(.white.opacity(0.85))
             if isLargeText, let change = card.headlineAction { changeButton(change) }
         }
         // The written card turning into the kept card: the icon, the detail and Change cross-fade (#5554). Still under
@@ -357,9 +394,21 @@ struct PinnedMarginCardBody: View {
 
     /// No line limit and no shrinking: a title wider than its button wraps, centred.
     private func label(_ action: PinnedMarginCard.Action, fills: Bool) -> some View {
-        Label(action.title, systemImage: Self.symbol(action.job))
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: fills ? .infinity : nil)
+        Group {
+            if case .answer = action.job {
+                // A choice carries no tick, which would read as picked. The default is filled and has a dot (#6345 board).
+                HStack(spacing: 6) {
+                    if action.prominence == .primary {
+                        Image(systemName: "circle.fill").font(.system(size: 8)).accessibilityHidden(true)
+                    }
+                    Text(action.title)
+                }
+            } else {
+                Label(action.title, systemImage: Self.symbol(action.job))
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: fills ? .infinity : nil)
     }
 
     /// The identifiers the UI tests already look for, kept on the same jobs.
@@ -378,6 +427,8 @@ struct PinnedMarginCardBody: View {
         case .letFriendKnow: "pinnedCard.letFriendKnow"
         case .dismissCaughtUp: "pinnedCard.dismissCaughtUp"
         case .changeMarginDestination: "marginCard.changeMarginDestination"
+        case .answer: "marginCard.decision.choice"
+        case .undoAnswer: "marginCard.decision.undo"
         }
     }
 
@@ -392,6 +443,8 @@ struct PinnedMarginCardBody: View {
         // A message, not Margins: the share arrow means only Share Margins on the player (#5601).
         case .letFriendKnow: "paperplane"
         case .changeMarginDestination: "tray.full"
+        case .answer: "checkmark"
+        case .undoAnswer: "arrow.uturn.backward"
         case .nextStop: "forward.end.fill"
         }
     }
