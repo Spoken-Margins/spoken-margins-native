@@ -159,12 +159,29 @@ class FakeRecorder : MarginRecorder {
 }
 
 class FakeSharing : SharingRepository {
-    override val layers = MutableStateFlow(listOf(FriendLayer("layer-1", Samples.episode.id, "Sam", "2026-12-23T19:00:00Z", 1, 1)))
-    override suspend fun preview(path: String) = PacketPreview(path, "Sam", Samples.episode.title, "Long Now Radio", 1, 1, playableURL = Samples.episode.mediaURL)
+    override val layers = MutableStateFlow(listOf(FriendLayer("layer-1", Samples.episode.id, "Sam", "2026-12-23T19:00:00Z", 1, 1,
+        itemTitle = Samples.episode.title, canHide = true, reportURL = "https://spokenmargins.com/l/0123456789abcdef0123456789abcdef")))
+    override val hiddenSenders = MutableStateFlow(listOf(HiddenSender("sender-1", "Jordan")))
+    override suspend fun preview(path: String) = PacketPreview(path, "Sam", Samples.episode.title, "Long Now Radio", 2, 1,
+        playableURL = Samples.episode.mediaURL, needs = "podcast",
+        margins = listOf(PreviewMargin("I don't buy this part.", "/fake/margin-2.m4a", 9_000, 1_310_000),
+            PreviewMargin("Ask Dana about the tax records.", mediaTimeMs = 1_500_000)))
     override suspend fun openLink(url: String) = "/fake/from-link.spokenmargins"
-    override suspend fun accept(path: String) = layers.value.first()
+    override suspend fun accept(path: String, itemId: String?) = layers.value.first()
     override suspend fun removeLayer(id: String) = layers.update { all -> all.filterNot { it.id == id } }
+    override suspend fun layerMargins(layerId: String) = listOf(
+        FriendMargin("margin-2", "I don't buy this part.", "/fake/margin-2.m4a", 9_000, 1_310_000, placement = "Placed roughly here"),
+        FriendMargin("margin-4", "Ask Dana about the tax records.", mediaTimeMs = 1_500_000, placement = "Placed roughly here", heard = true))
+    override suspend fun hideSender(layerId: String) = removeLayer(layerId)
+    override suspend fun unhideSender(senderId: String) = hiddenSenders.update { all -> all.filterNot { it.senderId == senderId } }
+    override suspend fun shareInfo(itemId: String) = ShareInfo(Samples.episode.title, listOf(
+        ShareableMargin("margin-1", "Salt as wages. That's where salary comes from, maybe.", "/fake/margin-1.m4a", 754_000),
+        ShareableMargin("margin-5", "Look this up later.", mediaTimeMs = 1_900_000, included = false)))
+    var lastRequest: ShareRequest? = null
     override suspend fun export(itemId: String, marginIds: List<String>, senderName: String?) = "/fake/shared.spokenmargins"
+    override suspend fun export(request: ShareRequest) = SharedFile("/fake/shared.spokenmargins", request.margins.size).also { lastRequest = request }
+    override suspend fun backup(): String? = "/fake/backup.zip"
+    override suspend fun restore(path: String) = "Added Margins to 2 items."
     override val canCreateLinks = false
     override suspend fun createLink(itemId: String, marginIds: List<String>, senderName: String?) = error("links are off")
 }
