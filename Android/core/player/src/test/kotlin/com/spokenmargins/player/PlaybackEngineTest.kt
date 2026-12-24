@@ -447,4 +447,29 @@ class PlaybackEngineTest {
         assertEquals(8_000, store.places.getValue(episode).positionMs)
         assertFalse(transport.playing)
     }
+
+    @Test
+    fun aLoadWhoseCallerGoesAwayStillFinishes() = rigTest {
+        library.textDelay = 100
+        val caller = scope.launch { engine.play(Samples.article.id) }
+        pass(10)
+        caller.cancel()
+        pass(200)
+        assertEquals(Samples.article.id, state.itemId)
+        assertTrue(state.playing)
+    }
+
+    @Test
+    fun restoreWaitsForTheLoadAlreadyUnderWay() = rigTest(MemoryStore().apply { lastItemId = Samples.article.id }) {
+        library.textDelay = 100
+        var seen: String? = null
+        scope.launch { engine.restore() }
+        pass(10)
+        scope.launch {
+            engine.restore()
+            seen = state.itemId
+        }
+        pass(200)
+        assertEquals(Samples.article.id, seen)
+    }
 }

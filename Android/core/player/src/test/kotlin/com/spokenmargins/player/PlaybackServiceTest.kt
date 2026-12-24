@@ -12,6 +12,8 @@ import com.spokenmargins.contracts.MarginPlace
 import com.spokenmargins.contracts.PlaceMarker
 import com.spokenmargins.contracts.fakes.FakeServices
 import com.spokenmargins.contracts.fakes.Samples
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -79,7 +81,9 @@ class PlaybackServiceTest {
         val session = service.get().session!!
         val browser = await(MediaBrowser.Builder(RuntimeEnvironment.getApplication(), session.token).buildAsync())
         assertTrue(browser.availableSessionCommands.contains(PlaybackService.MARK))
-        runBlocking { host.playback.engine.play(Samples.episode.id) }
+        // The player reads the item on the main thread, so this must not block it.
+        val playing = MainScope().launch { host.playback.engine.play(Samples.episode.id) }
+        while (!playing.isCompleted) shadowOf(Looper.getMainLooper()).idle()
         shadowOf(Looper.getMainLooper()).idle()
         val result = await(browser.sendCustomCommand(PlaybackService.MARK, android.os.Bundle.EMPTY))
         assertEquals(SessionResult.RESULT_SUCCESS, result.resultCode)

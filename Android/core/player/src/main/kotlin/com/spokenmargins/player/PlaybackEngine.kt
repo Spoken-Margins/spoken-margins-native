@@ -91,6 +91,7 @@ class PlaybackEngine(
     private var headsetJob: Job? = null
     private var speed = store.speed ?: 1f
     private var loadGeneration = 0
+    private var loading: Job? = null
     private var marginsJob: Job? = null
     private var voiceJob: Job? = null
 
@@ -131,8 +132,10 @@ class PlaybackEngine(
 
     /** Brings back what was loaded when the app was last open, paused, taking no audio focus. */
     suspend fun restore() {
+        // A second caller must not go on before the item is there.
+        while (loading?.isActive == true) loading?.join()
         val id = store.lastItemId ?: return
-        if (loaded != null || pending != null) return
+        if (loaded != null) return
         if (library.item(id).first() == null) store.lastItemId = null
         else load(id, at = null, startPlaying = false)
     }
@@ -189,7 +192,14 @@ class PlaybackEngine(
     override suspend fun localAudio(itemId: String): String? =
         downloadedPath(itemId) ?: library.item(itemId).first()?.mediaURL?.takeIf { it.startsWith("/") }
 
+    /** Read in the player's own scope: a screen that goes away must not leave the load half done. */
     private suspend fun load(itemId: String, at: MarginPlace?, startPlaying: Boolean) {
+        val read = scope.async(start = CoroutineStart.UNDISPATCHED) { read(itemId, at, startPlaying) }
+        loading = read
+        read.await()
+    }
+
+    private suspend fun read(itemId: String, at: MarginPlace?, startPlaying: Boolean) {
         val generation = ++loadGeneration
         pending = startPlaying
         var item: LibraryItem? = null
