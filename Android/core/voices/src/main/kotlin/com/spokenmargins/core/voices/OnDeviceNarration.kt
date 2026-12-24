@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -47,6 +48,8 @@ internal class VoicePhone(
     val downloads: Downloads,
     val system: SystemSpeech,
     val cache: ChunkCache?,
+    /** Where whole items prepared ahead of time stay until they are removed. */
+    val preparedFolder: File,
     /** Too hot to run a large model. */
     val tooWarm: () -> Boolean = { false },
     /** Enough memory for a downloaded voice. */
@@ -223,13 +226,54 @@ class OnDeviceNarration internal constructor(
         // Fixed for this narration, so a page of the plan never shifts under the one before it.
         val mode = footnotes.value.stored
         val passed = heard[text].orEmpty().toList()
-        return read(voiceId) { skip -> SpeechRules.plan(text, charStart, skip, footnotes = mode, heard = passed, itemId = itemId) }
+        return read(voiceId, itemId) { skip -> SpeechRules.plan(text, charStart, skip, footnotes = mode, heard = passed, itemId = itemId) }
     }
 
-    override fun narrateNote(text: String, note: String, voiceId: String?): Flow<NarrationChunk> =
-        read(voiceId) { skip -> SpeechRules.plan(text, 0, skip, note = note) }
+    override fun prepare(itemId: String, text: String, voiceId: String?): Flow<Float> = flow {
+        models()
+        val voice = voiceId ?: phone.selection.voiceId
+        check(VoiceIds.isSystem(voice) || voice == VoiceIds.KITTEN || folder(voice) != null) { "That voice isn't on this phone yet." }
+        val store = prepared(itemId)
+        // Every note is rendered, whatever the choice is when it is played.
+        var skip = 0
+        emit(0f)
+        while (true) {
+            val plan = SpeechRules.plan(text, 0, skip, footnotes = FootnoteMode.WhereCited.stored, itemId = itemId)
+            for (chunk in plan.chunks) {
+                currentCoroutineContext().ensureActive()
+                if (chunk.text.any(Char::isLetterOrDigit) && !store.has(voice, chunk.text, chunk.pauseMs)) {
+                    // Prepared audio is in the voice asked for, or not made: no standing in with another.
+                    val rendered = render(voice, chunk, null)
+                    check(store.save(voice, chunk.text, chunk.pauseMs, ChunkCache.Entry(rendered.sampleRate, rendered.pcm))) {
+                        "There isn't room on this phone for the prepared audio."
+                    }
+                }
+                emit((chunk.charEnd.toFloat() / text.length).coerceIn(0f, 0.99f))
+            }
+            skip = plan.next ?: break
+        }
+        emit(1f)
+    }.flowOn(Dispatchers.Default)
 
-    private fun read(voiceId: String?, page: suspend (skip: Int) -> SpeechRules.Plan): Flow<NarrationChunk> = flow {
+    override suspend fun removePrepared(itemId: String) {
+        withContext(Dispatchers.IO) { preparedFolder(itemId).deleteRecursively() }
+    }
+
+    override suspend fun preparedBytes(itemId: String): Long =
+        withContext(Dispatchers.IO) { preparedFolder(itemId).listFiles().orEmpty().sumOf { it.length() } }
+
+    private fun preparedFolder(itemId: String): File {
+        require(itemId.isNotEmpty() && itemId.all { it.isLetterOrDigit() || it == '-' || it == '_' }) { "Not an item id: $itemId" }
+        return File(phone.preparedFolder, itemId)
+    }
+
+    private fun prepared(itemId: String) = ChunkCache(preparedFolder(itemId), Long.MAX_VALUE)
+
+    override fun narrateNote(text: String, note: String, voiceId: String?): Flow<NarrationChunk> =
+        read(voiceId, null) { skip -> SpeechRules.plan(text, 0, skip, note = note) }
+
+    private fun read(voiceId: String?, itemId: String?, page: suspend (skip: Int) -> SpeechRules.Plan): Flow<NarrationChunk> = flow {
+        val store = itemId?.let(::prepared)
         models()
         var voice = voiceId ?: phone.selection.voiceId
         if (!VoiceIds.isSystem(voice) && voice != VoiceIds.KITTEN && folder(voice) == null) {
@@ -264,14 +308,14 @@ class OnDeviceNarration internal constructor(
                     }
                 }
                 val rendered = try {
-                    render(voice, chunk)
+                    render(voice, chunk, store)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     if (voice == VoiceIds.KITTEN) throw e
                     explanation.value = "Kitten is reading because the chosen voice hit a problem."
                     voice = VoiceIds.KITTEN
-                    render(voice, chunk)
+                    render(voice, chunk, store)
                 }
                 slow = if (rendered.slowerThanSpeech) slow + 1 else 0
                 rate = rendered.sampleRate
@@ -295,10 +339,10 @@ class OnDeviceNarration internal constructor(
 
     private class Rendered(val sampleRate: Int, val pcm: ShortArray, val slowerThanSpeech: Boolean = false)
 
-    private suspend fun render(voice: String, chunk: SpeechRules.Chunk): Rendered {
+    private suspend fun render(voice: String, chunk: SpeechRules.Chunk, prepared: ChunkCache?): Rendered {
         // A row of asterisks has nothing to say; it still covers its place in the text.
         if (chunk.text.none(Char::isLetterOrDigit)) return Rendered(24_000, ShortArray(24_000 * chunk.pauseMs / 1000))
-        phone.cache?.load(voice, chunk.text, chunk.pauseMs)?.let { return Rendered(it.sampleRate, it.pcm) }
+        (prepared?.load(voice, chunk.text, chunk.pauseMs) ?: phone.cache?.load(voice, chunk.text, chunk.pauseMs))?.let { return Rendered(it.sampleRate, it.pcm) }
         var took = Duration.ZERO
         val speech = if (VoiceIds.isSystem(voice)) {
             phone.system.speak(chunk.text, voice.substringAfter(':', "").ifEmpty { null })
@@ -397,6 +441,7 @@ private fun androidPhone(context: Context): VoicePhone {
         downloads = WorkDownloads(context),
         system = system,
         cache = ChunkCache(File(context.cacheDir, "narration")),
+        preparedFolder = File(context.noBackupFilesDir, "prepared-narration"),
         tooWarm = {
             Build.VERSION.SDK_INT >= 29 &&
                 context.getSystemService(PowerManager::class.java).currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE

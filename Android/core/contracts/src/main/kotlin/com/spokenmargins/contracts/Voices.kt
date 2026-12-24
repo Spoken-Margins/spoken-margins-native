@@ -61,6 +61,14 @@ interface NarrationEngine {
     /** A note was heard to its end, so the notes chapter passes over it until the app is closed. */
     fun noteHeard(text: String, note: String) {}
 
+    /**
+     * Renders the whole item now and keeps it, so [narrate] with the same [itemId] and voice starts at once.
+     * Emits 0 to 1. Cancelling keeps what is done, and calling again carries on from there.
+     */
+    fun prepare(itemId: String, text: String, voiceId: String? = null): Flow<Float> = emptyFlow()
+    suspend fun removePrepared(itemId: String) {}
+    suspend fun preparedBytes(itemId: String): Long = 0
+
     suspend fun select(voiceId: String)
     suspend fun download(voiceId: String)
     suspend fun remove(voiceId: String)

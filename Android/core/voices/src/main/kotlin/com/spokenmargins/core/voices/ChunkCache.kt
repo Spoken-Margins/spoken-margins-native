@@ -16,6 +16,8 @@ internal class ChunkCache(private val folder: File, private val maxBytes: Long =
         return File(folder, digest.digest().joinToString("") { "%02x".format(it) })
     }
 
+    fun has(voice: String, text: String, pauseMs: Int) = file(voice, text, pauseMs).isFile
+
     fun load(voice: String, text: String, pauseMs: Int): Entry? {
         val file = file(voice, text, pauseMs)
         if (!file.isFile) return null
@@ -31,8 +33,8 @@ internal class ChunkCache(private val folder: File, private val maxBytes: Long =
         }.getOrNull()
     }
 
-    /** Saving is a kindness, never a requirement: a full disk doesn't stop the reading. */
-    fun save(voice: String, text: String, pauseMs: Int, entry: Entry) {
+    /** False when it couldn't be kept. A full disk doesn't stop the reading, so live narration doesn't ask. */
+    fun save(voice: String, text: String, pauseMs: Int, entry: Entry): Boolean =
         runCatching {
             folder.mkdirs()
             val file = file(voice, text, pauseMs)
@@ -43,10 +45,10 @@ internal class ChunkCache(private val folder: File, private val maxBytes: Long =
                 val bytes = ByteBuffer.allocate(entry.pcm.size * 2).also { it.asShortBuffer().put(entry.pcm) }
                 out.write(bytes.array())
             }
-            part.renameTo(file)
+            val kept = part.renameTo(file)
             trim()
-        }
-    }
+            kept
+        }.getOrDefault(false)
 
     private fun trim() {
         val files = folder.listFiles().orEmpty()

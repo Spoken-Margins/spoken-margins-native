@@ -67,6 +67,7 @@ class OnDeviceNarrationTest {
                 },
                 system = system,
                 cache = cache,
+                preparedFolder = File(folder.root, "prepared"),
                 tooWarm = { warm },
                 roomForModels = { room },
                 load = { id, _, _ ->
@@ -263,5 +264,22 @@ class OnDeviceNarrationTest {
         assertTrue(chunks.none { it.footnote != null })
         assertEquals(1, spoken.count { "guild of masons" in it })
         assertTrue(spoken[0], "footnote 1" in spoken[0])
+    }
+
+    @Test fun aPreparedItemIsReadWithoutTheModelRunningAgain() = runBlocking {
+        val progress = engine().prepare("item-1", cited).toList()
+        assertEquals(0f, progress.first())
+        assertEquals(1f, progress.last())
+        assertTrue(progress.zipWithNext().all { (a, b) -> b >= a })
+        assertTrue(engine().preparedBytes("item-1") > 0)
+        val made = spoken.size
+
+        engine().narrate(cited, itemId = "item-1").toList()
+        assertEquals(made, spoken.size)
+
+        engine().removePrepared("item-1")
+        assertEquals(0L, engine().preparedBytes("item-1"))
+        engine().narrate(cited, itemId = "item-1").toList()
+        assertEquals(made * 2, spoken.size)
     }
 }
