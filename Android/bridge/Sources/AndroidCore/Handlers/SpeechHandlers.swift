@@ -6,7 +6,18 @@ import SessionKitSpeechFrontEnd
 /// how each word is said are the iPhone app's own rules.
 enum SpeechHandlers {
     /// A page of the plan that starts at `charStart`: `limit` chunks after the first `skip` of them.
-    struct PlanInput: Decodable { let text: String; let charStart: Int; let skip: Int; let limit: Int }
+    struct PlanInput: Decodable {
+        let text: String
+        let charStart: Int
+        let skip: Int
+        let limit: Int
+        /// The stored `FootnoteMode`.
+        let footnotes: String?
+        /// Notes already heard where they were cited, whose definitions are passed over.
+        let heard: [String]?
+        /// Only the notes cited where this one is, for "Hear note".
+        let note: String?
+    }
     struct Chunk: Encodable {
         /// UTF-16 offsets into the text. A footnote read where it is cited covers none of it.
         let charStart: Int
@@ -14,6 +25,12 @@ enum SpeechHandlers {
         let text: String
         /// Silence after this chunk, by the kind of place it was cut.
         let pauseMs: Int
+        /// Set on a footnote read where it is cited, and on the tone that stands in for it.
+        var note: String? = nil
+        /// The tone of "Chime where cited": no words.
+        var cue = false
+        /// The note has been read to its end once this chunk has played.
+        var noteEnds = false
     }
     struct Plan: Encodable {
         let chunks: [Chunk]
@@ -35,6 +52,7 @@ enum SpeechHandlers {
     }
     struct KokoroOutput: Encodable { let pieces: [KokoroPiece] }
 
+    struct Chime: Encodable { let samples: [Int16]; let sampleRate: Int; let leadInMs: Int }
     struct Folder: Decodable { let folder: String }
     struct CatalogInput: Decodable { let json: String }
     struct CatalogFile: Encodable { let path: String; let byteCount: Int; let sha256: String; let sources: [String]; let content: String? }
@@ -52,6 +70,12 @@ enum SpeechHandlers {
 
     static let table: [String: CoreHandler] = [
         "speech.plan": method { (input: PlanInput) in try plan(input) },
+        "speech.chime": method { (_: Nothing) in
+            // The iPhone app's tone; its WAV header is 44 bytes.
+            let bytes = [UInt8](FootnoteCue.wavData().dropFirst(44))
+            let samples = stride(from: 0, to: bytes.count - 1, by: 2).map { Int16(bitPattern: UInt16(bytes[$0]) | UInt16(bytes[$0 + 1]) << 8) }
+            return Chime(samples: samples, sampleRate: FootnoteCue.sampleRate, leadInMs: Int(FootnoteCue.leadIn * 1000))
+        },
         "speech.kitten": method { (input: KittenInput) in
             let frontEnd = try FrontEnds.shared.kitten(input.assets)
             return KittenOutput(ids: frontEnd.chunkInputIDs(for: input.text),
@@ -108,19 +132,20 @@ enum SpeechHandlers {
     /// A text's chunk plan, kept so the pages of one narration don't plan it again.
     private final class Planned: @unchecked Sendable {
         let text: String
+        let asides: Bool
         let spoken: NormalizedSpeechText
         let chunks: [NarrationChunkPlanner.SpokenChunk]
         /// UTF-16 offset of each character of `text`, and of its end.
         let utf16: [Int]
 
-        init(_ text: String) {
+        init(_ text: String, asides: Bool) {
             self.text = text
-            // Footnotes are read where they are cited, the iPhone app's default.
-            let silenced = NarrationChunkPlanner.silencedCitationRanges(inArticle: text)
+            self.asides = asides
+            let silenced = asides ? NarrationChunkPlanner.silencedCitationRanges(inArticle: text) : []
             spoken = silenced.isEmpty
                 ? SpeechTextNormalizer.normalizeWithSourceOffsets(text)
                 : SpeechTextNormalizer.normalizeWithSourceOffsets(text, silencingSourceRanges: silenced)
-            chunks = NarrationChunkPlanner.articlePlan(text, asides: true).chunks.map {
+            chunks = NarrationChunkPlanner.articlePlan(text, asides: asides).chunks.map {
                 NarrationChunkPlanner.SpokenChunk(startOffset: $0.startOffset, sourceLength: $0.sourceLength, text: $0.text,
                                                   boundary: $0.boundary, articleIndex: $0.index, footnote: $0.footnote)
             }
@@ -145,12 +170,12 @@ enum SpeechHandlers {
         private let lock = NSLock()
         private var last: Planned?
 
-        func planned(_ text: String) -> Planned {
+        func planned(_ text: String, asides: Bool) -> Planned {
             lock.lock()
             defer { lock.unlock() }
             // Character-by-character equality would call two spellings of an accent the same text.
-            if let last, last.text.utf8.elementsEqual(text.utf8) { return last }
-            let next = Planned(text)
+            if let last, last.asides == asides, last.text.utf8.elementsEqual(text.utf8) { return last }
+            let next = Planned(text, asides: asides)
             last = next
             return next
         }
@@ -160,7 +185,9 @@ enum SpeechHandlers {
 
     static func plan(_ input: PlanInput) throws -> Plan {
         guard !input.text.isEmpty else { return Plan(chunks: [], next: nil) }
-        let planned = plans.planned(input.text)
+        let mode = FootnoteMode(storedValue: input.footnotes)
+        // "Hear note" reads the note in either of the modes that can offer it.
+        let planned = plans.planned(input.text, asides: input.note != nil || mode.plansAsides)
         let spoken = planned.spoken
         let characters = Array(spoken.text)
         let requested = max(0, min(input.charStart, planned.utf16[planned.utf16.count - 1]))
@@ -185,20 +212,83 @@ enum SpeechHandlers {
         // A short first piece, so audio starts soon after Play.
         chunks = NarrationChunkPlanner.splittingFirstChunk(of: chunks, spokenText: spoken.text, playheadOffset: playhead)
 
-        let spokenChunks = chunks.filter { !$0.text.isEmpty }
         let limit = max(1, input.limit)
         let skip = max(0, input.skip)
         func utf16(_ offset: Int) -> Int {
             planned.utf16[min(planned.utf16.count - 1, spoken.sourceOffset(atSpokenCharacterOffset: offset))]
         }
-        let page = spokenChunks.dropFirst(skip).prefix(limit).map { chunk in
+        func shown(_ chunk: NarrationChunkPlanner.SpokenChunk) -> Chunk {
             let start = max(requested, utf16(chunk.startOffset))
             let end = chunk.sourceLength == 0 ? start : max(start, utf16(chunk.startOffset + chunk.sourceLength))
             return Chunk(charStart: start, charEnd: end, text: chunk.text,
                          pauseMs: Int((chunk.boundary.transitionDelay * 1000).rounded()))
         }
+        let all: [Chunk]
+        if let note = input.note {
+            all = asideRuns(planned.chunks).first { run in run.contains { $0.footnote == .aside(note) } }
+                .map { asides($0, shown: { chunk in
+                    let offset = utf16(chunk.startOffset)
+                    return Chunk(charStart: offset, charEnd: offset, text: chunk.text,
+                                 pauseMs: Int((chunk.boundary.transitionDelay * 1000).rounded()))
+                }) } ?? []
+        } else {
+            all = arranged(chunks.filter { !$0.text.isEmpty }, mode: mode, heard: Set(input.heard ?? []), shown: shown)
+        }
+        let page = all.dropFirst(skip).prefix(limit)
         let done = skip + page.count
-        return Plan(chunks: Array(page), next: done < spokenChunks.count ? done : nil)
+        return Plan(chunks: Array(page), next: done < all.count ? done : nil)
+    }
+
+    private typealias Spoken = NarrationChunkPlanner.SpokenChunk
+
+    private static func label(of chunk: Spoken) -> String? {
+        if case .aside(let label)? = chunk.footnote { label } else { nil }
+    }
+
+    /// The aside chunks that stand together, which are the notes cited at one place.
+    private static func asideRuns(_ chunks: [Spoken]) -> [[Spoken]] {
+        chunks.split { label(of: $0) == nil }.map(Array.init)
+    }
+
+    private static func asides(_ run: [Spoken], shown: (Spoken) -> Chunk) -> [Chunk] {
+        run.indices.map { index in
+            var chunk = shown(run[index])
+            chunk.note = label(of: run[index])
+            chunk.noteEnds = index == run.count - 1 || label(of: run[index + 1]) != chunk.note
+            return chunk
+        }
+    }
+
+    /// What plays, by footnote mode: a heard note's definition is passed over, and in chime mode the notes cited at
+    /// one place become one tone.
+    private static func arranged(_ chunks: [Spoken], mode: FootnoteMode, heard: Set<String>, shown: (Spoken) -> Chunk) -> [Chunk] {
+        var out: [Chunk] = []
+        var run: [Spoken] = []
+        func flush() {
+            defer { run = [] }
+            guard !run.isEmpty else { return }
+            guard mode == .chime else {
+                out += asides(run, shown: shown)
+                return
+            }
+            guard let unheard = run.compactMap(label).first(where: { !heard.contains($0) }) else { return }
+            var cue = shown(run[0])
+            cue = Chunk(charStart: cue.charStart, charEnd: cue.charStart, text: "", pauseMs: 0)
+            cue.note = unheard
+            cue.cue = true
+            out.append(cue)
+        }
+        for chunk in chunks {
+            if label(of: chunk) != nil {
+                run.append(chunk)
+                continue
+            }
+            flush()
+            if case .definition(let note)? = chunk.footnote, mode != .atEnd, heard.contains(note) { continue }
+            out.append(shown(chunk))
+        }
+        flush()
+        return out
     }
 
     // MARK: Kokoro

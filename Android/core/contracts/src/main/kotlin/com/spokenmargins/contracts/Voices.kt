@@ -3,6 +3,7 @@ package com.spokenmargins.contracts
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 
 data class Voice(
     /** As the iPhone app names it: "kitten:jasper", "supertonic:M2", "system". */
@@ -19,8 +20,29 @@ data class Voice(
 }
 
 /** A stretch of narration: mono 16-bit PCM for UTF-16 [charStart] until [charEnd] of the item's text. */
-class NarrationChunk(val charStart: Int, val charEnd: Int, val sampleRate: Int, val pcm: ShortArray)
+class NarrationChunk(
+    val charStart: Int,
+    val charEnd: Int,
+    val sampleRate: Int,
+    val pcm: ShortArray,
+    /** Set on a footnote read where it is cited, and on the tone that stands in for it. */
+    val footnote: Footnote? = null,
+)
 
+/**
+ * [cue] is the tone of "Chime where cited": the player can offer "Hear note" ([NarrationEngine.narrateNote]).
+ * When a chunk that [ends] a note has played to its end, the player reports [NarrationEngine.noteHeard].
+ */
+data class Footnote(val label: String, val cue: Boolean = false, val ends: Boolean = false)
+
+/** Where a listener hears an article's footnotes, stored as the iPhone app stores it. */
+enum class FootnoteMode(val stored: String, val title: String) {
+    WhereCited("whereCited", "Read where cited"),
+    Chime("chime", "Chime where cited"),
+    AtEnd("atEnd", "Read at the end"),
+}
+
+private val noFootnoteChoice: StateFlow<FootnoteMode> = MutableStateFlow(FootnoteMode.WhereCited)
 private val noNotice: StateFlow<String?> = MutableStateFlow(null)
 
 interface NarrationEngine {
@@ -29,6 +51,15 @@ interface NarrationEngine {
 
     /** Why a voice other than the chosen one is reading, or a download was refused. To show the listener. */
     val notice: StateFlow<String?> get() = noNotice
+
+    val footnoteMode: StateFlow<FootnoteMode> get() = noFootnoteChoice
+    fun setFootnoteMode(mode: FootnoteMode) {}
+
+    /** The note cited where [note] is, read on its own. */
+    fun narrateNote(text: String, note: String, voiceId: String? = null): Flow<NarrationChunk> = emptyFlow()
+
+    /** A note was heard to its end, so the notes chapter passes over it until the app is closed. */
+    fun noteHeard(text: String, note: String) {}
 
     suspend fun select(voiceId: String)
     suspend fun download(voiceId: String)

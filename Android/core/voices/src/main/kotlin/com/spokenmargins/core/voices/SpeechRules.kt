@@ -6,16 +6,44 @@ import kotlinx.serialization.Serializable
 /** The Swift side: how a text is cut and how each word is said. See `SpeechHandlers.swift`. */
 internal object SpeechRules {
     @Serializable
-    data class Chunk(val charStart: Int, val charEnd: Int, val text: String, val pauseMs: Int)
+    data class Chunk(
+        val charStart: Int,
+        val charEnd: Int,
+        val text: String,
+        val pauseMs: Int,
+        val note: String? = null,
+        val cue: Boolean = false,
+        val noteEnds: Boolean = false,
+    )
 
     @Serializable
     data class Plan(val chunks: List<Chunk>, val next: Int? = null)
 
     @Serializable
-    private data class PlanInput(val text: String, val charStart: Int, val skip: Int, val limit: Int)
+    private data class PlanInput(
+        val text: String,
+        val charStart: Int,
+        val skip: Int,
+        val limit: Int,
+        val footnotes: String?,
+        val heard: List<String>,
+        val note: String?,
+    )
 
-    suspend fun plan(text: String, charStart: Int, skip: Int = 0, limit: Int = 100): Plan =
-        SwiftCore.call("speech.plan", PlanInput(text, charStart, skip, limit))
+    suspend fun plan(
+        text: String,
+        charStart: Int,
+        skip: Int = 0,
+        limit: Int = 100,
+        footnotes: String? = null,
+        heard: List<String> = emptyList(),
+        note: String? = null,
+    ): Plan = SwiftCore.call("speech.plan", PlanInput(text, charStart, skip, limit, footnotes, heard, note))
+
+    @Serializable
+    class Chime(val samples: ShortArray, val sampleRate: Int, val leadInMs: Int)
+
+    suspend fun chime(): Chime = SwiftCore.call("speech.chime", Empty())
 
     @Serializable
     class KittenInput(val assets: String, val text: String)

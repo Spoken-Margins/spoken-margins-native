@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.os.PowerManager
+import com.spokenmargins.contracts.Footnote
+import com.spokenmargins.contracts.FootnoteMode
 import com.spokenmargins.contracts.NarrationChunk
 import com.spokenmargins.contracts.NarrationEngine
 import com.spokenmargins.contracts.Voice
@@ -28,6 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
 import kotlin.time.TimeSource
@@ -53,6 +56,7 @@ internal class VoicePhone(
 ) {
     interface Selection {
         var voiceId: String
+        var footnotes: String?
     }
 }
 
@@ -117,6 +121,14 @@ class OnDeviceNarration internal constructor(
 
     private val explanation = MutableStateFlow<String?>(null)
     override val notice: StateFlow<String?> = explanation.asStateFlow()
+
+    private val footnotes = MutableStateFlow(
+        FootnoteMode.entries.firstOrNull { it.stored == phone.selection.footnotes } ?: FootnoteMode.WhereCited,
+    )
+    override val footnoteMode: StateFlow<FootnoteMode> = footnotes.asStateFlow()
+
+    /** Notes heard where they were cited, for as long as the app is open: the text they are in, and their labels. */
+    private val heard = ConcurrentHashMap<String, Set<String>>()
 
     private val catalog = MutableStateFlow<List<VoiceModel>?>(null)
 
@@ -198,7 +210,26 @@ class OnDeviceNarration internal constructor(
         if (VoiceIds.model(phone.selection.voiceId) == id) select(VoiceIds.KITTEN)
     }
 
-    override fun narrate(text: String, charStart: Int, voiceId: String?): Flow<NarrationChunk> = flow {
+    override fun setFootnoteMode(mode: FootnoteMode) {
+        phone.selection.footnotes = mode.stored
+        footnotes.value = mode
+    }
+
+    override fun noteHeard(text: String, note: String) {
+        heard.merge(text, setOf(note), Set<String>::plus)
+    }
+
+    override fun narrate(text: String, charStart: Int, voiceId: String?): Flow<NarrationChunk> {
+        // Fixed for this narration, so a page of the plan never shifts under the one before it.
+        val mode = footnotes.value.stored
+        val passed = heard[text].orEmpty().toList()
+        return read(voiceId) { skip -> SpeechRules.plan(text, charStart, skip, footnotes = mode, heard = passed) }
+    }
+
+    override fun narrateNote(text: String, note: String, voiceId: String?): Flow<NarrationChunk> =
+        read(voiceId) { skip -> SpeechRules.plan(text, 0, skip, note = note) }
+
+    private fun read(voiceId: String?, page: suspend (skip: Int) -> SpeechRules.Plan): Flow<NarrationChunk> = flow {
         models()
         var voice = voiceId ?: phone.selection.voiceId
         if (!VoiceIds.isSystem(voice) && voice != VoiceIds.KITTEN && folder(voice) == null) {
@@ -209,10 +240,16 @@ class OnDeviceNarration internal constructor(
         }
         var slow = 0
         var skip = 0
+        var rate = 24_000
         while (true) {
-            val plan = SpeechRules.plan(text, charStart, skip)
+            val plan = page(skip)
             for (chunk in plan.chunks) {
                 currentCoroutineContext().ensureActive()
+                val footnote = chunk.note?.let { Footnote(it, chunk.cue, chunk.noteEnds) }
+                if (chunk.cue) {
+                    emit(NarrationChunk(chunk.charStart, chunk.charEnd, rate, tone(rate), footnote))
+                    continue
+                }
                 // A fallback lasts for the rest of this narration, so the voice doesn't keep changing.
                 if (voice != VoiceIds.KITTEN && !VoiceIds.isSystem(voice)) {
                     val reason = when {
@@ -237,7 +274,8 @@ class OnDeviceNarration internal constructor(
                     render(voice, chunk)
                 }
                 slow = if (rendered.slowerThanSpeech) slow + 1 else 0
-                emit(NarrationChunk(chunk.charStart, chunk.charEnd, rendered.sampleRate, rendered.pcm))
+                rate = rendered.sampleRate
+                emit(NarrationChunk(chunk.charStart, chunk.charEnd, rate, rendered.pcm, footnote))
             }
             skip = plan.next ?: break
         }
@@ -245,6 +283,15 @@ class OnDeviceNarration internal constructor(
     }.flowOn(Dispatchers.Default)
         // One chunk ready ahead of the one playing; the rest waits for the listener.
         .buffer(1)
+
+    /** The footnote tone at the rate of the voice around it, with the short wait that follows it. */
+    private suspend fun tone(rate: Int): ShortArray {
+        val chime = SpeechRules.chime()
+        val length = (chime.samples.size.toLong() * rate / chime.sampleRate).toInt()
+        val pcm = ShortArray(maxOf(length, rate * chime.leadInMs / 1000))
+        for (index in 0 until length) pcm[index] = chime.samples[(index.toLong() * chime.sampleRate / rate).toInt()]
+        return pcm
+    }
 
     private class Rendered(val sampleRate: Int, val pcm: ShortArray, val slowerThanSpeech: Boolean = false)
 
@@ -342,6 +389,9 @@ private fun androidPhone(context: Context): VoicePhone {
             override var voiceId: String
                 get() = preferences.getString("selected", null) ?: VoiceIds.KITTEN
                 set(value) = preferences.edit().putString("selected", value).apply()
+            override var footnotes: String?
+                get() = preferences.getString("footnoteMode", null)
+                set(value) = preferences.edit().putString("footnoteMode", value).apply()
         },
         store = VoiceStore.shared(context.filesDir),
         downloads = WorkDownloads(context),

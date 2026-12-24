@@ -1,5 +1,6 @@
 package com.spokenmargins.core.voices
 
+import com.spokenmargins.contracts.FootnoteMode
 import com.spokenmargins.contracts.NarrationChunk
 import com.spokenmargins.contracts.Voice
 import kotlinx.coroutines.flow.first
@@ -29,7 +30,9 @@ class OnDeviceNarrationTest {
     private var onSpeak: (String) -> Unit = {}
     private val clock = TestTimeSource()
 
-    private class Chosen(override var voiceId: String) : VoicePhone.Selection
+    private class Chosen(override var voiceId: String) : VoicePhone.Selection {
+        override var footnotes: String? = null
+    }
 
     private val selection = Chosen(VoiceIds.KITTEN)
     private val system = object : SystemSpeech {
@@ -210,5 +213,55 @@ class OnDeviceNarrationTest {
         room = true
         engine.download(VoiceIds.KOKORO)
         assertEquals(listOf(VoiceStore.KOKORO), downloaded)
+    }
+
+    private val cited = "The tower is very old.[^1] It still stands above the river and the market square today.\n\n" +
+        "Another paragraph follows with more words in it.\n\n[^1]: It was built by the guild of masons."
+
+    @Test fun inChimeModeATonePlaysAfterTheSentenceAndTheNoteWaitsToBeAskedFor() = runBlocking {
+        val engine = engine()
+        engine.setFootnoteMode(FootnoteMode.Chime)
+        val chunks = engine.narrate(cited).toList()
+
+        val cue = chunks.single { it.footnote?.cue == true }
+        assertEquals("1", cue.footnote?.label)
+        assertEquals(cue.charStart, cue.charEnd)
+        assertTrue("an audible tone", cue.pcm.any { it > 5_000 })
+        assertEquals("with the wait after it", cue.sampleRate * 4 / 10, cue.pcm.size)
+        // The note itself is read once, in its chapter at the end.
+        assertEquals(1, spoken.count { "guild of masons" in it })
+        assertTrue(spoken.last(), "guild of masons" in spoken.last())
+
+        spoken.clear()
+        val note = engine.narrateNote(cited, "1").toList()
+        assertEquals(1, spoken.size)
+        assertTrue(spoken[0], "guild of masons" in spoken[0])
+        assertTrue(note.single().footnote!!.ends)
+    }
+
+    @Test fun aNoteHeardWhereItWasCitedIsNotReadAgainAtTheEnd() = runBlocking {
+        val engine = engine()
+        val first = engine.narrate(cited).toList()
+        assertEquals(2, spoken.count { "guild of masons" in it })
+        val aside = first.single { it.footnote != null }
+        assertTrue(aside.footnote!!.ends)
+        engine.noteHeard(cited, aside.footnote!!.label)
+
+        spoken.clear()
+        engine.narrate(cited).toList()
+        assertEquals(1, spoken.count { "guild of masons" in it })
+
+        // In chime mode there is no tone for it either.
+        engine.setFootnoteMode(FootnoteMode.Chime)
+        assertTrue(engine.narrate(cited).toList().none { it.footnote != null })
+    }
+
+    @Test fun readAtTheEndSpeaksTheMarkerAndNothingAfterTheSentence() = runBlocking {
+        engine().setFootnoteMode(FootnoteMode.AtEnd)
+        val chunks = engine().narrate(cited).toList()
+        assertTrue("remembered by the next engine", engine().footnoteMode.value == FootnoteMode.AtEnd)
+        assertTrue(chunks.none { it.footnote != null })
+        assertEquals(1, spoken.count { "guild of masons" in it })
+        assertTrue(spoken[0], "footnote 1" in spoken[0])
     }
 }
