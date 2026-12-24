@@ -2,6 +2,11 @@ import com.android.build.api.dsl.ApplicationExtension
 
 plugins { id("sm.app") }
 
+/** The processors `scripts/build-core.sh` has built the Swift core for. An app without it can't open a Library. */
+val builtCores = listOf("arm64-v8a", "x86_64").filter {
+    rootDir.resolve("core/bridge/src/main/jniLibs/$it/libsmcore.so").exists()
+}
+
 extensions.configure<ApplicationExtension> {
     namespace = "com.spokenmargins.app"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -12,7 +17,9 @@ extensions.configure<ApplicationExtension> {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1"
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        // The other libraries come for every processor. Packing them where the core is missing makes an app that
+        // installs there and then stops, and Google Play would offer it to those devices.
+        ndk { abiFilters += builtCores.ifEmpty { listOf("arm64-v8a", "x86_64") } }
     }
     buildFeatures.compose = true
     buildFeatures.buildConfig = true
