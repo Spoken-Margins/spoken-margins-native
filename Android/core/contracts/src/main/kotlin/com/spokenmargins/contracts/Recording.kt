@@ -48,7 +48,27 @@ interface MarginRecorder {
     suspend fun discard()
 }
 
-data class Transcript(val text: String)
+data class TranscriptWord(val text: String, val startMs: Long, val endMs: Long)
+
+data class Transcript(val text: String, val words: List<TranscriptWord> = emptyList(), val locale: String? = null)
+
+/** A recording the app was killed before saving. */
+data class UnsavedRecording(val path: String, val draft: MarginDraft)
+
+/** What the Margin store needs from whoever made the recording files. */
+interface RecordingFiles {
+    fun durationMs(path: String): Long? = null
+
+    /** Cuts the file at [atMs], to take a spoken "stop margin" off its end. */
+    suspend fun trim(path: String, atMs: Long) {}
+    fun endedByPhrase(path: String): Boolean = false
+
+    /** A Margin names the file now, so it needs no recovery. */
+    fun saved(path: String) {}
+    suspend fun unsaved(): List<UnsavedRecording> = emptyList()
+
+    object None : RecordingFiles
+}
 
 interface Transcriber {
     /** False when this phone has no on-device recognition; the Margin then keeps its audio with no words. */

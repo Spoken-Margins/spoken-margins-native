@@ -2,7 +2,11 @@ import Foundation
 import Testing
 @testable import AndroidCore
 
-@Suite(.serialized) struct CoreDispatchTests {
+/// The core holds one open Library, so every suite that opens one runs in here, one at a time.
+@Suite(.serialized) enum CoreDispatchSuites {}
+
+extension CoreDispatchSuites {
+@Suite struct CoreDispatchTests {
     private let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
@@ -32,4 +36,5 @@ import Testing
         let rows = try #require(try await call("library.list", [:])["ok"] as? [[String: Any]])
         #expect(rows.contains { $0["id"] as? String == id && $0["title"] as? String == "Tides" })
     }
+}
 }
