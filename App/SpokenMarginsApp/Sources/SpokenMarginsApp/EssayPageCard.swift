@@ -38,14 +38,14 @@ enum EssayPageMaker {
 
     enum Failure: Error { case nothing }
 
-    /// Writes the page to a fresh temporary file named for the collection.
+    /// Writes the page to a fresh temporary file under a name of its own.
     static func write(_ page: EssayPage) async throws -> URL {
         try await Task.detached(priority: .userInitiated) {
             let folder = FileManager.default.temporaryDirectory
                 .appendingPathComponent("EssayPage", isDirectory: true)
                 .appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let url = folder.appendingPathComponent(EssayPage.fileName(title: page.title))
+            let url = folder.appendingPathComponent(page.fileName)
             try EssayPageDocx.write(page, to: url)
             return url
         }.value
