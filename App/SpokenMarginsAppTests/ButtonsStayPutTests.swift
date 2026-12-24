@@ -45,6 +45,28 @@ final class ButtonsStayPutTests: XCTestCase {
         }
     }
 
+    // MARK: - A notes folder page's Obsidian switch (#6356)
+
+    /// The Test Desk on #6789: with a folder's page scrolled to its end, turning "Link notes for Obsidian" off moved the
+    /// switch and everything above it down by about 39 points, because the picture under it was 124 points tall with
+    /// links on and 84 with links off. The picture keeps one height, so the switch stays under the finger. (At
+    /// accessibility sizes the pages leave the picture out.)
+    func testTheObsidianSwitchStaysPutWhenItsPictureChanges() async throws {
+        for size in [DynamicTypeSize.large, .xxxLarge] {
+            var frames: [CGRect] = []
+            for linked in [true, false] {
+                // `frames` pins it to the window's bottom, as the page is when scrolled to its end.
+                let view = VStack(spacing: 8) {
+                    Toggle("Link notes for Obsidian", isOn: .constant(linked)).accessibilityIdentifier("probe.linkNotes")
+                    ObsidianLinksPreview(linked: linked, people: false)
+                }
+                .padding()
+                frames.append(try await frame(of: "probe.linkNotes", in: view, size: size, window: Self.phone))
+            }
+            assertSame(frames, "Link notes for Obsidian", size)
+        }
+    }
+
     // MARK: - Compact dock: the start's status
 
     func testCompactDockTransportAndAddAMarginStayWhenTheStartsStatusComesAndGoes() async throws {

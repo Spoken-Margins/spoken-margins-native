@@ -93,4 +93,48 @@ final class MarginOutputDestinationStateTests: XCTestCase {
             XCTAssertEqual(words.line, "Needs attention", String(describing: message))
         }
     }
+
+    /// #6356: a grown folder's row in the same words, leading with its notes folder and shape.
+    func testGrownRowWordsTable() {
+        // (needsAccess, failure, missing, enabled, shape, links) → line.
+        let reason = "Couldn't write notes: the disk is full."
+        let rows: [(Bool, String?, Bool, Bool, String?, Bool, MarginOutputDestinationState, String)] = [
+            (false, nil, false, true, "A note per source", true, .delivering, "Spoken Margins · A note per source · Obsidian links on"),
+            (false, nil, false, true, "A note per Margin", false, .delivering, "Spoken Margins · A note per Margin · Obsidian links off"),
+            (false, nil, false, true, nil, true, .delivering, "Spoken Margins · Obsidian links on"),
+            (false, nil, false, true, nil, false, .delivering, "Spoken Margins · Obsidian links off"),
+            (false, nil, false, false, "A note per source", true, .paused, "Paused · Spoken Margins · A note per source · Obsidian links on"),
+            (false, nil, false, false, nil, false, .paused, "Paused · Spoken Margins · Obsidian links off"),
+            (true, nil, false, true, "A note per source", true, .needsAccess, "Needs folder access"),
+            (true, nil, true, false, nil, false, .needsAccess, "Needs folder access"),
+            (false, nil, true, true, "A note per source", true, .needsAttention, "Can't find Spoken Margins"),
+            (false, reason, true, false, nil, false, .needsAttention, "Can't find Spoken Margins"),
+            (false, reason, false, true, "A note per source", true, .needsAttention, reason),
+        ]
+        for (access, failure, missing, enabled, shape, links, expectedState, line) in rows {
+            let state = MarginOutputDestinationState(needsAccess: access, isFailure: failure != nil, folderMissing: missing, isEnabled: enabled)
+            XCTAssertEqual(state, expectedState, line)
+            let words = MarginOutputDestinationRowWords(
+                grownName: "Harbor Vault", state: state, failureMessage: failure ?? "Folder set to Harbor Vault.",
+                notesFolder: "Spoken Margins", shape: shape, linksNotes: links, folderMissing: missing)
+            XCTAssertEqual(words.line, line)
+            XCTAssertEqual(words.value, line.replacingOccurrences(of: " · ", with: ", "))
+            XCTAssertEqual(words.label, "Harbor Vault")
+            XCTAssertFalse(words.line.contains("Delivering"), "the normal case isn't said")
+        }
+    }
+
+    /// Older rows read exactly as before the grown parts were added.
+    func testOlderRowsIgnoreTheGrownParts() {
+        for state in MarginOutputDestinationState.allCases {
+            for scope in MarginOutputDestination.Scope.allCases {
+                for links in [false, true] {
+                    let plain = MarginOutputDestinationRowWords(name: "Inbox", state: state, scope: scope, linksNotes: links)
+                    let empty = MarginOutputDestinationRowWords(name: "Inbox", state: state, scope: scope, linksNotes: links, notesFolder: " ", shape: "")
+                    XCTAssertEqual(plain, empty)
+                    XCTAssertFalse(plain.line.contains("note per"))
+                }
+            }
+        }
+    }
 }

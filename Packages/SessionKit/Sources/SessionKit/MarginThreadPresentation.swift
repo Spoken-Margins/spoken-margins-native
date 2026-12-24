@@ -21,6 +21,8 @@ public enum MarginThreadPresentation {
         public let note: String?
         /// The reply names more than one parent. It shows under the first one that is here.
         public let isFork: Bool
+        /// Where the Margin starts in the listener's text, timed or not (`MarginsControlCenter.Row.textPlace`, #6775).
+        public var textPlace: Int? = nil
 
         public var id: String {
             switch reference {
@@ -127,7 +129,7 @@ public enum MarginThreadPresentation {
             let note = orphans.contains(reference) ? missingParentNote : nil
             rows.append(Row(
                 reference: reference, depth: depth, senderLabel: node.senderLabel, text: node.text,
-                createdAt: node.createdAt, timeMs: node.timeMs, note: note, isFork: isFork
+                createdAt: node.createdAt, timeMs: node.timeMs, note: note, isFork: isFork, textPlace: node.textPlace
             ))
             for child in (children[reference] ?? []).sorted(by: byCreation) { walk(child, depth: depth + 1) }
         }
@@ -189,6 +191,9 @@ public enum MarginThreadPresentation {
         /// Where an untimed Margin starts in the listener's text, in characters: a friend's matched there, or your own
         /// on the text. Nil for a timed Margin, so it only orders Margins with no time (#6752).
         var textOffset: Int? = nil
+        /// Where the Margin starts in the listener's text, timed or not, for the Margin clock on text read aloud (#6775).
+        /// Not the sort key above, which is set for untimed Margins only.
+        var textPlace: Int? = nil
         var sortKey: String {
             switch reference {
             case .local(let id): return "local-\(id)"
@@ -214,6 +219,8 @@ public enum MarginThreadPresentation {
             let reference = MarginReference.local(MarginsControlCenter.localReferenceId(margin))
             // A Margin with no place (#4233) stores a 0 that is not a time: it follows the timed ones, by creation.
             let timeMs = margin.hasPlace ? margin.anchor.mediaTimeMs.flatMap { $0 >= 0 ? $0 : nil } : nil
+            let textPlace = margin.hasPlace && margin.anchor.anchorType == .text && margin.anchor.startChar >= 0
+                ? margin.anchor.startChar : nil
             result[reference] = Node(
                 reference: reference,
                 senderLabel: MarginLayerSynthesis.ownSenderLabel,
@@ -222,14 +229,15 @@ public enum MarginThreadPresentation {
                 timeMs: timeMs,
                 place: localPlace(of: margin, row: localPlaces[margin.sessionScopedId]),
                 // Your own Margin on the text, untimed, sits at its passage among a friend's (#6752).
-                textOffset: timeMs == nil && margin.hasPlace && margin.anchor.anchorType == .text && margin.anchor.startChar >= 0
-                    ? margin.anchor.startChar : nil
+                textOffset: timeMs == nil ? textPlace : nil,
+                textPlace: textPlace
             )
         }
         for margin in importedMargins {
             guard let layer = liveLayers[margin.layerId] else { continue }
             let reference = MarginReference.imported(margin.id)
             let timeMs = playsAtMs(margin, in: layer, clock: sharedClock)
+            let textPlace = SharedMarginSessionPlace(margin, clock: .text)?.position
             result[reference] = Node(
                 reference: reference,
                 senderLabel: MarginLayerSynthesis.label(layer.displayLabel),
@@ -237,7 +245,8 @@ public enum MarginThreadPresentation {
                 createdAt: margin.createdAt,
                 timeMs: timeMs,
                 place: importedPlace(of: margin),
-                textOffset: timeMs == nil ? SharedMarginSessionPlace.localText(margin)?.offset : nil
+                textOffset: timeMs == nil ? SharedMarginSessionPlace.localText(margin)?.offset : nil,
+                textPlace: textPlace
             )
         }
         return result

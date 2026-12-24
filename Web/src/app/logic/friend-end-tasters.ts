@@ -23,6 +23,7 @@ export interface Taster {
 /** The heading on both surfaces (one name for one thing). */
 export const FRIEND_END_TITLE = 'A good part next';
 export const OPEN_AT_PART = 'Read from that part';
+export const STARTS_AT = 'It starts';
 export const COUNT = 2;
 
 /** 32-bit FNV-1a over the seed's UTF-8 bytes, as SessionKit's `FriendEndTasters.fnv1a`. */
@@ -78,7 +79,8 @@ export function minutesFromStop(taster: Taster): number {
 
 /**
  * The writer's page, opening at the passage: a text fragment of the quote's first and last few words. A browser that
- * doesn't know fragments, or a page whose words changed, opens at the top; nothing breaks.
+ * doesn't know fragments, or a page whose words changed, opens at the top; nothing breaks. (Safari on iOS opens
+ * some Substack pages at the top even with a fragment, #6514, so the card also shows the passage's opening words.)
  */
 export function passageUrl(taster: Taster): string {
   const words = taster.quote.normalize('NFC').replace(/\s+/g, ' ').trim().split(' ');
@@ -86,4 +88,14 @@ export function passageUrl(taster: Taster): string {
   const fragment = words.length <= 8 ? enc(words) : `${enc(words.slice(0, 4))},${enc(words.slice(-4))}`;
   const base = taster.url.split('#')[0];
   return `${base}#:~:text=${fragment}`;
+}
+
+/**
+ * The passage's first words, as the card shows them under the note, so a friend whose browser opens the page at the
+ * top can find the part (#6514): the first 8 words of the quote, then "…" when the quote goes on.
+ */
+export function openingWords(taster: Pick<Taster, 'quote'>, count = 8): string {
+  const words = taster.quote.normalize('NFC').replace(/\s+/g, ' ').trim().split(' ');
+  const head = words.slice(0, count).join(' ');
+  return words.length > count ? `${head.replace(/[,;:.!?]+$/, '')}…` : head;
 }

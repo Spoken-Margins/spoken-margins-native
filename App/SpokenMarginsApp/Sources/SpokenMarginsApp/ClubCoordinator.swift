@@ -40,6 +40,9 @@ final class ClubCoordinator: ObservableObject {
     @Published var openClubId: String?
     /// The New book club sheet (from the Follow sheet, "Where should this go?" or an ended club's Start a new club).
     @Published var isStartSheetPresented = false
+    /// "Where should your Margins go?" handed A book club to the New book club sheet (#6339): a club started there records
+    /// A book club as the answer; closing the sheet without one records nothing.
+    var marginDestinationAwaitsStart = false
     /// The "Continue" form of the sheet, from the club screen's "Clubs need your OK again." banner.
     @Published var isAgreeAgainPresented = false
     /// A club whose invite goes to the system share sheet: right after Start, or from Invite friends.
@@ -336,6 +339,10 @@ final class ClubCoordinator: ObservableObject {
         if let closed = await isOpenForActions() { throw ClubActionError(ClubActions.Failure.client(closed), joining: false) }
         do {
             let record = try await makeActions().start(name: name, creatorLabel: label)
+            if marginDestinationAwaitsStart {
+                marginDestinationAwaitsStart = false
+                MarginDestinationQuestion().record(.club)
+            }
             await reloadRecords()
             return record
         } catch {

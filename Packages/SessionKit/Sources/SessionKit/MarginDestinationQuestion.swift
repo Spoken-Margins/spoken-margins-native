@@ -78,6 +78,11 @@ public final class MarginDestinationQuestion {
     private var answeredThisSheet = false
     /// The listener came back to the list from this sheet's own answer's step, so they may pick again (#5610).
     private var backFromOwnAnswer = false
+    /// The answer whose step is open and not yet finished (#6339). Nothing is stored for it until the listener finishes
+    /// the step (`completeStep`, or `settleStep` for My notes): looking at "A person" and backing out changes nothing.
+    public private(set) var pendingAnswer: MarginDestination?
+    /// The notes places that existed when My notes was tapped, so only a place added in its step counts as finishing it.
+    private var notesPlacesAtAnswer: Set<String> = []
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -166,15 +171,27 @@ public final class MarginDestinationQuestion {
 
     // MARK: Answering
 
-    /// Records the answer and returns its one setup. Returns `.none` and records nothing for an answer that is
-    /// hidden, for a second tap in the same sheet, and, outside Settings, once an answer is already stored (unless it
-    /// was this sheet's own and the listener came back to the list: `backToList`).
-    public func answer(_ destination: MarginDestination, context: Context) -> MarginDestinationSetup {
+    /// Returns the answer's one setup. "In the app" has no step and is recorded at once; any other answer is only held
+    /// (`pendingAnswer`) until its step is finished (#6339), so Back, Cancel or a swipe leaves the stored answer, the
+    /// Settings value and the checkmark as they were. `notesPlaces` names the notes places set up now (folders, Readwise,
+    /// Zotero), so `settleStep` can tell whether My notes added one.
+    ///
+    /// Returns `.none` and holds nothing for an answer that is hidden, for a second tap in the same sheet, and, outside
+    /// Settings, once an answer is already stored (unless it was this sheet's own and the listener came back to the
+    /// list: `backToList`).
+    public func answer(
+        _ destination: MarginDestination, context: Context, notesPlaces: Set<String> = []
+    ) -> MarginDestinationSetup {
         guard !answeredThisSheet else { return .none }
         guard context.fromSettings || storedAnswer == nil || backFromOwnAnswer else { return .none }
         guard isVisible(destination, context: context) else { return .none }
         answeredThisSheet = true
-        defaults.set(destination.rawValue, forKey: Self.answerKey)
+        if destination.opensStep {
+            pendingAnswer = destination
+            notesPlacesAtAnswer = notesPlaces
+        } else {
+            record(destination)
+        }
         switch destination {
         case .keepHere:
             return .none
@@ -201,12 +218,39 @@ public final class MarginDestinationQuestion {
     /// before an answer in this sheet.
     public func backToList() {
         guard answeredThisSheet else { return }
+        pendingAnswer = nil
         answeredThisSheet = false
         backFromOwnAnswer = true
     }
 
-    /// Swipe down with nothing chosen (#5554: the first run has no "Not now" button any more). Records "skipped", which
-    /// reads as "In the app" (`settingsValue`), and never replaces an answer. In Settings, Cancel records nothing.
+    /// The listener finished the open step inside the sheet (#6339). Only now is the answer stored. Does nothing with no
+    /// step open. Steps that finish after the sheet has gone (Send this Margin's share, a club started) use `record`.
+    public func completeStep() {
+        guard let pending = pendingAnswer else { return }
+        record(pending)
+    }
+
+    /// The open step is being left: Back to the list, or the sheet closing by any route. My notes counts as finished
+    /// when a notes place was added since it was tapped (`notesPlaces` now, against those `answer` was given); a place
+    /// that was already there, or one picked again, does not. Every other unfinished step is dropped and records
+    /// nothing (#6339). Call it before `backToList` and before `skip`.
+    public func settleStep(notesPlaces: Set<String>) {
+        if pendingAnswer == .notes, !notesPlaces.subtracting(notesPlacesAtAnswer).isEmpty {
+            completeStep()
+        }
+        pendingAnswer = nil
+    }
+
+    /// Stores an answer the listener finished after the sheet handed over (#6339): the share Send this Margin opened, or
+    /// a club they are in or started from the New book club sheet. Never "skipped".
+    public func record(_ destination: MarginDestination) {
+        defaults.set(destination.rawValue, forKey: Self.answerKey)
+        pendingAnswer = nil
+    }
+
+    /// Swipe down with nothing chosen (#5554: the first run has no "Not now" button any more), or with a step left
+    /// unfinished (#6339). Records "skipped", which reads as "In the app" (`settingsValue`), and never replaces an
+    /// answer. In Settings, Cancel records nothing.
     public func skip(context: Context) {
         guard !context.fromSettings, storedAnswer == nil else { return }
         defaults.set(Self.skippedValue, forKey: Self.answerKey)
