@@ -241,7 +241,9 @@ final class ButtonsStayPutTests: XCTestCase {
                     onMarkMarginsHeard: {}, onPrepareOffline: {}, onPlayNext: {}, onAddToQueue: {}, onAddToCollection: {},
                     onDelete: {}, place: LibraryRowPlace(visible: "2", spoken: "2 of 9")
                 ).withFooter(footer)
-                perFooter.append(try await frames(of: ids, in: row, size: size, window: Self.phone, pinnedTop: true))
+                // Top-aligned in a scroll view, as the collection's list holds it: at AX5 the row and its lines are
+                // taller than the window, which a plain pinned stack would centre and shift as a whole.
+                perFooter.append(try await frames(of: ids, in: row, size: size, window: Self.phone, scrolls: true))
             }
             for (index, id) in ids.enumerated() { assertSame(perFooter.map { $0[index] }, id, size) }
         }
@@ -268,19 +270,24 @@ final class ButtonsStayPutTests: XCTestCase {
 
     /// Mounts `view` pinned to the bottom of a window, as a dock is (or to the top, as Now's pinned cards are), and reads the
     /// controls' frames once they hold still.
+    /// With `scrolls`, `view` sits at the top of a vertical scroll view, as a list row does, so content taller than the
+    /// window runs on below it instead of being centred.
     private func frames(of ids: [String], in view: some View, size: DynamicTypeSize, window size2: CGSize,
-                        pinnedTop: Bool = false) async throws -> [CGRect] {
+                        pinnedTop: Bool = false, scrolls: Bool = false) async throws -> [CGRect] {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size2)
-        window.rootViewController = UIHostingController(rootView: AnyView(
-            VStack(spacing: 0) {
+        let root: AnyView = scrolls
+            ? AnyView(ScrollView(.vertical) { view.frame(maxWidth: .infinity, alignment: .top) }
+                .environment(\.dynamicTypeSize, size))
+            : AnyView(VStack(spacing: 0) {
                 if !pinnedTop { Spacer(minLength: 0) }
                 view
                 if pinnedTop { Spacer(minLength: 0) }
             }
-            .environment(\.dynamicTypeSize, size)))
+            .environment(\.dynamicTypeSize, size))
+        window.rootViewController = UIHostingController(rootView: root)
         window.makeKeyAndVisible()
         let mounted = MountedTree(window: window, previousKeyWindow: previousKeyWindow)
         defer { mounted.close() }
