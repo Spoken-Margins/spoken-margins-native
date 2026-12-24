@@ -142,9 +142,41 @@ final class EssayPageTests: XCTestCase {
         XCTAssertEqual(EssayPage.paragraphNumber(at: 12, in: characters), 3)
     }
 
+    /// #6885: keep the assignment and a reading together under the name offered, which is the assignment's own, then make
+    /// the page. Saved beside the files it came from, it must not offer to replace one of them.
+    func testTheMadeFileNeverTakesTheAssignmentsName() {
+        let titles = ["Klein 2015", "Essay 2 prompt"]
+        let collection = AssignmentPick.suggestedName(titles: titles, assignmentIndex: 1)
+        XCTAssertEqual(collection, "Essay 2 prompt")
+        let made = madePage(title: collection, titles: titles).fileName
+        XCTAssertEqual(made, "Essay 2 prompt (my Margins).docx")
+    }
+
     func testFileNames() {
-        XCTAssertEqual(EssayPage.fileName(title: "Essay 2: Memory / self"), "Essay 2- Memory - self.docx")
-        XCTAssertEqual(EssayPage.fileName(title: "  "), "My notes.docx")
+        let rows: [(title: String, sources: [String], expected: String)] = [
+            ("Essay 2: Memory / self", [], "Essay 2- Memory - self (my Margins).docx"),
+            ("  ", ["My page"], "My page (my Margins).docx"),
+            // An earlier page brought back into the collection keeps its name; the next one counts up.
+            ("Essay 2", ["Essay 2", "Essay 2 (my Margins)"], "Essay 2 (my Margins 2).docx"),
+            ("Essay 2", ["essay 2 (MY MARGINS)"], "Essay 2 (my Margins 2).docx"),
+            ("Essay 2", ["  Essay 2   (my Margins).docx "], "Essay 2 (my Margins 2).docx"),
+            ("Essay 2", ["Essay 2 (my Margins)", "Essay 2 (my Margins 2)"], "Essay 2 (my Margins 3).docx"),
+            ("Énoncé", ["E\u{301}nonce\u{301} (my Margins)"], "Énoncé (my Margins 2).docx"),
+            ("A/B", ["A:B (my Margins)"], "A-B (my Margins 2).docx"),
+            (String(repeating: "a", count: 200), [], String(repeating: "a", count: 120) + " (my Margins).docx"),
+            (String(repeating: "a", count: 119) + " tail", [String(repeating: "a", count: 119) + " (my Margins)"],
+             String(repeating: "a", count: 119) + " (my Margins 2).docx"),
+        ]
+        for row in rows {
+            XCTAssertEqual(madePage(title: row.title, titles: row.sources).fileName, row.expected, "\(row.title) \(row.sources)")
+        }
+    }
+
+    /// The names to avoid are every item kept together, the ones with no Margins on them too.
+    private func madePage(title: String, titles: [String]) -> EssayPage {
+        EssayPage.make(title: title, sources: titles.enumerated().map { index, name in
+            .init(item: item("i\(index)", name, text: "x"), isAssignment: false, margins: [])
+        }, madeOn: Date())
     }
 
     // MARK: - Keep together
@@ -192,6 +224,8 @@ final class EssayPageTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("page.docx")
         try EssayPageDocx.write(page(), to: url, locale: Locale(identifier: "en_GB"))
+        XCTAssertTrue(EssayPageDocx.coreXML(page()).contains("<dc:title>Essay 2- Memory and the self (my Margins)</dc:title>"),
+                      "brought back in, the page is listed under its own name, so the next one can avoid it (#6885)")
         let archive = try Archive(url: url, accessMode: .read)
         var parts: [String: String] = [:]
         for entry in archive {
