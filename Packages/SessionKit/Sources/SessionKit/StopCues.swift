@@ -11,7 +11,9 @@ import Foundation
 public enum StopCues {
     /// Whether `layer` follows the Autoplay menu: a friend's layer that can play, or a live stop layer with a placed stop.
     /// The menu's value and what choosing it writes both go by this, so a choice made on a stop set reads back as made.
+    /// A quote link's kept notes never follow it: they are never read aloud (#6376, #6505).
     public static func followsAutoplay(_ layer: ImportedCommentaryLayer, records: [ImportedCommentaryInterjection]) -> Bool {
+        if QuoteLinkNotes.isLinkNoteLayer(layer) { return false }
         if layer.isStopLayer { return SharedMarginPrompts.isLayerPlaceEligible(layer, records: records) }
         return SharedMarginPrompts.isLayerPlaybackEligible(layer, records: records)
     }
@@ -33,12 +35,14 @@ public enum StopCues {
     /// has just gone to: its own card is up, so reaching it again in the same move offers nothing.
     ///
     /// A stop set with no choice of its own acts on the item's (`autoplayIsOn`), in the prompt's copy of the layer only.
+    /// A quote link's kept notes are no prompts: they are never read aloud and sound no tone; reaching one shows the
+    /// silent-stop card instead (`QuoteLinkNotes.crossed`, #6505).
     public static func crossingPrompts(
         layers: [ImportedCommentaryLayer], recordsByLayerID: [String: [ImportedCommentaryInterjection]],
         durationMs: Int?, excluding: String? = nil
     ) -> [ImportedCommentaryPrompt] {
         let itemAutoplays = autoplayIsOn(layers: layers, recordsByLayerID: recordsByLayerID)
-        return layers.filter(\.isStopLayer).flatMap { stored -> [ImportedCommentaryPrompt] in
+        return layers.filter { $0.isStopLayer && !QuoteLinkNotes.isLinkNoteLayer($0) }.flatMap { stored -> [ImportedCommentaryPrompt] in
             var layer = stored
             if layer.revealMode == nil, itemAutoplays { layer.revealMode = .guided }
             let records = recordsByLayerID[layer.id] ?? []

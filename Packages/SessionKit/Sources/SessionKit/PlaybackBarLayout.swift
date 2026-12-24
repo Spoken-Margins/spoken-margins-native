@@ -67,6 +67,34 @@ public enum PlaybackBarLayout {
         }
     }
 
+    /// A quote link's note (#6376, #6505): a hollow evergreen diamond centred on the track, apart from the Margins'
+    /// diamonds above it and never stacked with them. No Margin uses this shape on the track.
+    public struct LinkNote: Sendable, Equatable {
+        public let id: String
+        /// In the bar's own unit.
+        public let position: Double
+        /// The note at the arrival card's cue: its diamond sits just above the thumb, so the cue's move is visible.
+        public let isCue: Bool
+        /// The place is a guess ("about here"): the cue's diamond is dashed.
+        public let isEstimate: Bool
+        /// "Link note, about 31 minutes".
+        public let accessibilityLabel: String
+
+        public init(id: String, position: Double, isCue: Bool, isEstimate: Bool, accessibilityLabel: String) {
+            self.id = id
+            self.position = position
+            self.isCue = isCue
+            self.isEstimate = isEstimate
+            self.accessibilityLabel = accessibilityLabel
+        }
+
+        /// Its place as a fraction of a bar of `length`, clamped to the bar; nil when either is not a real number.
+        public func fraction(of length: Double) -> Double? {
+            guard length.isFinite, length > 0, position.isFinite else { return nil }
+            return min(max(position / length, 0), 1)
+        }
+    }
+
     /// Marks that share one spot on the bar. `members` is in bar order; the first is the front diamond.
     public struct Stack: Sendable, Equatable {
         /// The front diamond's distance from the track's leading edge, in points.

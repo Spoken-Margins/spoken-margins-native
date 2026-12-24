@@ -133,6 +133,9 @@ public enum AppSemanticColorRGB {
     public static let captureBackground = fixed(1, 0.941, 0.745)
     public static let listeningAccent = fixed(0.859, 0.929, 0.553)
     public static let listeningSecondary = fixed(0.69, 0.75, 0.70)
+    /// `evergreen` on the player: its dark-appearance value in both, since the player's background stays dark green while
+    /// `evergreen` itself turns dark green in light mode, where a quote link's marks could barely be seen (#6505).
+    public static let listeningEvergreen = fixed(0.48, 0.84, 0.62)
     public static let captureText = fixed(0.08, 0.10, 0.08)
     public static let white = fixed(1, 1, 1)
     public static let bone = AppDynamicRGB(
@@ -276,7 +279,7 @@ public enum AppSemanticColorRGB {
     /// from the pairs below (#1921).
     public static let all: [(name: String, color: AppDynamicRGB)] = [
         ("listeningBackground", listeningBackground), ("captureBackground", captureBackground),
-        ("listeningAccent", listeningAccent), ("listeningSecondary", listeningSecondary),
+        ("listeningAccent", listeningAccent), ("listeningSecondary", listeningSecondary), ("listeningEvergreen", listeningEvergreen),
         ("captureText", captureText), ("white", white), ("bone", bone), ("background", background),
         ("panel", panel), ("text", text), ("secondaryText", secondaryText), ("primaryAction", primaryAction),
         ("plum", plum), ("evergreen", evergreen), ("onEvergreen", onEvergreen), ("softGreen", softGreen),
@@ -315,6 +318,7 @@ public enum AppColorContrastAudit {
         .init(name: "bone on secondaryText", foreground: AppSemanticColorRGB.bone, background: AppSemanticColorRGB.secondaryText, minimumRatio: 4.5),
         .init(name: "listening body", foreground: AppSemanticColorRGB.white, background: AppSemanticColorRGB.listeningBackground, minimumRatio: 4.5),
         .init(name: "listening secondary", foreground: AppSemanticColorRGB.listeningSecondary, background: AppSemanticColorRGB.listeningBackground, minimumRatio: 4.5),
+        .init(name: "link note on listening background", foreground: AppSemanticColorRGB.listeningEvergreen, background: AppSemanticColorRGB.listeningBackground, minimumRatio: 4.5),
         .init(name: "recording status", foreground: AppSemanticColorRGB.listeningAccent, background: AppSemanticColorRGB.listeningBackground, minimumRatio: 4.5),
         .init(name: "playback primary action", foreground: AppSemanticColorRGB.captureText, background: AppSemanticColorRGB.listeningAccent, minimumRatio: 4.5),
         .init(name: "capture action", foreground: AppSemanticColorRGB.captureText, background: AppSemanticColorRGB.captureBackground, minimumRatio: 4.5),
@@ -525,6 +529,8 @@ public enum AppColorContrastAudit {
         onTint("library row icon", foreground: AppSemanticColorRGB.evergreen, tint: "softGreen", tintColor: AppSemanticColorRGB.softGreen, alpha: 0.85, over: AppSemanticColorRGB.bone, baseName: "bone", minimumRatio: 3),
         onTint("library row icon", foreground: AppSemanticColorRGB.evergreen, tint: "softGreen", tintColor: AppSemanticColorRGB.softGreen, alpha: 0.55, over: AppSemanticColorRGB.bone, baseName: "bone", minimumRatio: 3),
         onTint("selected chip label", foreground: AppSemanticColorRGB.text, tint: "evergreen", tintColor: AppSemanticColorRGB.evergreen, alpha: 0.16, over: AppSemanticColorRGB.bone, baseName: "bone"),
+        // The quote link card: white at 10% over the player's background (#6505).
+        onTint("link note card label", foreground: AppSemanticColorRGB.listeningEvergreen, tint: "white", tintColor: AppSemanticColorRGB.white, alpha: 0.10, over: AppSemanticColorRGB.listeningBackground, baseName: "listening background"),
         onTint("current sentence text", foreground: AppSemanticColorRGB.white, tint: "listeningAccent", tintColor: AppSemanticColorRGB.listeningAccent, alpha: 0.18, over: AppSemanticColorRGB.listeningBackground, baseName: "listening background"),
         // #4678: the ended card's line-up picture, whose middle transcript line is tinted where the listener's Margin lands.
         // Its time and speaker letter are white there: the secondary colour of the other lines measured 4.1:1 on the tint.

@@ -1,0 +1,35 @@
+import SwiftUI
+
+/// A card that comes and goes by itself, drawn over the top of the content instead of in a slot that takes room (#6653
+/// audit; the owner's rule of 2026-12-18, #6478: a button moves only when the listener moved it). The content keeps its
+/// place whether the card is there or not: the card covers its top while it shows, on an opaque background so the words
+/// under it never show through, and the card itself carries the Dismiss that takes it away. `ButtonsStayPutTests` checks
+/// that nothing under it moves.
+struct FloatingCard<Card: View>: ViewModifier {
+    let maxHeight: CGFloat?
+    @ViewBuilder let card: () -> Card
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) {
+            // Held to the slot's cap like the pinned cards (#6352), scrolling past it, so at the largest text sizes it never
+            // covers more of the pane than a pinned card could take.
+            PinnedSlotHeightCap(maxHeight: maxHeight) {
+                ViewThatFits(in: .vertical) {
+                    AnyView(card())
+                    ScrollView { AnyView(card()) }
+                        .scrollBounceBehavior(.basedOnSize)
+                }
+            }
+            .background(AppColors.listeningBackground)
+            .compositingGroup()
+            .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
+        }
+    }
+}
+
+extension View {
+    /// `card` floats over this view's top; this view never moves for it (`FloatingCard`).
+    func floatingCard<Card: View>(maxHeight: CGFloat?, @ViewBuilder _ card: @escaping () -> Card) -> some View {
+        modifier(FloatingCard(maxHeight: maxHeight, card: card))
+    }
+}

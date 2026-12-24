@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import SessionKit
 import UniformTypeIdentifiers
@@ -49,6 +50,9 @@ struct PlaybackScreen: View {
     @Environment(\.playbackOpeningWindow) private var openingWindow
     @Environment(\.playbackSplitProbe) private var splitProbe
     @State private var selectedPane: PlaybackPane = .now
+    /// A quote link's card and the stretch it is listening to (#6505), read for the bar's link notes and band.
+    @State private var quoteLinkCard: QuoteLinkArrival.Card?
+    @State private var quoteLinkHearing: QuoteLinkArrival.Hearing?
     @State private var timelineDock = TimelineEditingDock()
     /// The height of the cards pinned over the panes (a friend's Margin, a footnote, the speech ask, the failure tag). The
     /// dock gives way to them in a short window when it is above zero (#5483).
@@ -586,6 +590,12 @@ struct PlaybackScreen: View {
                     .hiddenUnderMarkStrip(model.markCenter)
             }
         }
+        // A link note's card, which play raises and takes away by itself, floats over the top of Now instead of taking the
+        // pinned slot's room: in the slot it pushed the quote link card's Keep, ✕ and More and the Nearby Margins rows
+        // down and back up (#6653 audit, #6478). Under the pinned stack, so a pinned card or the feedback tag stays whole.
+        .floatingCard(maxHeight: pinnedSlotCap) {
+            if selectedPane == .now { PinnedMarginCardView(placement: .floating) }
+        }
         // One other way to make a Margin, after a save (#6809). Over the pane like the pill, so it moves nothing. It
         // hides under the mark strip, as the pill does (#6854).
         .overlay(alignment: .bottom) {
@@ -761,6 +771,11 @@ struct PlaybackScreen: View {
                 }
                 // "Go to this moment in the source" lands on Now for a written Margin too (#3961); a spoken one is also covered
                 // above, and both set the same pane. The first value is never acted on, so a later open never jumps panes.
+                // A quote link's card and its "More" line (#6505): the bar draws the card's notes and its finding band, and
+                // "2 more link notes" opens the Margins tab, which scrolls to the first link note itself.
+                .onReceive(model.quoteLink.cardUpdates) { quoteLinkCard = $0 }
+                .onReceive(model.quoteLink.hearingUpdates) { quoteLinkHearing = $0 }
+                .onReceive(model.quoteLink.linkNotesRequestUpdates.dropFirst()) { _ in selectedPane = .margins }
                 .onChange(of: model.showNowRequests) { _, _ in
                     let onMargins = selectedPane == .margins
                     if PlaybackOpeningPane.nowRequestSwitchesPane(
@@ -976,7 +991,7 @@ struct PlaybackScreen: View {
 
     /// What the column's plan is decided for; a new key waits for the column's new heights.
     private var columnPlanKey: PlayerSplitColumnPlan.Key {
-        let titleMode = PlaybackTitleMode.choose(cardSlotHeld: model.pinnedMarginCard != nil)
+        let titleMode = PlaybackTitleMode.choose(cardSlotHeld: model.marginCardHoldsSlot)
         return PlayerSplitColumnPlan.Key(
             pane: dockPane, isSplit: activeSplit != nil,
             textSize: DynamicTypeSize.allCases.firstIndex(of: dynamicTypeSize) ?? 0,
@@ -1741,7 +1756,7 @@ struct PlaybackScreen: View {
 
     /// The show's name the title block draws under the title, for a podcast with the full title; nil otherwise.
     private var titleBlockShowName: String? {
-        let titleMode = PlaybackTitleMode.choose(cardSlotHeld: model.pinnedMarginCard != nil)
+        let titleMode = PlaybackTitleMode.choose(cardSlotHeld: model.marginCardHoldsSlot)
         guard titleMode.showsSeparateShowLine, model.selectedItem.isNativeAudio else { return nil }
         return PlaybackTitleMode.showName(
             sourceTitle: model.libraryItems.first(where: { $0.id == model.selectedItem.id })?.sourceTitle)
@@ -1751,7 +1766,7 @@ struct PlaybackScreen: View {
     /// While a friend's card is pinned, the compact line as drawn, whole only on one line.
     private var splitColumnTitleHeights: PlayerSplitColumnTitleHeights.Measured {
         guard let split = activeSplit else { return .init() }
-        let titleMode = PlaybackTitleMode.choose(cardSlotHeld: model.pinnedMarginCard != nil)
+        let titleMode = PlaybackTitleMode.choose(cardSlotHeld: model.marginCardHoldsSlot)
         let title = model.playbackItemHeaderTitle
         let text = titleMode == .compact ? PlaybackTitleMode.compactLine(
             title: title, sourceName: model.libraryItems.first(where: { $0.id == model.selectedItem.id })?.sourceTitle) : title
@@ -1764,7 +1779,7 @@ struct PlaybackScreen: View {
 
     /// Whether the column's title, when it is drawn, is the item's title rather than the show's compact line.
     private var columnTitleNamesItem: Bool {
-        let titleMode = PlaybackTitleMode.choose(cardSlotHeld: model.pinnedMarginCard != nil)
+        let titleMode = PlaybackTitleMode.choose(cardSlotHeld: model.marginCardHoldsSlot)
         guard titleMode == .compact else { return true }
         let title = model.playbackItemHeaderTitle
         return PlaybackTitleMode.compactLine(
@@ -1775,7 +1790,7 @@ struct PlaybackScreen: View {
     /// The column's title: the item's title in the column's size, with the show under it for a podcast; while a friend's
     /// card is pinned, today's one compact line, which already is the show (#3598).
     private var splitColumnTitle: some View {
-        let titleMode = PlaybackTitleMode.choose(cardSlotHeld: model.pinnedMarginCard != nil)
+        let titleMode = PlaybackTitleMode.choose(cardSlotHeld: model.marginCardHoldsSlot)
         return VStack(alignment: .leading, spacing: 4) {
             PlaybackSourceTitleView(
                 title: model.playbackItemHeaderTitle,
@@ -1898,9 +1913,10 @@ struct PlaybackScreen: View {
     /// The Now page's title mode: on its side with the title left out of the column, one pane line (#5490 Design,
     /// 2026-12-20). Keyed on the card slot being held, the same test PinnedMarginCardView uses to draw it, so the
     /// title is small for the whole friend listen and never changes with the card's stage (#3598, #3220).
+    /// A link note's card floats over the pane and holds no slot (#6505), so it never shrinks the title.
     private var nowTitleMode: PlaybackTitleMode {
         PlaybackTitleMode.choose(
-            cardSlotHeld: model.pinnedMarginCard != nil,
+            cardSlotHeld: model.marginCardHoldsSlot,
             onSideTitleInColumn: activeSplit == nil ? nil : titleInSplitColumn)
     }
 
@@ -2732,6 +2748,7 @@ struct PlaybackScreen: View {
     /// The chapters and Margins the bar draws for a playing podcast, where the Timeline lists them (#428).
     private var mediaBarContent: PlaybackBarContent? {
         guard model.snapshot.itemId == model.selectedItem.id else { return nil }
+        let imported = importedBarSplit
         return PlaybackBarContent.media(
             durationMs: mediaDurationMs,
             chapterStartsMs: PlaybackBarContent.chapterStartsMs(
@@ -2740,9 +2757,20 @@ struct PlaybackScreen: View {
             ),
             // A written-over text's missing passages have no mark; a moved one's mark is at its new place (#5523).
             own: model.selectedItem.drafts.placedForPositions(model.selectedItem.interjections),
-            shared: activeImportedMargins,
+            // A quote link's notes are link notes, never shared Margins' diamonds: the kept layer's, and the card's before
+            // Keep (#6505).
+            shared: imported.margins,
+            linkNotes: QuoteLinkNotes.combined(
+                arriving: QuoteLinkArrival.notes(quoteLinkCard, itemId: model.selectedItem.id), kept: imported.linkNotes),
+            hearing: quoteLinkHearing.flatMap { $0.itemId == model.selectedItem.id ? $0.window : nil },
             stopLayerIds: stopLayerIds // an end mark in a stop set draws nothing (#6468)
         )
+    }
+
+    /// The open item's imported Margins for the bar: Margins, and a quote link's kept notes apart (#6505).
+    private var importedBarSplit: (margins: [ImportedCommentaryInterjection], linkNotes: [QuoteLinkNotes.Note]) {
+        QuoteLinkNotes.partition(
+            layers: model.selectedItem.importedCommentaryLayers, records: model.selectedItem.importedCommentaryInterjections)
     }
 
     /// The same for a text source. A spoken summary or reply has its own text and no bar content.

@@ -156,9 +156,12 @@ public struct SilentMarginLanding: Equatable, Sendable {
             approximate = SharedMarginSessionPlace(margin, clock: clock)?.isApproximate ?? true
         case .characters: approximate = false
         }
+        // A quote link's kept note names no one: "Link note · about 31:05" (#6505).
+        var subject = Self.subject(for: layer)
+        if QuoteLinkNotes.isLinkNoteLayer(layer), case .milliseconds = unit { subject = .linkNote(atMs: position) }
         self.init(
             itemId: itemId, marginId: margin.id,
-            subject: Self.subject(for: layer),
+            subject: subject,
             words: words.isEmpty ? nil : words, isApproximate: approximate, position: position, unit: unit)
     }
 

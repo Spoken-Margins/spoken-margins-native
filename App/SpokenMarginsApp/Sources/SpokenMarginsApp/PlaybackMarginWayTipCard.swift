@@ -97,7 +97,7 @@ struct MarginWayTipSlot: View {
     private var isCalm: Bool {
         allowed
             && !model.recordingNavigationIsLocked
-            && model.pinnedMarginCard == nil
+            && !model.marginCardHoldsSlot
             && model.footnoteCard == nil
             && model.draftChanges == nil
             && !speechAsk.isCardShowing(slotIsFree: true)
