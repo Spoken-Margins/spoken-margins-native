@@ -28,6 +28,8 @@ enum ImportHandlers {
         var candidates: [Candidate]?
         /// A PDF's tables and figures, for Kotlin to cut out of its pages.
         var floats: [PageRegion]?
+        /// The pages of a scanned PDF for Kotlin to draw and read, then call `import.pdf` again.
+        var pages: [Int]?
 
         static func added(_ id: String, title: String, alreadyHere: Bool = false) -> Outcome {
             Outcome(status: "added", itemId: id, title: title, alreadyHere: alreadyHere)

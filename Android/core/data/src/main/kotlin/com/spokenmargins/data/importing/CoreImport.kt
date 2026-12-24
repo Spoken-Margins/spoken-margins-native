@@ -17,7 +17,12 @@ internal data class Outcome(
     val showTitle: String? = null,
     val candidates: List<CandidateReply> = emptyList(),
     val floats: List<PageRegion> = emptyList(),
+    /** The pages of a scanned PDF to draw and read. */
+    val pages: List<Int> = emptyList(),
 )
+
+@Serializable
+data class RecognizedLine(val text: String, val x: Double, val y: Double, val width: Double, val height: Double)
 
 @Serializable
 internal data class CandidateReply(

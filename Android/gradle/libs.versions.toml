@@ -10,6 +10,9 @@ okhttp = "5.5.1"
 roborazzi = "1.83.0"
 
 [libraries]
+tesseract = { module = "org.bytedeco:tesseract", version = "5.5.3-1.5.14" }
+leptonica = { module = "org.bytedeco:leptonica", version = "1.87.0-1.5.14" }
+javacpp = { module = "org.bytedeco:javacpp", version = "1.5.14" }
 android-gradle = { module = "com.android.tools.build:gradle", version.ref = "agp" }
 kotlin-gradle = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 compose-gradle = { module = "org.jetbrains.kotlin:compose-compiler-gradle-plugin", version.ref = "kotlin" }

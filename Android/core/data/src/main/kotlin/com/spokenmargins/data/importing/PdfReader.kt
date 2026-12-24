@@ -5,6 +5,8 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDResources
+import com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination
@@ -40,13 +42,28 @@ class PdfReader(context: Context) {
         }
         return document.use { pdf ->
             val info = pdf.documentInformation
+            val lines = Lines().read(pdf)
             PdfText(
-                pages = Lines().read(pdf),
+                pages = lines,
+                drawsPicture = lines.mapIndexed { index, page -> page.isShort() && runCatching { drawsPicture(pdf.getPage(index)) }.getOrDefault(false) },
                 outline = runCatching { outline(pdf) }.getOrDefault(emptyList()),
                 title = info.title,
                 author = info.author,
                 created = info.creationDate?.let { Instant.ofEpochMilli(it.timeInMillis).truncatedTo(ChronoUnit.SECONDS).toString() },
             )
+        }
+    }
+
+    /** Too few letters to be a page of words; Swift makes the same count before it calls a page a picture. */
+    private fun PdfPageText.isShort() = lines.sumOf { line -> line.text.count { !it.isWhitespace() } } < 200
+
+    /** Whether a page draws an image, in its own resources or in a form it draws, a few forms deep. */
+    private fun drawsPicture(page: PDPage): Boolean = draws(page.resources, 0)
+
+    private fun draws(resources: PDResources?, depth: Int): Boolean {
+        if (resources == null || depth > 3) return false
+        return resources.xObjectNames.any { name ->
+            resources.isImageXObject(name) || (resources.getXObject(name) as? PDFormXObject)?.let { draws(it.resources, depth + 1) } == true
         }
     }
 

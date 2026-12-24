@@ -22,9 +22,13 @@ data class PdfText(
     val title: String? = null,
     val author: String? = null,
     val created: String? = null,
+    /** Which pages draw a picture; Swift takes it beside the document. */
+    @kotlinx.serialization.Transient val drawsPicture: List<Boolean> = emptyList(),
 )
 
 @Serializable
 internal data class PdfInput(
     val path: String, val displayName: String, val sourceURL: String?, val document: PdfText, val wordListPath: String?,
+    val drawsPicture: List<Boolean> = emptyList(),
+    val recognized: Map<String, List<RecognizedLine>>? = null,
 )

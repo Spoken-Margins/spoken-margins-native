@@ -20,6 +20,11 @@ extensions.configure<ApplicationExtension> {
         targetCompatibility = JavaVersion.VERSION_21
     }
     testOptions.unitTests.isIncludeAndroidResources = true
+    // Each of the text reader's jars carries the same GraalVM notes, which a phone never reads.
+    packaging.resources.excludes += "META-INF/native-image/**"
+    // Nor its C headers, build files or command-line program.
+    packaging.resources.excludes += listOf("lib/*/include/**", "lib/*/lib/**", "lib/*/tesseract*")
+    packaging.jniLibs.excludes += "lib/*/lib/**"
 }
 
 dependencies {

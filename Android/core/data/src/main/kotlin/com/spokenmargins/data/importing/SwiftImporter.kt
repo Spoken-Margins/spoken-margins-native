@@ -12,6 +12,8 @@ import com.spokenmargins.contracts.Show
 import com.spokenmargins.contracts.StoreChanges
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -20,8 +22,13 @@ import java.io.IOException
 import java.util.UUID
 
 /** The real [Importer]: Swift decides what each thing is; this does the parts iPhone does with Apple's frameworks. */
-class SwiftImporter internal constructor(private val context: Context, private val pages: Pages) : Importer {
-    constructor(context: Context) : this(context.applicationContext, PageReader(context.applicationContext))
+class SwiftImporter internal constructor(
+    private val context: Context,
+    private val images: PageImages.Source = PageImages.android,
+    private val recognizers: TextRecognizer.Source = TextRecognizer.Source(::Tesseract),
+    private val pages: Pages,
+) : Importer {
+    constructor(context: Context) : this(context.applicationContext, pages = PageReader(context.applicationContext))
 
     private val opening = Mutex()
     private var opened = false
@@ -105,14 +112,34 @@ class SwiftImporter internal constructor(private val context: Context, private v
     private suspend fun pdf(file: File, displayName: String, sourceURL: String?): ImportResult {
         val text = withContext(Dispatchers.IO) { PdfReader(context).read(file) }
         val words = withContext(Dispatchers.IO) { wordList() }
-        val outcome = SwiftCore.call<PdfInput, Outcome>(
-            "import.pdf", PdfInput(file.path, displayName, sourceURL, text, words?.path),
-        )
+        val input = PdfInput(file.path, displayName, sourceURL, text, words?.path, text.drawsPicture)
+        var outcome = SwiftCore.call<PdfInput, Outcome>("import.pdf", input)
+        // A scan: Swift names the pages that are pictures, they are read here, and Swift makes the document.
+        if (outcome.status == "ocr") {
+            val recognized = withContext(Dispatchers.Default) { recognize(file, outcome.pages) }
+            outcome = SwiftCore.call("import.pdf", input.copy(recognized = recognized))
+        }
         if (outcome.floats.isNotEmpty() && !outcome.alreadyHere) {
             // Best effort: a picture is never a reason for an import to fail.
             withContext(Dispatchers.IO) { runCatching { PdfClips.save(file, outcome.itemId!!, outcome.floats) } }
         }
         return finish(outcome)
+    }
+
+    /** One page at a time, so a long scan's memory stays flat. A page that can't be read is left out. */
+    private suspend fun recognize(file: File, scanned: List<Int>): Map<String, List<RecognizedLine>> {
+        val read = mutableMapOf<String, List<RecognizedLine>>()
+        images.open(file).use { drawn ->
+            recognizers.open(context).use { recognizer ->
+                for (index in scanned) {
+                    currentCoroutineContext().ensureActive()
+                    val page = drawn.page(index) ?: continue
+                    recognizer.lines(page)?.let { read[index.toString()] = it }
+                    page.recycle()
+                }
+            }
+        }
+        return read
     }
 
     /** The voice's word list as a file, for putting back spaces a PDF lost. */
