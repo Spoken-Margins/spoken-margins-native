@@ -339,7 +339,7 @@ extension Gate1AppModel {
 
     struct SavedObsidianImports: Sendable {
         var imported: [Item] = []
-        /// Files whose words are already in the Library (#5523): nothing new was saved, and the item there was reopened.
+        /// Files already in the Library, by their words (#5523) or, a PDF, by its file (#6970): nothing new was saved.
         var alreadyHere: [Item] = []
         /// What each saved text file was to the drafts already here, when it was a new draft or asked about (#5523).
         var outcomes: [String: ImportOutcome] = [:]
@@ -360,12 +360,13 @@ extension Gate1AppModel {
         for prepared in prepared {
             do {
                 // A text file whose words are already here is reopened, not added again; a revised one is a new item
-                // linked to the draft before it (#5523). A PDF is only ever asked about, never linked or reopened by its
-                // words (#6006, #6014).
+                // linked to the draft before it (#5523). A PDF is never linked or reopened by its words (#6006, #6014); the
+                // same PDF file again is reopened (#6970).
                 var draft: DraftImportResult?
                 if DraftMatch.takesPart(prepared.item) {
                     switch try DraftImportPlanner.plan(
-                        prepared.item, fileNameStem: DraftMatch.fileNameStem(prepared.item.externalReference), repository: store) {
+                        prepared.item, fileNameStem: DraftMatch.fileNameStem(prepared.item.externalReference), repository: store,
+                        document: prepared.structuredDocument) {
                     case .alreadyHere(var existing):
                         // Brought back from Recently Deleted and marked added again (#4178), as the share route does. An
                         // item still in a listen is left as the engine holds it: it is in the Library already.
