@@ -39,10 +39,12 @@ struct MarkStripSlot: View {
                 Button { model.deleteMark(mark) } label: {
                     Text("Undo").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }
+                .accessibilityIdentifier("playback.mark.undo")
                 Button { center.strip = nil } label: {
                     Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Close")
+                .accessibilityIdentifier("playback.mark.close")
             }
             ViewThatFits(in: .vertical) {
                 choices(stacked: dynamicTypeSize.isAccessibilitySize, height: 64, compact: false)
