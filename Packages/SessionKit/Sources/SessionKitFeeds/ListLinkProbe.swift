@@ -19,7 +19,7 @@ public enum ListLinkProbe {
 
     /// A reply is read whole by the session before it is looked at, so this only keeps an absurd one out of memory. A list
     /// over its own limits is still a list: the preview says it is too big.
-    static let maximumBytes = 16 * 1_024 * 1_024
+    static let maximumBytes = FeedParserLimits.defaultMaximumBytes
     static let accept = "text/x-opml, application/xml, text/xml, application/rss+xml, application/atom+xml, application/feed+json, application/json, text/html;q=0.5, */*;q=0.1"
 
     public static func probe(_ url: URL, session: URLSession) async -> Kind {

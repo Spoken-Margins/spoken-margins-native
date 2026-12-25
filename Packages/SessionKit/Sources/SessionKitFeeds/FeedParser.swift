@@ -5,7 +5,11 @@ import FoundationXML
 import SessionKit
 
 public struct FeedParserLimits: Equatable, Sendable {
-    public static let defaultMaximumBytes = 16 * 1_024 * 1_024
+    /// Long-running daily shows list every episode: The Daily's feed was 20.8 MB on 2026-12-24 (#6929). The app reads a
+    /// feed whole, and parsing one costs about three times its size in memory.
+    public static let defaultMaximumBytes = 32 * 1_024 * 1_024
+    /// The limit as a listener is told it.
+    public static var defaultMaximumMegabytes: Int { defaultMaximumBytes / (1_024 * 1_024) }
 
     public var maximumBytes: Int
     public var maximumEntries: Int
@@ -90,7 +94,7 @@ public enum FeedParserError: Error, LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .responseTooLarge: return "The feed exceeds the 16 MB safety limit."
+        case .responseTooLarge: return "The feed exceeds the \(FeedParserLimits.defaultMaximumMegabytes) MB safety limit."
         case .malformed: return "That link isn't a podcast or news feed. Check the address."
         case .tooDeep: return "That link isn't a podcast or news feed. Check the address."
         case .unsupported: return "That link isn't a podcast or news feed. Check the address."

@@ -11,7 +11,7 @@ import XCTest
 /// plain-http page, a long redirect chain, and pages with several feeds. Each test uses its own host.
 final class FollowDiscoveryGuardTests: XCTestCase {
     private static let maximumPageBytes = 1 * 1_024 * 1_024
-    private static let maximumFeedBytes = 16 * 1_024 * 1_024
+    private static let maximumFeedBytes = FeedParserLimits.defaultMaximumBytes
 
     /// The session the app makes for itself, redirect rule included, with only the transport stubbed.
     private func coordinator() -> FollowedSourceCoordinator {
@@ -112,7 +112,7 @@ final class FollowDiscoveryGuardTests: XCTestCase {
         XCTAssertEqual(code, "html_response_too_large", "a page over 1 MB is never searched for feed links")
     }
 
-    func testAFeedAtTheSixteenMegabyteLimitIsReadAndOneByteMoreIsRefused() async throws {
+    func testAFeedAtTheSizeLimitIsReadAndOneByteMoreIsRefused() async throws {
         let atLimit = rss(title: "Big", links: ["https://feedsize.example/x"], totalBytes: Self.maximumFeedBytes)
         let overLimit = rss(title: "Big", links: ["https://feedsize.example/x"], totalBytes: Self.maximumFeedBytes + 1)
         XCTAssertEqual(atLimit.count, Self.maximumFeedBytes)
@@ -122,11 +122,11 @@ final class FollowDiscoveryGuardTests: XCTestCase {
 
         #if canImport(FoundationNetworking)
         // swift-corelibs-foundation's XML parser (libxml2) refuses any document over about 10 MB whatever it holds, so on
-        // Linux the 16 MB feed reaches the parser and is rejected there. The size guard must still have let it through.
+        // Linux the feed at the limit reaches the parser and is rejected there. The size guard must still have let it through.
         let atLimitCoordinator = coordinator()
         do {
             _ = try await atLimitCoordinator.discover(urlString: "https://feedsize.example/at-limit.xml")
-            XCTFail("the Linux XML parser is expected to refuse a 16 MB document")
+            XCTFail("the Linux XML parser is expected to refuse a document this large")
         } catch {
             let atLimitLine = await atLimitCoordinator.failureDiagnostic(for: error)
             XCTAssertTrue(atLimitLine.contains("direct: not a feed (feed_malformed)"), "at the limit the parser, not the size guard, speaks: \(atLimitLine)")
@@ -137,7 +137,7 @@ final class FollowDiscoveryGuardTests: XCTestCase {
         XCTAssertEqual(candidates.map(\.relation), ["direct"])
         #endif
 
-        // The coordinator refuses the body before the parser sees it; its own code names the 16 MB limit.
+        // The coordinator refuses the body before the parser sees it; its own code names the limit.
         let coordinator = coordinator()
         let error = try await XCTUnwrapAsyncError { try await coordinator.discover(urlString: "https://feedsize.example/over-limit.xml") }
         let line = await coordinator.failureDiagnostic(for: error)

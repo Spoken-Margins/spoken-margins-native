@@ -28,6 +28,27 @@ final class SourceLinkImportTests: XCTestCase {
         XCTAssertEqual(Gate1AppModel.userFacingMessage(for: URLError(.notConnectedToInternet)), "You appear to be offline. Check your connection and try again.")
     }
 
+    /// #6929: a long-running show's feed is over 20 MB and lists thousands of episodes. Here rather than in SessionKit's
+    /// tests because Linux's XML parser refuses a document over about 10 MB, and the app's own parser must read it.
+    func testAFeedTheSizeOfALongRunningDailyShowResolvesToItsNewestEpisode() async throws {
+        let notes = String(repeating: "Words about the episode. ", count: 250)
+        let items = (0..<3_200).map { index in
+            "<item><title>Episode \(3_200 - index)</title><description>\(notes)</description>"
+                + "<enclosure url=\"https://media.example/\(3_200 - index).mp3\" type=\"audio/mpeg\"/></item>"
+        }.joined()
+        let feed = Data("<rss version=\"2.0\"><channel><title>Daily</title>\(items)</channel></rss>".utf8)
+        XCTAssertGreaterThan(feed.count, 20_818_131)
+        let resolver = PublicPodcastLinkResolver(asynchronousFetch: { _ in feed })
+        let started = Date()
+
+        let result = try await resolver.resolveAsync(LinkResolutionRequest(
+            id: "large-feed", inputURL: "https://feeds.example.com/daily", sourceSurface: "in_app", createdAt: Date()))
+
+        print("large feed: \(feed.count) bytes resolved in \(Date().timeIntervalSince(started)) s")
+        XCTAssertEqual(result.status, .playable)
+        XCTAssertEqual(result.selectedCandidate?.title, "Episode 3200")
+    }
+
     #if canImport(UIKit)
     func testPasteAFeedLinkFillsTheFollowingFieldFromTheClipboard() {
         // #153: the empty Following screen's "Paste a feed link" only focused the field.

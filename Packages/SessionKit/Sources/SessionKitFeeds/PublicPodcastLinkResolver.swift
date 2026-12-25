@@ -135,7 +135,9 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
     public func resolveAsync(
         _ request: LinkResolutionRequest,
         requestTimeoutSeconds: TimeInterval = 8,
-        overallTimeoutSeconds: TimeInterval = 20
+        // A 20 MB feed takes over 20 s below 8 Mbit/s (#6929). A host that stops answering still fails after
+        // `requestTimeoutSeconds` of silence.
+        overallTimeoutSeconds: TimeInterval = 60
     ) async throws -> LinkResolutionResult {
         try await withThrowingTaskGroup(of: LinkResolutionResult.self) { group in
             group.addTask {
@@ -835,6 +837,7 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
     private func resolveRSSFeed(_ url: URL, request: LinkResolutionRequest, expectedTitle: String?, expectedURL: String?,
                                 fallbackShowImageURL: String? = nil) throws -> LinkResolutionResult? {
         let data = try fetch(url)
+        if let refusal = oversizedFeed(data, url: url, request: request, expectedTitle: expectedTitle) { return refusal }
         guard (try? FeedParser().parse(data: data)) != nil else { return nil }
         let parser = RSSFeedParser()
         let items = parser.parse(data: data)
@@ -877,6 +880,7 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
         requestTimeoutSeconds: TimeInterval
     ) async throws -> LinkResolutionResult? {
         let data = try await fetchAsync(url, timeout: requestTimeoutSeconds)
+        if let refusal = oversizedFeed(data, url: url, request: request, expectedTitle: expectedTitle) { return refusal }
         guard (try? FeedParser().parse(data: data)) != nil else { return nil }
         let parser = RSSFeedParser()
         let items = parser.parse(data: data)
@@ -911,6 +915,13 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
             showImageURL: selected.images(fallbackShow: fallbackShowImageURL).show
         )
         return playable(request: request, provider: "rss", candidate: candidate)
+    }
+
+    /// A feed over the parser's limit is a feed all the same (#6929). Read on as a page, it was refused for being over
+    /// the 1 MB article limit, in words about a page. A large reply that isn't a feed still goes on to the page routes.
+    private func oversizedFeed(_ data: Data, url: URL, request: LinkResolutionRequest, expectedTitle: String?) -> LinkResolutionResult? {
+        guard data.count > FeedParserLimits.defaultMaximumBytes, ListLinkProbe.classify(data) == .feed else { return nil }
+        return needsReview(request: request, provider: "rss", title: expectedTitle ?? title(from: url), reason: "rss_feed_too_large")
     }
 
     private func resolvedChapterCollections(for item: RSSFeedItem) -> [PublisherChapterCollection] {
