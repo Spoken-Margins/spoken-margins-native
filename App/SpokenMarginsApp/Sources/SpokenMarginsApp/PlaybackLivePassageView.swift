@@ -212,6 +212,20 @@ struct PlaybackLivePassageView: View {
     /// only once they are, so its scene is built once, split as it will stay (#6800 desk: a scene built whole and then
     /// split by chapters shrank under the scroll, which ended past its end, "End of this scene").
     @State private var podcastStartsReadFor: String?
+    /// What decides a podcast's friend marks besides the rows: a layer switched, a Margin placed again in this copy, the
+    /// episode's length, or Margins off for this listen (#6804).
+    private struct FriendMarginsInput: Equatable {
+        let layers: [ImportedCommentaryLayer]
+        let records: [String: [ImportedCommentaryInterjection]]
+        let durationMs: Int?
+        let quiet: Bool
+    }
+    private var friendMarginsInput: FriendMarginsInput? {
+        guard podcastKind != nil else { return nil }
+        let item = model.selectedItem
+        return FriendMarginsInput(layers: item.importedCommentaryLayers, records: item.importedCommentaryInterjections,
+                                  durationMs: item.mediaDurationMs, quiet: model.isQuietListen(itemId: item.id))
+    }
     private var waitsForPodcastStarts: Bool {
         podcastKind?.follows == true && podcastStartsReadFor != model.selectedItem.id
     }
@@ -360,7 +374,7 @@ struct PlaybackLivePassageView: View {
                         cards: scene.cards, clipsVersion: scene.clipsVersion, visibleHeight: scene.visibleHeight,
                         focus: $focusedSentence, openReader: openCurrentSentence,
                         openClip: { selectedClip = $0 },
-                        jumpPivot: jumpPivot, jump: jump(toSentence:),
+                        jumpPivot: jumpPivot, jump: jump(toSentence:), replaysFriends: podcastKind != nil,
                         note: note, noteDrawKey: note?.drawKey
                     )
                     .equatable()
@@ -383,6 +397,7 @@ struct PlaybackLivePassageView: View {
             }
             .onChange(of: model.marginRows) { _, _ in updateMargins() }
             .onChange(of: model.sharedMarginRows) { _, _ in updateMargins() }
+            .onChange(of: friendMarginsInput) { _, _ in updateMargins() }
             .onChange(of: sourceOffset) { _, _ in follow() }
             .onChange(of: noteMediaTimeMs) { _, time in followNote(to: time) }
             .onChange(of: isNoteSessionItem) { _, _ in updateNoteShowsLit() }
@@ -520,14 +535,19 @@ struct PlaybackLivePassageView: View {
     /// offset arrives, so even a jump one sentence ahead while playing turns following on and Back to playing goes.
     private func jump(toSentence start: Int) {
         if let podcastKind {
-            guard jumpPivot != nil, start != jumpPivot,
+            let friend = scene.state?.shownScene.sentences.first { $0.start == start }?.diamonds.first { $0.origin == .shared }
+            // The playing sentence plays again only for a friend's Margin on it (#6804).
+            guard jumpPivot != nil, start != jumpPivot || friend != nil,
                   !model.rejectNavigationOrSessionMutationWhileRecording("play_from_sentence") else { return }
             // A recording can't seek by text (`seekText` refuses it): the sentence's time, a little early when the
             // times are spot-checked. It lights when the clock gets there, not before (#6800).
             guard let startMs = podcastStarts?.startMs(atCharacter: start) else { return }
-            let target = PodcastTranscriptFollow.jumpStartMs(segmentStartMs: startMs, kind: podcastKind)
+            let target = PodcastTranscriptFollow.jumpStartMs(segmentStartMs: startMs, kind: podcastKind,
+                                                             earliestSharedMs: friend?.mediaTimeMs)
             let moved = MainThreadOperationLabels.shared.scoped("now.podcastSentenceJump") { model.seekMedia(toMediaTimeMs: target) }
+            // A refused seek changes nothing.
             guard moved else { return }
+            if let friend { model.offerFriendMarginsAgain(friend.announcementIDs) }
             jumps &+= 1
             if voiceOverEnabled { focusedSentence = start }
             return
@@ -604,9 +624,22 @@ struct PlaybackLivePassageView: View {
         }
         let length = scene.state?.characterCount ?? 0
         if let podcastKind {
-            // A podcast's own Margins by their media time, once the words have times; friends' wait for #6804 (#6800).
+            // A podcast's Margins by their media time, once the words have times (#6800). Friends' are the ones the player
+            // would offer when crossed (#6804): none while Margins are off for this listen.
             margins = podcastKind.follows ? podcastStarts.map { starts in
-                model.marginRows.compactMap { PlaybackLivePassage.Margin(own: $0.interjection, itemID: input.itemID, starts: starts) }
+                let own = model.marginRows.compactMap {
+                    PlaybackLivePassage.Margin(own: $0.interjection, itemID: input.itemID, starts: starts)
+                }
+                guard model.allowsAutomaticMargin(itemId: input.itemID) else { return own }
+                // Stops too: one with no voice chosen is offered when crossed all the same, so it has its mark.
+                let item = model.selectedItem
+                let stops = StopCues.crossingPrompts(
+                    layers: item.importedCommentaryLayers, recordsByLayerID: item.importedCommentaryInterjections,
+                    durationMs: item.mediaDurationMs)
+                var seen = Set<String>()
+                return own + (model.importedCommentaryPrompts(includeAnnounced: true) + stops)
+                    .filter { seen.insert($0.id).inserted }
+                    .compactMap { PlaybackLivePassage.Margin(prompt: $0, itemID: input.itemID, starts: starts) }
             } ?? [] : []
             follow()
             return
@@ -708,6 +741,8 @@ private struct NowSceneList: View, Equatable {
     /// The playing sentence's start, for each row's mark (#5936); nil shows no marks.
     let jumpPivot: Int?
     let jump: (Int) -> Void
+    /// A podcast's lit row holding a friend's mark plays again from before that Margin (#6804).
+    let replaysFriends: Bool
     /// A spoken note's scene (#4780); nil for an article or PDF.
     let note: Note?
     /// `note`'s drawing key, kept apart so `==` reads only Sendable values.
@@ -742,7 +777,7 @@ private struct NowSceneList: View, Equatable {
     nonisolated static func == (lhs: NowSceneList, rhs: NowSceneList) -> Bool {
         lhs.revision == rhs.revision && lhs.lit == rhs.lit && lhs.sourceVersion == rhs.sourceVersion
             && lhs.clipsVersion == rhs.clipsVersion && lhs.visibleHeight == rhs.visibleHeight
-            && lhs.noteDrawKey == rhs.noteDrawKey && lhs.jumpPivot == rhs.jumpPivot
+            && lhs.noteDrawKey == rhs.noteDrawKey && lhs.jumpPivot == rhs.jumpPivot && lhs.replaysFriends == rhs.replaysFriends
     }
 
     private var hint: String {
@@ -772,8 +807,10 @@ private struct NowSceneList: View, Equatable {
                             NowSceneRow(
                                 sentence: sentence, fragments: sourceIndex.fragments(for: sentence), isLit: sentence.id == litID,
                                 focus: focus, isTappable: true, hint: hint, onTap: { _ in openReader() },
-                                jump: sentence.id == litID ? nil
-                                    : NowSceneJump.direction(rowStart: sentence.start, playingSentenceStart: jumpPivot),
+                                jump: sentence.id != litID
+                                    ? NowSceneJump.direction(rowStart: sentence.start, playingSentenceStart: jumpPivot)
+                                    : replaysFriends && jumpPivot != nil && sentence.diamonds.contains { $0.origin == .shared }
+                                        ? .behind : nil,
                                 onJump: jump
                             )
                         }
@@ -821,7 +858,8 @@ enum NowSceneRowCounter {
 }
 #endif
 
-private struct NowSceneRow: View {
+/// Internal, not private, so an app-hosted test can show its frame never changes with its marks (#6804).
+struct NowSceneRow: View {
     let sentence: PlaybackLivePassage.Sentence
     let fragments: [PlaybackLivePassage.Fragment]
     let isLit: Bool
@@ -852,33 +890,45 @@ private struct NowSceneRow: View {
     /// above the 3:1 a control's glyph needs (#5936 Design).
     private var markIsStrong: Bool { contrast == .increased || stripPressed }
 
+    private var gutterMarks: some View {
+        VStack(spacing: 5) {
+            if sentence.diamonds.isEmpty, let jump {
+                // A row with Margins shows only its diamonds; its strip still plays from it (#5936).
+                Image(systemName: NowSceneJump.symbol(jump))
+                    .font(.system(size: min(markSize, 16), weight: .semibold))
+                    .foregroundStyle(AppColors.watchSecondary.opacity(markIsStrong ? 1 : 0.6))
+                    .frame(height: gutterGlyphHeight)
+                    .accessibilityHidden(true)
+            }
+            ForEach(sentence.diamonds) { diamond in
+                Image(systemName: diamond.origin == .own ? "diamond.fill" : "diamond")
+                    // Capped like the mark: at AX5 a caption diamond grew to about 48 pt, out of the gutter and over
+                    // the lit sentence's bar (#5936 before captures).
+                    .font(.system(size: min(diamondSize, 16), weight: .semibold))
+                    // Friends are plum, the app's friends colour, filled against hollow so neither depends on colour.
+                    .foregroundStyle(diamond.origin == .own ? AppColors.listeningAccent
+                                     : Color.playbackSegment(PlaybackSegmentPalette.friendGlyph))
+                    .accessibilityLabel(diamond.spokenLabel)
+                    .accessibilityIdentifier("playback.now.passage.margin.\(diamond.id)")
+                    .motionTransition(.opacity)
+            }
+        }
+        .frame(width: 18)
+        .motionAnimation(.easeIn(duration: 0.3), value: sentence.diamonds.map(\.id))
+    }
+
     var body: some View {
         #if DEBUG
         let _ = NowSceneRowCounter.count(sentence: sentence.id)
         #endif
         HStack(alignment: .top, spacing: 10) {
-            VStack(spacing: 5) {
-                if sentence.diamonds.isEmpty, let jump {
-                    // A row with Margins shows only its diamonds; its strip still plays from it (#5936).
-                    Image(systemName: NowSceneJump.symbol(jump))
-                        .font(.system(size: min(markSize, 16), weight: .semibold))
-                        .foregroundStyle(AppColors.watchSecondary.opacity(markIsStrong ? 1 : 0.6))
-                        .frame(height: gutterGlyphHeight)
-                        .accessibilityHidden(true)
-                }
-                ForEach(sentence.diamonds) { diamond in
-                    Image(systemName: diamond.origin == .own ? "diamond.fill" : "diamond")
-                        // Capped like the mark: at AX5 a caption diamond grew to about 48 pt, out of the gutter and over
-                        // the lit sentence's bar (#5936 before captures).
-                        .font(.system(size: min(diamondSize, 16), weight: .semibold))
-                        .foregroundStyle(diamond.origin == .own ? AppColors.listeningAccent : Color.blue)
-                        .accessibilityLabel(diamond.origin == .own ? "Your Margin" : "Shared Margin")
-                        .accessibilityIdentifier("playback.now.passage.margin.\(diamond.id)")
-                }
-            }
-            .allowsHitTesting(false)
-            .frame(width: 18)
-            .padding(.top, 10 + max(0, (firstLineHeight - gutterGlyphHeight) / 2))
+            // The gutter never sizes the row (#6478, #6804): a mark arriving must not push the strips under a finger. The
+            // marks are drawn over a frame with no height of its own.
+            Color.clear
+                .frame(width: 18, height: 0)
+                .overlay(alignment: .top) { gutterMarks.fixedSize() }
+                .padding(.top, 10 + max(0, (firstLineHeight - gutterGlyphHeight) / 2))
+                .allowsHitTesting(false)
             Button { onTap(sentence.id) } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(fragments) { fragment in

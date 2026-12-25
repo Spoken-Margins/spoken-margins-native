@@ -1165,13 +1165,14 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         return PodcastTranscriptFollow.Kind(segmentCount: count, firstSegmentId: firstId.isEmpty ? nil : firstId)
     }
 
-    /// Where each segment of the item's newest transcript starts in its text and its audio (#6800): two integer lists,
+    /// Where each segment of the item's newest transcript starts in its text and its audio, and ends (#6800, #6804): integer lists,
     /// cut out by SQLite, for a podcast's play-from marks and its Margins' places on Now. Nil with no transcript.
     public func transcriptSegmentStarts(itemId: String) throws -> PodcastTranscriptFollow.SegmentStarts? {
         var answer: String?
         try readTexts(
             """
-            SELECT json_group_array(json_array(json_extract(segment.value, '$.startChar'), json_extract(segment.value, '$.startMs')))
+            SELECT json_group_array(json_array(json_extract(segment.value, '$.startChar'), json_extract(segment.value, '$.startMs'),
+                                              json_extract(segment.value, '$.endMs')))
             FROM records,
                 json_each(CASE WHEN json_valid(records.payload) THEN records.payload ELSE '{}' END, '$.timeline.segments') AS segment
             WHERE records.kind = 'source_transcript_timeline'
@@ -1184,12 +1185,15 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
               let pairs = try? JSONDecoder().decode([[Int?]].self, from: data), !pairs.isEmpty else { return nil }
         var characters: [Int] = []
         var milliseconds: [Int] = []
-        for pair in pairs where pair.count == 2 {
-            guard let character = pair[0], let ms = pair[1] else { continue }
+        var ends: [Int] = []
+        for row in pairs where row.count == 3 {
+            guard let character = row[0], let ms = row[1] else { continue }
             characters.append(character)
             milliseconds.append(ms)
+            ends.append(row[2] ?? ms)
         }
-        return characters.isEmpty ? nil : PodcastTranscriptFollow.SegmentStarts(characters: characters, milliseconds: milliseconds)
+        return characters.isEmpty ? nil
+            : PodcastTranscriptFollow.SegmentStarts(characters: characters, milliseconds: milliseconds, endMilliseconds: ends)
     }
 
     /// Only the chapters and duration of an item's source transcript timeline (#777, #2073). A two-hour episode's

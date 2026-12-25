@@ -22,11 +22,21 @@ public enum PlaybackLivePassage {
         public let id: String
         public let offset: Int
         public let origin: PlaybackNowMargins.Origin
+        /// A friend's Margin whose time in this copy is a best guess.
+        public let isApproximate: Bool
+        /// When a friend's podcast Margin comes in; nil for any other.
+        public let mediaTimeMs: Int?
+        /// The id a friend's podcast Margin is announced under, so a play-from can offer it again.
+        public let announcementID: String?
 
-        public init(id: String, offset: Int, origin: PlaybackNowMargins.Origin) {
+        public init(id: String, offset: Int, origin: PlaybackNowMargins.Origin, isApproximate: Bool = false,
+                    mediaTimeMs: Int? = nil, announcementID: String? = nil) {
             self.id = id
             self.offset = offset
             self.origin = origin
+            self.isApproximate = isApproximate
+            self.mediaTimeMs = mediaTimeMs
+            self.announcementID = announcementID
         }
     }
 
@@ -34,10 +44,43 @@ public enum PlaybackLivePassage {
     public struct Diamond: Sendable, Equatable, Identifiable {
         public let id: String
         public let origin: PlaybackNowMargins.Origin
+        /// How many Margins this one mark stands for.
+        public let count: Int
+        /// Any of them sits only about here.
+        public let isApproximate: Bool
+        /// The earliest time one of them comes in, and the ids all of them are announced under (friends' on a podcast).
+        public let mediaTimeMs: Int?
+        public let announcementIDs: [String]
 
-        public init(id: String, origin: PlaybackNowMargins.Origin) {
+        public init(id: String, origin: PlaybackNowMargins.Origin, count: Int = 1, isApproximate: Bool = false,
+                    mediaTimeMs: Int? = nil, announcementIDs: [String] = []) {
             self.id = id
             self.origin = origin
+            self.count = count
+            self.isApproximate = isApproximate
+            self.mediaTimeMs = mediaTimeMs
+            self.announcementIDs = announcementIDs
+        }
+
+        public var spokenLabel: String {
+            if origin == .own { return "Your Margin" }
+            let who = count == 1 ? "Shared Margin" : "\(count) shared Margins"
+            return isApproximate ? "\(who), about here" : who
+        }
+    }
+
+    /// A sentence's gutter marks: at most one for the listener's own Margins, then one for all friends' (#6804), so the
+    /// gutter never holds more than two. Each carries the id of its earliest Margin.
+    static func diamonds(for margins: [Margin]) -> [Diamond] {
+        let sorted = margins.sorted {
+            let left = ($0.mediaTimeMs ?? .max, $0.offset), right = ($1.mediaTimeMs ?? .max, $1.offset)
+            return left == right ? $0.id < $1.id : left < right
+        }
+        return [PlaybackNowMargins.Origin.own, .shared].compactMap { origin in
+            let same = sorted.filter { $0.origin == origin }
+            guard let first = same.first else { return nil }
+            return Diamond(id: first.id, origin: origin, count: same.count, isApproximate: same.contains(where: \.isApproximate),
+                           mediaTimeMs: first.mediaTimeMs, announcementIDs: same.compactMap(\.announcementID))
         }
     }
 
@@ -189,9 +232,8 @@ public enum PlaybackLivePassage {
             }
             for (index, found) in anchored {
                 let row = rows[index]
-                let sorted = found.sorted { $0.offset == $1.offset ? $0.id < $1.id : $0.offset < $1.offset }
                 rows[index] = Sentence(start: row.start, end: row.end, text: row.text, isCurrent: false,
-                                       diamonds: sorted.map { Diamond(id: $0.id, origin: $0.origin) })
+                                       diamonds: PlaybackLivePassage.diamonds(for: found))
             }
             return Scene(chapterTitle: title, chapterStart: bounds.lowerBound, chapterEnd: bounds.upperBound, sentences: rows)
         }
@@ -220,11 +262,10 @@ public enum PlaybackLivePassage {
                 let anchored = margins
                     .filter { isInChapter($0.offset, bounds: bounds, textLength: characters.count)
                         && sentenceIndex(containing: $0.offset, in: ranges) == index }
-                    .sorted { $0.offset == $1.offset ? $0.id < $1.id : $0.offset < $1.offset }
                 let trimmed = trimmedEnd(of: ranges[index], in: characters)
                 return Sentence(start: trimmed.lowerBound, end: trimmed.upperBound, text: String(characters[trimmed]),
                                 isCurrent: index == current,
-                                diamonds: anchored.map { Diamond(id: $0.id, origin: $0.origin) })
+                                diamonds: PlaybackLivePassage.diamonds(for: anchored))
             }
             return Window(chapterTitle: title, sentences: shown, currentIndex: current - first,
                           hasEarlier: first > 0, hasLater: last < ranges.count - 1)

@@ -110,7 +110,9 @@ final class PodcastTranscriptFollowTests: XCTestCase {
         XCTAssertNil(Follow.SegmentStarts(characters: [10], milliseconds: [0]).startMs(atCharacter: 5))
         XCTAssertEqual(starts.character(atMediaTimeMs: 3_999), 0)
         XCTAssertEqual(starts.character(atMediaTimeMs: 761_000), 120)
-        XCTAssertNil(Follow.SegmentStarts(characters: [10], milliseconds: [500]).character(atMediaTimeMs: 100))
+        // Before the first segment (intro music) the engine lights the first, so a Margin there is marked on it (#6804).
+        XCTAssertEqual(Follow.SegmentStarts(characters: [10], milliseconds: [500]).character(atMediaTimeMs: 100), 10)
+        XCTAssertNil(Follow.SegmentStarts(characters: [], milliseconds: []).character(atMediaTimeMs: 100))
     }
 
     func testOwnMarginIsPlacedByItsTimeNotItsSavedCharacters() {
@@ -226,5 +228,108 @@ final class PodcastTranscriptFollowTests: XCTestCase {
         _ = fixed.move(offset: 21)
         XCTAssertEqual(fixed.shownScene.sentences.map(\.text).last, "And goodbye.")
         XCTAssertTrue(Follow.textChapters(mediaChapters: media, starts: nil, textLength: text.count).isEmpty)
+    }
+
+    // MARK: - Friends' Margins in the transcript (#6804)
+
+    /// Uneven timed captions with a gap (an advert) and starts closer than the engine's 250 ms tolerance.
+    private let friendTimeline = [
+        (start: 4_000, end: 9_000), (start: 9_000, end: 9_100), (start: 9_200, end: 15_000),
+        (start: 21_000, end: 30_000), (start: 30_000, end: 41_000),
+    ]
+    private var friendSegments: [MediaTimelineSegment] {
+        friendTimeline.enumerated().map { index, time in
+            MediaTimelineSegment(id: "transcript-ep-\(index)", startMs: time.start, endMs: time.end,
+                                 startChar: index * 10, endChar: index * 10 + 9, text: "Sentence.")
+        }
+    }
+    private var friendStarts: Follow.SegmentStarts {
+        Follow.SegmentStarts(characters: friendTimeline.indices.map { $0 * 10 }, milliseconds: friendTimeline.map(\.start),
+                             endMilliseconds: friendTimeline.map(\.end))
+    }
+
+    private func friendPrompt(
+        _ id: String = "note", resolution: ImportedAnchorResolution, sender: Int? = nil,
+        reveal: ImportedCommentaryRevealMode = .companion, item: String = "ep"
+    ) -> ImportedCommentaryPrompt {
+        var layer = ImportedCommentaryLayer(
+            id: "layer", itemId: item, packageDigest: "digest", packageId: "package",
+            itemIdentity: SharedItemIdentity(itemType: .podcast, title: "Episode"),
+            importedAt: Date(timeIntervalSince1970: 0), sourceResolutionStatus: .resolved, isEnabled: true)
+        layer.revealMode = reveal
+        let record = ImportedCommentaryInterjection(
+            id: id, layerId: layer.id, packageScopedId: "packet-\(id)", createdAt: Date(timeIntervalSince1970: 0),
+            anchorEvidence: PortableAnchorEvidence(anchorType: .media, mediaTimeMs: sender), approvedTranscript: "Words",
+            resolution: resolution)
+        return ImportedCommentaryPrompt(layer: layer, interjection: record, index: 1, count: 1)
+    }
+
+    private func friendMargin(_ prompt: ImportedCommentaryPrompt) -> PlaybackLivePassage.Margin? {
+        PlaybackLivePassage.Margin(prompt: prompt, itemID: "ep", starts: friendStarts)
+    }
+
+    func testAFriendsMarginIsOnTheSentenceTheEngineLightsWhenItComesIn() {
+        let timeline = MediaTimeline(segments: friendSegments, chapters: [], durationMs: 41_000)
+        for time in stride(from: 0, through: 45_000, by: 50) {
+            let lit = MediaTimelineAnchorResolver.resolve(mediaTimeMs: time, timeline: timeline).startChar
+            let margin = friendMargin(friendPrompt(resolution: .init(evidenceClass: .transcriptVerified, localMediaTimeMs: time)))
+            XCTAssertEqual(margin?.offset, lit, "at \(time) ms")
+        }
+    }
+
+    func testAFriendsMarginCarriesItsTimeAndWhetherItIsAGuess() throws {
+        let placed = try XCTUnwrap(friendMargin(friendPrompt(resolution: .init(evidenceClass: .transcriptVerified, localMediaTimeMs: 22_000))))
+        XCTAssertEqual(placed, .init(id: "shared::layer::note", offset: 30, origin: .shared, mediaTimeMs: 22_000, announcementID: "note"))
+        for guess in [friendPrompt(resolution: .init(evidenceClass: .timestampFallback, localMediaTimeMs: 22_000)),
+                      friendPrompt(resolution: .init(evidenceClass: .unresolved), sender: 22_000)] {
+            let margin = try XCTUnwrap(friendMargin(guess))
+            XCTAssertEqual(margin.offset, 30)
+            XCTAssertTrue(margin.isApproximate)
+        }
+    }
+
+    func testNoMarkForAMarginThePlayerWouldNotOfferAtASentence() {
+        let time = ImportedAnchorResolution(evidenceClass: .exactEdition, localMediaTimeMs: 22_000)
+        XCTAssertNil(friendMargin(friendPrompt(resolution: time, reveal: .fresh)))
+        XCTAssertNil(friendMargin(friendPrompt(resolution: time, item: "other")))
+        // Placed in text only, and one that plays after the others: neither has a time in this copy.
+        XCTAssertNil(friendMargin(friendPrompt(resolution: .init(evidenceClass: .exactEdition, localStartChar: 3))))
+        XCTAssertNil(friendMargin(friendPrompt(resolution: .init(evidenceClass: .absentFromRecipientEdition), sender: 22_000)))
+        // Untimed: no transcript starts at all.
+        XCTAssertNil(PlaybackLivePassage.Margin(prompt: friendPrompt(resolution: time), itemID: "ep",
+                                                starts: .init(characters: [], milliseconds: [])))
+    }
+
+    func testPlayFromASentenceStartsBeforeTheFriendsMarginOnIt() {
+        XCTAssertEqual(Follow.jumpStartMs(segmentStartMs: 9_200, kind: .timed, earliestSharedMs: 9_100), 8_100)
+        XCTAssertEqual(Follow.jumpStartMs(segmentStartMs: 9_200, kind: .timed, earliestSharedMs: 14_000), 9_200)
+        XCTAssertEqual(Follow.jumpStartMs(segmentStartMs: 760_000, kind: .spotChecked, earliestSharedMs: 760_100), 758_000)
+        XCTAssertEqual(Follow.jumpStartMs(segmentStartMs: 4_000, kind: .timed, earliestSharedMs: 500), 0)
+    }
+
+    func testAHeardMarginIsOfferedAgainAfterAPlayFromItsSentence() {
+        let prompt = friendPrompt(resolution: .init(evidenceClass: .exactEdition, localMediaTimeMs: 9_100))
+        var queue = SharedMarginOfferQueue()
+        queue.markAnnounced(prompt.id)
+        let start = Follow.jumpStartMs(segmentStartMs: 9_200, kind: .timed, earliestSharedMs: 9_100)
+        func offer(_ queue: inout SharedMarginOfferQueue) -> ImportedCommentaryPrompt? {
+            var before = SessionSnapshot(), after = SessionSnapshot()
+            before.itemId = "ep"; after.itemId = "ep"
+            before.currentMediaTimeMs = start; after.currentMediaTimeMs = start + 1_500
+            return queue.nextOffer(previous: before, current: after, selectedItemID: "ep", canOffer: true, prompts: [prompt])
+        }
+        XCTAssertNil(offer(&queue))
+        queue.markUnannounced([prompt.id])
+        XCTAssertEqual(offer(&queue)?.id, "note")
+    }
+
+    func testTheStoreReadsSegmentEndsForTheEnginesChoice() throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("follow-\(UUID().uuidString).sqlite").path
+        let store = try SQLiteSessionStore(path: path)
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        try store.saveTranscriptTimeline(SourceTranscriptTimeline(
+            id: "transcript-ep", itemId: "ep", createdAt: Date(),
+            timeline: TranscriptTimeline(segments: friendSegments, chapters: [], durationMs: 41_000)))
+        XCTAssertEqual(try store.transcriptSegmentStarts(itemId: "ep"), friendStarts)
     }
 }
