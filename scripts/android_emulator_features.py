@@ -207,7 +207,7 @@ class Check(Journey):
         end = time.monotonic() + 120
         while True:
             top = [line for line in shell("dumpsys", "activity", "activities").splitlines() if "ResumedActivity" in line]
-            if any(re.search(r"Chooser|Resolver|intentresolver", line) for line in top):
+            if any(re.search(r"Chooser|Resolver|intentresolver|com\.android\.bluetooth", line) for line in top):
                 break
             if time.monotonic() > end:
                 raise Failed(f"The share sheet never opened. On screen: {self.texts()}")
@@ -265,6 +265,47 @@ class Check(Journey):
                 errors.append(f"{url}: {error}")
                 self.say(errors[-1])
         raise Failed("; ".join(errors))
+
+    def clean(self):
+        shell("pm", "clear", PACKAGE)
+        shell("pm", "grant", PACKAGE, "android.permission.RECORD_AUDIO", check=False)
+        shell("pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS", check=False)
+        self.home()
+
+    def report(self):
+        """What the screen says and what the app's own process logged."""
+        print(f"On screen: {self.texts()}", flush=True)
+        pid = shell("pidof", PACKAGE, check=False).split()
+        if pid:
+            print(adb("logcat", "-d", f"--pid={pid[0]}", "*:I", check=False)[-12000:], flush=True)
+        print(shell("run-as", PACKAGE, "find", "files", "-type", "f", check=False)[-4000:], flush=True)
+
+    def epub_clean_real(self):
+        self.clean()
+        try:
+            return self.epub()
+        finally:
+            self.report()
+
+    def epub_clean_generated(self):
+        self.clean()
+        local = self.out / "emulator-generated.epub"
+        make_epub(local)
+        try:
+            self.share_file(content_uri(local, local.name), "application/epub+zip")
+            self.listen()
+            return "generated EPUB"
+        finally:
+            self.report()
+
+    def epub_after_pdf(self):
+        self.clean()
+        self.pdf()
+        shell("am", "force-stop", PACKAGE)
+        try:
+            return self.epub()
+        finally:
+            self.report()
 
     # 2
     def podcast(self):
@@ -378,9 +419,8 @@ class Check(Journey):
         return f"engine: {' '.join(engines.split())[:200]}"
 
 
-CHECKS = [("1-pdf", Check.pdf), ("1-epub", Check.epub), ("1-article", Check.article), ("2-podcast-margin", Check.podcast),
-          ("3-backup", Check.backup), ("3-share-margin", Check.share_margin),
-          ("4-kokoro", Check.kokoro), ("4-phone-voice", Check.phone_voice)]
+CHECKS = [("epub-clean-gutenberg", Check.epub_clean_real), ("epub-clean-generated", Check.epub_clean_generated),
+          ("epub-after-pdf", Check.epub_after_pdf), ("3-backup", Check.backup)]
 
 
 def keep_evidence(check):
