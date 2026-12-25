@@ -126,16 +126,39 @@ class StatusTests(unittest.TestCase):
         results = {'passed': 2545, 'failed': [], 'retried': []}
         # The first time on a commit it keeps its one retry.
         self.assertEqual(M.state_after_unexpected_skips('error', results, details, False), ('error', results))
-        earlier = [{'context': M.CONTEXT, 'state': 'error',
-                    'description': f'runner fault: app: Unexpected skip: {skipped[:60]}...'}]
-        self.assertTrue(M.skip_seen_before(earlier))
-        self.assertFalse(M.skip_seen_before([{'state': 'error', 'description': 'runner fault: no simulator'}]))
-        state, after = M.state_after_unexpected_skips('error', results, details, M.skip_seen_before(earlier))
+        # The status c2006d2 got, cut to 140 characters, and the line this run writes.
+        earlier = [{'context': M.CONTEXT, 'state': 'error', 'description':
+                    'runner fault: app: Unexpected skip: SpokenMarginsAppTests/PlaybackPaneSwitchReachTests/'
+                    'testOnItsSideAfterTheTextSizeDropsNowStillShowsThe...'}]
+        self.assertTrue(M.skip_seen_before(earlier, [skipped]))
+        line = M.description('error', results, details)
+        self.assertEqual(line, M.truncate(
+            'runner fault: unexpected skip: PlaybackPaneSwitchReachTests/'
+            'testOnItsSideAfterTheTextSizeDropsNowStillShowsThePassage', M.DESCRIPTION_LIMIT))
+        self.assertTrue(M.skip_seen_before([{'state': 'error', 'description': line}], [skipped]))
+        self.assertFalse(M.skip_seen_before([{'state': 'error', 'description': 'runner fault: no simulator'}], [skipped]))
+        self.assertFalse(M.skip_seen_before([{'state': 'success', 'description': line}], [skipped]))
+        state, after = M.state_after_unexpected_skips('error', results, details, M.skip_seen_before(earlier, [skipped]))
         self.assertEqual(state, 'failure')
         self.assertEqual([test for test, _ in after['failed']], [skipped])
         self.assertEqual(M.description(state, after, details),
                          '1 failed: PlaybackPaneSwitchReachTests/testOnItsSideAfterTheTextSizeDropsNowStillShowsThePassage')
         self.assertIn('#7016', after['failed'][0][1][0])
+
+    def test_a_different_skip_on_the_retry_is_no_repeat(self):
+        # Audit on 428205f: run 1 skipped a voice test on a wedged voice service, run 2 a render test on a hot Mac.
+        first = M.description('error', {'passed': 9},
+                              ['app: Unexpected skip: SpokenMarginsAppTests/SystemVoiceRuntimeTests/testA (see x)'])
+        self.assertFalse(M.skip_seen_before([{'state': 'error', 'description': first}],
+                                            ['SpokenMarginsAppTests/RenderAheadChargingWindowTests/testB']))
+        self.assertTrue(M.skip_seen_before([{'state': 'error', 'description': first}],
+                                           ['SpokenMarginsAppTests/SystemVoiceRuntimeTests/testA']))
+
+    def test_the_status_line_names_the_skip_even_after_another_fault_line(self):
+        # Audit on 428205f: an overload rerun note came first, so the line had no skip and the retry missed the repeat.
+        details = ['app: overloaded at the first attempt (load 9.1); reran the plan once',
+                   'app: Unexpected skip: SpokenMarginsAppTests/A/a; Unexpected skip: SpokenMarginsAppTests/B/b (see x)']
+        self.assertEqual(M.description('error', {'passed': 9}, details), 'runner fault: unexpected skip: A/a (+1 more)')
 
     def test_a_line_naming_several_skips_names_each_once(self):
         # verify-tests.py joins a step's errors with '; '.
