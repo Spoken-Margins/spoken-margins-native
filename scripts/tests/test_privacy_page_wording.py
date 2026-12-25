@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SITE = ROOT / "Site"
 APP = ROOT / "App/SpokenMarginsApp"
 SERVER = ROOT / "research/B4/server"
+ANDROID = ROOT / "Android"
 
 APPROVED = {
     "voices": "Extra voices come from their publishers, mostly Hugging Face, plus a few licence files from other sites and "
@@ -27,6 +28,25 @@ APPROVED = {
     "install code": "To make a link, your phone makes a random code for this copy of the app. Our server uses it to check "
                     "the app is real and to count reports, and deletes it after 90 days without use. If your links were "
                     "reported, it keeps a note of that, with no name, which can last longer.",
+}
+# The Android section (approved 2026-12-24). Each sentence, and the code that makes it true.
+ANDROID_APPROVED = {
+    "It asks Android to leave its data out of your phone's backup":
+        ("app/src/main/AndroidManifest.xml", 'android:allowBackup="false"'),
+    "The app asks only for the on-device kind, and sends your recording to no other service.":
+        ("core/recording/src/main/kotlin/com/spokenmargins/recording/Speech.kt", "createOnDeviceSpeechRecognizer("),
+    "the app uses only voices that work without the internet":
+        ("core/voices/src/main/kotlin/com/spokenmargins/core/voices/SystemVoices.kt", "!it.isNetworkConnectionRequired"),
+    "deletes its cookies and stored data afterward":
+        ("core/data/src/main/kotlin/com/spokenmargins/data/importing/PageReader.kt", "removeAllCookies("),
+    "about every six hours in the background":
+        ("core/data/src/main/kotlin/com/spokenmargins/data/following/FollowingRefresh.kt", "(6, TimeUnit.HOURS)"),
+    "about every 30 minutes in the background when Android allows it":
+        ("core/data/src/main/kotlin/com/spokenmargins/data/notes/NotesWorker.kt", "(30, TimeUnit.MINUTES)"),
+    "Your access token or key is locked with a key held in Android's Keystore.":
+        ("core/data/src/main/kotlin/com/spokenmargins/data/notes/AndroidNotes.kt", "KeystoreSecretStore("),
+    "It can't make share links or answer through one":
+        ("app/build.gradle.kts", 'gradleProperty("smPlayCloudProject").getOrElse("0")'),
 }
 CALENDAR = ("A meeting's name, people and notes go into its session. They leave the phone when you share that session, and the "
             "name also goes with its Margins if you send Margins to Readwise or a notes folder.")
@@ -70,6 +90,12 @@ class PrivacyPageWordingTests(unittest.TestCase):
         paragraphs = Paragraphs(read(SITE / "privacy/index.html")).found
         for name, words in APPROVED.items():
             self.assertEqual(sum(p.count(words) for p in paragraphs), 1, name)
+
+    def test_the_android_section_matches_the_android_app(self):
+        page = " ".join(Paragraphs(read(SITE / "privacy/index.html")).found)
+        for words, (path, code) in ANDROID_APPROVED.items():
+            self.assertEqual(page.count(words), 1, words)
+            self.assertIn(code, read(ANDROID / path), words)
 
     def test_no_page_repeats_a_claim_they_replaced(self):
         for page in SITE.rglob("*.html"):

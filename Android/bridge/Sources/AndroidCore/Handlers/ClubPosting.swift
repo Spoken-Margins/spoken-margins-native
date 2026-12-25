@@ -258,7 +258,8 @@ struct ClubImporter: ClubImporting {
         }
         let item = try store.loadItem(id: itemId)
         let local = SharedPacketItemMatcher.localIdentity(for: item, ownedAudiobookDigest: ownedDigest(item, store: store))
-        guard ImportedItemResolver.canRepresentSameWork(manifest.item, local) else { return .dropped(.rejected) }
+        // The rule the match and the import use: an answer that names no work goes on the item holding what it answers.
+        guard ImportedItemResolver.mayHold(manifest.item, on: local) else { return .dropped(.rejected) }
         if let earlier {
             // Removed, or left on a deleted item: the same post brings it back.
             try SpokenMarginsPackageImporter.repairAssociation(

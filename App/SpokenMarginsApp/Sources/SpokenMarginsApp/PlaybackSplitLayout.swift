@@ -34,6 +34,20 @@ struct PlaybackSplitWindow: Equatable {
     }
 }
 
+extension DynamicTypeSize {
+    /// Where the Margin rows and a friend's card stop growing in the landscape split's pane (#5490 Design ruling,
+    /// 2026-12-21, Test Desk on 8f7361a and c1e4462): at accessibility5 an iPhone SE's pane cut the first Margin under
+    /// the switch and broke "Skip to just before Ben" mid-word, and an iPhone 17's clipped "See more". xxxLarge is the cap
+    /// the switch, the filter and Next Margin already stop at; a long press on a card's button shows its title full size.
+    static let splitPaneTextCap = DynamicTypeSize.xxxLarge
+
+    /// The range a view in the player's pane grows through: to `splitPaneTextCap` on its side, to the largest size
+    /// upright and on an iPad.
+    static func paneRange(onItsSide: Bool) -> PartialRangeThrough<DynamicTypeSize> {
+        ...(onItsSide ? splitPaneTextCap : .accessibility5)
+    }
+}
+
 extension EnvironmentValues {
     /// True inside the landscape split's controls column (#5490). The transport and the Margin buttons are a size
     /// smaller there, every target still 44 pt or more: in a 300 pt column portrait's 62 / 76 pt buttons and 52 pt
@@ -50,6 +64,12 @@ extension EnvironmentValues {
     /// True when the landscape split's controls column shows the item's title, so the Margins pane leaves its own out
     /// (#5623). False upright, on an iPad, and while the column draws the show's compact line instead.
     @Entry var marginsPaneColumnNamesItem = false
+    /// True in the landscape split's pane (#5490): the Margin rows and a friend's card stop growing at
+    /// `DynamicTypeSize.splitPaneTextCap` there. False upright and on an iPad.
+    @Entry var playerSplitPane = false
+    /// On its side, the pinned card's fold (#5490 Design ruling, sixth amendment, 2026-12-22): whether the card offers to
+    /// fold so the page shows under it, whether the listener folded it, and how a chevron changes that. Nil elsewhere.
+    @Entry var pinnedCardFold: PinnedCardFold?
     /// On its side, Now's waiting text ("Preparing voice…", or why a start gave up, #5905) while it lasts: the scrubber
     /// row draws it in the times' place, under the bar, as the compact dock does (#5623 Design §5). Nil elsewhere.
     @Entry var playbackScrubberStatus: PlaybackScrubberStatus?
@@ -343,4 +363,14 @@ struct PlaybackScrubberRowLayout: Layout {
                           proposal: ProposedViewSize(width: barWidth, height: nil))
         subviews[2].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: ProposedViewSize(parts.trailing))
     }
+}
+
+/// The pinned card's fold on its side (#5490 Design ruling, sixth amendment, 2026-12-22). Only the listener's tap folds a
+/// card; the player opens it again when the card leaves or its next Margin comes up.
+struct PinnedCardFold {
+    /// The page is hidden under this resting card because no row fits: the card offers "Show the text".
+    var offersFold: Bool
+    /// The listener folded the card to its one-line headline, and the page shows under it.
+    var isFolded: Bool
+    var setFolded: @MainActor (Bool) -> Void
 }

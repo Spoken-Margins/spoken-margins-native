@@ -2,6 +2,11 @@ import com.android.build.api.dsl.ApplicationExtension
 
 plugins { id("sm.app") }
 
+/** The processors `scripts/build-core.sh` has built the Swift core for. An app without it can't open a Library. */
+val builtCores = listOf("arm64-v8a", "x86_64").filter {
+    rootDir.resolve("core/bridge/src/main/jniLibs/$it/libsmcore.so").exists()
+}
+
 extensions.configure<ApplicationExtension> {
     namespace = "com.spokenmargins.app"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -12,19 +17,29 @@ extensions.configure<ApplicationExtension> {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1"
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        // Set (-PsmPlayCloudProject=<number>) to build an app that makes share links; 0, the default, doesn't.
+        buildConfigField("long", "PLAY_CLOUD_PROJECT", "${providers.gradleProperty("smPlayCloudProject").getOrElse("0")}L")
+        // The other libraries come for every processor. Packing them where the core is missing makes an app that
+        // installs there and then stops, and Google Play would offer it to those devices.
+        ndk { abiFilters += builtCores.ifEmpty { listOf("arm64-v8a", "x86_64") } }
     }
     buildFeatures.compose = true
+    buildFeatures.buildConfig = true
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
     testOptions.unitTests.isIncludeAndroidResources = true
+    // Each of the text reader's jars carries the same GraalVM notes, which a phone never reads.
+    packaging.resources.excludes += "META-INF/native-image/**"
+    // Nor its C headers, build files or command-line program.
+    packaging.resources.excludes += listOf("lib/*/include/**", "lib/*/lib/**", "lib/*/tesseract*")
+    packaging.jniLibs.excludes += "lib/*/lib/**"
 }
 
 dependencies {
     for (name in listOf("bridge", "data", "design", "player", "voices", "recording")) implementation(project(":core:$name"))
-    for (name in listOf("library", "importing", "following", "nowplaying", "margins", "sharing", "settings", "notes", "friends", "firstrun"))
+    for (name in listOf("library", "importing", "following", "nowplaying", "margins", "sharing", "settings", "notes", "friends", "firstrun", "widgets", "clubs"))
         implementation(project(":feature:$name"))
     implementation(libs.navigation.compose)
     testImplementation(libs.junit)

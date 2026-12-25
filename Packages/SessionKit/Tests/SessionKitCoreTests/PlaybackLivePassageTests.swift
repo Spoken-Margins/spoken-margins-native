@@ -212,7 +212,7 @@ final class PlaybackLivePassageTests: XCTestCase {
         XCTAssertEqual(window.sentences[2].diamonds.first?.origin, .shared)
     }
 
-    func testTwoMarginsInOneSentenceKeepTextOrderThenId() {
+    func testASentenceHoldsAtMostOneOwnAndOneSharedMark() {
         let at = offset(of: "Three", in: six)
         let margins = [
             Passage.Margin(id: "b", offset: at + 1, origin: .shared),
@@ -220,7 +220,24 @@ final class PlaybackLivePassageTests: XCTestCase {
             Passage.Margin(id: "a", offset: at + 1, origin: .own)
         ]
         let window = passage(six, at: "Three", margins: margins)
-        XCTAssertEqual(window.sentences.first(where: \.isCurrent)?.diamonds.map(\.id), ["z", "a", "b"])
+        // Own first, then one for all friends, each under its earliest Margin's id (#6804).
+        let diamonds = window.sentences.first(where: \.isCurrent)?.diamonds
+        XCTAssertEqual(diamonds?.map(\.id), ["z", "b"])
+        XCTAssertEqual(diamonds?.map(\.count), [2, 1])
+    }
+
+    func testSeveralFriendsShareOneMarkThatSaysWhatItHolds() throws {
+        let at = offset(of: "Three", in: six)
+        let margins = [
+            Passage.Margin(id: "late", offset: at, origin: .shared, mediaTimeMs: 9_000, announcementID: "l"),
+            Passage.Margin(id: "early", offset: at, origin: .shared, isApproximate: true, mediaTimeMs: 5_000, announcementID: "e"),
+        ]
+        let diamonds = try XCTUnwrap(passage(six, at: "Three", margins: margins).sentences.first(where: \.isCurrent)?.diamonds)
+        XCTAssertEqual(diamonds, [.init(id: "early", origin: .shared, count: 2, isApproximate: true, mediaTimeMs: 5_000,
+                                        announcementIDs: ["e", "l"])])
+        XCTAssertEqual(diamonds.first?.spokenLabel, "2 shared Margins, about here")
+        XCTAssertEqual(Passage.Diamond(id: "a", origin: .shared).spokenLabel, "Shared Margin")
+        XCTAssertEqual(Passage.Diamond(id: "a", origin: .own, count: 3).spokenLabel, "Your Margin")
     }
 
     func testAMarginInTheSpaceAfterASentenceBelongsToThatSentence() {

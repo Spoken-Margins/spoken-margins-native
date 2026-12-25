@@ -26,8 +26,9 @@ The contract other tools read (#4575's release gate):
 Subcommands:
 - decide --sha SHA [--retry-of RUN]: print and write `run=true|false` to $GITHUB_OUTPUT. `--retry-of` comes from
   main-t3.yml's `retry` job, which starts one more run after a runner fault (#5671); it only adds to the reason.
-- kick [--floor-minutes N] [--ref REF]: dispatch main-t3.yml unless a run did simulator work inside the floor. Reads
-  this workflow's recent runs and jobs; reads and writes no commit status.
+- kick [--floor-minutes N] [--ref REF]: dispatch main-t3.yml unless a run did simulator work inside the floor, or a
+  run or re-run is waiting, however old its run (#6898). Reads this workflow's recent and waiting runs and jobs; reads
+  and writes no commit status.
 - run --sha SHA --run-url URL: set `pending`, run both app plans (AppBehavior and AudioAdapters, every test in them)
   through scripts/lane_t3.py's T3 machinery (moved out of lane-runner.py, #4769) on a fresh simulator clone, set the final status, and on `failure` open or
   update the one open "Main T3 failed on <sha7>" issue (label `regression`, marker MARKER). On `success` it closes
@@ -138,6 +139,10 @@ WAITING_STATES = ('queued', 'pending', 'waiting', 'requested')  # a run not star
 def waiting_runs(runs: list, current: str = '') -> list:
     """The main-t3 runs that have not started, other than `current`, from the workflow's run listing."""
     return [r for r in runs if r.get('status') in WAITING_STATES and str(r.get('id')) != str(current)]
+
+
+def waiting_note(runs: list) -> str:
+    return ', '.join(f'{r.get("id")} ({r.get("event")})' for r in runs)
 
 
 def recent_work_start(runs: list, now: datetime.datetime, floor: datetime.timedelta, current: str = ''):
@@ -388,6 +393,16 @@ def recent_runs(now: datetime.datetime, floor: datetime.timedelta) -> list:
     return found
 
 
+def listed_waiting_runs(current: str = '') -> list:
+    """Every main-t3 run or re-run that has not started, however old. Asked by status, one call each: a re-run keeps its
+    run's `created_at`, so a newest-first listing can leave it out while it holds the one pending slot (#6898)."""
+    found = {}
+    for status in WAITING_STATES:
+        listing = json.loads(gh('api', f'repos/{repo()}/actions/workflows/main-t3.yml/runs?status={status}&per_page=20'))
+        found.update((r.get('id'), r) for r in waiting_runs(listing.get('workflow_runs', []), current))
+    return list(found.values())
+
+
 def set_status(sha: str, payload: dict) -> None:
     gh('api', '-X', 'POST', f'repos/{repo()}/statuses/{sha}', '--input', '-', stdin=json.dumps(payload))
     print(f'{CONTEXT} on {sha[:7]}: {payload["state"]} ({payload["description"]})', flush=True)
@@ -600,7 +615,8 @@ def command_decide(args) -> int:
 
 
 def command_kick(args) -> int:
-    """A push to main (main-t3-push.yml): dispatch main-t3.yml unless a run did simulator work inside the floor. The
+    """A push to main (main-t3-push.yml): dispatch main-t3.yml unless a run did simulator work inside the floor, or a
+    run or re-run is waiting: GitHub keeps one pending run per concurrency group and a new one cancels it (#6898). The
     dispatched run decides like a tick, from the head's own status. Never reads or writes a commit status."""
     now = datetime.datetime.now(datetime.timezone.utc)
     floor = datetime.timedelta(minutes=args.floor_minutes)
@@ -610,6 +626,12 @@ def command_kick(args) -> int:
         print(f'{CONTEXT} push: skip ({why})')
         write_summary(f'{CONTEXT} push: skip, {why}.')
         return 0
+    waiting = listed_waiting_runs()  # asked last, closest to the dispatch
+    if waiting:
+        why = f'run {waiting_note(waiting)} is already waiting and a new run would cancel it'
+        print(f'{CONTEXT} push: skip ({why})')
+        write_summary(f'{CONTEXT} push: skip, {why} (#6898).')
+        return 0
     gh('workflow', 'run', 'main-t3.yml', '-R', repo(), '--ref', args.ref)
     print(f'{CONTEXT} push: dispatched main-t3.yml on {args.ref}')
     write_summary(f'{CONTEXT} push: dispatched main-t3.yml on `{args.ref}`; no run in the last {args.floor_minutes} minutes.')
@@ -618,11 +640,10 @@ def command_kick(args) -> int:
 
 def command_retry(args) -> int:
     """One more run after a runner fault (#5671), unless a run is already waiting: never cancel a queued tick."""
-    listing = json.loads(gh('api', f'repos/{repo()}/actions/workflows/main-t3.yml/runs?per_page=20'))
-    waiting = waiting_runs(listing.get('workflow_runs', []), args.run_id)
+    waiting = listed_waiting_runs(args.run_id)
     if waiting:
-        names = ', '.join(f'{r.get("id")} ({r.get("event")})' for r in waiting)
-        why = (f'runner fault on {args.sha[:7]}; no retry dispatched, because run {names} is already waiting and a new '
+        why = (f'runner fault on {args.sha[:7]}; no retry dispatched, because run {waiting_note(waiting)} is already '
+               f'waiting and a new '
                f'run would cancel it. It decides on main\'s head, and retries {args.sha[:7]} if that is still the head')
         print(f'{CONTEXT}: {why}', flush=True)
         write_summary(f'{CONTEXT}: {why} (#5671).')

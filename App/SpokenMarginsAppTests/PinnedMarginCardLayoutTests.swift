@@ -339,6 +339,20 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
         XCTAssertLessThanOrEqual(scroll.maxY, 200, "the note runs past the room")
     }
 
+    /// Test Desk on #6730's 9eadad8: where the player draws no floating card (a friend's card fills the slot at an
+    /// accessibility size) it passes no cap, and the empty card fell to its scroll view, which filled the pane under the
+    /// friend's card as a "Vertical scroll bar" on the card's background. With nothing to draw, nothing is drawn.
+    func testAFloatingCardWithNothingToDrawDrawsNoScrollOverThePane() async throws {
+        let drawsNothing = false
+        let page = Text("The page").accessibilityIdentifier("page").frame(maxWidth: .infinity, maxHeight: .infinity)
+            .floatingCard(maxHeight: nil) { if drawsNothing { Text("A card") } }
+        let mounted = try mount(page, size: .accessibility5, width: 302)
+        defer { mounted.close() }
+        _ = try await mounted.waitForNode("the page") { $0.identifier == "page" }
+        XCTAssertNil(Self.scrollFrame(in: mounted.window), "a scroll view is drawn over the pane")
+        XCTAssertFalse(mounted.nodes().contains { ($0.label ?? "").contains("scroll bar") }, "a scroll bar is in the accessibility tree")
+    }
+
     /// Below the accessibility sizes the card is as it was: the "Dismiss" button and the full headline.
     func testTheLinkNoteCardKeepsItsShapeBelowTheAccessibilitySizes() async throws {
         let body = try Self.linkNoteBody()
@@ -352,7 +366,110 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
         }
     }
 
+    /// #6917 Design rule 7 and #6959: on its side the link note card's words take the pane's type cap, as every other card
+    /// there does. At accessibility5 on an iPhone SE on its side the desk saw its label cut to "Link n…" (on #6933's
+    /// 4d8524b75), drawn at the label's own accessibility3 cap in the 302 pt pane.
+    func testOnItsSideTheLinkNoteCardTakesThePanesTypeCapAndKeepsItsLabelWhole() async throws {
+        let body = try Self.linkNoteBody()
+        let capped = UIFont.preferredFont(
+            forTextStyle: .footnote,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: .extraExtraExtraLarge))
+        let labelWidth = (QuoteLinkNotes.name as NSString)
+            .size(withAttributes: [.font: UIFont.systemFont(ofSize: capped.pointSize, weight: .semibold)]).width
+        let mounted = try mount(body.environment(\.playerSplitPane, true).environment(\.pinnedCardCap, 163), size: .accessibility5, width: 302)
+        defer { mounted.close() }
+        let label = try await mounted.waitForNode("the label") { $0.identifier == "marginCard.headline" }
+        XCTAssertLessThanOrEqual(label.frame.height, capped.lineHeight + 1, "the label is drawn past the pane's cap: \(label.frame)")
+        XCTAssertAtLeastPoints(label.frame.width + 0.5, labelWidth, "the label is cut: \(label.frame)")
+        _ = try await mounted.waitForNode("Dismiss") { $0.identifier == "marginCard.silent.dismiss" }
+    }
+
     // MARK: - Drawing
+
+    /// #5490, Test Desk on fb442ee: on an iPhone SE on its side at accessibility2 and accessibility5, Ben (synthetic
+    /// test)'s countdown card ("Margin from Ben (synthetic test) in 2:53", "3 of 3") showed its headline cut by its own
+    /// "Skip to just before Ben": the words scrolled inside the card's cap and only "Margin / from Ben" showed, because "3 of
+    /// 3" beside the headline left it 120 pt and three lines. The count now starts the detail line (2026-12-22 ruling). The card is
+    /// drawn here as the player draws it on its side: the SE pane's width, the 75% rule's cap, and `playerSplitPane` on.
+    ///
+    /// #5490 Design ruling, fifth amendment and its addendum (2026-12-22, answering the audit on 0687557): the card never
+    /// cuts its headline or buttons, and it stays above Next Margin. Ben's countdown is checked at xxxLarge and at
+    /// accessibility sizes: the headline whole (as tall as with no cap) and above the first button, every button inside
+    /// the card, and the card above Next Margin's top as the Test Desk measured it. A failure reports the heights. The
+    /// cards with Listen and Dismiss stacked under a two-line headline (waiting, caught up, a stop trail's silent card)
+    /// need about 254 pt there, more than the room, and are a design question of their own (split out of #6730).
+    func testOnItsSideOnAnIPhoneSEAFriendsCountdownCardShowsItsWholeHeadline() async throws {
+        // The SE on its side: the pane beside the column is 302 pt wide and 293 pt tall under the switch (#5490 Design).
+        let paneWidth: CGFloat = 302
+        let paneContent = 293.0
+        let cap = CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: paneContent))
+        // Ben's card as the desk saw it, and the ruling's longer case: a long name and a two-digit count (2026-12-22).
+        let cards = [("Ben (synthetic test)", 173_000, "3 of 3"), ("Christopher Alexander", 773_000, "12 of 14")].map { name, ms, count in
+            (name: "\(name)'s countdown card", card: PinnedMarginCard(
+                subject: .friend(name), stage: .upNext(msRemaining: ms, arrival: .playsByItself),
+                position: count, noun: .episode, nextPress: NextMarginPress.seekToLeadIn(mediaTimeMs: 60_000)))
+        }
+        for (name, card) in cards { for size in [DynamicTypeSize.xxxLarge, .accessibility2, .accessibility5] {
+            let context = "\(name) on an iPhone SE on its side at \(size), cap \(Int(cap)) pt"
+            let body = PinnedMarginCardBody(card: card, detail: card.detail, isReview: false, navigationLocked: false, perform: { _ in })
+            let words = UIHostingController(rootView: body.environment(\.dynamicTypeSize, size).environment(\.playerSplitPane, true))
+                .sizeThatFits(in: CGSize(width: paneWidth, height: .greatestFiniteMagnitude)).height
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            func mount(cap: CGFloat?) -> MountedTree {
+                let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+                let host = UIHostingController(rootView: AnyView(
+                    body.environment(\.dynamicTypeSize, size).environment(\.playerSplitPane, true).environment(\.pinnedCardCap, cap)
+                        .frame(maxHeight: .infinity, alignment: .top)))
+                host.safeAreaRegions = []
+                let window = UIWindow(windowScene: scene)
+                window.frame = CGRect(x: 0, y: 0, width: paneWidth, height: cap == nil ? 2_000 : CGFloat(paneContent))
+                window.rootViewController = host
+                window.makeKeyAndVisible()
+                return MountedTree(window: window, previousKeyWindow: previousKeyWindow)
+            }
+            let whole = mount(cap: nil)
+            let wholeHeadline = try await whole.waitForNode("\(context): the uncapped headline") { Self.isHeadline($0) }.frame
+            whole.close()
+            let mounted = mount(cap: cap)
+            defer { mounted.close() }
+            let headline = try await mounted.waitForNode("\(context): the headline") { Self.isHeadline($0) }.frame
+            let nodes = mounted.nodes()
+            let cardFrame = nodes.first { $0.identifier == "marginCard" }?.frame ?? .null
+            let buttons = nodes.filter { $0.traits.contains(.button) }.map(\.frame)
+            let buttonTop = buttons.map(\.minY).min() ?? .infinity
+            let measured = "measured: uncapped card \(Int(words.rounded(.up))) pt; card \(cardFrame); headline \(headline); "
+                + "buttons \(buttons.map { "\($0)" }.joined(separator: ", "))"
+            XCTAssertLessThanOrEqual(headline.maxY, buttonTop + 0.5,
+                                     "\(context): the headline at \(headline) runs under the first button at y \(buttonTop); \(measured)")
+            XCTAssertGreaterThanOrEqual(headline.height, wholeHeadline.height - 0.5,
+                                        "\(context): the headline is \(headline.height) pt under the cap, \(wholeHeadline.height) pt whole; \(measured)")
+            XCTAssertFalse(buttons.isEmpty, "\(context): no button is drawn; \(measured)")
+            for button in buttons where !cardFrame.insetBy(dx: -0.5, dy: -0.5).contains(button) {
+                XCTFail("\(context): the button at \(button) is not whole in the card \(cardFrame); \(measured)")
+            }
+            // The `marginCard` node is the card inside its outer 8 pt top and bottom: with them it stays above Next
+            // Margin's top, the most the slot may take.
+            XCTAssertLessThanOrEqual(cardFrame.height + 16, Self.seRoomAbovePill + 0.5,
+                                     "\(context): the card reaches Next Margin; \(measured)")
+            // The count starts the line under the headline, not beside it, so the headline has the card's width (#5490
+            // rulings: at every size on its side, fifth amendment's addendum).
+            let position = nodes.first { $0.identifier == "marginCard.position" }?.frame
+            if card.position != nil { XCTAssertNotNil(position, "\(context): the count is not drawn; \(measured)") }
+            if let position {
+                XCTAssertGreaterThanOrEqual(position.minY, headline.maxY - 0.5,
+                                            "\(context): the count at \(position) is not under the headline at \(headline)")
+            }
+        } }
+    }
+
+    /// On an iPhone SE on its side, the room from the pinned slot's top to Next Margin's top: the Test Desk's app tests on
+    /// 49cbb30 measured the slot's top at y 10 and the pill's at y 231, at the default size and at accessibility2.
+    private static let seRoomAbovePill: CGFloat = 221
+
+    /// The card's headline: `marginCard.headline`, or the caught-up card's own `pinnedCard.caughtUp`.
+    private static func isHeadline(_ node: AccessibilityNode) -> Bool {
+        node.identifier == "marginCard.headline" || node.identifier == "pinnedCard.caughtUp"
+    }
 
     private static func height(of body: PinnedMarginCardBody, size: DynamicTypeSize, width: CGFloat) -> CGFloat {
         UIHostingController(rootView: body.environment(\.dynamicTypeSize, size))

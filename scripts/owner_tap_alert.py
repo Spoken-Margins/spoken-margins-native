@@ -82,6 +82,10 @@ try:  # the workflows check out a few files; one that predates this module still
     import owner_review_tap  # noqa: E402
 except ImportError:  # pragma: no cover
     owner_review_tap = None
+try:  # the same for no_runner (#6822): without it every check that ended badly is a failure, as before
+    import no_runner  # noqa: E402
+except ImportError:  # pragma: no cover
+    no_runner = None
 
 # The owner-tap paths: scripts/owner_tap_paths.py, the one list (#6113).
 OWNER_LOGIN = 'uncomposed'  # who to @mention; the repo's owner is the org after #2169
@@ -108,7 +112,8 @@ GATE_CHECKS = {'merge policy', 'merge policy run'}
 # sweeps all armed PRs, so a burst of pushes cancels older runs by design and the newest run covers the cancelled one.
 # Read as failed, it kept the audit off #5161, #5177, #5185 and #5186 for 3 to 4 hours until each was re-run by hand.
 # Only names listed here: a cancelled `compat` or `signoff` has checked nothing, so it still holds the audit and the
-# alert. A test keeps each name a lane-conflicts job and out of the required set (scripts/required_checks.py).
+# alert. A job GitHub never gave a runner (no_runner.py, #6822) reads as `waiting`, which still holds both unless GitHub
+# requires that check before a merge anyway (the audit's rule). A test keeps each name a lane-conflicts job and out of the required set (scripts/required_checks.py).
 CANCEL_SUPERSEDED_CHECKS = {'check'}
 LABEL = 'owner-tap-check'  # the Mac's and the audit script's way to ask Actions for a check (--via-label)
 OWNER_TAP_LABEL = 'owner-tap'  # the owner's own tap (merge_policy.py reads it); a PR that carries it no longer waits on him
@@ -164,15 +169,20 @@ def alerted(comments: list[dict], head: str) -> bool:
     return any(head in MARKER_RE.findall(c.get('body') or '') for c in comment_trust.trusted_only(comments))
 
 
-def checks_state(check_runs: list[dict], statuses: list[dict]) -> tuple[str, list[str]]:
-    """('failed' | 'pending' | 'ok', names) for the head's check runs (newest per name) and commit statuses."""
-    failed, pending = [], []
+def checks_state(check_runs: list[dict], statuses: list[dict],
+                 unplaced: set[int] = frozenset()) -> tuple[str, list[str]]:
+    """('failed' | 'pending' | 'waiting' | 'ok', names) for the head's check runs (newest per name) and commit
+    statuses. `unplaced` is no_runner.never_started's answer: those checks have no result, so the head is `waiting`
+    (for a runner) when nothing failed or is still running."""
+    failed, pending, waiting = [], [], []
     for run in check_runs:
         name = run.get('name') or '?'
         if name in OWN_CHECKS or name in GATE_CHECKS:
             continue
         if run.get('status') != 'completed':
             pending.append(name)
+        elif run.get('id') in unplaced:
+            waiting.append(name)
         elif run.get('conclusion') == 'cancelled' and name in CANCEL_SUPERSEDED_CHECKS:
             continue  # superseded by a newer sweep (#5249), above
         elif run.get('conclusion') in FAILED:
@@ -191,6 +201,8 @@ def checks_state(check_runs: list[dict], statuses: list[dict]) -> tuple[str, lis
         return 'failed', failed
     if pending:
         return 'pending', pending
+    if waiting:
+        return 'waiting', waiting
     return 'ok', []
 
 
@@ -220,7 +232,8 @@ def tapped(pr: dict, reviews: list[dict] | None = None) -> str:
 
 
 def readiness(pr: dict, files: list[dict], check_runs: list[dict], statuses: list[dict],
-              comments: list[dict], repo: str, guard_stale: str = '', reviews: list[dict] | None = None) -> tuple[bool, str]:
+              comments: list[dict], repo: str, guard_stale: str = '', reviews: list[dict] | None = None,
+              unplaced: set[int] = frozenset()) -> tuple[bool, str]:
     """(ready, why) for one open PR. `pr` is the REST pulls/N shape. `guard_stale` is why the head's
     workflow-files check no longer vouches for the merge with the base ('' when it does; `guard_staleness`).
     `reviews` is the PR's reviews (pulls/N/reviews), for the owner's approval."""
@@ -239,8 +252,9 @@ def readiness(pr: dict, files: list[dict], check_runs: list[dict], statuses: lis
         return False, 'GitHub has not worked out mergeability yet'
     if not pr.get('mergeable') or pr.get('mergeable_state') == 'dirty':
         return False, 'conflicts with the base'
-    state, names = checks_state(check_runs, statuses)
+    state, names = checks_state(check_runs, statuses, unplaced)
     if state != 'ok':
+        state = 'waiting for a runner' if state == 'waiting' else state
         return False, f'checks {state}: {", ".join(sorted(set(names)))}'
     guard = guard_run(check_runs)
     if guard is None:
@@ -454,9 +468,12 @@ def check_pr(api: GitHubApi, number: int, mention: str, dry_run: bool, via_label
     statuses = api.get_all(f'commits/{head}/statuses?per_page=100')
     comments = api.get_all(f'issues/{number}/comments?per_page=100')
     stale = guard_staleness(api, number, pr, runs)
+    unplaced = (no_runner.never_started(runs, lambda i: api.get_all(f'check-runs/{i}/annotations?per_page=100'))
+                if no_runner else set())
     if pr.get('mergeable') is not None:  # GitHub still working it out: leave the label as it is until the next run
         sync_tap_label(api, number, pr,
-                       qualifies(*readiness(pr, files, runs, statuses, comments, api.repo, stale, reviews)), dry_run)
+                       qualifies(*readiness(pr, files, runs, statuses, comments, api.repo, stale, reviews, unplaced)),
+                       dry_run)
     if stale and alerted(comments, head) and not stale_warned(comments, head):  # alerted, then the base moved on
         if dry_run:
             return 'stale warning due (dry run, nothing posted)'
@@ -483,7 +500,7 @@ def check_pr(api: GitHubApi, number: int, mention: str, dry_run: bool, via_label
             return f'already followed up on {head[:7]}'
         api.comment(number, followup_body(head, mention, verdict))
         return 'audit follow-up posted'
-    ready, why = readiness(pr, files, runs, statuses, comments, api.repo, stale, reviews)
+    ready, why = readiness(pr, files, runs, statuses, comments, api.repo, stale, reviews, unplaced)
     if not ready:
         return why
     if api.get(f'pulls/{number}')['head']['sha'] != head:

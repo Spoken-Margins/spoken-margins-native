@@ -135,6 +135,30 @@ public struct PinnedMarginCard: Equatable, Sendable {
         /// unheard; `allReplies` says every one answered the listener; `shareText` is what "Let Cole know" hands over;
         /// `placeBack` is the clock of the re-listen's place Play gives back (#5238), nil when none is owed.
         case caughtUp(stillNew: Int, allReplies: Bool, shareText: String, placeBack: String? = nil)
+
+        /// Whether the card's Margin is sounding or about to sound, so on its side at accessibility sizes the card may take
+        /// the pane down to Next Margin's room and the Now page under it is hidden (#5490 Design ruling, second amendment,
+        /// 2026-12-22). A resting card (a countdown, the last Margin, a saved answer, a silent landing, a catch-up) leaves
+        /// the page showing under it at the 75% cap: those hold the slot for the rest of a listen, and hiding the page then
+        /// left a text item with no passage.
+        public var holdsThePane: Bool {
+            switch self {
+            case .loading, .speaking, .reading, .voicePaused, .failed, .comingUp, .waitingForTap: true
+            case .silentHere, .upNext, .answerSaved, .savedHere, .lastMargin, .caughtUp: false
+            }
+        }
+
+        /// Whether the card can stay in this stage until the item's end, where the pill becomes the tall second-listen or
+        /// share pill (#5490 Design ruling, eighth amendment, rule 3). The last Margin, a catch-up, a saved answer, a saved
+        /// first Margin and a silent landing rest there whatever the listener's own Margins ahead are doing: scrubbing past
+        /// them changes no stage (audit on 4f4fa0a). A countdown ends when the friend's Margin arrives, and a sounding or
+        /// waiting card when its Margin is done, so those count the pill offered now.
+        public var mayRestUntilItsEnd: Bool {
+            switch self {
+            case .silentHere, .answerSaved, .savedHere, .lastMargin, .caughtUp: true
+            case .loading, .speaking, .reading, .voicePaused, .failed, .comingUp, .waitingForTap, .upNext: false
+            }
+        }
     }
 
     /// What happens when the source gets to the next Margin.
@@ -540,5 +564,35 @@ public enum NextMarginPress: Equatable, Sendable {
     public static func nextMarginMs(after positionMs: Int?, among marginsMs: [Int]) -> Int? {
         guard let positionMs else { return marginsMs.min() }
         return marginsMs.filter { $0 > positionMs }.min()
+    }
+}
+
+extension PinnedMarginCard {
+    /// Which card is up and which stage it is in, without the clocks a stage carries: what changes when the card arrives,
+    /// moves to another Margin or changes stage, and not as its countdown ticks. The player on its side holds the pill it
+    /// counts a card's room for until this changes (#5490 Design ruling, eighth amendment, rule 3).
+    public struct Phase: Equatable, Sendable {
+        public let subject: Subject
+        public let stage: String
+        public let position: String?
+    }
+
+    public var phase: Phase {
+        let name: String = switch stage {
+        case .speaking: "speaking"
+        case .reading: "reading"
+        case .voicePaused: "voicePaused"
+        case .loading: "loading"
+        case .failed: "failed"
+        case .comingUp: "comingUp"
+        case .waitingForTap: "waitingForTap"
+        case .silentHere: "silentHere"
+        case .upNext: "upNext"
+        case .answerSaved: "answerSaved"
+        case .savedHere: "savedHere"
+        case .lastMargin: "lastMargin"
+        case .caughtUp: "caughtUp"
+        }
+        return Phase(subject: subject, stage: name, position: position)
     }
 }

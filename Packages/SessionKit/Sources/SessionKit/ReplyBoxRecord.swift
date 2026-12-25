@@ -45,11 +45,14 @@ public struct ReplyBoxRecord: Codable, Equatable, Identifiable, Sendable, Custom
     /// The last check of this box that finished, so every open box gets its turn.
     public var lastChecked: Date?
     public var answers: [Answer]
+    /// The drop re-check this record has had (`ReplyBoxPickup.dropRecheck`). A record from before it reads 0, so its
+    /// posts that were dropped and never kept are fetched once more (#6969); a new record starts at the current one.
+    public var dropsRechecked: Int
 
     public init(
         box: ReplyBox, linkId: String, itemId: String, sharedPackageDigest: String, createdAt: Date, expiresAt: Date,
         cursor: Int = 0, closed: Bool = false, closedAt: Date? = nil, ended: Bool = false, lastChecked: Date? = nil,
-        answers: [Answer] = []
+        answers: [Answer] = [], dropsRechecked: Int = ReplyBoxRecord.dropRecheck
     ) {
         self.linkId = linkId
         self.boxId = box.id
@@ -64,7 +67,12 @@ public struct ReplyBoxRecord: Codable, Equatable, Identifiable, Sendable, Custom
         self.ended = ended
         self.lastChecked = lastChecked
         self.answers = answers
+        self.dropsRechecked = dropsRechecked
     }
+
+    /// Raised when a fix lets an answer in that an earlier build dropped: every record below it fetches its posts again
+    /// once, skipping those already kept. 1: a browser's answer on an item with no web address (#6969).
+    public static let dropRecheck = 1
 
     /// The box, from `K`. Nil when the saved key is damaged, or is not this box's key.
     public var box: ReplyBox? {
@@ -112,7 +120,7 @@ public struct ReplyBoxRecord: Codable, Equatable, Identifiable, Sendable, Custom
     // A record a later build wrote with fields this one doesn't know, or without the optional ones, still reads.
     private enum CodingKeys: String, CodingKey {
         case linkId, boxId, key, itemId, sharedPackageDigest, createdAt, expiresAt, cursor, closed, closedAt, ended
-        case lastChecked, answers
+        case lastChecked, answers, dropsRechecked
     }
 
     public init(from decoder: Decoder) throws {
@@ -130,6 +138,7 @@ public struct ReplyBoxRecord: Codable, Equatable, Identifiable, Sendable, Custom
         ended = try container.decodeIfPresent(Bool.self, forKey: .ended) ?? false
         lastChecked = try container.decodeIfPresent(Date.self, forKey: .lastChecked)
         answers = (try? container.decodeIfPresent([LossyAnswer].self, forKey: .answers))?.compactMap(\.answer) ?? []
+        dropsRechecked = try container.decodeIfPresent(Int.self, forKey: .dropsRechecked) ?? 0
     }
 
     private struct LossyAnswer: Decodable {

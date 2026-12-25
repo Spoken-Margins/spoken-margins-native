@@ -19,6 +19,25 @@ scripts/build-core.sh arm64-v8a && ./gradlew :app:assembleDebug   # an APK a pho
 
 Run one of these at a time on a small machine: the release Swift build and Gradle each use about 4 GB. Run only your module's tasks while you work, and `:app:testDebugUnitTest` before you push.
 
+## A release build
+
+Making the signing key, signing and uploading are the owner's. This part needs no key:
+
+```
+Android/scripts/build-core.sh arm64-v8a
+cd Android && ./gradlew :app:bundleRelease :app:assembleRelease
+```
+
+The bundle for Google Play is `app/build/outputs/bundle/release/app-release.aab`; the app file is
+`app/build/outputs/apk/release/app-release-unsigned.apk`. Both hold only the processors whose Swift core is built.
+No code is stripped or renamed, so a release differs from a debug build in two ways: it can't be debugged, and book
+clubs are off. Every upload needs a higher `versionCode` in `app/build.gradle.kts`. The application id
+`com.spokenmargins.listener` can never change after the first upload.
+
+Making share links is off in a build unless it is given the Google Cloud project that checks installs:
+`-PsmPlayCloudProject=<project number>`. The server must be set up for it too (`research/B4/README.md`, "Android
+installs"), and only a copy installed from Google Play passes the check.
+
 ## How it fits together
 
 - `bridge/`: a Swift package with one entry point, `sm_core_call(method, json) -> json`. Each area has one file in `Sources/AndroidCore/Handlers/` and names its methods `area.verb`.

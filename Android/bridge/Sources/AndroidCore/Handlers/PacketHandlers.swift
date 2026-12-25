@@ -149,7 +149,7 @@ enum PacketHandlers {
 
     // MARK: Reading
 
-    private static func readPacket(_ path: String, into folder: URL) throws -> VerifiedSpokenMarginsPackage {
+    static func readPacket(_ path: String, into folder: URL) throws -> VerifiedSpokenMarginsPackage {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             return try SpokenMarginsPackageArchive.read(from: URL(fileURLWithPath: path), extractingAssetsTo: folder)
@@ -204,7 +204,7 @@ enum PacketHandlers {
             alreadyInItemId: already, chapterCount: proposal?.scenes.count ?? 0, replacesMap: replacesMap, margins: previews)
     }
 
-    private static func alreadyImported(_ contents: VerifiedSpokenMarginsPackage, store: SQLiteSessionStore) throws -> String? {
+    static func alreadyImported(_ contents: VerifiedSpokenMarginsPackage, store: SQLiteSessionStore) throws -> String? {
         guard let digest = contents.manifest.contentDigest else { return nil }
         let check = PackageImportPolicy.duplicateCheck(
             existing: try store.loadImportedCommentaryLayer(packageDigest: digest),
@@ -225,7 +225,7 @@ enum PacketHandlers {
     }
 
     /// Replies go to the item holding the Margins they answer; otherwise the one item that is this work.
-    private static func matchingItemId(for contents: VerifiedSpokenMarginsPackage, store: SQLiteSessionStore) throws -> String? {
+    static func matchingItemId(for contents: VerifiedSpokenMarginsPackage, store: SQLiteSessionStore) throws -> String? {
         let rows = try store.listItemsForMatching(
             format: PortableArticleAnchorResolver.itemTextDigestFormat,
             needsDigests: SharedItemIdentityBuilder.isMatchedByItsText,
@@ -309,7 +309,7 @@ enum PacketHandlers {
 
     // MARK: Accepting
 
-    private static func accept(_ input: Accept) async throws -> Layer {
+    static func accept(_ input: Accept) async throws -> Layer {
         let context = try CoreContext.current()
         let store = context.store
         let incoming = context.files.appendingPathComponent("SpokenMargins/IncomingPackages")
@@ -345,7 +345,8 @@ enum PacketHandlers {
         let item = try store.loadItem(id: itemId)
         let ownedAudiobook = ownedDigest(item, store: store)
         let local = SharedPacketItemMatcher.localIdentity(for: item, ownedAudiobookDigest: ownedAudiobook)
-        guard ImportedItemResolver.canRepresentSameWork(manifest.item, local) else {
+        // The rule the preview's match and the import use, so Accept takes the item the preview offered (#6969 audit).
+        guard ImportedItemResolver.mayHold(manifest.item, on: local) else {
             throw failure(PacketOpenFailureSheetContent(row: .fileDoesNotMatchLibrary))
         }
         if let existing = try store.loadImportedCommentaryLayer(packageDigest: digest) {
@@ -543,6 +544,14 @@ enum PacketHandlers {
     }
 
     private static func export(_ input: Export) throws -> Exported {
+        let written = try write(input)
+        if input.record { try written.record() }
+        return written.exported
+    }
+
+    /// Writes the packet and marks nothing. `record` remembers each Margin as shared, for once it has really gone:
+    /// a link calls it only after the server took the packet.
+    static func write(_ input: Export) throws -> (exported: Exported, record: () throws -> Void) {
         let context = try CoreContext.current()
         let store = context.store
         let source = try store.sharedPacketSource(itemId: input.itemId, includesFingerprintSpine: false)
@@ -614,13 +623,14 @@ enum PacketHandlers {
             "\(SharedMarginExport.fileName(item.title))-\(packageID.suffix(8)).spokenmargins")
         let manifest = try SpokenMarginsPackageArchive.write(package, to: destination)
         // Saved only once the file is written, then remembered on each Margin so replies can find their parent.
-        if input.record {
+        let written = (revisions, selections)
+        let record = {
             try store.withSessionTransaction {
-                for revision in revisions { try store.saveInterjectionShareRevision(revision) }
+                for revision in written.0 { try store.saveInterjectionShareRevision(revision) }
             }
-            try? SpokenMarginsPackageExportRecord.recordExport(manifest: manifest, selections: selections, repository: store)
+            try? SpokenMarginsPackageExportRecord.recordExport(manifest: manifest, selections: written.1, repository: store)
         }
         let embedded: Bool = { if case .embeddedText = transport { return true }; return false }()
-        return Exported(path: destination.path, marginCount: sendable.count, omission: omission, includesText: embedded)
+        return (Exported(path: destination.path, marginCount: sendable.count, omission: omission, includesText: embedded), record)
     }
 }

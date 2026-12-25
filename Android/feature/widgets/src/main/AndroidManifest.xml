@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name="com.spokenmargins.widgets.ListeningWidget"
+            android:exported="false"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_listening_info" />
+        </receiver>
+        <receiver
+            android:name="com.spokenmargins.widgets.PauseReceiver"
+            android:exported="false" />
+        <activity
+            android:name="com.spokenmargins.widgets.WidgetActionActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service
+            android:name="com.spokenmargins.widgets.ContinueTileService"
+            android:exported="true"
+            android:icon="@drawable/widget_play"
+            android:label="@string/widget_continue"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name="com.spokenmargins.widgets.MarginTileService"
+            android:exported="true"
+            android:icon="@drawable/widget_mic"
+            android:label="@string/widget_record"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

@@ -312,6 +312,75 @@ final class PlayQueueLayoutTests: XCTestCase {
         XCTAssertGreaterThan(after - before, 40, "A row arriving above should push a plain list's rows down by its height")
     }
 
+    // MARK: - #5360: the top of the Library holds still on the first add
+
+    /// Adding the first item grew the row holding the search box, and SwiftUI drew that row's content lower and slid it
+    /// back: by 41 pt at the default text size and 82 pt at the largest. The search box is sampled as it is drawn on
+    /// screen while the entry arrives, and must not move.
+    func testTheSearchBoxHoldsStillWhileTheFirstQueueEntryArrives() async throws {
+        for size in Self.sizes {
+            let model = try makeModel(itemCount: 6)
+            let mounted = try mount(libraryScreen(model), size: size)
+            defer { mounted.close() }
+            let empty = try await settledList(in: mounted) { $0.totalItems >= 6 }
+            let field = try XCTUnwrap(Self.textField(in: mounted.window), "\(size): no search box")
+            let start = Self.drawnTop(of: field, in: mounted.window)
+            var furthest: CGFloat = 0
+
+            model.queueAppend(itemId: Self.itemIds(1)[0])
+            // Sampled until the entry's row is in the list, then for a second more while it animates.
+            let list = empty.view
+            var samplesUntil: ContinuousClock.Instant?
+            let ceiling = ContinuousClock.now + .seconds(30)
+            while ContinuousClock.now < min(samplesUntil ?? ceiling, ceiling) {
+                try await Task.sleep(for: .milliseconds(8))
+                furthest = max(furthest, abs(Self.drawnTop(of: field, in: mounted.window) - start))
+                let rows = (0..<list.numberOfSections).reduce(0) { $0 + list.numberOfItems(inSection: $1) }
+                if samplesUntil == nil, rows > empty.totalItems { samplesUntil = ContinuousClock.now + .seconds(1) }
+            }
+            let queued = try await settledList(in: mounted) { $0.totalItems > empty.totalItems }
+            attachScreenshot(of: mounted, name: "library-first-add-\(size)")
+            XCTAssertLessThanOrEqual(furthest, 2, "\(size): the search box moved \(furthest) pt as the queue entry arrived")
+            XCTAssertEqual(queued.totalItems, empty.totalItems + 1, "\(size): the entry should arrive as one row")
+
+            model.clearPlayQueue()
+            _ = try await settledList(in: mounted) { $0.totalItems == empty.totalItems }
+        }
+    }
+
+    /// An entry that has its own row, emptied while the listener is partway down, must not move the rows under them.
+    func testEmptyingTheQueueAwayFromTheTopKeepsThePlaceWhenTheEntryHasItsOwnRow() async throws {
+        let model = try makeModel(itemCount: 40)
+        let mounted = try mount(libraryScreen(model), size: .large)
+        defer { mounted.close() }
+        let empty = try await settledList(in: mounted) { $0.totalItems >= 40 && $0.view.contentSize.height > 2_000 }
+        model.queueAppend(itemId: Self.itemIds(1)[0])
+        var list = try await settledList(in: mounted) { $0.totalItems > empty.totalItems }
+        let topIndex = list.totalItems / 2
+        let before = try await scrollPartWayDown(to: topIndex, in: mounted, from: list)
+
+        model.removeFromQueue(itemId: Self.itemIds(1)[0])
+        list = try await listAfterAChangeOffScreen(in: mounted)
+        let after = try offsetFromTop(of: topIndex, in: list)
+        XCTAssertEqual(after, before, accuracy: 6,
+                       "The row at the top moved \(after - before) pt when the queue emptied (list: \(Self.shape(of: list)))")
+
+        // Back at the top the emptied row is dropped, so the next first add starts from the same list.
+        _ = try await scrollBackToTheTop(in: mounted, from: list)
+        _ = try await settledList(in: mounted) { $0.totalItems == empty.totalItems }
+    }
+
+    private static func textField(in view: UIView) -> UITextField? {
+        if let field = view as? UITextField { return field }
+        return view.subviews.lazy.compactMap { textField(in: $0) }.first
+    }
+
+    /// Where a view's top is being drawn now, mid-animation included.
+    private static func drawnTop(of view: UIView, in window: UIWindow) -> CGFloat {
+        let layer = view.layer.presentation() ?? view.layer
+        return layer.convert(layer.bounds, to: window.layer.presentation() ?? window.layer).minY
+    }
+
     // MARK: - Fixtures
 
     private static func itemIds(_ count: Int) -> [String] {

@@ -186,9 +186,13 @@ public actor ReplyBoxPickup {
                 _ = try? store.updateReplyBox(id: record.boxId) { $0.ended = true; $0.lastChecked = started }
                 continue
             }
+            // A record an earlier build kept reads its box from the start once (`ReplyBoxRecord.dropRecheck`, #6969):
+            // a post it dropped is still on the server until the box ends. Answers already kept are passed over.
+            let recheck = record.dropsRechecked < ReplyBoxRecord.dropRecheck
             let numbers: [Int]
             do {
-                numbers = try await client.listNew(for: box.invite, after: ClubClient.Cursor(lastPost: record.cursor))
+                numbers = try await client.listNew(
+                    for: box.invite, after: ClubClient.Cursor(lastPost: recheck ? 0 : record.cursor))
             } catch {
                 switch disposition(of: error) {
                 case .stopCheck(let failure): result.stoppedBy = failure; break boxes
@@ -202,7 +206,7 @@ public actor ReplyBoxPickup {
                 }
             }
             var current = record
-            for number in numbers {
+            for number in numbers where !current.answers.contains(where: { $0.seq == number }) {
                 if Task.isCancelled { result.interrupted = true; break boxes }
                 let packet: Data?
                 do {
@@ -249,7 +253,10 @@ public actor ReplyBoxPickup {
                     }
                 }
             }
-            _ = try? store.updateReplyBox(id: record.boxId) { $0.lastChecked = started }
+            _ = try? store.updateReplyBox(id: record.boxId) { saved in
+                saved.lastChecked = started
+                saved.dropsRechecked = max(saved.dropsRechecked, ReplyBoxRecord.dropRecheck)
+            }
         }
         return result
     }

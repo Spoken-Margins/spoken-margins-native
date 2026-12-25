@@ -4,6 +4,12 @@ import SessionKitPersistence
 
 /// Settings, first run, help and the diagnostics export. The rules and wording are SessionKit's.
 enum SettingsHandlers {
+    /// Android's Terms are their own text, so they carry their own version, above every version the iPhone app (1.0)
+    /// and the website (1.1) have used and above the draft's 1.0. Someone who agreed to the draft is asked again.
+    /// The same version and date open `SPOKEN_MARGINS_TERMS_ANDROID.txt`; SettingsTest compares them.
+    static let androidTermsVersion = "1.2"
+    static let androidTermsDate = "December 24, 2026"
+
     struct Choice: Encodable { let id: String; let title: String }
     struct Topic: Encodable { let question: String; let answer: String }
     struct Rules: Encodable {
@@ -34,8 +40,8 @@ enum SettingsHandlers {
     static let table: [String: CoreHandler] = [
         "settings.rules": method { (_: Nothing) in
             Rules(
-                termsVersion: SpokenMarginsTerms.currentVersion,
-                termsDate: SpokenMarginsTerms.effectiveDate,
+                termsVersion: androidTermsVersion,
+                termsDate: androidTermsDate,
                 skipSeconds: MediaSkipRule.supportedSeconds,
                 storageBudgetsGB: OfflineStorageBudget.allowedGigabytes,
                 footnoteModes: FootnoteMode.pickerChoices.map { Choice(id: $0.rawValue, title: $0.pickerTitle) },

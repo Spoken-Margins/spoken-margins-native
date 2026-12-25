@@ -49,6 +49,13 @@ func (q *dayQuota) reserve(tag string, n, limit int, now time.Time) (string, boo
 	return q.day, true
 }
 
+// full reports whether tag has nothing left today.
+func (q *dayQuota) full(tag string, limit int, now time.Time) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.day == now.UTC().Format("2006-01-02") && q.counts[tag] >= limit
+}
+
 // refund gives back a reservation, unless the day has since changed and
 // the count it was taken from is already gone.
 func (q *dayQuota) refund(tag string, n int, day string) {

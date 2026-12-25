@@ -198,19 +198,42 @@ public enum PodcastTranscriptFollow {
     /// How much earlier than a sentence's spot-checked start a play-from starts, so the sentence isn't cut off.
     public static let spotCheckedLeadInMs = 2_000
 
-    public static func jumpStartMs(segmentStartMs: Int, kind: Kind) -> Int {
-        max(0, segmentStartMs - (kind == .spotChecked ? spotCheckedLeadInMs : 0))
+    /// How much before a friend's Margin a play-from on its sentence starts, so the Margin is crossed and plays (#6804).
+    public static let friendMarginLeadInMs = 1_000
+
+    /// Where a play-from on a sentence starts. `earliestSharedMs` is the time of the first friend's Margin marked on it:
+    /// a sentence's start can land just past that Margin (the engine's 250 ms tolerance), and then it would never play.
+    public static func jumpStartMs(segmentStartMs: Int, kind: Kind, earliestSharedMs: Int? = nil) -> Int {
+        let start = max(0, segmentStartMs - (kind == .spotChecked ? spotCheckedLeadInMs : 0))
+        guard let earliestSharedMs else { return start }
+        return min(start, max(0, earliestSharedMs - friendMarginLeadInMs))
     }
 
     /// Where each segment of the stored transcript starts, in the item's text and in the audio, in text order.
     public struct SegmentStarts: Equatable, Sendable {
         public let characters: [Int]
         public let milliseconds: [Int]
+        private let byTime: [TimedSegment]
 
-        public init(characters: [Int], milliseconds: [Int]) {
-            let pairs = zip(characters, milliseconds).sorted { $0.0 < $1.0 }
-            self.characters = pairs.map(\.0)
-            self.milliseconds = pairs.map(\.1)
+        private struct TimedSegment: Equatable, Sendable {
+            let start: Int
+            let end: Int
+            let character: Int
+        }
+
+        /// - Parameter endMilliseconds: where each segment's audio ends. Nil runs each one to the next one's start.
+        public init(characters: [Int], milliseconds: [Int], endMilliseconds: [Int]? = nil) {
+            let count = min(characters.count, milliseconds.count, endMilliseconds?.count ?? .max)
+            let rows = (0..<count).map { (character: characters[$0], ms: milliseconds[$0], end: endMilliseconds?[$0]) }
+                .sorted { $0.character < $1.character }
+            self.characters = rows.map(\.character)
+            self.milliseconds = rows.map(\.ms)
+            let timed = rows.sorted { $0.ms == $1.ms ? $0.character < $1.character : $0.ms < $1.ms }
+            byTime = timed.indices.map { index in
+                TimedSegment(start: timed[index].ms,
+                             end: timed[index].end ?? (index + 1 < timed.count ? timed[index + 1].ms : .max),
+                             character: timed[index].character)
+            }
         }
 
         /// The start time of the segment holding `character`: the last segment starting at or before it.
@@ -219,12 +242,11 @@ public enum PodcastTranscriptFollow {
             return milliseconds[index]
         }
 
-        /// The start of the segment playing at `mediaTimeMs` in the text, for a Margin placed by its time.
+        /// The start in the text of the segment playing at `mediaTimeMs`, for a Margin placed by its time: the segment the
+        /// engine lights then, so before the first one (intro music) it is the first. Nil only with no segments.
         public func character(atMediaTimeMs mediaTimeMs: Int) -> Int? {
-            // Segments are in text order, and their times rise with it.
-            var best: Int?
-            for (index, ms) in milliseconds.enumerated() where ms <= mediaTimeMs { best = index }
-            return best.map { characters[$0] }
+            MediaTimelineAnchorResolver.segmentIndex(containing: max(0, mediaTimeMs), in: byTime,
+                                                     startMs: \.start, endMs: \.end).map { byTime[$0].character }
         }
 
         private func lastIndex(in values: [Int], atOrBefore target: Int) -> Int? {
@@ -247,5 +269,15 @@ extension PlaybackLivePassage.Margin {
               let mediaTimeMs = note.anchor.mediaTimeMs,
               let offset = starts.character(atMediaTimeMs: mediaTimeMs) else { return nil }
         self.init(id: "\(note.sessionId)::\(note.id)", offset: offset, origin: .own)
+    }
+
+    /// A friend's Margin on a podcast, at the sentence that is lit when it comes in (#6804). Nil with no time in this
+    /// copy (placed in text only, plays after the others, can't play) and for a layer never offered while listening.
+    public init?(prompt: ImportedCommentaryPrompt, itemID: String, starts: PodcastTranscriptFollow.SegmentStarts) {
+        guard prompt.layer.itemId == itemID, prompt.layer.revealMode != .fresh, let mediaTimeMs = prompt.mediaTimeMs,
+              let offset = starts.character(atMediaTimeMs: mediaTimeMs) else { return nil }
+        let isApproximate = if case .roughly = prompt.plan { true } else { false }
+        self.init(id: "shared::\(prompt.layer.id)::\(prompt.interjection.id)", offset: offset, origin: .shared,
+                  isApproximate: isApproximate, mediaTimeMs: mediaTimeMs, announcementID: prompt.interjection.id)
     }
 }

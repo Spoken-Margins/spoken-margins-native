@@ -169,6 +169,9 @@ func serve(args []string) error {
 	dcKey := fs.String("devicecheck-key", "", "path to the DeviceCheck .p8 key (#1728); with -devicecheck-key-id, a reinstall keeps a sender's strikes")
 	dcKeyID := fs.String("devicecheck-key-id", "", "key id of the DeviceCheck key")
 	dcDev := fs.Bool("devicecheck-development", false, "use Apple's development DeviceCheck servers (debug builds)")
+	androidKey := fs.String("android-service-account", "", "path to the JSON key of the Google service account that decodes Play Integrity tokens; with -android-cert-sha256, Android installs can make links")
+	androidPackage := fs.String("android-package", "com.spokenmargins.listener", "the Android app's package name")
+	androidCerts := fs.String("android-cert-sha256", "", "comma-separated SHA-256 fingerprints of Play's app signing certificate, as Play Console shows them")
 	audienceKeys := fs.String("audience-keys", "", "file of owner public keys for audience links (#6012), for local testing; empty uses the keys built in from internal/audience/owner.pub")
 	linkWebURL := fs.String("links-web-url", "", "origin of the web app whose page plays a share link (https://app.example.com); empty keeps the share page text only")
 	var qf quoteFlags
@@ -230,6 +233,10 @@ func serve(args []string) error {
 	}
 	// DeviceCheck's two bits per device (#1728). Unset, a reinstall starts a sender clean.
 	deviceCheck, err := setupDeviceCheck(*dcKey, *dcKeyID, *appID, *dcDev)
+	if err != nil {
+		return err
+	}
+	integrity, err := setupPlayIntegrity(*androidKey, *androidPackage, *androidCerts)
 	if err != nil {
 		return err
 	}
@@ -331,6 +338,7 @@ func serve(args []string) error {
 		Senders:           senderStore,
 		RequireLinkPermit: *requirePermit,
 		DeviceCheck:       deviceCheck,
+		Integrity:         integrity,
 		LinkInstallURL:    *installURL,
 		LinkWebURL:        *linkWebURL,
 		Relay:             feedRelay,

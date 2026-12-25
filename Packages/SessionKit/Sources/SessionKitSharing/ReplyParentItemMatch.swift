@@ -31,7 +31,7 @@ public enum ReplyParentItemMatch {
         guard !holdingParents.isEmpty else { return nil }
         let matches = items.filter { item in
             holdingParents.contains(item.id) && item.deletedAt == nil
-                && ImportedItemResolver.canRepresentSameWork(packetItem, SharedPacketItemMatcher.localIdentity(
+                && ImportedItemResolver.mayHold(packetItem, on: SharedPacketItemMatcher.localIdentity(
                     for: item, ownedAudiobookDigest: ownedAudiobookDigest(item), textDigests: textDigests(item)))
         }
         return matches.count == 1 ? matches[0].id : nil

@@ -536,6 +536,12 @@ enum PDFStructuredTextExtractor {
                     result.append(StructuredDocumentLine(text: line.text, role: .body, pageIndex: pageIndex, superscripts: line.superscripts))
                 }
             }
+            // An invisible placeholder line is neither read nor shown (#6902). Its text is joined to its neighbours'
+            // by the role it was given above, so the document's text is what an earlier build made of the file.
+            for index in resultIndex.values where PDFPlaceholderLine.matches(result[index].text) {
+                result[index].joinsAs = result[index].joinsAs ?? result[index].role
+                result[index].role = .frontMatter
+            }
             // In line order: the two lines of a wrapped heading share one result line, and
             // dictionary order would list their entries differently on each import (#3970).
             for (lineIndex, entries) in anchors.sorted(by: { $0.key < $1.key }) {

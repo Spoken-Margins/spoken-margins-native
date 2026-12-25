@@ -153,6 +153,56 @@ public enum PlayerSplitLayout {
         max(paneContent * pinnedCardShare - pinnedCardPadding, pinnedCardFloor)
     }
 
+    /// One whole row of the Now page under a card on its side: the friend auto-play row (its two-line label at xLarge and
+    /// the switch; no caption in that state) in an iPhone SE's 302 pt pane, never under one passage line at accessibility5
+    /// (66 pt) (#5490 Design rulings of 2026-12-22, comments 7940859516 and 7941993719). The measured row:
+    /// `PlaybackPaneSwitchReachTests` measured 89.5 pt from the card's bottom to the row's on an iPhone SE (its two-line
+    /// label, 64.5 pt) and 67.5 on an iPhone 17 (Test Desk on 9be627b and 9d2f3af); the SE's, the larger, counts. At 76 the
+    /// row showed at large text with its label within 2 pt of Next Margin. Counted from the slot's bottom, 8 pt under the
+    /// card, it keeps the 4 pt of air above the pill. A larger value only hides the page sooner, never leaves a row under
+    /// the pill.
+    public static let pageRowUnderCard: Double = 89.5
+
+    /// Next Margin's room at the bottom of the pane on its side, used only until the pill has been drawn at the current
+    /// text size: the player measures where the pill really is and counts from that (`pageShowsUnderCard`). The Test
+    /// Desk's app tests on 49cbb30 measured 64 pt on an iPhone SE at the default size (the 44 pt pill and its gap above
+    /// the switch), where 62 had been assumed.
+    public static let splitPillRoom: Double = 64
+
+    /// The pill a friend's card on its side counts its room for (#5490 Design ruling, eighth amendment, comment 7947879513):
+    /// the one-line Next Margin or "Margins off", or the tall second-listen or share pill, which wraps to three lines.
+    public enum CountedPill: Equatable, Sendable {
+        case oneLine
+        case tall
+    }
+
+    /// The tallest pill the model can offer during a card's stage, from the offer when the card arrives or changes stage
+    /// (rule 3). With a Margin ahead ("Next Margin in 1:18") or Margins off it stays one line for the stage. With nothing
+    /// ahead it is, or may become at the item's end, the second-listen or share pill; with no pill at all (recording, or
+    /// nothing to offer yet) one of those may still rise, so it counts the tall one. On a paper the listener may send back,
+    /// any pause turns the pill into "Send the paper back" (`paperBackOnPause`, #5603), so every stage counts the tall one
+    /// (audit on dbf8d25: the room flipped with each pause). A card that can rest until the item's end (`stage`'s
+    /// `mayRestUntilItsEnd`, such as the last Margin) counts the tall one even while the listener's own Margin is ahead,
+    /// since passing that Margin changes no stage (audit on 4f4fa0a).
+    public static func countedPill(offer: NextMarginPillState, stage: PinnedMarginCard.Stage? = nil,
+                                   paperBackOnPause: Bool = false) -> CountedPill {
+        if paperBackOnPause || stage?.mayRestUntilItsEnd == true { return .tall }
+        switch offer {
+        case .next, .off: return .oneLine
+        // A friend's item's end offers "A good part next" (#6490), drawn in the second listen's tall shape.
+        case .secondListen, .share, .taster, .hidden: return .tall
+        }
+    }
+
+    /// Whether the Now page shows under a card on its side that doesn't hold the pane: only when one whole row fits
+    /// between the card (the pinned slot's measured height, `slotHeight`) and Next Margin's top, `roomAbovePill` from the
+    /// slot's top as drawn (#5490 Design ruling, fifth amendment, 2026-12-22). Otherwise the page is hidden, by opacity
+    /// only, so it never feeds back into the card. On an iPhone SE (about 221 pt above the pill) a 120 pt last-Margin card
+    /// shows it; a 198 pt countdown card hides it.
+    public static func pageShowsUnderCard(roomAbovePill: Double, slotHeight: Double) -> Bool {
+        roomAbovePill - slotHeight >= pageRowUnderCard
+    }
+
     /// The least height of the card's words and buttons: a headline line and a stacked pair of 44 pt buttons.
     public static let pinnedCardFloor: Double = 120
 

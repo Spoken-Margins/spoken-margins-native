@@ -26,6 +26,11 @@ import XCTest
 /// the two apart; and the pane's content tall enough for three lines of passage and a drag.
 @MainActor
 final class PlaybackPaneSwitchReachTests: XCTestCase {
+    /// How long a wait for a state may run before it fails: a ceiling only, never a pause; every wait returns as soon as its
+    /// state holds. 10 s ran out on a loaded Test Desk (4dd47c4f9, iPhone 17: one case took 109 s, and a card that had
+    /// settled and a Now tap that had landed were both reported as not yet there).
+    static let stateCeiling: Duration = .seconds(30)
+
     private static var automationWasEnabled: Int32?
 
     override class func setUp() {
@@ -38,9 +43,12 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         super.tearDown()
     }
 
+    /// The simulator the window is mounted on: each window is a phone's size, drawn on whichever simulator runs the tests,
+    /// so an iPhone SE-sized window on an iPhone 17 keeps the iPhone 17's safe areas (Test Desk on 2b10591).
+    private static let onDevice = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"].map { " window on an \($0)" } ?? ""
     private static let windows: [(name: String, size: CGSize)] = [
         ("iPhone SE portrait", CGSize(width: 375, height: 667)),
-        ("iPhone SE landscape", CGSize(width: 667, height: 375)),
+        ("iPhone SE landscape\(onDevice)", CGSize(width: 667, height: 375)),
         ("iPad portrait", CGSize(width: 820, height: 1180)),
     ]
 
@@ -71,7 +79,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 _ = try await tree.waitForNode("the switch in \(place)") { $0.identifier == pane }
                 XCTAssertTrue(tree.activate { $0.identifier == pane }, "\(place): the switch slot did not take the tap")
                 var problems: [String] = []
-                let pollDeadline = ContinuousClock.now + .seconds(10)
+                let pollDeadline = ContinuousClock.now + Self.stateCeiling
                 repeat {
                     problems = Self.compactDockProblems(
                         in: tree.nodes(), window: window.size, navigationBarBottom: Self.navigationBarBottom(in: mounted.window))
@@ -131,6 +139,802 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 XCTAssertLessThanOrEqual(count.maxY, first.frame.minY + 0.5,
                                          "\(pane.name), accessibility5: the count at \(count) is not above the first Margin at \(first.frame)")
             }
+        }
+    }
+
+    /// #5490 (Test Desk on 8f7361a): on an iPhone SE on its side the Margins pane is 302 pt wide. At accessibility5 its
+    /// first Margin was cut by the pane switch, and at accessibility2 the Margin's words were whole but its "See more" sat
+    /// under the switch. The rows there now stop growing at xxxLarge, so the first Margin, "See more" included, is whole
+    /// above the switch. Mounted as the player draws it, with a friend's Margin long enough to need "See more".
+    func testOnItsSideTheFirstMarginIsWholeAboveTheSwitch() async throws {
+        let words = "That point about the long tail of the network is the one I keep coming back to, because it decides "
+            + "who pays for the last mile and who gets left out of it."
+        for (window, size) in Self.onItsSideCases {
+            let place = "\(window.name), \(size)"
+            let model = makePodcastModelWithMargins(friendLabel: "Ben", firstFriendMs: 50_000, friendWords: words)
+            let mounted = try mount(model, size: window.size, textSize: size)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            _ = try await tree.waitForNode("the switch in \(place)") { $0.identifier == "playback.margins.button" }
+            XCTAssertTrue(tree.activate { $0.identifier == "playback.margins.button" }, "\(place): the switch did not take the tap")
+            func isRow(_ node: AccessibilityNode) -> Bool {
+                guard let id = node.identifier else { return false }
+                for prefix in ["margins.row.", "margins.shared.row."] where id.hasPrefix(prefix) {
+                    return !id.dropFirst(prefix.count).contains(".")
+                }
+                return false
+            }
+            var problems: [String] = []
+            let pollDeadline = ContinuousClock.now + Self.stateCeiling
+            repeat {
+                problems = []
+                let nodes = tree.nodes()
+                guard let switchTop = Self.slots.compactMap({ id in nodes.first { $0.identifier == id }?.frame.minY }).min() else {
+                    problems.append("the switch is not in the accessibility tree")
+                    try await Task.sleep(for: .milliseconds(50))
+                    continue
+                }
+                guard let first = nodes.filter(isRow).min(by: { $0.frame.minY < $1.frame.minY }), let id = first.identifier else {
+                    problems.append("no Margin row is in the accessibility tree")
+                    try await Task.sleep(for: .milliseconds(50))
+                    continue
+                }
+                let pane = CGRect(x: 0, y: 0, width: window.size.width, height: switchTop).insetBy(dx: -0.5, dy: -0.5)
+                if !pane.contains(first.frame) {
+                    problems.append("the first Margin at \(first.frame) is not whole above the switch at y \(switchTop)")
+                }
+                // `MarginsTabRowView` names "See more" after its row.
+                if let more = nodes.first(where: { $0.identifier == "margins.more.\(id)" })?.frame {
+                    if !pane.contains(more) {
+                        problems.append("its See more at \(more) is not whole above the switch at y \(switchTop)")
+                    }
+                } else {
+                    problems.append("its See more (margins.more.\(id)) is not drawn: the words must be long enough to be cut")
+                }
+                if problems.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < pollDeadline
+            for problem in problems { XCTFail("\(place): \(problem)") }
+        }
+    }
+
+    /// #5490 Design ruling (2026-12-21): on its side at accessibility sizes, with a friend's card pinned on Now, the page
+    /// draws no header under the card (its one line sat under Next Margin, Test Desk on 8f7361a and c1e4462), the card's
+    /// headline is whole above its buttons (it read "Ne" on c1e4462), and the card ends above Next Margin.
+    func testOnItsSideWithAFriendsCardTheTitleAndTheCardsHeadlineAreWhole() async throws {
+        // A short name, and the long one the Test Desk saw on fb442ee ("Ben (synthetic test)"). Its countdown card is drawn
+        // at the SE pane's size in `PinnedMarginCardLayoutTests`.
+        let cards: [(name: String, make: () -> Gate1AppModel)] = [
+            ("a friend's waiting card", { self.makePodcastModelWithAFriendsCard() }),
+            ("Ben (synthetic test)'s waiting card", { self.makePodcastModelWithAFriendsCard(label: "Ben (synthetic test)") }),
+        ]
+        var drawnHere = 0
+        for (window, size) in Self.onItsSideCases { for card in cards {
+            let place = "\(window.name), \(card.name), \(size)"
+            // This test compares VoiceOver's frames with what is drawn, so each window runs on the simulator it stands for.
+            guard Self.standsForThisSimulator(window.size) else {
+                print("#5490 skipped here, \(place): it runs on the phone it stands for, not on this \(Self.simulatorScreen) screen")
+                continue
+            }
+            drawnHere += 1
+            let mounted = try mount(card.make(), size: window.size, textSize: size)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            _ = try await tree.waitForNode("the card in \(place)") { $0.identifier == "marginCard" }
+            let pills = ["playback.nextMargin.pill", "playback.marginsOff.pill", "playback.secondListen.pill"]
+            var problems: [String] = []
+            let pollDeadline = ContinuousClock.now + Self.stateCeiling
+            repeat {
+                problems = []
+                let nodes = tree.nodes()
+                let pill = nodes.first { pills.contains($0.identifier ?? "") }?.frame
+                let card = nodes.first { $0.identifier == "marginCard" }?.frame
+                if pill == nil { problems.append("no pill is showing: this proves nothing without one") }
+                if let header = nodes.first(where: { $0.identifier == "playback.title" })?.frame {
+                    problems.append("the Now page draws its header at \(header) under the card")
+                }
+                if let card, let pill, card.maxY > pill.minY + 0.5 {
+                    problems.append("the card ends at y \(card.maxY), under Next Margin at \(pill)")
+                }
+                let headline = nodes.first { $0.identifier == "marginCard.headline" }?.frame
+                let buttonTop = nodes.filter { Self.cardButtons.contains($0.identifier ?? "") }.map(\.frame.minY).min()
+                if headline == nil { problems.append("the card's headline is not in the accessibility tree") }
+                if let headline, let card, !card.insetBy(dx: -0.5, dy: -0.5).contains(headline) {
+                    problems.append("the card's headline at \(headline) is not whole in the card \(card)")
+                }
+                // Listen and Dismiss stacked one above the other leave an iPhone SE's card too little room for this long
+                // name's whole headline at accessibility2 and up (Test Desk on 9d2f3af: a 85.5 pt headline over 76 pt of
+                // words at accessibility2, 64.5 at accessibility5, under a 179.75 and a 168.5 pt cap). #6771's Design puts
+                // Dismiss beside Listen, which gives back at least 52 pt; the whole-headline check for this case moved
+                // there (#5490 Design thread, 2026-12-22). Until then the words scroll from the top, as the seventh
+                // amendment's rule 3 allows: the headline's first line shows on arrival, whole above the buttons.
+                let buttonRows = Set(nodes.filter { Self.cardButtons.contains($0.identifier ?? "") }.map { ($0.frame.minY / 20).rounded() })
+                let stackedButtonsMovedTo6771 = buttonRows.count > 1
+                if let headline, let buttonTop, headline.maxY > buttonTop + 0.5 {
+                    if stackedButtonsMovedTo6771 {
+                        // A headline line at xxxLarge, where the card's words stop on its side: 85.5 pt over three lines.
+                        let firstLine: CGFloat = 28.5
+                        // Unscrolled: the headline starts at the card's top, inside its 12 pt padding.
+                        if let card, abs(headline.minY - (card.minY + 12)) > 0.5 {
+                            problems.append("the card's words are scrolled or pushed: its headline starts at y \(headline.minY), "
+                                + "not 12 pt under the card's top at y \(card.minY)")
+                        }
+                        if headline.minY + firstLine > buttonTop + 0.5 {
+                            problems.append("the headline's first line at \(headline) is not whole above the first button at y \(buttonTop)")
+                        }
+                    } else {
+                        problems.append("the card's headline at \(headline) runs under its first button at y \(buttonTop)")
+                    }
+                }
+                // Nothing of the Now page shows under the card (#5490 Design ruling, 2026-12-22): the desk saw "Play Margins
+                // from friends" peek out under Next Margin, cut by the switch.
+                if let card, let switchTop = nodes.filter({ Self.slots.contains($0.identifier ?? "") }).map(\.frame.minY).min() {
+                    let below = CGRect(x: card.minX, y: card.maxY + 0.5, width: card.width, height: max(switchTop - card.maxY - 1, 0))
+                    for node in nodes where !Self.floatsOverThePage(node.identifier) && !(node.identifier ?? "").hasPrefix("marginCard")
+                        && !(node.label ?? "").isEmpty && node.frame.intersects(below) && node.frame.width < card.width + 40 {
+                        problems.append("\(node.identifier ?? node.label ?? "?") at \(node.frame) shows under the card")
+                    }
+                }
+                if problems.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < pollDeadline
+            // What a listener sees above the card: the window drawn to pixels, the strip between the slot's top and the
+            // card's drawn top, at the card's middle and just left of it, where only the page's own background is
+            // (Test Desk on e020e42: VoiceOver's frame began at y 0, 18 pt above the drawn card, on the iPhone 17 only).
+            let drawn = PlayerSplitRoomProbe.cardDrawn
+            if !drawn.isNull, drawn.minY >= 6 {
+                let image = UIGraphicsImageRenderer(bounds: mounted.window.bounds).image { _ in
+                    _ = mounted.window.drawHierarchy(in: mounted.window.bounds, afterScreenUpdates: true)
+                }
+                let y = drawn.minY - 4
+                let inCard = Self.pixel(image, at: CGPoint(x: drawn.midX, y: y))
+                let beside = Self.pixel(image, at: CGPoint(x: drawn.minX - 8, y: y))
+                let tinted = zip(inCard, beside).contains { abs(Int($0) - Int($1)) > 3 }
+                print("#5490 pixels, \(place): above the card at y \(y), x \(drawn.midX) reads \(inCard), beside it reads \(beside)"
+                    + (tinted ? ": the card's tint shows above it" : ": the same, nothing shows above the card"))
+                if tinted { problems.append("the card's tint shows \(drawn.minY - y) pt above its top: \(inCard) against \(beside)") }
+            }
+            let screen = mounted.window.windowScene?.screen.bounds ?? .null
+            print("#5490 frames, \(place): screen \(screen), orientation \(mounted.window.windowScene?.effectiveGeometry.interfaceOrientation.rawValue ?? -1), "
+                + "window safe area \(mounted.window.safeAreaInsets); "
+                + tree.nodes().filter { ($0.identifier ?? "").hasPrefix("marginCard") }.map { "\($0.identifier ?? "?") \($0.frame)" }
+                    .joined(separator: "; ") + "; \(PlayerSplitRoomProbe.line)")
+            for problem in problems { XCTFail("\(place): \(problem)") }
+            if !problems.isEmpty {
+                // The measured heights, for the design pass when the ruling's numbers don't fit (#5490).
+                let parts = tree.nodes().filter { ($0.identifier ?? "").hasPrefix("marginCard") || pills.contains($0.identifier ?? "")
+                    || $0.identifier == "playback.now.button" }
+                XCTFail("\(place): measured " + parts.map { "\($0.identifier ?? "?") \($0.frame)" }.joined(separator: "; ")
+                    + "; \(PlayerSplitRoomProbe.line)")
+            }
+        } }
+        if drawnHere == 0 { throw XCTSkip("no window of this test stands for this simulator (\(Self.simulatorScreen))") }
+    }
+
+    /// Whether a landscape phone window stands for the simulator the tests run on. A landscape window drawn on another
+    /// phone's simulator is no phone at all: the Test Desk's iPhone 17 simulator is portrait, 402 by 874 with 62 pt and
+    /// 34 pt safe areas, and the iPhone SE's 667 by 375 window drawn on it reported the friend's card's VoiceOver frame
+    /// from y 0, 18 pt above the card it drew, while its pixels showed nothing there (Test Desk on 0247c02, e020e42 and
+    /// 5753743). The same window on an iPhone SE, and the iPhone 17's own window on an iPhone 17, never did. Portrait and
+    /// iPad windows, and the tests that don't compare VoiceOver's frames with what is drawn, run everywhere as before.
+    static func standsForThisSimulator(_ size: CGSize) -> Bool {
+        guard size.width > size.height, size.height < 500 else { return true }
+        let screen = simulatorScreen
+        return abs(max(screen.width, screen.height) - size.width) < 1 && abs(min(screen.width, screen.height) - size.height) < 1
+    }
+
+    static var simulatorScreen: CGSize {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.screen.bounds.size ?? .zero
+    }
+
+    /// Skips a test drawn in one landscape phone window on any other phone's simulator, saying so (`standsForThisSimulator`).
+    static func skipUnlessThisSimulator(_ size: CGSize, _ name: String) throws {
+        guard standsForThisSimulator(size) else {
+            throw XCTSkip("\(name) runs on the phone it stands for, not on this \(simulatorScreen) screen")
+        }
+    }
+
+    /// One pixel's RGBA bytes from a rendered window, at a point in its coordinates.
+    private static func pixel(_ image: UIImage, at point: CGPoint) -> [UInt8] {
+        guard let cg = image.cgImage else { return [] }
+        let scale = image.scale
+        let x = Int((point.x * scale).rounded(.down)), y = Int((point.y * scale).rounded(.down))
+        var bytes = [UInt8](repeating: 0, count: 4)
+        guard x >= 0, y >= 0, x < cg.width, y < cg.height,
+              let context = CGContext(data: &bytes, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return [] }
+        context.draw(cg, in: CGRect(x: -x, y: y - cg.height + 1, width: cg.width, height: cg.height))
+        return bytes
+    }
+
+    /// Taps the switch's Now: an item with a friend's Margins the listener hasn't heard opens on the Margins tab unless a
+    /// waiting or playing Margin holds Now (`PlaybackOpeningPane`), so a countdown or last-Margin card is only drawn once
+    /// the listener goes to Now (Test Desk app tests on 0687557 never found the card: the tree held only the Margins pane).
+    /// The opening pane is chosen in a task after the screen appears, so a tap before it can be undone: tap until the card
+    /// is drawn, the state the test waits for, not for a fixed time.
+    private func showNow(_ tree: MountedTree, _ place: String) async throws {
+        _ = try await tree.waitForNode("the switch's Now in \(place)") { $0.identifier == "playback.now.button" }
+        let deadline = ContinuousClock.now + Self.stateCeiling
+        var seen = 0
+        repeat {
+            // The card must still be there on a second read 300 ms on, so the opening task has not moved to Margins since.
+            if tree.nodes().contains(where: { $0.identifier == "marginCard" }) {
+                seen += 1
+                if seen == 2 { return }
+                try await Task.sleep(for: .milliseconds(300))
+                continue
+            }
+            seen = 0
+            _ = tree.activate { $0.identifier == "playback.now.button" }
+            try await Task.sleep(for: .milliseconds(100))
+        } while ContinuousClock.now < deadline
+        XCTFail("\(place): no card on Now after tapping the switch's Now")
+    }
+
+    /// Whether a node is not part of the Now page: Next Margin and its sibling pills with their segments, which float over
+    /// it, and the pane switch under it (desk app tests on 0687557 counted `playback.marginsOff.segment` and
+    /// `playback.viewSwitch` as page showing under the card).
+    private static func floatsOverThePage(_ identifier: String?) -> Bool {
+        guard let identifier else { return false }
+        return ["playback.nextMargin", "playback.marginsOff", "playback.secondListen", "playback.endShare", "playback.viewSwitch"].contains { identifier.hasPrefix($0) }
+            || slots.contains(identifier)
+    }
+
+    /// The auto-play label's height at xLarge, the row's cap on its side under a card, in `width`.
+    private static func autoPlayLabelHeight(width: CGFloat) -> CGFloat {
+        let label = Text(FriendArrivalWords.autoPlayLabel).font(.subheadline.weight(.semibold))
+            .environment(\.dynamicTypeSize, .xLarge)
+        return UIHostingController(rootView: label).sizeThatFits(in: CGSize(width: max(width, 1), height: .greatestFiniteMagnitude)).height
+    }
+
+    /// Ben's resting cards on a podcast: the countdown to his next Margin, and the card after his last.
+    private func restingCardModels() -> [(name: String, make: () -> Gate1AppModel)] {
+        [
+            ("the countdown to Ben's next Margin", {
+                self.makePodcastModelWithMargins(friendLabel: "Ben (synthetic test)", friendRecorded: true)
+            }),
+            ("the card after Ben's last Margin", {
+                let model = self.makePodcastModelWithMargins(friendLabel: "Ben (synthetic test)", friendRecorded: true)
+                model.selectedItem.interjections = [] // no answer of the listener's own yet
+                // The last-Margin card reads the friend's layers from the Margins rows, which the app fills from its store
+                // (audit on b056643): give it the rows the store would.
+                let layer = try! XCTUnwrap(model.selectedItem.importedCommentaryLayers.first)
+                model.sharedMarginRows = (model.selectedItem.importedCommentaryInterjections[layer.id] ?? []).map {
+                    SharedMarginRow(interjection: $0, layer: layer, itemTitle: model.selectedItem.title)
+                }
+                for prompt in model.importedCommentaryPrompts(includeAnnounced: true) { model.sharedMarginOffers.markAnnounced(prompt.id) }
+                model.snapshot.currentMediaTimeMs = 2_000_000 // past the friend's last Margin at 31:40
+                return model
+            }),
+        ]
+    }
+
+    /// #5490 Design rulings of 2026-12-22, fifth and sixth amendments: on its side a resting card is never cut, and the page
+    /// shows under it only where one whole row fits clear of Next Margin; otherwise the page is hidden and the card offers
+    /// to fold. On an iPhone SE and an iPhone 17 at the default size, accessibility2 and accessibility5:
+    /// - the header is left out (#6097 Design), and the card's headline and buttons are whole, above Next Margin;
+    /// - the first row of the page under the card, the auto-play switch and its two-line label, is clear of the pill by 4 pt
+    ///   (desk on b056643 and 0947c07 saw the pill over the switch); with no page showing, the card offers its fold;
+    /// - under the last-Margin card (no buttons) the page shows and there is no fold.
+    /// The measured heights are printed for `pageRowUnderCard`.
+    func testOnItsSideUnderARestingCardThePageShowsOnlyWhereARowFitsClearOfNextMargin() async throws {
+        for window in Self.restingWindows { for size in [DynamicTypeSize.large, .accessibility2, .accessibility5] { for card in restingCardModels() {
+            let place = "\(window.name), \(card.name), \(size)"
+            let model = card.make()
+            let mounted = try mount(model, size: window.size, textSize: size)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            try await showNow(tree, place)
+            if card.name.contains("last") {
+                guard case .lastMargin = model.pinnedMarginCard?.stage else {
+                    XCTFail("\(place): the card is not the last-Margin card: \(String(describing: model.pinnedMarginCard?.stage))")
+                    continue
+                }
+            }
+            XCTAssertEqual(model.pinnedMarginCard?.stage.holdsThePane, false, "\(place): the card is not a resting one")
+            var problems: [String] = []
+            let pollDeadline = ContinuousClock.now + Self.stateCeiling
+            repeat {
+                let nodes = tree.nodes()
+                let isLast = card.name.contains("last")
+                problems = restingCardProblems(nodes: nodes, window: window.size, place: place, needsNextMargin: !isLast)
+                let pageShows = nodes.contains { $0.identifier == "importedCommentary.autoPlay" }
+                let folds = nodes.contains { $0.identifier == "marginCard.fold" }
+                // Under the second-listen or share pill the last-Margin card's room is that pill's (ruling 7947395514): on an
+                // SE at xxxLarge and up no row fits, so the page is hidden and the card folds. Elsewhere either pairing.
+                let tallPill = nodes.contains { ["playback.secondListen.pill", "playback.endShare.pill"].contains($0.identifier ?? "") }
+                if isLast, !tallPill {
+                    if !pageShows { problems.append("the page is hidden under the last-Margin card, where a row fits") }
+                    if folds { problems.append("the last-Margin card offers a fold, though the page already fits") }
+                } else if isLast, window.size.width < 700, size >= .xxxLarge, pageShows || !folds {
+                    problems.append("under the tall pill on the SE the page shows or the card offers no fold")
+                } else if !pageShows, !folds {
+                    problems.append("the page is hidden under the countdown card and the card offers no fold")
+                } else if pageShows, folds {
+                    problems.append("the card offers a fold while the page shows")
+                }
+                if problems.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < pollDeadline
+            for problem in problems { XCTFail("\(place): \(problem)") }
+        } } }
+    }
+
+    /// #5490 Design rulings on the last-Margin card (2026-12-22, comments 7947395514 and 7947879513, the seventh and eighth
+    /// amendments), after the Test Desk's app tests on edcb358 and dbf8d25: once a friend's last Margin has played, the model
+    /// offers the second-listen pill, three lines tall, and the last-Margin card ran under it. The card's room is counted
+    /// to the top of the tallest pill the model can offer in its stage, read from a hidden copy of that pill, never the
+    /// drawn one. On an iPhone SE and an iPhone 17 on their side, from xxxLarge to accessibility5:
+    /// - the card's drawn edge ends at least 8 pt above the drawn pill's top;
+    /// - on the SE the page is hidden under it and the card offers its fold;
+    /// (The pill rising at the item's end is `testOnItsSideThePillRisingAtTheItemsEndMovesNothingUnderTheLastMarginCard`.)
+    /// The pill's room above the switch is printed for #5490.
+    func testOnItsSideTheLastMarginCardEndsAboveTheSecondListenPill() async throws {
+        guard let last = restingCardModels().first(where: { $0.name.contains("last") }) else { return XCTFail("no last-Margin model") }
+        for window in Self.restingWindows {
+            for size in [DynamicTypeSize.xxxLarge, .accessibility2, .accessibility3, .accessibility4, .accessibility5] {
+                let place = "\(window.name), the card after Ben's last Margin, \(size)"
+                let model = last.make()
+                let mounted = try mount(model, size: window.size, textSize: size)
+                defer { mounted.close() }
+                let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                try await showNow(tree, place)
+                let onSE = window.size.width < 700
+                var problems: [String] = []
+                var settled: (card: CGRect, pageShows: Bool, folds: Bool)?
+                var deadline = ContinuousClock.now + Self.stateCeiling
+                repeat {
+                    let nodes = tree.nodes()
+                    func frame(_ id: String) -> CGRect? { nodes.first { $0.identifier == id }?.frame }
+                    problems = []
+                    settled = nil
+                    guard let pill = frame("playback.secondListen.pill") ?? frame("playback.endShare.pill") else {
+                        problems = ["no second-listen or share pill is showing: this proves nothing without one"]
+                        try await Task.sleep(for: .milliseconds(50))
+                        continue
+                    }
+                    guard let card = frame("marginCard"),
+                          let switchTop = nodes.filter({ Self.slots.contains($0.identifier ?? "") }).map(\.frame.minY).min() else {
+                        problems = ["the card or the pane switch is not in the accessibility tree"]
+                        try await Task.sleep(for: .milliseconds(50))
+                        continue
+                    }
+                    let pageShows = frame("importedCommentary.autoPlay") != nil
+                    let folds = frame("marginCard.fold") != nil
+                    if card.maxY + 8 > pill.minY + 0.5 {
+                        problems.append("the card ends at y \(card.maxY), less than 8 pt above the pill at \(pill); \(PlayerSplitRoomProbe.line)")
+                    }
+                    if onSE, pageShows { problems.append("the page shows under the card, where no row fits") }
+                    if onSE, !folds { problems.append("the card offers no fold, though the page is hidden") }
+                    if pageShows, folds { problems.append("the card offers a fold while the page shows") }
+                    if !pageShows, !folds { problems.append("the page is hidden and the card offers no fold") }
+                    if problems.isEmpty {
+                        print("#5490 measure, \(place): pill \(pill), switch top \(switchTop), pill's room above the switch "
+                            + "\(switchTop - pill.minY) pt, card \(card), gap \(pill.minY - card.maxY) pt, page \(pageShows ? "shows" : "hidden"); "
+                            + PlayerSplitRoomProbe.line)
+                        settled = (card, pageShows, folds)
+                        break
+                    }
+                    try await Task.sleep(for: .milliseconds(50))
+                } while ContinuousClock.now < deadline
+                for problem in problems { XCTFail("\(place): \(problem)") }
+                _ = settled
+            }
+        }
+    }
+
+    /// #5490 Design ruling, eighth amendment, rule 3, and the audit on dbf8d25, finding 1: with Ben's Margins all heard, no
+    /// pill floats mid-item (a heard friend's second listen waits for the end), and at the item's end the second-listen
+    /// pill rises by itself. The last-Margin card counted the tall pill when it arrived, so its frame, the page and the
+    /// fold are the same before and after, and the card ends 8 pt above the pill that rose. On an iPhone SE and an iPhone
+    /// 17 on their side at xxxLarge, accessibility2 and accessibility5.
+    /// Audit on 4f4fa0a: also with a Margin of the listener's own still ahead when the card arrives, so the pill reads
+    /// "Next Margin in …" then; the playhead passes that Margin to the item's end without the card's stage changing.
+    func testOnItsSideThePillRisingAtTheItemsEndMovesNothingUnderTheLastMarginCard() async throws {
+        guard let last = restingCardModels().first(where: { $0.name.contains("last") }) else { return XCTFail("no last-Margin model") }
+        for window in Self.restingWindows {
+            for size in [DynamicTypeSize.xxxLarge, .accessibility2, .accessibility5] {
+              for ownAhead in [false, true] {
+                let place = "\(window.name), the card after Ben's heard last Margin\(ownAhead ? ", own Margin ahead" : ""), \(size)"
+                let model = last.make()
+                if ownAhead {
+                    // The listener's own Margin at 41:40, past the playhead at 33:20 and before the item's end at 1:00:00.
+                    let itemID = model.selectedItem.id
+                    model.selectedItem.interjections = [Interjection(
+                        id: "reach-own-ahead", itemId: itemID, sessionId: "reach-session", targetType: .item, targetId: itemID,
+                        createdAt: Date(timeIntervalSince1970: 100), roughPercent: 69,
+                        anchor: Anchor(anchorType: .media, startChar: 0, endChar: 0, anchorBefore: "", anchorAfter: "",
+                                       mediaTimeMs: 2_500_000),
+                        audioPath: nil, audioStatus: "none", transcriptionStatus: "transcribed", transcript: "Good point.",
+                        cleanedTranscript: nil, displayText: nil, status: "active", captureKind: .written)]
+                    // With the friend's rows set, the Margins tab reads the listener's own Margins only from `marginRows`,
+                    // as the app fills them from its store (comment 7960072103 on #6730).
+                    model.marginRows = model.selectedItem.interjections.map {
+                        MarginRow(interjection: $0, itemTitle: model.selectedItem.title, sessionDate: nil)
+                    }
+                }
+                let heard = Date(timeIntervalSince1970: 200)
+                for (layer, records) in model.selectedItem.importedCommentaryInterjections {
+                    model.selectedItem.importedCommentaryInterjections[layer] = records.map { var r = $0; r.firstHeardAt = heard; return r }
+                }
+                model.sharedMarginRows = model.sharedMarginRows.map { row in
+                    var heardRow = row.interjection
+                    heardRow.firstHeardAt = heard
+                    return SharedMarginRow(interjection: heardRow, layer: row.layer, itemTitle: row.itemTitle)
+                }
+                let mounted = try mount(model, size: window.size, textSize: size)
+                defer { mounted.close() }
+                let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                try await showNow(tree, place)
+                let tall = ["playback.secondListen.pill", "playback.endShare.pill"]
+                var problems: [String] = []
+                var before: (card: CGRect, pageShows: Bool, folds: Bool)?
+                var lastSample: CGRect?
+                var deadline = ContinuousClock.now + Self.stateCeiling
+                repeat {
+                    let nodes = tree.nodes()
+                    func frame(_ id: String) -> CGRect? { nodes.first { $0.identifier == id }?.frame }
+                    problems = []
+                    if let pill = tall.compactMap(frame).first {
+                        problems = ["a tall pill \(pill) already floats mid-item: this fixture can't show it rising"]
+                        break
+                    }
+                    guard case .lastMargin = model.pinnedMarginCard?.stage, let card = frame("marginCard") else {
+                        problems = ["the last-Margin card is not up: \(String(describing: model.pinnedMarginCard?.stage))"]
+                        try await Task.sleep(for: .milliseconds(50))
+                        continue
+                    }
+                    // Settled: the same frame two samples running, not mid-way through the card's arrival (9be627b drew
+                    // it at fractional frames while it moved in).
+                    if card != lastSample {
+                        lastSample = card
+                        problems = ["the card is still moving: \(card)"]
+                        try await Task.sleep(for: .milliseconds(100))
+                        continue
+                    }
+                    if ownAhead, frame("playback.nextMargin.pill") == nil {
+                        problems = ["no Next Margin pill for the listener's own Margin ahead: this fixture proves nothing"]
+                        try await Task.sleep(for: .milliseconds(50))
+                        continue
+                    }
+                    before = (card, frame("importedCommentary.autoPlay") != nil, frame("marginCard.fold") != nil)
+                    print("#5490 measure, \(place), mid-item: card \(card), page \(before!.pageShows ? "shows" : "hidden"); "
+                        + PlayerSplitRoomProbe.line)
+                    break
+                } while ContinuousClock.now < deadline
+                for problem in problems { XCTFail("\(place), mid-item: \(problem)") }
+                guard let before else { continue }
+
+                if ownAhead { model.snapshot.currentMediaTimeMs = 3_600_000 } // past the listener's own Margin
+                model.snapshot.currentPlaybackProgressPercent = 100
+                problems = []
+                var lastPill: CGRect?
+                deadline = ContinuousClock.now + Self.stateCeiling
+                repeat {
+                    let nodes = tree.nodes()
+                    func frame(_ id: String) -> CGRect? { nodes.first { $0.identifier == id }?.frame }
+                    problems = []
+                    guard let pill = tall.compactMap(frame).first else {
+                        problems = ["no tall pill rose at the item's end: this proves nothing without one"]
+                        try await Task.sleep(for: .milliseconds(50))
+                        continue
+                    }
+                    // Risen: the same frame two samples running, not mid-way through its rise (9be627b measured it at
+                    // y 303 while it moved in).
+                    if pill != lastPill {
+                        lastPill = pill
+                        problems = ["the pill is still rising: \(pill)"]
+                        try await Task.sleep(for: .milliseconds(100))
+                        continue
+                    }
+                    guard case .lastMargin = model.pinnedMarginCard?.stage, let card = frame("marginCard") else {
+                        problems = ["the last-Margin card left at the item's end: \(String(describing: model.pinnedMarginCard?.stage))"]
+                        break
+                    }
+                    if abs(card.minY - before.card.minY) > 0.5 || abs(card.maxY - before.card.maxY) > 0.5 {
+                        problems.append("the card moved from \(before.card) to \(card) when the pill rose")
+                    }
+                    if (frame("importedCommentary.autoPlay") != nil) != before.pageShows { problems.append("the page's visibility changed with the pill") }
+                    if (frame("marginCard.fold") != nil) != before.folds { problems.append("the fold changed with the pill") }
+                    if card.maxY + 8 > pill.minY + 0.5 {
+                        problems.append("the card ends at y \(card.maxY), less than 8 pt above the pill at \(pill); \(PlayerSplitRoomProbe.line)")
+                    }
+                    if problems.isEmpty {
+                        print("#5490 measure, \(place), at the end: card \(card), pill \(pill); \(PlayerSplitRoomProbe.line)")
+                        break
+                    }
+                    try await Task.sleep(for: .milliseconds(50))
+                } while ContinuousClock.now < deadline
+                for problem in problems { XCTFail("\(place), at the item's end: \(problem)") }
+              }
+            }
+        }
+    }
+
+    /// #5490 Design ruling, eighth amendment, and the audit on dbf8d25: on someone else's paper a pause turns the pill into
+    /// "Send the paper back", three lines tall, so a countdown card there counts that pill from the start, and the pause
+    /// moves nothing. On an iPhone SE on its side at accessibility2, before and after the pause: the headline's first line
+    /// and its button are whole, and the card's bottom is 8 pt above the pill drawn then.
+    /// The fixture is the podcast with a Word file's name on its Library row, which is all `offersPaperBack` reads of the
+    /// source (`PaperBack.isDocument`); the listener's own Margin on it is what is unsent.
+    func testOnItsSideACountdownCardOnASendBackPaperCountsTheTallPillAndAPauseMovesNothing() async throws {
+        let window = Self.restingWindows[0]
+        let place = "\(window.name), Ben's countdown card on a send-back paper, accessibility2"
+        let model = makePodcastModelWithMargins(friendLabel: "Ben (synthetic test)", friendRecorded: true)
+        model.selectedItem.feedbackPaper = true
+        model.libraryItems = [LibraryItemRow(id: model.selectedItem.id, title: model.selectedItem.title, status: "Ready",
+                                             canDelete: true, mediaType: "podcast", hasNativeAudio: true,
+                                             sourceReference: "their-paper.docx")]
+        XCTAssertTrue(model.offersPaperBack(itemId: model.selectedItem.id), "\(place): the fixture offers no paper-back")
+        // Playing, or the paper-back pill shows from the start: on a send-back paper any pause offers it (desk on d97c640).
+        model.snapshot.itemId = model.selectedItem.id
+        model.snapshot.status = .playing
+        let mounted = try mount(model, size: window.size, textSize: .accessibility2)
+        defer { mounted.close() }
+        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+        try await showNow(tree, place)
+        func check(_ moment: String, pillID: String, before: CGRect?) async throws -> CGRect? {
+            var problems: [String] = []
+            var settled: CGRect?
+            let deadline = ContinuousClock.now + Self.stateCeiling
+            repeat {
+                let nodes = tree.nodes()
+                func frame(_ id: String) -> CGRect? { nodes.first { $0.identifier == id }?.frame }
+                settled = nil
+                guard frame(pillID) != nil else {
+                    let shown = nodes.compactMap(\.identifier).filter { $0.hasPrefix("playback.") && $0.hasSuffix(".pill") }
+                    problems = ["\(pillID) is not showing (\(shown) is, status \(model.snapshot.status)): this proves nothing without it"]
+                    try await Task.sleep(for: .milliseconds(50))
+                    continue
+                }
+                problems = restingCardProblems(nodes: nodes, window: window.size, place: place, needsNextMargin: false)
+                if let card = frame("marginCard") {
+                    if let headline = frame("marginCard.headline"), headline.minY < card.minY - 0.5 {
+                        problems.append("the headline's first line at \(headline) starts above the card at \(card)")
+                    }
+                    // The countdown card offers one button, not two (`PinnedMarginCardActions`,
+                    // `.upNext`); each one it offers is whole, which `restingCardProblems` checks.
+                    let buttons = nodes.filter { Self.cardButtons.contains($0.identifier ?? "") }
+                    if buttons.isEmpty { problems.append("the card shows none of its buttons") }
+                    if let before, abs(card.minY - before.minY) > 0.5 || abs(card.maxY - before.maxY) > 0.5 {
+                        problems.append("the card moved from \(before) to \(card) with the pause")
+                    }
+                    if problems.isEmpty {
+                        print("#5490 measure, \(place), \(moment): card \(card), pill \(frame(pillID).map { "\($0)" } ?? "none")")
+                        settled = card
+                        break
+                    }
+                }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < deadline
+            for problem in problems { XCTFail("\(place), \(moment): \(problem)") }
+            return settled
+        }
+        let playing = try await check("playing", pillID: "playback.nextMargin.pill", before: nil)
+        guard playing != nil else { return }
+        model.snapshot.status = .paused
+        _ = try await check("paused", pillID: "playback.endShare.pill", before: playing)
+    }
+
+    /// #5490 Design ruling, sixth amendment (2026-12-22): where the page is hidden under Ben's countdown card on its side,
+    /// the listener's fold makes the card one row and shows the page, the auto-play switch clear of Next Margin; unfold
+    /// brings the whole card back; and his Margin coming up (here: waiting for its tap, a stage that holds the pane) opens
+    /// the card whole again. The ruling's sums hide the page on an iPhone SE at accessibility sizes, so the fold is required
+    /// there; elsewhere it is followed when offered.
+    func testOnItsSideFoldingTheCountdownCardShowsThePageAndItsMarginOpensIt() async throws {
+        for window in Self.restingWindows { for size in [DynamicTypeSize.large, .accessibility2, .accessibility5] {
+            let place = "\(window.name), Ben's countdown card, \(size)"
+            let model = makePodcastModelWithMargins(friendLabel: "Ben (synthetic test)", friendRecorded: true)
+            let mounted = try mount(model, size: window.size, textSize: size)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            try await showNow(tree, place)
+            func has(_ id: String) -> Bool { tree.nodes().contains { $0.identifier == id } }
+            func waitFor(_ what: String, _ condition: () -> Bool) async throws -> Bool {
+                let deadline = ContinuousClock.now + Self.stateCeiling
+                repeat {
+                    if condition() { return true }
+                    try await Task.sleep(for: .milliseconds(50))
+                } while ContinuousClock.now < deadline
+                XCTFail("\(place): \(what)")
+                return false
+            }
+            let required = window.size.width < 700 && size.isAccessibilitySize
+            guard try await waitFor("the card neither shows the page nor offers a fold", { has("importedCommentary.autoPlay") || has("marginCard.fold") }),
+                  has("marginCard.fold") else {
+                if required { XCTFail("\(place): the SE at accessibility sizes shows the page under the countdown, against the ruling's sums") }
+                continue
+            }
+            XCTAssertTrue(tree.activate { $0.identifier == "marginCard.fold" }, "\(place): the fold did not take the tap")
+            guard try await waitFor("folding left no unfold chevron and no page", { has("marginCard.unfold") && has("importedCommentary.autoPlay") }) else { continue }
+            var problems: [String] = []
+            let pollDeadline = ContinuousClock.now + Self.stateCeiling
+            repeat {
+                let nodes = tree.nodes()
+                problems = restingCardProblems(nodes: nodes, window: window.size, place: place, folded: true)
+                if let card = nodes.first(where: { $0.identifier == "marginCard" })?.frame, card.height > 90 {
+                    problems.append("the folded card is \(card.height) pt tall, more than one row")
+                }
+                if nodes.contains(where: { Self.cardButtons.contains($0.identifier ?? "") }) {
+                    problems.append("the folded card still draws its buttons")
+                }
+                if problems.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < pollDeadline
+            for problem in problems { XCTFail("\(place), folded: \(problem)") }
+            XCTAssertTrue(tree.activate { $0.identifier == "marginCard.unfold" }, "\(place): the unfold did not take the tap")
+            _ = try await waitFor("unfolding did not bring the card's buttons back") {
+                tree.nodes().contains { Self.cardButtons.contains($0.identifier ?? "") } && has("marginCard.fold")
+            }
+            // Fold again, then Ben's Margin comes up: the card opens whole, and at accessibility sizes the page is hidden.
+            XCTAssertTrue(tree.activate { $0.identifier == "marginCard.fold" }, "\(place): the second fold did not take the tap")
+            _ = try await waitFor("the second fold left no unfold chevron") { has("marginCard.unfold") }
+            model.pendingImportedCommentary = model.importedCommentaryPrompts(includeAnnounced: true).first
+            XCTAssertEqual(model.pinnedMarginCard?.stage, .waitingForTap, "\(place): the Margin did not come up")
+            _ = try await waitFor("the card stayed folded when Ben's Margin came up") {
+                !has("marginCard.unfold") && !has("marginCard.fold") && tree.nodes().contains { $0.identifier == "importedCommentary.listen" }
+            }
+            if size.isAccessibilitySize {
+                _ = try await waitFor("the page shows while Ben's Margin waits at accessibility sizes") { !has("importedCommentary.autoPlay") }
+            }
+        } }
+    }
+
+    /// The phones the resting-card rulings were worked out for, on their side.
+    private static let restingWindows: [(name: String, size: CGSize)] = [windows[1], ("iPhone 17 landscape\(onDevice)", CGSize(width: 874, height: 402))]
+
+    /// Problems with a resting card on its side and the page under it (#5490 fifth and sixth amendments, #6097).
+    /// After a friend's last Margin nothing is ahead, so Next Margin may give way to another pill or none
+    /// (`needsNextMargin` false); whichever pill floats is measured.
+    private func restingCardProblems(nodes: [AccessibilityNode], window: CGSize, place: String, folded: Bool = false,
+                                     needsNextMargin: Bool = true) -> [String] {
+        var problems: [String] = []
+        func frame(_ id: String) -> CGRect? { nodes.first { $0.identifier == id }?.frame }
+        guard let card = frame("marginCard"), nodes.contains(where: { Self.slots.contains($0.identifier ?? "") }) else {
+            return ["the card or the pane switch is not in the accessibility tree"]
+        }
+        let pill = frame("playback.nextMargin.pill") ?? frame("playback.secondListen.pill") ?? frame("playback.endShare.pill")
+            ?? frame("playback.marginsOff.pill")
+        if needsNextMargin, frame("playback.nextMargin.pill") == nil {
+            problems.append("no Next Margin pill is showing: this proves nothing without one")
+        }
+        for id in ["playback.title", "playback.showTitle", "playback.splitChapter.button"] {
+            if let header = frame(id), header.height > 0, header.intersects(CGRect(origin: .zero, size: window)) {
+                problems.append("\(id) is drawn on the page at \(header) under the card")
+            }
+        }
+        // The card is whole: its headline above its first button, every button inside it, and all of it above the pill.
+        let headline = frame("marginCard.headline")
+        if headline == nil { problems.append("the card's headline is not in the accessibility tree") }
+        let buttons = nodes.filter { Self.cardButtons.contains($0.identifier ?? "") }.map(\.frame)
+        if let headline, let top = buttons.map(\.minY).min(), headline.maxY > top + 0.5 {
+            problems.append("the card's headline at \(headline) runs under its first button at y \(top)")
+        }
+        for button in buttons where !card.insetBy(dx: -0.5, dy: -0.5).contains(button) {
+            problems.append("the card's button at \(button) is not whole in the card \(card)")
+        }
+        // The card's drawn edge ends 8 pt above the pill (#5490 Design ruling, eighth amendment, rule 1).
+        if let pill, card.maxY + 8 > pill.minY + 0.5 {
+            problems.append("the card ends at y \(card.maxY), less than 8 pt above Next Margin at \(pill); \(PlayerSplitRoomProbe.line)")
+        }
+        // The row the page shows first under the card, the auto-play switch and its drawn label, is clear of the pill. Rows
+        // after it scroll under Next Margin, which floats over the page as everywhere (sixth amendment: the switch row is
+        // what must be clear; the desk's app tests on 49cbb30 flagged the empty page's second line, a row meant to scroll).
+        if let pill {
+            let air = pill.insetBy(dx: 0, dy: -4)
+            if let toggle = frame("importedCommentary.autoPlay") {
+                if toggle.width > 80 { problems.append("the auto-play frame \(toggle) is the whole row, not the switch") }
+                if toggle.minY < card.maxY - 0.5 { problems.append("the auto-play switch at \(toggle) starts above the card's end at \(card.maxY)") }
+                // The label is drawn only (the switch carries it), so it is measured at xLarge, its cap under a card.
+                let labelLeft = card.minX - 4
+                let label = CGRect(x: labelLeft, y: toggle.minY, width: toggle.minX - 12 - labelLeft,
+                                   height: Self.autoPlayLabelHeight(width: toggle.minX - 12 - labelLeft))
+                if air.intersects(label) { problems.append("Next Margin at \(pill) is within 4 pt of the auto-play label at \(label)") }
+                if frame("importedCommentary.autoPlayCaption") != nil {
+                    problems.append("the auto-play caption is drawn under the card; its words are the switch's hint")
+                }
+                if problems.isEmpty {
+                    print("#5490 measure, \(place)\(folded ? ", folded" : ""): card ends \(card.maxY), switch \(toggle), label \(label), "
+                        + "pill \(pill), row \(max(label.maxY, toggle.maxY) - card.maxY) pt")
+                }
+            }
+        }
+        return problems
+    }
+
+    /// #6478 with the second amendment: a countdown card turning into a Margin waiting for its tap hides the page; the switch
+    /// and Next Margin stay where they were.
+    func testOnItsSideACountdownTurningIntoAWaitingMarginMovesNeitherTheSwitchNorThePill() async throws {
+        let model = makePodcastModelWithMargins(friendLabel: "Ben (synthetic test)", friendRecorded: true)
+        try await assertSwitchAndPillStay(model: model, change: "the countdown turning into a waiting Margin") {
+            let prompts = model.importedCommentaryPrompts(includeAnnounced: true)
+            model.pendingImportedCommentary = prompts.first
+            XCTAssertEqual(model.pinnedMarginCard?.stage, .waitingForTap)
+        }
+    }
+
+    /// The windows and sizes the Test Desk saw fail on its side (#5490, on 8f7361a and c1e4462).
+    private static let onItsSideCases: [(window: (name: String, size: CGSize), size: DynamicTypeSize)] = [
+        (windows[1], .accessibility2), (windows[1], .accessibility5),
+        (("iPhone 17 landscape\(onDevice)", CGSize(width: 874, height: 402)), .accessibility5),
+    ]
+
+    /// #6478 (audit on c1e4462, #5490 Design ruling): on its side at accessibility sizes a friend's card leaving on its own
+    /// moves neither the switch nor Next Margin, which floats in one place with or without the card.
+    func testOnItsSideACardLeavingMovesNeitherTheSwitchNorThePill() async throws {
+        // At the default size too: there the header comes back when the card leaves (#6097 Design).
+        for size in [DynamicTypeSize.large, .accessibility3] { try await assertACardLeavingMovesNeitherTheSwitchNorThePill(at: size) }
+    }
+
+    private func assertACardLeavingMovesNeitherTheSwitchNorThePill(at size: DynamicTypeSize) async throws {
+        let model = makePodcastModelWithAFriendsCard()
+        // One of the listener's own Margins after the friend's, so Next Margin still has somewhere to go once the
+        // friend's Margins are gone and the pill stays to be measured.
+        let itemID = model.selectedItem.id
+        model.selectedItem.interjections = [Interjection(
+            id: "reach-own-later", itemId: itemID, sessionId: "reach-session", targetType: .item, targetId: itemID,
+            createdAt: Date(timeIntervalSince1970: 100), roughPercent: 50,
+            anchor: Anchor(anchorType: .media, startChar: 0, endChar: 0, anchorBefore: "", anchorAfter: "", mediaTimeMs: 1_400_000),
+            audioPath: nil, audioStatus: "none", transcriptionStatus: "transcribed", transcript: "Good point.",
+            cleanedTranscript: nil, displayText: nil, status: "active", captureKind: .written)]
+        try await assertSwitchAndPillStay(model: model, change: "the card leaving at \(size)", textSize: size, cardLeaves: true) {
+            // The card leaves on its own: the friend's Margins are gone (heard, or the packet removed). Clearing only the
+            // waiting Margin left the friend's next Margin's countdown card in the slot.
+            model.pendingImportedCommentary = nil
+            model.selectedItem.importedCommentaryLayers = []
+            model.selectedItem.importedCommentaryInterjections = [:]
+        }
+    }
+
+    /// Mounts `model` on an iPhone SE on its side at `textSize` (accessibility3 by default), makes `change`, and checks the switch's slots and Next
+    /// Margin are where they were once both have settled (#6478).
+    private func assertSwitchAndPillStay(model: Gate1AppModel, change: String, textSize: DynamicTypeSize = .accessibility3,
+                                         cardLeaves: Bool = false, _ make: () -> Void) async throws {
+        let window = Self.windows[1]
+        let mounted = try mount(model, size: window.size, textSize: textSize)
+        defer { mounted.close() }
+        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+        try await showNow(tree, change)
+        _ = try await tree.waitForNode("the card") { $0.identifier == "marginCard" }
+        let watched = Self.slots + ["playback.nextMargin.pill"]
+        func frames() -> [String: CGRect] {
+            var found: [String: CGRect] = [:]
+            for node in tree.nodes() { if let id = node.identifier, watched.contains(id) { found[id] = node.frame } }
+            return found
+        }
+        // The column settles its plan over a few main-loop turns after a change (`PlayerSplitColumnPlan.Settler`), so a
+        // frame is read only once every watched control is drawn and two reads 250 ms apart agree. The first run of this
+        // test read the pill mid-settle (#5490, branch-t3 on 4997c90).
+        func settledFrames() async throws -> [String: CGRect] {
+            let deadline = ContinuousClock.now + Self.stateCeiling
+            var last = frames()
+            repeat {
+                try await Task.sleep(for: .milliseconds(250))
+                let now = frames()
+                if now.count == watched.count, now == last { return now }
+                last = now
+            } while ContinuousClock.now < deadline
+            return last
+        }
+        let before = try await settledFrames()
+        XCTAssertEqual(Set(before.keys), Set(watched), "\(change): the switch and the pill must both show first, or this proves nothing")
+        make()
+        if cardLeaves {
+            let goneDeadline = ContinuousClock.now + Self.stateCeiling
+            while tree.nodes().contains(where: { $0.identifier == "marginCard" }), ContinuousClock.now < goneDeadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertFalse(tree.nodes().contains { $0.identifier == "marginCard" }, "\(change): the card did not leave")
+        }
+        let after = try await settledFrames()
+        for id in watched {
+            guard let old = before[id] else { continue }
+            guard let new = after[id] else { XCTFail("\(change): \(id) went"); continue }
+            XCTAssertEqual(old.minY, new.minY, accuracy: 0.5, "\(change): \(id) moved from \(old) to \(new)")
+            // The pill's words may change with what is ahead; it keeps its bottom-right corner, so its trailing edge is compared.
+            let (oldX, newX) = id == "playback.nextMargin.pill" ? (old.maxX, new.maxX) : (old.minX, new.minX)
+            XCTAssertEqual(oldX, newX, accuracy: 0.5, "\(change): \(id) moved from \(old) to \(new)")
         }
     }
 
@@ -204,7 +1008,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
                 _ = try await tree.waitForNode("the card in \(place)") { $0.identifier == "marginCard" }
                 var problem: String?
-                let pollDeadline = ContinuousClock.now + .seconds(10)
+                let pollDeadline = ContinuousClock.now + Self.stateCeiling
                 repeat {
                     let nodes = tree.nodes()
                     if let card = nodes.first(where: { $0.identifier == "marginCard" })?.frame,
@@ -272,7 +1076,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             UserDefaults.standard.removePersistentDomain(forName: suite)
         }
         let windows: [(name: String, size: CGSize)] = [
-            ("iPhone 17 landscape", CGSize(width: 874, height: 402)), Self.windows[1],
+            ("iPhone 17 landscape\(Self.onDevice)", CGSize(width: 874, height: 402)), Self.windows[1],
         ]
         let cards: [(name: String, identifier: String, buttons: [String])] = [
             ("the speech ask", "speechAsk.card", ["speechAsk.yes", "speechAsk.notNow"]),
@@ -300,7 +1104,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
                     _ = try await tree.waitForNode("\(card.identifier) in \(place)") { $0.identifier == card.identifier }
                     var problems: [String] = []
-                    let pollDeadline = ContinuousClock.now + .seconds(10)
+                    let pollDeadline = ContinuousClock.now + Self.stateCeiling
                     repeat {
                         let nodes = tree.nodes()
                         problems = Self.splitProblems(in: nodes, window: window.size)
@@ -387,7 +1191,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                         _ = try await tree.waitForNode("Mark complete in \(place)") { $0.identifier == "playback.markComplete.button" }
                     }
                     var problems: [String] = []
-                    let pollDeadline = ContinuousClock.now + .seconds(10)
+                    let pollDeadline = ContinuousClock.now + Self.stateCeiling
                     repeat {
                         problems = Self.progressProblems(in: tree.nodes(), window: window.size)
                         if problems.isEmpty { break }
@@ -433,7 +1237,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 _ = try await tree.waitForNode("Mark complete in \(place)") { $0.identifier == "playback.markComplete.button" }
             }
             var problems: [String] = []
-            let pollDeadline = ContinuousClock.now + .seconds(10)
+            let pollDeadline = ContinuousClock.now + Self.stateCeiling
             repeat {
                 let nodes = tree.nodes()
                 problems = []
@@ -490,7 +1294,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
             _ = try await tree.waitForNode("the play button in \(place)") { $0.identifier == "playback.play.button" }
             var problems: [String] = []
-            let pollDeadline = ContinuousClock.now + .seconds(10)
+            let pollDeadline = ContinuousClock.now + Self.stateCeiling
             repeat {
                 let nodes = tree.nodes()
                 problems = Self.splitProblems(in: nodes, window: window.size)
@@ -526,7 +1330,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             compatibleWith: UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge))
         let needed = 3 * body.lineHeight
         var problems: [String] = []
-        let pollDeadline = ContinuousClock.now + .seconds(10)
+        let pollDeadline = ContinuousClock.now + Self.stateCeiling
         repeat {
             let nodes = tree.nodes()
             problems = Self.splitProblems(in: nodes, window: window)
@@ -561,6 +1365,50 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         for problem in problems { XCTFail("\(place): \(problem)") }
     }
 
+    /// #6760: the Test Desk saw Now go blank on an iPhone SE on its side with PR #6730's build, after the Welcome article
+    /// was paused past its first screen at accessibility5 and the text size went back to the default; `main` redrew it.
+    /// After a text-size change the page must still show the passage.
+    func testOnItsSideAfterTheTextSizeDropsNowStillShowsThePassage() async throws {
+        let window = Self.windows[1].size
+        try Self.skipUnlessThisSimulator(window, "the iPhone SE landscape window")
+        let text = "Welcome to Spoken Margins. " + (1...40).map { "Sentence number \($0) of a long article that keeps going." }
+            .joined(separator: " ")
+        let model = makeArticleModel()
+        model.selectedItem = ItemDetailState(id: "reach-article", title: "Welcome to Spoken Margins", text: text).includingTimelineSource(nil)
+        model.snapshot.currentTextStart = 0
+        let mounted = try mount(model, size: window, textSize: .accessibility5)
+        defer { mounted.close() }
+        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+        func isSentence(_ node: AccessibilityNode) -> Bool { node.identifier?.hasPrefix("playback.now.passage.sentence.") == true }
+        _ = try await tree.waitForNode("a passage sentence", isSentence)
+        // Paused past the first screen, as the desk was at 42%.
+        let start = try XCTUnwrap(text.range(of: "Sentence number 16 ")).lowerBound
+        model.snapshot.currentTextStart = text.distance(from: text.startIndex, to: start)
+        func settle() async throws {
+            var last: [CGRect] = []
+            let deadline = ContinuousClock.now + Self.stateCeiling
+            repeat {
+                try await Task.sleep(for: .milliseconds(250))
+                let now = tree.nodes().filter(isSentence).map(\.frame)
+                if !now.isEmpty, now == last { return }
+                last = now
+            } while ContinuousClock.now < deadline
+        }
+        try await settle()
+        let host = try XCTUnwrap(mounted.window.rootViewController as? UIHostingController<AnyView>)
+        let sizeClass: UserInterfaceSizeClass = .compact
+        host.rootView = AnyView(
+            PlaybackScreen().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
+                .environment(\.dynamicTypeSize, .large)
+                .environment(\.verticalSizeClass, sizeClass))
+        try await settle()
+        let pane = CGRect(origin: .zero, size: window)
+        let shown = tree.nodes().filter { isSentence($0) && !$0.frame.intersection(pane).isNull }
+        XCTAssertFalse(shown.isEmpty, "after the text size went from accessibility5 to the default, Now shows no passage")
+        XCTAssertTrue(shown.contains { ($0.label ?? "").contains("Sentence number 16 ") },
+                      "the paused sentence is not in view after the text size changed: \(shown.map { $0.label ?? "" }.prefix(3))")
+    }
+
     /// #6023: on an iPhone SE on its side at the default size, a podcast's two-line title and two-line show headed the
     /// column and pushed Add a Margin off its bottom (a sliver showed). The show's name, then the title, give way first
     /// (#5623 Design), so Add a Margin and the pencil are whole in the column at rest. The title takes two lines in the
@@ -577,7 +1425,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
         _ = try await tree.waitForNode("the play button") { $0.identifier == "playback.play.button" }
         var problems: [String] = []
-        let pollDeadline = ContinuousClock.now + .seconds(10)
+        let pollDeadline = ContinuousClock.now + Self.stateCeiling
         repeat {
             let nodes = tree.nodes()
             problems = Self.splitProblems(in: nodes, window: window.size) + Self.splitCoreProblems(in: nodes, window: window.size)
@@ -600,7 +1448,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             _ = try await tree.waitForNode("the switch in \(place)") { $0.identifier == pane }
             XCTAssertTrue(tree.activate { $0.identifier == pane }, "\(place): the switch slot did not take the tap")
             var problems: [String] = []
-            let pollDeadline = ContinuousClock.now + .seconds(10)
+            let pollDeadline = ContinuousClock.now + Self.stateCeiling
             repeat {
                 problems = []
                 let nodes = tree.nodes()
@@ -832,7 +1680,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 // The dock settles over a few layout passes as it measures its rows; wait for that state, with a
                 // ceiling, then assert on what was last seen.
                 var problems: [String] = []
-                let pollDeadline = ContinuousClock.now + .seconds(10)
+                let pollDeadline = ContinuousClock.now + Self.stateCeiling
                 repeat {
                     problems = Self.problems(in: tree.nodes(), window: window.size, size: size,
                                              navigationBarBottom: Self.navigationBarBottom(in: mounted.window))
@@ -1087,12 +1935,13 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         return false
     }
 
-    private func makePodcastModelWithAFriendsCard(saying transcript: String = "A friend's words about this part") -> Gate1AppModel {
+    private func makePodcastModelWithAFriendsCard(saying transcript: String = "A friend's words about this part",
+                                                 label: String = "Reviewer") -> Gate1AppModel {
         let model = makePodcastModel()
         let itemID = model.selectedItem.id
         let layer = ImportedCommentaryLayer(id: "reach-received", itemId: itemID, packageDigest: "digest-\(UUID().uuidString)",
             packageId: "package", itemIdentity: SharedItemIdentity(itemType: .podcast, title: "An episode"),
-            displayLabel: "Reviewer", importedAt: Date(), sourceResolutionStatus: .resolved,
+            displayLabel: label, importedAt: Date(), sourceResolutionStatus: .resolved,
             isEnabled: true, isMuted: false, revealMode: .companion)
         let record = ImportedCommentaryInterjection(id: "reach-note", layerId: layer.id, packageScopedId: "reach-note",
             createdAt: Date(), anchorEvidence: PortableAnchorEvidence(anchorType: .media),
@@ -1107,7 +1956,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// The podcast with #5775's Margins: one of the listener's own and two of a friend's, short enough for one line each.
     /// `friendLabel` names the friend, and `firstFriendMs` places the friend's first Margin (before the listener's own at
     /// 1:49 puts the friend's row first).
-    private func makePodcastModelWithMargins(friendLabel: String = "Sam", firstFriendMs: Int = 1_300_000) -> Gate1AppModel {
+    private func makePodcastModelWithMargins(friendLabel: String = "Sam", firstFriendMs: Int = 1_300_000,
+                                             friendWords: String = "So true.", friendRecorded: Bool = false) -> Gate1AppModel {
         let model = makePodcastModel()
         let itemID = model.selectedItem.id
         model.selectedItem.interjections = [Interjection(
@@ -1123,7 +1973,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         let records = [(1, firstFriendMs), (2, 1_900_000)].map { index, ms in
             ImportedCommentaryInterjection(id: "reach-friend-\(index)", layerId: layer.id, packageScopedId: "reach-friend-\(index)",
                 createdAt: Date(), anchorEvidence: PortableAnchorEvidence(anchorType: .media),
-                approvedTranscript: "So true.", audioPath: nil, audioDurationMs: 2_000,
+                approvedTranscript: friendWords, audioPath: friendRecorded ? "reach-friend-\(index).m4a" : nil, audioDurationMs: 2_000,
                 resolution: ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: ms, confidence: 1))
         }
         model.selectedItem.importedCommentaryLayers = [layer]

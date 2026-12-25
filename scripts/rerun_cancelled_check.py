@@ -33,6 +33,13 @@ A run that failed outside the PR is re-run only after RETRY_DELAY_MINUTES, so an
 four conditions are read again after the wait (a person may have re-run it or pushed meanwhile). A cancelled run is
 re-run at once, as before.
 
+A job GitHub never gave a hosted runner (no_runner.py, #6822) has its own rule, ahead of these: nothing ran, so the run's
+failed jobs are asked for again (`rerun-failed-jobs`), armed or not (the audit and the owner's alert read unarmed PRs
+too), when every job of the run that ended badly is such a job or a gate over one, its PR is open, not a draft and
+still on this head, and no newer run of those checks is on the head. It waits until no merge group run of a Mac
+workflow is queued or running, so it never takes a Mac from the queue: it looks every RUNNER_POLL_MINUTES, up to
+RUNNER_POLLS times, then gives up. A run is tried at most RUNNER_ATTEMPTS times in all, so it never loops.
+
 It runs no PR code. The token needs `actions: write` for the re-run; a re-run asked for with GITHUB_TOKEN runs
 (G6, observed 2026-11-22). Stdlib plus `gh`.
 
@@ -48,6 +55,7 @@ import time
 
 sys.path.insert(0, __file__.rsplit('/', 1)[0])
 import merge_queue_dequeued as dequeued  # noqa: E402
+import no_runner  # noqa: E402
 from required_checks import REQUIRED_CHECKS  # noqa: E402
 
 ARM_LABEL = 'automerge'
@@ -58,6 +66,11 @@ FAILED = dequeued.FAILED
 # blocks only that PR, so a long wait costs one PR's time, not the queue's; the merge-queue retry stays at 30 minutes
 # (merge_queue_dequeued.SETUP_RETRY_DELAY). rerun-cancelled.yml's `timeout-minutes` must exceed it.
 RETRY_DELAY_MINUTES = 90
+# A job with no runner (#6822): the run's attempts in all, and how often and how long to wait for a quiet merge queue.
+RUNNER_ATTEMPTS = 3
+RUNNER_POLL_MINUTES = 10
+RUNNER_POLLS = 18  # 3 hours; rerun-cancelled.yml's `timeout-minutes` must exceed it
+MAC_QUEUE_WORKFLOWS = ('.github/workflows/hosted-portable.yml', '.github/workflows/hosted-web.yml')
 
 
 class GitHub:
@@ -71,8 +84,9 @@ class GitHub:
         # the retry (review of #5057).
         return dequeued.GitHub(self.repo).get(path)
 
-    def rerun(self, run_id):
-        subprocess.run(['gh', 'api', '-X', 'POST', f'repos/{self.repo}/actions/runs/{run_id}/rerun'], text=True,
+    def rerun(self, run_id, failed_only=False):
+        verb = 'rerun-failed-jobs' if failed_only else 'rerun'
+        subprocess.run(['gh', 'api', '-X', 'POST', f'repos/{self.repo}/actions/runs/{run_id}/{verb}'], text=True,
                        capture_output=True, timeout=60, check=True)
 
     def log_tail(self, job_id):
@@ -111,6 +125,43 @@ def status_rows(statuses: list[dict]) -> list[dict]:
              'status': 'pending' if s.get('state') == 'pending' else 'completed',
              'conclusion': STATUS_CONCLUSION.get(s.get('state'), 'failure'), 'is_status': True}
             for s in statuses]
+
+
+def open_on_head(pulls: list[dict], head: str) -> list[dict]:
+    return [p for p in pulls if p.get('state') == 'open' and not p.get('draft')
+            and (p.get('head') or {}).get('sha') == head]
+
+
+def unplaced_rerun(run: dict, pulls: list[dict], checks: list[dict], unplaced: set) -> tuple[str, str] | None:
+    """('runner' | 'leave', why) when the run's only trouble is a job with no runner (#6822), else None, so the rules
+    of `decide` judge it. 'runner' means ask for the failed jobs again once the merge queue is quiet."""
+    ours = [c for c in checks if run_of(c) == int(run['id'])]
+    ended_badly = [c for c in ours if c.get('conclusion') in no_runner.ENDED_BADLY]
+    if run.get('event') != 'pull_request' or not ended_badly or any(c.get('id') not in unplaced for c in ended_badly):
+        return None
+    names = ', '.join(sorted({c['name'] for c in ended_badly}))
+    attempt = int(run.get('run_attempt') or 1)
+    if attempt >= RUNNER_ATTEMPTS:
+        return 'leave', f'"{names}" got no runner on attempt {attempt}; {RUNNER_ATTEMPTS} attempts only'
+    open_prs = open_on_head(pulls, run.get('head_sha'))
+    if not open_prs:
+        return 'leave', 'no open PR has this run\'s commit as its head'
+    newest = [max((c for c in checks if c.get('name') == name), key=lambda c: int(c.get('id') or 0))
+              for name in {c['name'] for c in ended_badly}]
+    if all(run_of(c) != int(run['id']) for c in newest):
+        return 'leave', 'a newer run of each check that got no runner is on the head'
+    return 'runner', f'"{names}" on #{open_prs[0]["number"]}\'s head got no hosted runner'
+
+
+def merge_queue_busy(github) -> bool:
+    """Whether a merge group run of a workflow that needs a Mac is queued or running. A read that fails says busy."""
+    for status in ('queued', 'in_progress'):
+        found = github.get(f'actions/runs?event=merge_group&status={status}&per_page=100')
+        if not isinstance(found, dict) or 'workflow_runs' not in found:
+            return True
+        if any(r.get('path') in MAC_QUEUE_WORKFLOWS for r in found['workflow_runs']):
+            return True
+    return False
 
 
 def decide(run: dict, pulls: list[dict], checks: list[dict], outside=None, waited=True,
@@ -186,6 +237,12 @@ def main(argv=None, github=None, out=sys.stdout) -> int:
         statuses = github.get(f'commits/{run["head_sha"]}/statuses?per_page=100')
         return run, pulls, checks, statuses if isinstance(statuses, list) else []
 
+    def unplaced_answer(run, pulls, checks):
+        ours = [c for c in checks if run_of(c) == int(run['id'])]
+        unplaced = no_runner.never_started(
+            ours, lambda i: github.get(f'check-runs/{i}/annotations?per_page=100'))
+        return unplaced_rerun(run, pulls, checks, unplaced)
+
     def outside(failed):
         return dequeued.failed_outside_pr(github, failed)
 
@@ -194,6 +251,27 @@ def main(argv=None, github=None, out=sys.stdout) -> int:
 
     try:
         run, pulls, checks, statuses = read()
+        answer = unplaced_answer(run, pulls, checks)
+        polls = 0
+        if answer and answer[0] == 'runner':
+            while merge_queue_busy(github):   # only this while waiting: the token's hourly budget is shared
+                if polls == RUNNER_POLLS:
+                    answer = 'leave', f'{answer[1]}, and the merge queue stayed busy; left for a person'
+                    break
+                print(f'run {args.run_id}: {answer[1]}; the merge queue is busy, looking again in '
+                      f'{RUNNER_POLL_MINUTES} minutes', file=out, flush=True)
+                github.wait(RUNNER_POLL_MINUTES)
+                polls += 1
+            if polls and answer[0] == 'runner':   # the head may have moved while it waited
+                run, pulls, checks, statuses = read()
+                answer = unplaced_answer(run, pulls, checks)
+        if answer:
+            action, why = answer
+            if action == 'runner':
+                github.rerun(args.run_id, failed_only=True)
+            print(f'run {args.run_id} ({run.get("name")}): {"re-run" if action == "runner" else "left alone"}: {why}',
+                  file=out)
+            return 0
         action, why = decide(run, pulls, checks, outside=outside, waited=args.waited, statuses=statuses,
                               cancel_only=cancel_only)
         if action == 'wait':
