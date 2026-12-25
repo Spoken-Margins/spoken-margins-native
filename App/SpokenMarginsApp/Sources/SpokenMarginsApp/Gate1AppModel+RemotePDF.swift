@@ -9,7 +9,7 @@ extension Gate1AppModel {
     @discardableResult
     func importPDFFromLinkField(_ url: URL) async throws -> (itemId: String, title: String) {
         var outcome = ImportOutcome.added
-        let itemId = try await importRemotePDFInBackground(url: url, onboardingSteps: [.addedOwnSource]) { outcome = $0 }
+        let itemId = try await importRemotePDFInBackground(url: url, onboardingSteps: [.addedOwnSource], onOutcome: { outcome = $0 })
         // The rows were reloaded by the import, so the new item's title is there.
         let title = libraryItems.first { $0.id == itemId }?.title ?? "the PDF"
         reportAddedToLibrary(title: title, itemId: itemId, alreadyHere: outcome == .alreadyHere)
@@ -82,7 +82,7 @@ extension Gate1AppModel {
         let itemId = try await importBrowserTextInBackgroundOffMain(
             handoff, structuredDocument: extracted.document, onOutcome: onOutcome)
         await keepOriginalPDF(data, itemId: itemId) // #4338: a PDF imported again replaces its item's copy (#556)
-        await savePDFClips(extracted.clips, itemId: itemId)
+        await savePDFClips(extracted.clips, itemId: itemId, cutFrom: extracted.document)
         diagnostics["lastRemotePDFImport"] = url.absoluteString
         markOnboardingSteps(onboardingSteps)
         return itemId
@@ -119,7 +119,7 @@ extension Gate1AppModel {
         let itemId = try await importBrowserTextInBackgroundOffMain(
             handoff, structuredDocument: extracted.document, onOutcome: onOutcome)
         await keepOriginalPDF(copying: url, itemId: itemId, expectedSHA256: sourceSHA256) // #4338
-        await savePDFClips(extracted.clips, itemId: itemId)
+        await savePDFClips(extracted.clips, itemId: itemId, cutFrom: extracted.document)
         diagnostics["lastSharedPDFImport"] = url.lastPathComponent
         markOnboardingSteps([.addedOwnSource, .addedFromSafari])
         return itemId
