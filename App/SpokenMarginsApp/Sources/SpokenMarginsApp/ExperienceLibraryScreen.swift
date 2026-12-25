@@ -637,8 +637,8 @@ struct ExperienceLibraryScreen: View {
         } label: {
             // Words at every text size, so the fill never carries the state alone (#4762).
             ExperienceFilterChip(isActive: chip.isNarrowing, allowsWrapping: true) {
-                Label(
-                    chip.title,
+                LibraryChipLabel(
+                    title: chip.title,
                     systemImage: chip.isNarrowing ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle"
                 )
             }
@@ -660,7 +660,7 @@ struct ExperienceLibraryScreen: View {
             }
         } label: {
             ExperienceFilterChip(isActive: model.libraryQuery.sort != .recentlyAdded, allowsWrapping: true) {
-                Label(displayName(model.libraryQuery.sort.rawValue), systemImage: "arrow.up.arrow.down")
+                LibraryChipLabel(title: displayName(model.libraryQuery.sort.rawValue), systemImage: "arrow.up.arrow.down")
             }
         }
         .accessibilityLabel("Sort Library")
@@ -1456,6 +1456,26 @@ struct LibraryRowPlayLabel: View {
                     .rotationEffect(.degrees(-90))
             }
             .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The icon and words of a Library Filter, Sort or Show chip. At accessibility sizes the icon sits above the words, so
+/// the words have the chip's whole width: in a `List`, a `Label` wraps them around its icon, and the first line beside
+/// the icon broke "Recently" (#6979).
+struct LibraryChipLabel: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let title: String
+    let systemImage: String
+
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                Image(systemName: systemImage).accessibilityHidden(true)
+                Text(title)
+            }
+        } else {
+            Label(title, systemImage: systemImage)
         }
     }
 }
