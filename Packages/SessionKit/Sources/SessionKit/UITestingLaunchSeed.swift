@@ -247,14 +247,16 @@ public enum UITestingLaunchSeed: Equatable, Sendable {
     }
 
     /// The friend's one new Margin: a voice, placed at `coopMarginMediaTimeMs`, not yet heard.
-    public static func coopInterjection(audioPath: String, createdAt: Date) -> ImportedCommentaryInterjection {
+    public static func coopInterjection(
+        audioPath: String, createdAt: Date, mediaTimeMs: Int = coopMarginMediaTimeMs
+    ) -> ImportedCommentaryInterjection {
         ImportedCommentaryInterjection(
             id: coopMarginId, layerId: coopLayerId, packageScopedId: coopMarginId, createdAt: createdAt,
-            anchorEvidence: PortableAnchorEvidence(anchorType: .media, mediaTimeMs: coopMarginMediaTimeMs),
+            anchorEvidence: PortableAnchorEvidence(anchorType: .media, mediaTimeMs: mediaTimeMs),
             approvedTranscript: "A friend's UI test Margin.",
             audioPath: audioPath, audioDurationMs: coopMarginDurationMs,
             resolution: ImportedAnchorResolution(
-                evidenceClass: .exactEdition, localMediaTimeMs: coopMarginMediaTimeMs, confidence: 1
+                evidenceClass: .exactEdition, localMediaTimeMs: mediaTimeMs, confidence: 1
             )
         )
     }
@@ -385,6 +387,13 @@ public enum UITestingLaunchSeed: Equatable, Sendable {
         arguments.contains("--ui-testing")
             && environment["SPOKEN_MARGINS_UI_TEST_KEEP_LIBRARY"] == "1"
             && environment["SPOKEN_MARGINS_UI_TEST_COOP"] == "1"
+    }
+
+    /// Where the co-op relaunch puts the friend's voice Margin: `SPOKEN_MARGINS_UI_TEST_COOP_AT_MS`, for a Margin in the
+    /// episode's last second (#5701). `coopMarginMediaTimeMs` without it, or for anything but a whole number above 0.
+    public static func coopMarginPlaceMs(environment: [String: String]) -> Int {
+        guard let ms = environment["SPOKEN_MARGINS_UI_TEST_COOP_AT_MS"].flatMap(Int.init), ms > 0 else { return coopMarginMediaTimeMs }
+        return ms
     }
 
     /// Whether the friend's Margin a co-op relaunch imports is the written one that is never read aloud

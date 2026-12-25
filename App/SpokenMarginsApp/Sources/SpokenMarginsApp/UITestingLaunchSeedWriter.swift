@@ -117,7 +117,8 @@ enum UITestingLaunchSeedWriter {
         })
         try recorder.beginRecording()
         let audioPath = try recorder.finishRecording(audioRef: nil)
-        let margin = UITestingLaunchSeed.coopInterjection(audioPath: audioPath, createdAt: layer.importedAt)
+        let margin = UITestingLaunchSeed.coopInterjection(
+            audioPath: audioPath, createdAt: layer.importedAt, mediaTimeMs: UITestingHooks.coopMarginPlaceMs)
         _ = try store.importCommentaryLayer(layer, interjections: [margin])
     }
 

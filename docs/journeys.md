@@ -269,6 +269,7 @@ A listener with history on an episode receives a friend's Margins (#4100, part o
 - **Row 2, marked complete:** marked complete by hand, with no saved place. By hand: "Mark complete" on a fresh episode.
 - **Row 3, not started:** no saved place, not marked.
 - **Row 4, finished by listening:** the session reached 100%. Continue starts again from 0 ("Replay"). By hand: let an episode play to its end.
+- **Last second (#5701):** rows 2 and 4, or a place at 98% or 99% on a completed episode, with the friend's Margin in the episode's last second instead of five minutes in. The item screen must still say "Play" and "Skip to <friend>'s Margins", and the Margin's voice must play (`J14LastSecondFriendsMarginJourneyUITests`). By hand, also do this: load another item (an audiobook), open the friend's episode without starting it, and check the Lock Screen offers no "Next Margin" for it.
 
 **Packet** is the friend's first packet unless a step says it is a reply to the listener's own Margin. **Entry point** is where the listener starts.
 
