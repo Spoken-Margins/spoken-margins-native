@@ -114,7 +114,7 @@ public actor FollowedSourceCoordinator {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.httpMaximumConnectionsPerHost = 2
             configuration.timeoutIntervalForRequest = 20
-            configuration.timeoutIntervalForResource = 30
+            configuration.timeoutIntervalForResource = 90 // a 20 MB feed below 6 Mbit/s (#6929)
             configuration.urlCache = nil
             self.session = Self.boundedSession(configuration: configuration)
         }
