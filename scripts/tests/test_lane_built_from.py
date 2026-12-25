@@ -250,14 +250,15 @@ class DeskFlowTests(unittest.TestCase):
         self.derived = self.tree.path / '.build' / 'dd'
 
     def shell(self, command, **extra):
-        return subprocess.run(['/bin/zsh', '-c', command], cwd=self.tree.path, env={**self.env, **extra},
+        # POSIX sh, not zsh: the desk's redirections are the same, and Linux CI has no zsh.
+        return subprocess.run(['/bin/sh', '-c', command], cwd=self.tree.path, env={**self.env, **extra},
                               capture_output=True, text=True, timeout=120).returncode
 
     def build(self, **extra):
         return self.shell(f"{self.lane} -project P.xcodeproj -scheme SpokenMarginsApp -derivedDataPath {self.derived} "
                           f"-destination 'generic/platform=iOS Simulator' build-for-testing > build.log 2>&1", **extra)
 
-    def test(self):
+    def run_tests(self):
         plan = '.build/dd/Build/Products/SpokenMarginsApp_iphonesimulator27.2-arm64.xctestrun'
         return self.shell(f'{self.lane} test-without-building -xctestrun {plan} -derivedDataPath {self.derived} '
                           '-destination "id=B453D594-08F7-48FB-B4C9-797370558353" '
@@ -272,14 +273,14 @@ class DeskFlowTests(unittest.TestCase):
         (tests / 'ClubLookTests.swift').write_text('// the one test the desk wrote (step 2)')
         self.assertEqual(self.build(), 0, self.log('build.log')[-2000:])
         self.assertIn('TEST BUILD SUCCEEDED', self.log('build.log'))
-        self.assertEqual(self.test(), 0, self.log('test.log'))
+        self.assertEqual(self.run_tests(), 0, self.log('test.log'))
         self.assertIn('[lane] test plan from lane-6806-cae4c71 at', self.log('test.log'))
-        self.assertEqual(self.test(), 0, self.log('test.log'))  # a rerun rewrites test.log; still runs
+        self.assertEqual(self.run_tests(), 0, self.log('test.log'))  # a rerun rewrites test.log; still runs
 
     def test_the_desk_flow_after_a_commit_without_a_rebuild_is_refused(self):
         self.assertEqual(self.build(), 0, self.log('build.log')[-2000:])
         self.tree.commit('the next PR')
-        self.assertEqual(self.test(), lane_built_from.STALE_EXIT, self.log('test.log'))
+        self.assertEqual(self.run_tests(), lane_built_from.STALE_EXIT, self.log('test.log'))
         self.assertIn('Build again', self.log('test.log'))
 
     def test_a_warm_rebuild_that_leaves_the_plan_untouched_still_vouches_for_it(self):
@@ -289,13 +290,13 @@ class DeskFlowTests(unittest.TestCase):
         plan = next((self.derived / 'Build' / 'Products').glob('*.xctestrun'))
         os.utime(plan, (old, old))
         self.assertEqual(self.build(FAKE_KEEP_PLAN='1'), 0, self.log('build.log')[-2000:])
-        self.assertEqual(self.test(), 0, self.log('test.log'))
+        self.assertEqual(self.run_tests(), 0, self.log('test.log'))
 
     def test_an_edited_source_after_the_build_is_refused(self):
         self.assertEqual(self.build(), 0, self.log('build.log')[-2000:])
         (self.tree.path / 'App').mkdir()
         (self.tree.path / 'App' / 'New.swift').write_text('struct New {}')
-        self.assertEqual(self.test(), lane_built_from.STALE_EXIT, self.log('test.log'))
+        self.assertEqual(self.run_tests(), lane_built_from.STALE_EXIT, self.log('test.log'))
 
 
 class StaleLaunchTests(unittest.TestCase):
