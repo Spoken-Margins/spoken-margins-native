@@ -743,6 +743,59 @@ class Status(unittest.TestCase):
         self.assertNotIn('Old one', text)  # quiet for more than 6 hours: dropped
 
 
+class QuotedTitles(unittest.TestCase):
+    """#6920: a title with quote marks of its own was cut at the first one (`Keep \\`)."""
+    TITLES = ('Plain title', 'Keep "Open in app" working', 'Keep "Open"', '"Skip" does nothing',
+              'Fix "(none)" row', 'Rename "A" and "B"')
+
+    def test_the_whole_title_is_read_from_both_notes(self):
+        for title in self.TITLES:
+            for written in (title, title.replace('"', '\\"')):   # some notes arrive with escaped quotes
+                with self.subTest(written=written):
+                    threads = g.parse_threads([claim(written, 7, ago(minutes=40))], [], NOW)
+                    self.assertEqual([(t['title'], t['state']) for t in threads], [(title, 'active')])
+                    threads = g.parse_threads([claim(written, 7, ago(minutes=40)), stop(written, 7, ago(minutes=5))],
+                                              [], NOW)
+                    self.assertEqual([(t['title'], t['state']) for t in threads], [(title, 'stopped')])
+
+    def test_text_after_the_closing_quote_is_not_part_of_the_title(self):
+        for tail in ('', '.', '.**', ' (design re-check: the "12-22" Design)', ' at 13:00 UTC. Likely "x".',
+                     ': no Mac finisher', ', and closing: done', ' together with #5721', ' for a design pass',
+                     ' for "B".', ', in PR #5635', ' — Likely files'):
+            for first in (f'Claimed by project thread "A"{tail}', f'**Claimed by project thread "A"**{tail}'):
+                with self.subTest(body=first):
+                    threads = g.parse_threads([comment(7, ago(minutes=5), first)], [], NOW)
+                    self.assertEqual([t['title'] for t in threads], ['A'])
+
+    def test_the_other_readers_of_the_notes_use_the_same_patterns(self):
+        for path, names in (('ops/claude/sm_claude_worker.py', ('CLAIM_RE', 'STOP_RE')),
+                            ('scripts/sm_project_sync.py', ('CLAIM', 'STOP'))):
+            source = (Path(__file__).resolve().parents[2] / path).read_text(encoding='utf-8')
+            for name, ours in zip(names, (g.CLAIM_RE, g.STOP_RE)):
+                with self.subTest(path=path, name=name):
+                    line = next(x for x in source.splitlines() if x.startswith(f'{name} = re.compile('))
+                    theirs = line.split("re.compile(r'", 1)[1].rsplit("')", 1)[0]
+                    if path.endswith('sm_project_sync.py') and name == 'STOP':
+                        theirs += r'\s*(.*)'   # that reader has no use for the reason
+                    self.assertEqual(theirs, ours.pattern)
+
+
+class EasternTimes(unittest.TestCase):
+    def read_line(self, now):
+        usage = g.parse_usage([])
+        decision = {'fire': False, 'why': 'x', 'hold': None}
+        text = g.status_text(now, g.parse_dial(BODY), usage, 1, None, {}, decision, [])
+        return text.splitlines()[1]
+
+    def test_winter_is_standard_time(self):
+        now = dt.datetime(2026, 12, 24, 8, 33, tzinfo=dt.timezone.utc)
+        self.assertEqual(self.read_line(now), '**Dial gate**, read Thu 03:33 (Eastern)')
+
+    def test_summer_is_daylight_time(self):
+        now = dt.datetime(2027, 6, 24, 8, 33, tzinfo=dt.timezone.utc)
+        self.assertEqual(self.read_line(now), '**Dial gate**, read Thu 04:33 (Eastern)')
+
+
 class PerProviderSlots(unittest.TestCase):
     """2026-10-14: the Dial gave Claude 2 slots and Codex 3, but Codex workers were counted
     against Claude's 2, so the gate read "2 of 2" with only Codex workers running."""

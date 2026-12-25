@@ -27,8 +27,8 @@ STATUSES = {'Todo', 'In Progress', 'Checking', 'Needs your check', 'Done'}
 VALIDATION = {'needs-human-validation', 'status: needs-human-validation'}
 HOLD = {'deferred', 'blocked', 'needs-owner'}
 NOT_OWNER = {'agent-verify', 'validate-by-use'}  # merged fixes the owner doesn't check by hand (owner, 2026-10-15)
-CLAIM = re.compile(r'[*_\s]*Claimed by project thread "([^"]+)"')
-STOP = re.compile(r'[*_\s]*Thread "([^"]+)" stopping:')
+CLAIM = re.compile(r'[*_\s]*Claimed by project thread "((?:(?<![^\s"(])"[^"\n]*[^"\s]"|[^"\n])+)"')
+STOP = re.compile(r'[*_\s]*Thread "([^\n]+?)" stopping:')
 ROUTINE = re.compile(r'(?:<!--|\*{0,2}(?:Owner phone check|Claude audit|Codex audit|Merge check|'
                      r'Test Desk|Phone build)|Lane[ :]|Released by scripts/|Project sync)', re.I)
 STALE = dt.timedelta(hours=6)
@@ -154,7 +154,7 @@ def claim_activity(api, issue, now):
     comments = comment_trust.trusted_only(api.pages(f'issues/{n}/comments'))  # #1822
     active, seen, stopped_at = {}, [], None
     for comment in comments:
-        body, at = comment.get('body') or '', comment['created_at']
+        body, at = (comment.get('body') or '').replace('\\"', '"'), comment['created_at']
         user = comment.get('user') or {}
         if user.get('type') == 'Bot' or user.get('login', '').endswith('[bot]') or ROUTINE.match(body.lstrip()):
             continue

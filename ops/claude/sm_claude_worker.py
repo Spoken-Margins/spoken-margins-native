@@ -144,8 +144,8 @@ EXCLUDED_LABELS = {'in-progress', 'needs-owner', 'deferred', 'blocked', 'status:
 # A PR parked for a human. A run's stop restores the labels it started with, so `needs-mac`
 # can come back after someone removed it; these keep the PR out of the finisher anyway (#1154).
 PR_HOLD_LABELS = {'needs-owner', 'deferred', 'blocked'}
-CLAIM_RE = re.compile(r'[*_\s]*Claimed by project thread "([^"]+)"')
-STOP_RE = re.compile(r'[*_\s]*Thread "([^"]+)" stopping:\s*(.*)')
+CLAIM_RE = re.compile(r'[*_\s]*Claimed by project thread "((?:(?<![^\s"(])"[^"\n]*[^"\s]"|[^"\n])+)"')
+STOP_RE = re.compile(r'[*_\s]*Thread "([^\n]+?)" stopping:\s*(.*)')
 THREAD_RE = re.compile(r'Claude Mac worker (\d+)$')
 HANDOFF_STOP_RE = re.compile(r'^[*_\s]*Thread "Claude Mac worker \d+" stopping:')
 DESIGN_STOP_RE = re.compile(r'^[*_\s]*Thread "Claude Mac worker \d+" stopping: design pass\b')   # another job's notes
@@ -396,7 +396,7 @@ def open_claim(comments: list, now: dt.datetime) -> bool:
     """Someone claimed the issue, hasn't stopped, and has been heard from inside CLAIM_STALE."""
     claims: dict = {}
     for c in sorted(comments or [], key=comment_time):
-        body = c.get('body') or ''
+        body = (c.get('body') or '').replace('\\"', '"')
         m = CLAIM_RE.match(body)
         if m:
             claims[m.group(1)] = comment_time(c)
