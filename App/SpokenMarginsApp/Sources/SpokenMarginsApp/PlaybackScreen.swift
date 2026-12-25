@@ -653,7 +653,7 @@ struct PlaybackScreen: View {
             .background(AppColors.listeningBackground)
             // Whether anything is pinned here: in a short window the dock then gives way to it, so a
             // friend's card keeps its Listen and Dismiss in view (#5483).
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedTopHeight = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { LayoutTrace.note("pinnedTop", $0); pinnedTopHeight = $0 }
         }
     }
 
@@ -680,6 +680,7 @@ struct PlaybackScreen: View {
     // simulator has 8 MB and never showed it). `AnyView` builds its content later, from a shallow stack.
     // `scripts/tests/test_playback_stack_boundaries.py` keeps the boundaries.
     var body: some View {
+        let _ = LayoutTrace.isOn ? Self._printChanges() : ()
         let _ = playbackTick
         let _ = splitProbe?.heard(activeSplit != nil)
         NavigationStack {
@@ -723,14 +724,14 @@ struct PlaybackScreen: View {
                                     AnyView(splitSwitchRow(split))
                                 } else if !timelineDock.hidesDock {
                                     AnyView(playbackControls)
-                                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
+                                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { LayoutTrace.note("dock", $0); dockHeight = $0 }
                                 }
                             }
                             // On its side the pane is exactly as tall as its room beside the column (#6352): content
                             // that asked for more made the whole row taller than the window, and Back, the switch and
                             // Record went off the screen. Upright the pane keeps its own sizing.
                             .modifier(SplitPaneHeightBound(bounded: activeSplit != nil))
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paneAreaHeight = $0 }
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { LayoutTrace.note("paneArea", $0); paneAreaHeight = $0 }
                             .frame(width: activeSplit.map { CGFloat($0.paneWidth) })
                             // VoiceOver reads the pane and the switch under it before the column (#5490 Design, #5803).
                             .accessibilitySortPriority(activeSplit == nil ? 0 : 1)

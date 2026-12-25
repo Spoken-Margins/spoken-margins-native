@@ -1,6 +1,20 @@
 import SwiftUI
 import SessionKit
 
+/// #6910 diagnosis only, not for merge: with `SM_LAYOUT_TRACE=1` in a Debug build, the player prints why each body ran
+/// and every measured height it stored, so a layout loop names the state that restarts it.
+enum LayoutTrace {
+    #if DEBUG
+    static let isOn = ProcessInfo.processInfo.environment["SM_LAYOUT_TRACE"] == "1"
+    #else
+    static let isOn = false
+    #endif
+
+    static func note(_ what: String, _ value: CGFloat?) {
+        if isOn { print("SM6910 \(what) \(value.map { "\($0)" } ?? "nil")") }
+    }
+}
+
 /// At accessibility text sizes the pinned playback dock scrolls inside a bounded height, so the Now view keeps its
 /// room (#1933). At every other size the dock is returned untouched.
 extension View {
@@ -98,7 +112,7 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View, Footer: View>: 
     }
 
     private var measuredFooter: some View {
-        footer.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footerHeight = $0 }
+        footer.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { LayoutTrace.note("footer", $0); footerHeight = $0 }
     }
 
     private var measuredRows: some View {
@@ -131,6 +145,7 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View, Footer: View>: 
     }
 
     var body: some View {
+        let _ = LayoutTrace.isOn ? Self._printChanges() : ()
         VStack(spacing: 0) {
             dock
             // One place for the footer whether or not the dock is bounded, so folding the dock between Now and the
@@ -155,7 +170,7 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View, Footer: View>: 
                         }
                     }
                     .frame(height: CGFloat(BoundedDockHeight.scrollingFloor))
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { LayoutTrace.note("visibleYield", $0); visibleHeight = $0 }
                 } else {
                     VStack(spacing: spacing) {
                         measuredPinned
@@ -175,14 +190,16 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View, Footer: View>: 
                                     keepClear: availableHeight > 0 ? max(Double(container - availableHeight), 0) : 0))
                             }
                             // Measured outside the frame, so it is the height the rows are shown in.
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { LayoutTrace.note("visible", $0); visibleHeight = $0 }
                     }
                 }
             }
-            .onPreferenceChange(PlaybackDockHeightPreferenceKey.self) { rowsHeight = $0 }
-            .onPreferenceChange(DockKeepInViewTopPreferenceKey.self) { keepInViewTop = $0 }
-            .onPreferenceChange(PinnedDockHeaderHeightPreferenceKey.self) { pinnedHeight = $0 }
-            .onPreferenceChange(DockPinnedUnderHeaderHeightPreferenceKey.self) { pinnedUnderHeaderHeight = $0 }
+            .onPreferenceChange(PlaybackDockHeightPreferenceKey.self) { LayoutTrace.note("rows", $0); rowsHeight = $0 }
+            .onPreferenceChange(DockKeepInViewTopPreferenceKey.self) { LayoutTrace.note("keepTop", $0); keepInViewTop = $0 }
+            .onPreferenceChange(PinnedDockHeaderHeightPreferenceKey.self) { LayoutTrace.note("pinned", $0); pinnedHeight = $0 }
+            .onPreferenceChange(DockPinnedUnderHeaderHeightPreferenceKey.self) {
+                LayoutTrace.note("underHeader", $0); pinnedUnderHeaderHeight = $0
+            }
         } else {
             VStack(spacing: spacing) {
                 pinned
