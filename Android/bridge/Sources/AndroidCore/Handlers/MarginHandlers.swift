@@ -322,7 +322,7 @@ enum MarginHandlers {
 
     /// Saves a new Margin at `place`. The engine builds the anchor, so it is the iPhone's anchor for that place. The
     /// session is put back afterwards: writing a Margin never moves where the listener is.
-    private static func add(
+    static func add(
         itemId: String, place: Place, replyToId: String?,
         save: (SessionEngine, WrittenInterjectionCapture) throws -> Interjection?
     ) throws -> String {

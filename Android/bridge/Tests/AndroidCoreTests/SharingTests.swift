@@ -375,4 +375,91 @@ extension CoreDispatchSuites.CoreDispatchTests {
         #expect((found["items"] as? [[String: Any]])?.compactMap { $0["id"] as? String } == ["kept"])
         #expect(found["deleted"] as? Int == 1)
     }
+
+    /// #7010: a backup used to come back as a friend's Margins, which no later backup holds.
+    @Test func aBackupComesBackAsTheListenersOwn() async throws {
+        let root = try await freshLibrary()
+        let voice = root.appendingPathComponent("files/voice.m4a")
+        try Data("\u{0}\u{0}\u{0}\u{18}ftypM4A not really audio, carried byte for byte".utf8).write(to: voice)
+        let text = "🌊🌊 " + sea
+        try addItem("mine", text: text)
+        let start = try #require(text.range(of: "sea", options: .caseInsensitive)).lowerBound.utf16Offset(in: text)
+        let written = try #require(try await reply("margins.addWritten", [
+            "itemId": "mine", "place": ["charStart": start], "text": "I don't buy this.",
+        ]) as? [String: Any])
+        let spoken = try #require(try await reply("margins.addSpoken", [
+            "itemId": "mine", "place": ["charStart": start], "audioPath": voice.path,
+        ]) as? [String: Any])
+        let ids = try [written, spoken].map { try #require($0["id"] as? String) }
+        _ = try await reply("margins.transcribed", ["id": ids[1], "text": "Said out loud.", "words": [], "endedByPhrase": false])
+        let made = Date(timeIntervalSince1970: 1_700_000_000)
+        for id in ids {
+            let key = try MarginHandlers.ownKey(id)
+            _ = try CoreContext.current().store.updateInterjection(id: key.margin, sessionId: key.session) { $0.createdAt = made }
+        }
+        let sent = try #require(try await reply("sharing.export", [
+            "itemId": "mine", "includeText": true, "record": false, "isBackup": true,
+            "margins": [["id": ids[0], "sendVoice": false], ["id": ids[1], "sendVoice": true, "durationMs": 1500]],
+        ]) as? [String: Any])
+        let path = try #require(sent["path"] as? String)
+        func restore() async throws -> [Int?] {
+            let put = try #require(try await reply("sharing.restoreOwn", ["path": path]) as? [String: Any])
+            return [put["added"] as? Int, put["kept"] as? Int]
+        }
+        func check() async throws {
+            #expect((try await reply("sharing.layers", [:]) as? [Any])?.isEmpty == true)
+            let rows = try #require(try await reply("margins.list", [:]) as? [[String: Any]])
+            #expect(Set(rows.compactMap { $0["text"] as? String }) == ["I don't buy this.", "Said out loud."])
+            #expect(rows.count == 2 && rows.allSatisfy { $0["senderName"] == nil && $0["layerId"] == nil })
+            #expect(rows.allSatisfy { ($0["place"] as? [String: Any])?["charStart"] as? Int == start })
+            let kept = try #require(rows.compactMap { $0["audioPath"] as? String }.first)
+            #expect(try Data(contentsOf: URL(fileURLWithPath: kept)) == Data(contentsOf: voice))
+            let own = try CoreContext.current().store.loadInterjections(itemId: try #require(rows.first?["itemId"] as? String))
+            #expect(own.allSatisfy { abs($0.createdAt.timeIntervalSince(made)) < 1 })
+            // The next backup holds them.
+            #expect(((try await reply("sharing.itemsWithMargins", [:]) as? [String: Any])?["items"] as? [Any])?.count == 1)
+        }
+
+        // The originals are still here.
+        #expect(try await restore() == [0, 2])
+        try await check()
+        // A phone that has nothing, twice.
+        _ = try await freshLibrary()
+        #expect(try await restore() == [2, 0])
+        #expect(try await restore() == [0, 2])
+        try await check()
+        // One that version 1 restored as a friend's.
+        _ = try await freshLibrary()
+        _ = try await reply("sharing.accept", ["path": path])
+        #expect((try await reply("sharing.layers", [:]) as? [Any])?.count == 1)
+        #expect(try await restore() == [2, 0])
+        try await check()
+    }
+
+    @Test func aFriendsNamedFileIsNeverRestoredAsTheListenersOwn() async throws {
+        _ = try await freshLibrary()
+        try addItem("mine", text: sea)
+        try addMargin("m1", item: "mine", words: "Dana's words.", voice: nil)
+        let path = try #require(try await export("mine", margins: [["id": "session-mine::m1", "sendVoice": false]])["path"] as? String)
+        await #expect(throws: CoreFailure.self) { try await reply("sharing.restoreOwn", ["path": path]) }
+    }
+
+    /// The time a Margin was made goes in the listener's own backup and in nothing sent to anyone.
+    @Test func onlyABackupSaysWhenAMarginWasMade() async throws {
+        let root = try await freshLibrary()
+        try addItem("mine", text: sea)
+        try addMargin("m1", item: "mine", words: "Then.", voice: nil)
+        let made = Date(timeIntervalSince1970: 1_700_000_000)
+        _ = try CoreContext.current().store.updateInterjection(id: "m1", sessionId: "session-mine") { $0.createdAt = made }
+        for (name, isBackup) in [("sent", false), ("backup", true)] {
+            let file = try #require(try await reply("sharing.export", [
+                "itemId": "mine", "includeText": true, "record": false, "isBackup": isBackup,
+                "margins": [["id": "session-mine::m1", "sendVoice": false]],
+            ]) as? [String: Any])
+            let packet = try SpokenMarginsPackageArchive.read(
+                from: URL(fileURLWithPath: file["path"] as! String), extractingAssetsTo: root.appendingPathComponent(name))
+            let time = try #require(packet.commentaryLayers.first?.interjections.first?.createdAt)
+            #expect((abs(time.timeIntervalSince(made)) < 1) == isBackup)
+        }
+    }
 }

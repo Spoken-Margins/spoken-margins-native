@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -196,8 +197,8 @@ class SwiftSharingTest {
 
     private suspend fun added(method: String, json: JsonObject) = SwiftCore.call<JsonObject, JsonObject>(method, json)
 
-    private suspend fun article(title: String): String =
-        (added("library.addText", fields("title" to title, "text" to "The sea was the first clock.")).getValue("id") as JsonPrimitive).content
+    private suspend fun article(title: String, text: String = "The sea was the first clock."): String =
+        (added("library.addText", fields("title" to title, "text" to text)).getValue("id") as JsonPrimitive).content
 
     private suspend fun written(itemId: String, text: String) = added("margins.addWritten", JsonObject(mapOf(
         "itemId" to JsonPrimitive(itemId), "text" to JsonPrimitive(text),
@@ -237,5 +238,19 @@ class SwiftSharingTest {
         val title = sharing.preview(fixture("app-parent")).itemTitle
         val summary = sharing.restore(zip.path)
         assertTrue(summary, title in summary && "restore this backup again" in summary && "next" !in summary)
+    }
+
+    /** #7010: they used to come back as a friend's, and every item counted as one. */
+    @Test fun aRestoredBackupIsTheListenersOwn() = runBlocking {
+        val ids = listOf("One", "Two").map { title -> written(article("Restored $title", "$title harbour kept its hours by the sea."), "On $title.")["id"]!!.jsonPrimitive.content }
+        val zip = File(sharing.backup()!!).copyTo(folder.newFile("mine.zip"), overwrite = true)
+        ids.forEach { SwiftCore.call<JsonObject, JsonObject>("margins.delete", fields("id" to it)) }
+        assertEquals("Added 2 Margins on 2 episodes from your backup.", sharing.restore(zip.path))
+        val rows = SwiftCore.call<JsonObject, List<JsonObject>>("margins.list", fields()).filter { row ->
+            row["text"]?.jsonPrimitive?.content in listOf("On One.", "On Two.")
+        }
+        assertEquals(2, rows.size)
+        assertTrue("a friend's: $rows", rows.none { "senderName" in it || "layerId" in it })
+        assertEquals("2 episodes were already in your Library.", sharing.restore(zip.path))
     }
 }
