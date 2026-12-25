@@ -1066,13 +1066,18 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
+    /// The SE's two windows and the iPhone 17's two; main-t3's iPhone 17 draws all but the SE's landscape one (#7016).
+    private static let markStripWindows: [(name: String, size: CGSize)] = [
+        windows[0], windows[1], ("iPhone 17 portrait", CGSize(width: 402, height: 874)),
+        ("iPhone 17 landscape", CGSize(width: 874, height: 402)),
+    ]
+
     /// #6961: the mark strip's top row ("Marked", Undo, Close) was drawn under a friend's card pinned above the pane, so a
     /// mark made by mistake could not be undone from it (Test Desk on 38783364b, iPhone SE on its side at accessibility5).
     /// An accessibility frame can't say what is drawn on top, so this compares the window's pixels before and after the
     /// strip arrives: where the card covers a button, nothing there changes. The card must not move either (#6478).
     func testAFriendsCardNeverCoversTheMarkStripsTopRow() async throws {
-        for window in [Self.windows[0], Self.windows[1], (name: "iPhone 17 portrait", size: CGSize(width: 402, height: 874)),
-                       (name: "iPhone 17 landscape", size: CGSize(width: 874, height: 402))] {
+        for window in Self.markStripWindows {
             // Frames are compared with pixels, so a landscape phone window runs only on the phone it stands for.
             guard Self.standsForThisSimulator(window.size) else { continue }
             // xxxLarge upright on the SE-sized window is where no form may fit, so the strip lies over the card.
