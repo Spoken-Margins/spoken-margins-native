@@ -190,6 +190,53 @@ def state_after_build_fault(state: str, results: dict, fetch_fault: bool) -> str
     return state
 
 
+UNEXPECTED_SKIP = re.compile(r'Unexpected skip: ([^\s;]+)')
+SKIP_LINE = re.compile(r'^\w+: Unexpected skip: ')
+
+
+def unexpected_skips(details: list) -> list:
+    """The tests a run's details name as unexpected skips, in order, once each. verify-tests.py joins a step's errors
+    with '; ', so one detail line can name several."""
+    found = [m.group(1) for d in details if SKIP_LINE.match(d or '') for m in UNEXPECTED_SKIP.finditer(d)]
+    return list(dict.fromkeys(found))
+
+
+SKIP_STATUS = 'runner fault: unexpected skip: '
+SKIP_IN_STATUS = re.compile(r'[Uu]nexpected skip: (\S+)')
+
+
+def skip_seen_before(earlier: list, skipped: list) -> bool:
+    """Whether an earlier main-t3 status on this commit was a runner fault for one of the tests this run skipped (#7016).
+    A different test skipping on the retry is no repeat: each may be the runner's state. The status line is cut to
+    DESCRIPTION_LIMIT, so the name it gives may be a prefix ending in '...'."""
+    names = {short_test(test) for test in skipped}
+    for status in earlier:
+        if status.get('state') != 'error':
+            continue
+        for match in SKIP_IN_STATUS.finditer(status.get('description') or ''):
+            seen = short_test(match.group(1).rstrip(';')).removesuffix('...')
+            if seen and any(name.startswith(seen) for name in names):
+                return True
+    return False
+
+
+def state_after_unexpected_skips(state: str, results: dict, details: list, seen_before: bool) -> tuple:
+    """(state, results) for a run whose tests ran and which ended INCONCLUSIVE because a test skipped that the plan
+    doesn't allow. The first time on a commit it stays `error`: some app tests skip on the runner's state (a wedged voice
+    service, heat), and `error` gets its one retry. When the commit's earlier run ended the same way (`seen_before`), the
+    skip is in main's tests: `failure`, with the skipped tests named as failed, so the failure issue is filed. #7016: a
+    test drawn only in the iPhone SE's window skipped on main-t3's iPhone 17 on every run, and six runs in a row read as
+    runner faults that filed nothing."""
+    skipped = unexpected_skips(details)
+    if state != 'error' or not skipped or not results.get('passed') or not seen_before:
+        return state, results
+    failed = list(results.get('failed') or [])
+    named = {test for test, _ in failed}
+    failed += [(test, ['skipped again, and the plan allows no skip on main-t3 (#7016)'])
+               for test in skipped if test not in named]
+    return 'failure', {**results, 'failed': failed}
+
+
 def short_test(name: str) -> str:
     return name[len(TARGET_PREFIX):] if name.startswith(TARGET_PREFIX) else name
 
@@ -263,6 +310,10 @@ def description(state: str, results: dict, details: list) -> str:
             return truncate(f'{len(failed)} failed: ' + ', '.join(short_test(t) for t, _ in failed), DESCRIPTION_LIMIT)
         first = first_problem(details, 'the build or a plan failed')
         return truncate(f'failed, no test result: {first}', DESCRIPTION_LIMIT)
+    if skipped := unexpected_skips(details):
+        # The line names the skip whatever came first, so the retry can tell it repeats (skip_seen_before).
+        more = f' (+{len(skipped) - 1} more)' if len(skipped) > 1 else ''
+        return truncate(f'{SKIP_STATUS}{short_test(skipped[0])}{more}', DESCRIPTION_LIMIT)
     first = first_problem(details, 'no test result')
     return truncate(f'runner fault: {first}', DESCRIPTION_LIMIT)
 
@@ -669,6 +720,13 @@ def command_run(args) -> int:
                                                    'unknown', {'passed': 0, 'failed': [], 'retried': []})
     state = VERDICT_STATE.get(verdict, 'error')  # a crash flood with no failed test is INCONCLUSIVE there: `error`
     state = state_after_build_fault(state, results, fetch_fault_in_builds(evidence))
+    if state == 'error' and unexpected_skips(details):
+        try:
+            earlier = [s for s in statuses(args.sha) if s.get('context') == CONTEXT]
+        except (RuntimeError, ValueError, subprocess.SubprocessError) as error:
+            print(f'::warning::Could not read the earlier {CONTEXT} statuses: {error}', flush=True)
+            earlier = []
+        state, results = state_after_unexpected_skips(state, results, details, skip_seen_before(earlier, unexpected_skips(details)))
     text = description(state, results, details)
     set_status(args.sha, status_payload(state, args.run_url, text))
     write_outputs(state=state)
