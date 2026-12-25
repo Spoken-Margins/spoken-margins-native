@@ -1460,13 +1460,23 @@ struct LibraryRowPlayLabel: View {
     }
 }
 
-/// The icon and words of a Library Filter, Sort or Show chip.
+/// The icon and words of a Library Filter, Sort or Show chip. At accessibility sizes the icon sits above the words, so
+/// the words have the chip's whole width: in a `List`, a `Label` wraps them around its icon, and the first line beside
+/// the icon broke "Recently" (#6979).
 struct LibraryChipLabel: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: String
     let systemImage: String
 
     var body: some View {
-        Label(title, systemImage: systemImage)
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                Image(systemName: systemImage).accessibilityHidden(true)
+                Text(title)
+            }
+        } else {
+            Label(title, systemImage: systemImage)
+        }
     }
 }
 
