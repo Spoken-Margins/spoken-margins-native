@@ -31,11 +31,17 @@
 # a PR stuck behind a cancelled required check (3 PRs and about 12 PR-hours on 2026-11-22, #4929), the portable
 # time-outs of 2026-11-20 (#4747), and a PR's check failed by an outside host or a runner (#4795; #5057).
 # Waste signal: a month in which every run says "left alone", or in which no 90-minute wait ended in a green re-run.
+#
+# A job GitHub never gave a hosted Mac (#6822) is asked for again here too, on any open PR: it ran nothing, so it has
+# no verdict. The job sleeps on a Linux runner until no merge group needs a Mac (3 hours at most) and tries a run 3
+# times in all. Cost: one annotation read per cancelled or failed job, and the Mac minutes the job was owed. It catches
+# the PRs that sat with no audit on 2026-12-22 (#6676, #6778, #6785, #6731). Waste signal: the re-runs get no runner
+# either, outage after outage.
 name: rerun-cancelled
 
 on:
   workflow_run:
-    workflows: [merge-policy, hosted-portable, hosted-web]
+    workflows: [merge-policy, hosted-portable, hosted-web, shipped-build-compat]
     types: [completed]
 
 permissions:
@@ -52,8 +58,9 @@ jobs:
       (github.event.workflow_run.conclusion == 'cancelled' || github.event.workflow_run.conclusion == 'failure')
       && github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
-    # Above the script's 90-minute wait before it re-runs a run that failed outside the PR.
-    timeout-minutes: 100
+    # Above the script's waits: 3 hours for a quiet merge queue (a job with no runner), and the 90 minutes before it
+    # re-runs a run that failed outside the PR.
+    timeout-minutes: 200
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -63,6 +70,7 @@ jobs:
             scripts/rerun_cancelled_check.py
             scripts/required_checks.py
             scripts/merge_queue_dequeued.py
+            scripts/no_runner.py
           sparse-checkout-cone-mode: false
       - name: Re-run the cancelled or outside-failed check if it is all that blocks the PR
         env:

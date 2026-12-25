@@ -101,6 +101,7 @@ sys.path.insert(0, str(sm_paths.repo(__file__) / "scripts"))  # the public check
 import comment_trust
 import design_queue  # #3866: what counts as an issue's Design comment (one definition)
 import owner_tap_alert
+import required_checks  # noqa: E402  (#6822)
 from lane_audit_policy import NEVER_RISKY_RE, RISKY_PATTERNS, path_areas
 import lane_inherited_holds as inherited
 import lane_merge_rules
@@ -846,7 +847,8 @@ def fetch_files(number: int) -> list[dict]:
 
 
 def head_checks_state(head: str) -> tuple[str, list[str]]:
-    """('failed' | 'pending' | 'ok', names) for the head's check runs and commit statuses (#2052).
+    """('failed' | 'pending' | 'waiting' | 'ok', names) for the head's check runs and commit statuses (#2052).
+    `waiting`: the only checks short of green never got a hosted runner (#6822).
 
     Read as the owner-tap alert reads them (owner_tap_alert.checks_state). A head with neither a check run nor
     a status has not started its checks yet, which is pending, not ok.
@@ -857,7 +859,9 @@ def head_checks_state(head: str) -> tuple[str, list[str]]:
     statuses = gh_json_lines(f"repos/{REPO}/commits/{head}/statuses?per_page=100")
     if not [r for r in runs if r.get("name") not in owner_tap_alert.OWN_CHECKS] and not statuses:
         return "pending", ["no checks yet"]  # the alert's own job is ignored, so it alone is no checks
-    return owner_tap_alert.checks_state(runs, statuses)
+    unplaced = owner_tap_alert.no_runner.never_started(
+        runs, lambda i: gh_json_lines(f"repos/{REPO}/check-runs/{i}/annotations?per_page=100"))
+    return owner_tap_alert.checks_state(runs, statuses, unplaced)
 
 
 def fetch_label_events(number: int) -> list[dict]:
@@ -1039,8 +1043,10 @@ def find_candidates(prs: list[dict], force: bool = False) -> tuple[list[dict], d
                 # #5676: a designed screen PR is audited (and held) like a risky one; read only when nothing else is
                 designed = [] if tap or risky else designed_issues(pr, files)
                 if tap or risky or designed:
-                    state, _ = head_checks_state(pr["headRefOid"])
-                    if state == "ok":
+                    state, names = head_checks_state(pr["headRefOid"])
+                    # waiting: no runner, so no result. Read the head only if GitHub still requires it to merge (#6822).
+                    if state == "ok" or (state == "waiting" and owner_tap_alert.no_runner.merge_still_waits(
+                            names, required_checks.REQUIRED_CHECKS)):
                         tap_checks_done = True
                     else:
                         why = f"owner-tap PR, checks {state}" if tap else f"checks {state}"

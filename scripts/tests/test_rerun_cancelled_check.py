@@ -352,7 +352,8 @@ class WorkflowTests(unittest.TestCase):
         watched = set(on['workflow_run']['workflows'])
         names = {yaml.safe_load((root / '.github/workflows' / f).read_text())['name']
                  for f in set(rc.REQUIRED_CHECKS.values())}
-        self.assertEqual(watched, names)
+        # shipped-build-compat reports no required check; it is watched for a job with no runner (#6822).
+        self.assertEqual(watched, names | {'shipped-build-compat'})
         job = doc['jobs']['rerun']
         self.assertIn("workflow_run.event == 'pull_request'", job['if'])
         self.assertIn("workflow_run.conclusion == 'failure'", job['if'])
@@ -361,6 +362,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertGreater(job['timeout-minutes'], rc.RETRY_DELAY_MINUTES + 2, 'the wait must fit in the job')
         sparse = job['steps'][0]['with']['sparse-checkout'].split()
         self.assertIn('scripts/merge_queue_dequeued.py', sparse, 'the script imports it')
+        self.assertIn('scripts/no_runner.py', sparse, 'the script imports it')
+        self.assertGreater(job['timeout-minutes'], rc.RUNNER_POLL_MINUTES * rc.RUNNER_POLLS + 2)
 
 
 if __name__ == '__main__':
