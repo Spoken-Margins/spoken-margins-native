@@ -1,8 +1,6 @@
 SPOKEN MARGINS TERMS OF USE FOR ANDROID
 
-DRAFT FOR REVIEW. NOT YET APPROVED.
-
-Version 1.0
+Version 1.2. Effective December 24, 2026.
 
 These Terms of Use ("Terms") are between you and the developer of Spoken Margins ("Developer"). If you got Spoken Margins from Google Play, the Google Play Terms of Service also apply. Google is not a party to these Terms. If these Terms conflict with the Google Play Terms of Service or with law that cannot be waived, those controlling terms or laws apply.
 
