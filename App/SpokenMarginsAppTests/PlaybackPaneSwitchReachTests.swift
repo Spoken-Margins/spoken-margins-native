@@ -2207,13 +2207,22 @@ extension PlaybackPaneSwitchReachTests {
                 .environment(\.dynamicTypeSize, textSize)
                 .environment(\.verticalSizeClass, sizeClass)))
         host.traitOverrides.verticalSizeClass = side ? UIUserInterfaceSizeClass.compact : .regular
-        if size == Self.seventeenSide { host.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 62, bottom: 21, right: 62) }
         let window = UIWindow(windowScene: scene)
         window.traitOverrides.preferredContentSizeCategory = UIContentSizeCategory(textSize)
         let dy: CGFloat = size == Self.se ? 42 : (side ? 62 : 0)
         window.frame = CGRect(origin: CGPoint(x: 0, y: dy), size: size)
         window.rootViewController = host
         window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        // The simulator gives every window its own 62 pt and 34 pt: take them back to the phone's own insets.
+        let own: UIEdgeInsets = size == Self.se ? UIEdgeInsets(top: 20, left: 0, bottom: 0, right: 0)
+            : size == Self.seSide ? .zero
+            : size == Self.seventeen ? UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0)
+            : UIEdgeInsets(top: 0, left: 62, bottom: 20, right: 62)
+        let got = host.view.safeAreaInsets
+        host.additionalSafeAreaInsets = UIEdgeInsets(top: own.top - got.top, left: own.left - got.left,
+                                                     bottom: own.bottom - got.bottom, right: own.right - got.right)
+        window.layoutIfNeeded()
         return (window, host, {
             window.isHidden = true
             window.rootViewController = nil
@@ -2340,6 +2349,19 @@ extension PlaybackPaneSwitchReachTests {
         try await stripThenCard("arrive-se-up-large", Self.se, .large)
         try await stripThenCard("arrive-17-up-large", Self.seventeen, .large)
         try await stripThenCard("arrive-se-side-large", Self.seSide, .large)
+    }
+
+    func testLookTimeline() async throws {
+        let model = makePodcastModelWithAFriendsCard()
+        let mounted = try lookMount(model, Self.se, .large)
+        defer { mounted.close() }
+        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+        _ = try await tree.waitForNode("the card") { $0.identifier == "marginCard" }
+        _ = tree.activate { $0.identifier == "playback.timeline.button" }
+        try await Task.sleep(for: .milliseconds(1500))
+        model.markCenter.strip = Self.mark(itemId: model.selectedItem.id)
+        _ = try await tree.waitForNode("Undo") { $0.identifier == "playback.mark.undo" }
+        try await shoot("se-up-large-timeline", mounted.window, mounted.host, model)
     }
 
     /// Activates each button as VoiceOver does (not a finger's touch) and prints what it did.
