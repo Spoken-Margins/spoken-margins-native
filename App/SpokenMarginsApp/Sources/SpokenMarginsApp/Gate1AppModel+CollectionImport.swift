@@ -320,6 +320,11 @@ extension Gate1AppModel {
             if let originalStore { batch.staged.values.forEach(originalStore.discard) }
             throw error
         }
+        // A file already in the Library (the same words, or the same PDF, #6970) joins the collection as that item.
+        if let existing = written.alreadyHere.first {
+            if engine == nil { installEngine(try makeEngine(store: store)) }
+            return .added(itemID: existing.id)
+        }
         guard written.imported.contains(where: { $0.id == itemID }) else {
             // A failure line is "file name\nreason"; the collection's "Couldn't add" list already names the file.
             let line = (batch.failures + written.failures).first ?? LibraryCollectionImport.noItemReason

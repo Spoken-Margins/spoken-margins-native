@@ -488,7 +488,8 @@ enum ImportHandlers {
         var draft: DraftImportResult?
         if DraftMatch.takesPart(prepared.item) {
             switch try DraftImportPlanner.plan(
-                prepared.item, fileNameStem: DraftMatch.fileNameStem(prepared.item.externalReference), repository: store) {
+                prepared.item, fileNameStem: DraftMatch.fileNameStem(prepared.item.externalReference), repository: store,
+                document: prepared.structuredDocument) {
             case .alreadyHere(var existing):
                 existing.deletedAt = nil
                 existing = ItemFinishedRule.addedAgain(existing, at: Date())

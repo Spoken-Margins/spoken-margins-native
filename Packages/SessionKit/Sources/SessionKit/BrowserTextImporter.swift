@@ -160,7 +160,8 @@ struct BrowserTextImporter: Sendable {
                         if let listenerAddedAt { upgrade.item = ItemFinishedRule.addedAgain(upgrade.item, at: listenerAddedAt) } // #4178
                         do {
                             try job.apply(upgrade)
-                            return (.records(upgrade.item, upgrade.listeningMap, document, persisted: true), nil)
+                            return (.records(upgrade.item, upgrade.listeningMap, document, persisted: true),
+                                    DraftImportResult(outcome: .alreadyHere))
                         } catch StructuredDocumentUpgradeError.changedSincePlanned {}
                     }
                 }
@@ -187,7 +188,9 @@ struct BrowserTextImporter: Sendable {
                 if let listenerAddedAt, !stillListeningItemIds.contains(existing.id) {
                     existing = ItemFinishedRule.addedAgain(existing, at: listenerAddedAt)
                 }
-                return (.records(existing, try repository.loadListeningMap(itemId: itemId), document), nil)
+                // A PDF's row reused is the same file again, and the banner says so (#6970).
+                return (.records(existing, try repository.loadListeningMap(itemId: itemId), document),
+                        document.map { _ in DraftImportResult(outcome: .alreadyHere) })
             }
         }
         let mapPolicy: DeterministicListeningMapPolicy = isPDF ? .canonicalHeadings : .authoredSections
@@ -213,7 +216,8 @@ struct BrowserTextImporter: Sendable {
         let isSharedText = handoff.captureMode == .plainTextFile && handoff.source.url.hasPrefix(SharedTextIntake.sourceURL)
         let isFilePDF = DraftMatch.takesPart(item) && item.mediaType == "pdf" && !isEditionOfSameFile
         if isSharedFile || isSharedText || isFilePDF {
-            switch try DraftImportPlanner.plan(item, fileNameStem: DraftMatch.fileNameStem(handoff.source.url), repository: repository) {
+            switch try DraftImportPlanner.plan(
+                item, fileNameStem: DraftMatch.fileNameStem(handoff.source.url), repository: repository, document: document) {
             case .alreadyHere(var existing):
                 // The same words as an item already here: it is reopened, brought back from Recently Deleted and marked
                 // added again (#4178), and nothing new is made.

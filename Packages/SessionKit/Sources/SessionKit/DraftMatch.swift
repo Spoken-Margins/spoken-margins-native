@@ -233,10 +233,16 @@ public enum DraftImportPlanner {
 
     public static func plan(
         _ incoming: Item, fileNameStem: String?, repository: any SessionRepository, at: Date = Date(),
-        excluding: String? = nil
+        excluding: String? = nil, document: StructuredDocument? = nil
     ) throws -> Plan {
         guard let text = incoming.text else { return .add(incoming, DraftImportResult(outcome: .added)) }
         let items = try fileTextItems(repository)
+        // The same PDF file again is reopened, whatever its words are to the draft rules (#6970).
+        if incoming.mediaType == "pdf", let document,
+           let existing = samePDF(as: incoming, fileNameStem: fileNameStem, document: document,
+                                  among: items.filter { $0.id != excluding }, repository: repository) {
+            return .alreadyHere(existing)
+        }
         let links = try (repository as? any DraftLinkRepository)?.loadDraftLinks() ?? []
         let chains = DraftChains(links: links, items: items)
         // An item already saved under the incoming id has the very same text (the id ends with its digest): it is the
@@ -268,6 +274,33 @@ public enum DraftImportPlanner {
         case .separate:
             return .add(incoming, DraftImportResult(outcome: .added))
         }
+    }
+
+    /// The file-imported PDF that already holds this very file (`PDFReimportIdentity`): a live one before one in Recently
+    /// Deleted, then the oldest. Only a PDF with the same text, title or file name has its document read.
+    private static func samePDF(
+        as incoming: Item, fileNameStem: String?, document: StructuredDocument, among items: [Item],
+        repository: any SessionRepository
+    ) -> Item? {
+        guard let store = repository as? any StructuredDocumentRepository else { return nil }
+        return items
+            .filter { item in
+                item.mediaType == "pdf" && (item.text == incoming.text || item.title == incoming.title
+                    || (fileNameStem != nil && DraftMatch.fileNameStem(item.externalReference) == fileNameStem))
+            }
+            .sorted { lhs, rhs in
+                if (lhs.deletedAt == nil) != (rhs.deletedAt == nil) { return lhs.deletedAt == nil }
+                let (l, r) = (lhs.createdAt ?? .distantFuture, rhs.createdAt ?? .distantFuture)
+                return l != r ? l < r : lhs.id < rhs.id
+            }
+            .first { item in
+                // A stored document that can't be read proves nothing: the file is added.
+                do {
+                    return PDFReimportIdentity.isSamePDF(
+                        existing: item, existingDocument: try store.loadStructuredDocument(itemId: item.id),
+                        document: document, isWebAddress: false)
+                } catch { return false }
+            }
     }
 
     static func fileTextItems(_ repository: any SessionRepository) throws -> [Item] {

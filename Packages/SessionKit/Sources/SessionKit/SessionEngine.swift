@@ -1353,12 +1353,20 @@ public final class SessionEngine {
     @MainActor
     @discardableResult
     public func importBrowserTextInBackgroundOffMain(_ handoff: BrowserTextHandoff, structuredDocument: StructuredDocument? = nil) async throws -> Item {
+        try await importBrowserTextInBackgroundOffMainWithOutcome(handoff, structuredDocument: structuredDocument).item
+    }
+
+    /// `importBrowserTextInBackgroundOffMain`, and whether the text or PDF was already in the Library (#6970).
+    @MainActor
+    public func importBrowserTextInBackgroundOffMainWithOutcome(
+        _ handoff: BrowserTextHandoff, structuredDocument: StructuredDocument? = nil
+    ) async throws -> (item: Item, outcome: ImportOutcome) {
         try require("importBrowserText", category: "sync", capabilities: ["browser_session_handoff", "canonical_persistence"])
         await enterImportGate()
         defer { leaveImportGate() }
         let firstImporter = browserTextImporter(listenerAdded: true)
-        var outcome = try await Task.detached(priority: .userInitiated) {
-            try firstImporter.outcomeAndPersist(handoff, structuredDocument: structuredDocument, upgrade: .deferred)
+        var (outcome, draft) = try await Task.detached(priority: .userInitiated) {
+            try firstImporter.outcomeAndPersistWithDraft(handoff, structuredDocument: structuredDocument, upgrade: .deferred)
         }.value
         if case .upgradeCandidate(let job) = outcome {
             let whilePlanned = whileStructuredUpgradeIsPlannedForTesting
@@ -1372,12 +1380,12 @@ public final class SessionEngine {
                 do {
                     try job.apply(upgrade)
                     forgetDocumentCaches(itemId: upgrade.item.id)
-                    return upgrade.item
+                    return (upgrade.item, .alreadyHere) // the same PDF, read by a newer extractor
                 } catch StructuredDocumentUpgradeError.changedSincePlanned {}
             }
             let skipImporter = browserTextImporter(listenerAdded: true)
-            outcome = try await Task.detached(priority: .userInitiated) {
-                try skipImporter.outcomeAndPersist(handoff, structuredDocument: structuredDocument, upgrade: .skip)
+            (outcome, draft) = try await Task.detached(priority: .userInitiated) {
+                try skipImporter.outcomeAndPersistWithDraft(handoff, structuredDocument: structuredDocument, upgrade: .skip)
             }.value
         }
         guard case .records(let item, _, _, _) = outcome else {
@@ -1385,7 +1393,7 @@ public final class SessionEngine {
         }
         forgetDocumentCaches(itemId: item.id)
         keepHeldItemInStep(with: item)
-        return item
+        return (item, draft?.outcome ?? .added)
     }
 
     /// What a re-add leaves as it is (#4178): the item the engine holds with its session still going, which is on

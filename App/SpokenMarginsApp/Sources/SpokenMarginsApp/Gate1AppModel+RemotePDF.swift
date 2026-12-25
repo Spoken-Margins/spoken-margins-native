@@ -8,10 +8,11 @@ extension Gate1AppModel {
     /// every other add's does (#5876); a link list's PDF joins its collection instead (#3769, `reportAddedToLibrary`).
     @discardableResult
     func importPDFFromLinkField(_ url: URL) async throws -> (itemId: String, title: String) {
-        let itemId = try await importRemotePDFInBackground(url: url, onboardingSteps: [.addedOwnSource])
+        var outcome = ImportOutcome.added
+        let itemId = try await importRemotePDFInBackground(url: url, onboardingSteps: [.addedOwnSource], onOutcome: { outcome = $0 })
         // The rows were reloaded by the import, so the new item's title is there.
         let title = libraryItems.first { $0.id == itemId }?.title ?? "the PDF"
-        reportAddedToLibrary(title: title, itemId: itemId)
+        reportAddedToLibrary(title: title, itemId: itemId, alreadyHere: outcome == .alreadyHere)
         return (itemId, title)
     }
 
@@ -20,7 +21,8 @@ extension Gate1AppModel {
         url: URL,
         onboardingSteps: Set<OnboardingStep> = [.addedOwnSource, .addedFromSafari],
         fallbackTitle: String? = nil,
-        bibliography: @escaping @Sendable (PDFBibliography?) -> PDFBibliography? = { $0 }
+        bibliography: @escaping @Sendable (PDFBibliography?) -> PDFBibliography? = { $0 },
+        onOutcome: ((ImportOutcome) -> Void)? = nil
     ) async throws -> String {
         #if canImport(PDFKit)
         var request = URLRequest(url: url)
@@ -30,7 +32,8 @@ extension Gate1AppModel {
             throw SourceFileImportError.remotePDFInvalidResponse
         }
         return try await importDownloadedPDF(
-            data, sourceURL: url, fallbackTitle: fallbackTitle, onboardingSteps: onboardingSteps, bibliography: bibliography
+            data, sourceURL: url, fallbackTitle: fallbackTitle, onboardingSteps: onboardingSteps, bibliography: bibliography,
+            onOutcome: onOutcome
         )
         #else
         throw SourceFileImportError.pdfImportUnavailable
@@ -47,7 +50,8 @@ extension Gate1AppModel {
         sourceURL url: URL,
         fallbackTitle: String? = nil,
         onboardingSteps: Set<OnboardingStep> = [.addedOwnSource, .addedFromSafari],
-        bibliography: @escaping @Sendable (PDFBibliography?) -> PDFBibliography? = { $0 }
+        bibliography: @escaping @Sendable (PDFBibliography?) -> PDFBibliography? = { $0 },
+        onOutcome: ((ImportOutcome) -> Void)? = nil
     ) async throws -> String {
         #if canImport(PDFKit)
         let pdfHeader = Data("%PDF-".utf8)
@@ -75,9 +79,10 @@ extension Gate1AppModel {
             contentFormat: .plainText,
             documentStructure: documentStructure
         )
-        let itemId = try await importBrowserTextInBackgroundOffMain(handoff, structuredDocument: extracted.document)
+        let itemId = try await importBrowserTextInBackgroundOffMain(
+            handoff, structuredDocument: extracted.document, onOutcome: onOutcome)
         await keepOriginalPDF(data, itemId: itemId) // #4338: a PDF imported again replaces its item's copy (#556)
-        await savePDFClips(extracted.clips, itemId: itemId)
+        await savePDFClips(extracted.clips, itemId: itemId, cutFrom: extracted.document)
         diagnostics["lastRemotePDFImport"] = url.absoluteString
         markOnboardingSteps(onboardingSteps)
         return itemId
@@ -88,7 +93,9 @@ extension Gate1AppModel {
 
     /// A PDF the share sheet saved to the app group (#828 returns the new item for the pending-share message).
     /// `webAddress`: the page a Safari toolbar PDF came from (#6520), recorded as the source as the link route did.
-    func importLocalSharedPDFInBackground(url: URL, webAddress: String? = nil) async throws -> String {
+    func importLocalSharedPDFInBackground(
+        url: URL, webAddress: String? = nil, onOutcome: ((ImportOutcome) -> Void)? = nil
+    ) async throws -> String {
         #if canImport(PDFKit)
         let (extracted, sourceSHA256) = try await Task.detached(priority: .userInitiated) {
             // The file is hashed a chunk at a time and read by PDFKit from disk; its bytes are never held (#4338).
@@ -109,9 +116,10 @@ extension Gate1AppModel {
             contentFormat: .plainText,
             documentStructure: extracted.documentStructure
         )
-        let itemId = try await importBrowserTextInBackgroundOffMain(handoff, structuredDocument: extracted.document)
+        let itemId = try await importBrowserTextInBackgroundOffMain(
+            handoff, structuredDocument: extracted.document, onOutcome: onOutcome)
         await keepOriginalPDF(copying: url, itemId: itemId, expectedSHA256: sourceSHA256) // #4338
-        await savePDFClips(extracted.clips, itemId: itemId)
+        await savePDFClips(extracted.clips, itemId: itemId, cutFrom: extracted.document)
         diagnostics["lastSharedPDFImport"] = url.lastPathComponent
         markOnboardingSteps([.addedOwnSource, .addedFromSafari])
         return itemId
@@ -122,10 +130,13 @@ extension Gate1AppModel {
 
     /// The import a PDF takes: a PDF imported again moves its Margins to the new text in the background (#556).
     @discardableResult
-    func importBrowserTextInBackgroundOffMain(_ handoff: BrowserTextHandoff, structuredDocument: StructuredDocument?) async throws -> String {
-        let item = try await browserTextImportEngine().importBrowserTextInBackgroundOffMain(
+    func importBrowserTextInBackgroundOffMain(
+        _ handoff: BrowserTextHandoff, structuredDocument: StructuredDocument?, onOutcome: ((ImportOutcome) -> Void)? = nil
+    ) async throws -> String {
+        let (item, outcome) = try await browserTextImportEngine().importBrowserTextInBackgroundOffMainWithOutcome(
             Self.sanitizedBrowserTextHandoff(handoff), structuredDocument: structuredDocument
         )
+        onOutcome?(outcome)
         if let store, let support = try? applicationSupportDirectory() {
             let ledger = requireOfflineLedger(store: store, rootDirectory: support)
             await ledger.removeRetiredPreparedAudio(itemId: item.id)
