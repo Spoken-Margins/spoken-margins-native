@@ -1,4 +1,5 @@
 @testable import SessionKit
+import AVFoundation
 import SwiftUI
 import UIKit
 import XCTest
@@ -2182,6 +2183,182 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             window.isHidden = true
             window.rootViewController = nil
             previousKeyWindow?.makeKeyAndVisible()
+        }
+    }
+}
+
+// Throwaway, never merged: screenshots of the mark strip for the #6961 look on PR #7009.
+extension PlaybackPaneSwitchReachTests {
+    private static let se = CGSize(width: 375, height: 667)
+    private static let seSide = CGSize(width: 667, height: 375)
+    private static let seventeen = CGSize(width: 402, height: 874)
+    private static let seventeenSide = CGSize(width: 874, height: 402)
+
+    /// The window is placed so its safe areas are the phone's own: 20 pt on top for an SE upright (the simulator's
+    /// status bar is 62 pt), none on its side.
+    private func lookMount(_ model: Gate1AppModel, _ size: CGSize, _ textSize: DynamicTypeSize) throws
+        -> (window: UIWindow, host: UIViewController, close: () -> Void) {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first { $0.isKeyWindow }
+        let side = size.width > size.height
+        let sizeClass: UserInterfaceSizeClass = side ? .compact : .regular
+        let host = UIHostingController(rootView: AnyView(
+            PlaybackScreen().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
+                .environment(\.dynamicTypeSize, textSize)
+                .environment(\.verticalSizeClass, sizeClass)))
+        host.traitOverrides.verticalSizeClass = side ? UIUserInterfaceSizeClass.compact : .regular
+        if size == Self.seventeenSide { host.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 62, bottom: 21, right: 62) }
+        let window = UIWindow(windowScene: scene)
+        window.traitOverrides.preferredContentSizeCategory = UIContentSizeCategory(textSize)
+        let dy: CGFloat = size == Self.se ? 42 : (side ? 62 : 0)
+        window.frame = CGRect(origin: CGPoint(x: 0, y: dy), size: size)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        return (window, host, {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        })
+    }
+
+    private func shoot(_ name: String, _ window: UIWindow, _ host: UIViewController, _ model: Gate1AppModel) async throws {
+        try await Task.sleep(for: .milliseconds(1200))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        format.preferredRange = .standard
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let text = try XCTUnwrap(image.jpegData(compressionQuality: 0.8)).base64EncodedString()
+        var chunks: [Substring] = []
+        var rest = Substring(text)
+        while !rest.isEmpty { chunks.append(rest.prefix(8000)); rest = rest.dropFirst(8000) }
+        for (index, chunk) in chunks.enumerated() { print("SMSHOT \(name) \(index + 1)/\(chunks.count) \(chunk)") }
+        let tree = MountedTree(window: window, previousKeyWindow: nil)
+        let origin = window.frame.origin
+        func box(_ frame: CGRect) -> String {
+            let local = window.convert(frame, from: nil)
+            return "x\(Int(local.minX)) y\(Int(local.minY)) w\(Int(local.width)) h\(Int(local.height))"
+        }
+        let wanted = tree.nodes().filter { node in
+            let id = node.identifier ?? ""
+            return id.hasPrefix("playback.mark.") || id.hasPrefix("marginCard") || id.hasPrefix("marginMoment")
+                || id.hasPrefix("importedCommentary")
+        }
+        print("SMNODE \(name) window=\(window.frame.size) at=\(origin) safe=\(host.view.safeAreaInsets) form=\(String(describing: model.markCenter.heldStripForm?.form)) phase=\(model.importedCommentaryPhase) playing=\(model.playingImportedCommentary != nil)")
+        for node in wanted { print("SMNODE \(name) \(node.identifier ?? "") [\(node.label ?? "")] \(box(node.frame))") }
+        fflush(stdout)
+    }
+
+    private func silence() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("look-\(UUID().uuidString).caf")
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8_000, channels: 1))
+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 480_000))
+        buffer.frameLength = 480_000
+        try file.write(from: buffer)
+        return url
+    }
+
+    private func play(_ model: Gate1AppModel) async throws {
+        let prompt = try XCTUnwrap(model.pendingImportedCommentary)
+        let url = try silence()
+        try model.marginVoicePlayer.prepareShared(prompt, url: { url }, rate: 1, mixesWithOtherAudio: false,
+                                                  lowersBackgroundAudio: false, mixedPlaybackVolume: 1)
+        model.pendingImportedCommentary = nil
+        model.marginVoicePlayer.beginShared(installRemoteControls: false)
+        let deadline = ContinuousClock.now + .seconds(10)
+        while model.importedCommentaryPhase != .playing, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    /// The card first, then the mark: the strip as a listener meets it with a friend's card up.
+    private func cardThenStrip(_ name: String, _ size: CGSize, _ textSize: DynamicTypeSize, playing: Bool) async throws {
+        let model = makePodcastModelWithAFriendsCard()
+        let mounted = try lookMount(model, size, textSize)
+        defer { model.marginVoicePlayer.currentPlayer?.pause(); mounted.close() }
+        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+        _ = try await tree.waitForNode("the card in \(name)") { $0.identifier == "marginCard" }
+        if playing { try await play(model) }
+        try await Task.sleep(for: .milliseconds(1200))
+        try await shoot("\(name)-before", mounted.window, mounted.host, model)
+        model.markCenter.strip = Self.mark(itemId: model.selectedItem.id)
+        _ = try await tree.waitForNode("Undo in \(name)") { $0.identifier == "playback.mark.undo" }
+        try await shoot(name, mounted.window, mounted.host, model)
+    }
+
+    /// The mark first, then the friend's card arrives under it.
+    private func stripThenCard(_ name: String, _ size: CGSize, _ textSize: DynamicTypeSize) async throws {
+        let model = makePodcastModelWithAFriendsCard()
+        let layers = model.selectedItem.importedCommentaryLayers
+        let records = model.selectedItem.importedCommentaryInterjections
+        let prompt = model.pendingImportedCommentary
+        model.selectedItem.importedCommentaryLayers = []
+        model.selectedItem.importedCommentaryInterjections = [:]
+        model.pendingImportedCommentary = nil
+        let mounted = try lookMount(model, size, textSize)
+        defer { mounted.close() }
+        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+        _ = try await tree.waitForNode("the play button in \(name)") { $0.identifier == "playback.play.button" }
+        model.markCenter.strip = Self.mark(itemId: model.selectedItem.id)
+        _ = try await tree.waitForNode("Undo in \(name)") { $0.identifier == "playback.mark.undo" }
+        try await shoot("\(name)-nocard", mounted.window, mounted.host, model)
+        model.selectedItem.importedCommentaryLayers = layers
+        model.selectedItem.importedCommentaryInterjections = records
+        model.pendingImportedCommentary = prompt
+        _ = try await tree.waitForNode("the card in \(name)") { $0.identifier == "marginCard" }
+        try await shoot("\(name)-arrived", mounted.window, mounted.host, model)
+    }
+
+    func testLookSEUpright() async throws {
+        try await cardThenStrip("se-up-large-waiting", Self.se, .large, playing: false)
+        try await cardThenStrip("se-up-large-playing", Self.se, .large, playing: true)
+        try await cardThenStrip("se-up-xxxl-waiting", Self.se, .xxxLarge, playing: false)
+    }
+
+    func testLookSEUprightBig() async throws {
+        try await cardThenStrip("se-up-xxxl-playing", Self.se, .xxxLarge, playing: true)
+        try await cardThenStrip("se-up-ax5-waiting", Self.se, .accessibility5, playing: false)
+        try await cardThenStrip("se-up-ax5-playing", Self.se, .accessibility5, playing: true)
+    }
+
+    func testLookSESide() async throws {
+        try await cardThenStrip("se-side-large-waiting", Self.seSide, .large, playing: false)
+        try await cardThenStrip("se-side-large-playing", Self.seSide, .large, playing: true)
+        try await cardThenStrip("se-side-ax5-waiting", Self.seSide, .accessibility5, playing: false)
+    }
+
+    func testLookSeventeen() async throws {
+        try await cardThenStrip("17-up-large-waiting", Self.seventeen, .large, playing: false)
+        try await cardThenStrip("17-up-ax5-waiting", Self.seventeen, .accessibility5, playing: false)
+        try await cardThenStrip("17-side-large-waiting", Self.seventeenSide, .large, playing: false)
+        try await cardThenStrip("17-side-ax5-waiting", Self.seventeenSide, .accessibility5, playing: false)
+    }
+
+    func testLookCardArrives() async throws {
+        try await stripThenCard("arrive-se-up-large", Self.se, .large)
+        try await stripThenCard("arrive-17-up-large", Self.seventeen, .large)
+        try await stripThenCard("arrive-se-side-large", Self.seSide, .large)
+    }
+
+    /// Activates each button as VoiceOver does (not a finger's touch) and prints what it did.
+    func testLookActivations() async throws {
+        for (size, name) in [(Self.se, "se-up"), (Self.seSide, "se-side")] {
+            for id in ["playback.mark.undo", "playback.mark.close", "playback.mark.agree.button"] {
+                let model = makePodcastModelWithAFriendsCard()
+                let mounted = try lookMount(model, size, .large)
+                defer { mounted.close() }
+                let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                _ = try await tree.waitForNode("the card") { $0.identifier == "marginCard" }
+                model.markCenter.strip = Self.mark(itemId: model.selectedItem.id)
+                _ = try await tree.waitForNode(id) { $0.identifier == id }
+                try await Task.sleep(for: .milliseconds(800))
+                let activated = tree.activate { $0.identifier == id }
+                try await Task.sleep(for: .milliseconds(800))
+                print("SMNODE activate \(name) \(id) accepted=\(activated) stripClosed=\(model.markCenter.strip == nil) cardStillUp=\(model.pendingImportedCommentary != nil)")
+                fflush(stdout)
+            }
         }
     }
 }
