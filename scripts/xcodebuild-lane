@@ -31,9 +31,11 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lane_slots import build_slot  # noqa: E402
+import lane_built_from  # noqa: E402
 import lane_package_seed  # noqa: E402
 import sm_build_cache  # noqa: E402
 import xcodebuild_finish  # noqa: E402
@@ -101,10 +103,20 @@ def main(argv):
     root = worktree_root()
     cache = sm_build_cache.cache_root()
     note = lambda line: print(line, file=sys.stderr, flush=True)  # noqa: E731
+    plan = lane_built_from.xctestrun_path(args) if action == 'test-without-building' else None
+    if plan is not None:
+        problems, notes = lane_built_from.check(plan, os.environ.get('SM_EXPECT_COMMIT') or None)
+        for line in notes + problems:
+            note(line)
+        if problems:
+            note('[lane] nothing was tested: a runner fault, not a test result (#6997)')
+            return lane_built_from.STALE_EXIT
     if action not in {'clean', 'test-without-building'} and lane_package_seed.seed(root, Path(derived), cache, note):
         if '-skipPackageUpdates' not in args:
             args.append('-skipPackageUpdates')
     with build_slot(label):
+        started = time.time()  # inside the slot: time spent queued isn't this run's
+        before = lane_built_from.state(root) if action in {'build-for-testing', 'test'} else None
         print(f'[lane] DerivedData: {derived}', file=sys.stderr, flush=True)
         if action in {'test', 'test-without-building'}:
             result = run_tests([xcodebuild, *args])
@@ -119,6 +131,19 @@ def main(argv):
             result = process.wait()
     if result == 0 and action not in {'clean', 'test-without-building'}:
         lane_package_seed.keep_shared(root, Path(derived), cache, note)
+    if action in {'build-for-testing', 'test'}:
+        # A `test` whose tests failed still rewrote its test plan if its build part finished (#7005 audit).
+        lane_built_from.record_plans(root, derived, started, before, succeeded=result == 0, args=args)
+    if (action == 'build' or (action in {'build-for-testing', 'test'} and result != 0)) \
+            and not lane_built_from.builds_for_device_only(args):
+        lane_built_from.supersede_plans(derived, started)  # plans this build didn't rewrite no longer match it
+    if result != 0 and action in {'test', 'test-without-building'}:
+        stale = lane_built_from.stale_launches(started, lane_built_from.destination_udid(args))
+        for name, reason in stale:
+            note(f'[lane] STALE BUILD: the app could not start ({name}: {reason}). Clean {derived} and build '
+                 'again; this is not an app failure (#6997).')
+        if stale:
+            return lane_built_from.STALE_EXIT
     return 128 - result if result < 0 else result
 
 
