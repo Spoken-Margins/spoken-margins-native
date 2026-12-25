@@ -157,10 +157,16 @@ struct PinnedMarginCardBody: View {
     let navigationLocked: Bool
     let perform: (PinnedMarginCard.Action.Job) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.playerSplitPane) private var onItsSide
     /// The player's tighter cap: 75% of the pane in the landscape split (#5490), the room above the dock upright (#5707).
     /// Nil outside the player.
     @Environment(\.pinnedCardCap) private var playerCap
+    @Environment(\.pinnedCardFold) private var fold
     @AccessibilityFocusState private var focusedPart: Part?
+    /// The headline row's whole height and the buttons' at this width and text size, from a hidden copy and the drawn
+    /// buttons (`headlineStaysPut`).
+    @State private var headlineHeight: CGFloat = 0
+    @State private var buttonsHeight: CGFloat = 0
 
     /// The parts VoiceOver or Switch Control can focus, so the tone-only card's timer waits while one has focus (#3720).
     fileprivate enum Part: Hashable {
@@ -181,8 +187,12 @@ struct PinnedMarginCardBody: View {
         PinnedCardHeightCap(maxHeight: min(Self.maxContentHeight, playerCap ?? Self.maxContentHeight)) {
             if card.subject.floatsOverPane && dynamicTypeSize.isAccessibilitySize {
                 // A link note's card at these sizes: its heading and Dismiss filled the card and left the note no room
-                // (#6917).
+                // (#6917). It never folds, and on its side its words take the pane's type cap (#6917 Design, rule 7).
                 LinkNoteLargeText(card: card, detail: detail, perform: perform, focusedPart: $focusedPart)
+                    .dynamicTypeSize(DynamicTypeSize.paneRange(onItsSide: onItsSide))
+            } else if let fold, fold.isFolded {
+                foldedRow(fold)
+                    .dynamicTypeSize(DynamicTypeSize.paneRange(onItsSide: onItsSide))
             } else if isQuestion && dynamicTypeSize.isAccessibilitySize {
                 // At the largest sizes the choices alone can fill the card and leave the question no room, so the whole
                 // card scrolls, question first (#6345, Test Desk on 90065dea).
@@ -191,23 +201,21 @@ struct PinnedMarginCardBody: View {
                     ScrollView { wordsAndButtons }
                         .scrollBounceBehavior(.basedOnSize)
                 }
+                .dynamicTypeSize(DynamicTypeSize.paneRange(onItsSide: onItsSide))
             } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    // The words scroll inside the card once they would push it past its cap; the buttons are always whole.
-                    ViewThatFits(in: .vertical) {
-                        words
-                        ScrollView { words }
-                            .scrollBounceBehavior(.basedOnSize)
-                    }
-                    buttons
-                        .fixedSize(horizontal: false, vertical: true)
-                        .layoutPriority(1)
-                }
+                openCard
             }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+        #if DEBUG
+        // Where the card is drawn and what it was offered, for the layout tests (#5490, Test Desk on 0247c02).
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { PlayerSplitRoomProbe.cardDrawn = $0 }
+        .onGeometryChange(for: String.self) { "card drawn \($0.frame(in: .global)), safe area \($0.safeAreaInsets)" } action: {
+            PlayerSplitRoomProbe.card = $0 + ", content cap \(min(Self.maxContentHeight, playerCap ?? Self.maxContentHeight))"
+        }
+        #endif
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("marginCard")
         .simultaneousGesture(
@@ -237,38 +245,150 @@ struct PinnedMarginCardBody: View {
         return card.stage == .waitingForTap
     }
 
+    /// The whole card: its words, which scroll inside the cap, and its buttons, always whole.
+    private var openCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // On its side the card's words and buttons stop growing at xxxLarge: at accessibility5 "Skip to just
+            // before Ben" broke mid-word and the buttons took the whole card, leaving the headline "Ne" (#5490 Design
+            // amendment, 2026-12-21). Read outside, `isLargeText` still stacks the buttons.
+            // The words scroll inside the card once they would push it past its cap; the buttons are always whole.
+            // On its side at accessibility sizes the room goes to the buttons, then the headline, then the count and
+            // detail, which scroll under a headline that stays put; the words are clipped to their own frame, so they
+            // never draw behind a button (#5490 Design ruling, 2026-12-22).
+            ViewThatFits(in: .vertical) {
+                words
+                if countUnderHeadline, headlineStaysPut {
+                    VStack(alignment: .leading, spacing: 8) {
+                        headlineRow
+                        ScrollView { lowerWords }
+                            .scrollBounceBehavior(.basedOnSize)
+                    }
+                    .clipped()
+                } else {
+                    ScrollView { words }
+                        .scrollBounceBehavior(.basedOnSize)
+                }
+            }
+            buttons
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { buttonsHeight = $0 }
+        }
+        .dynamicTypeSize(DynamicTypeSize.paneRange(onItsSide: onItsSide))
+        // The headline's whole height, measured from a hidden copy so it never depends on which variant is drawn.
+        .background(alignment: .topLeading) {
+            headlineRow
+                .dynamicTypeSize(DynamicTypeSize.paneRange(onItsSide: onItsSide))
+                .hidden()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headlineHeight = $0 }
+        }
+    }
+
+    /// The headline stays put above the scrolling count and detail only while it is whole in the card's cap with the
+    /// buttons under it. Where the headline alone is taller than that (the last-Margin card on an iPhone SE on its side,
+    /// held to the room above the tall pill: Test Desk app tests on 9be627b), all the words scroll together from the
+    /// top, the headline first (#5490 Design rulings, seventh amendment rule 3 and eighth amendment). Before it is
+    /// measured, it stays put, as before.
+    private var headlineStaysPut: Bool {
+        guard headlineHeight > 0 else { return true }
+        let cap = min(Self.maxContentHeight, playerCap ?? Self.maxContentHeight)
+        let buttonsRoom = buttonsHeight > 0 ? buttonsHeight + 8 : 0
+        // The headline and at least the scroll's gap under it.
+        return headlineHeight + 8 + buttonsRoom <= cap + 0.5
+    }
+
+    /// The folded card on its side: the headline on one line and the chevron that opens it again (#5490 Design ruling,
+    /// sixth amendment). The buttons are one tap away; nothing is removed or renamed.
+    private func foldedRow(_ fold: PinnedCardFold) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            Image(systemName: icon)
+                .foregroundStyle(isLinkNote ? AppColors.listeningEvergreen : Color.white)
+                .accessibilityHidden(true)
+            Text(card.headline)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .accessibilityIdentifier(headlineIdentifier)
+            Spacer(minLength: 8)
+            foldButton(folds: false, fold)
+        }
+    }
+
+    /// The fold or unfold chevron: a 44 pt hit area at the card's top trailing corner.
+    private func foldButton(folds: Bool, _ fold: PinnedCardFold) -> some View {
+        Button { fold.setFolded(folds) } label: {
+            Image(systemName: folds ? "chevron.up" : "chevron.down")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.white)
+                .minimumTapTarget()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(folds ? "Show the text" : "Show the card")
+        .accessibilityHint(folds ? "Folds this card to one line." : "")
+        .accessibilityIdentifier(folds ? "marginCard.fold" : "marginCard.unfold")
+    }
+
+    /// On its side, at every text size, the count ("3 of 3") starts the detail line instead of sitting beside the
+    /// headline, so the headline has the card's width less its icon: on an iPhone SE beside "3 of 3" it had 120 pt and
+    /// took three lines (#5490 Design rulings of 2026-12-22, the first amendment and the fifth's addendum; the kept card's
+    /// Change already moves the same way, #5554).
+    private var countUnderHeadline: Bool { onItsSide }
+
     private var isQuestion: Bool { card.decision?.question == detail }
 
     /// The headline, the position and the detail line.
     private var words: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: icon)
-                    .foregroundStyle(isLinkNote ? AppColors.listeningEvergreen : Color.white)
-                    .accessibilityHidden(true)
-                Text(card.headline)
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                    .foregroundStyle(.white)
-                    // Wraps at every size: the one-line rule (#3597) shrank and then cut a long name (#5707). A long
-                    // name can add a line between stages; a cut one was worse.
-                    .fixedSize(horizontal: false, vertical: true)
-                    .numericTextTransition()
-                    .accessibilityFocused($focusedPart, equals: .headline)
-                    .accessibilityIdentifier(headlineIdentifier)
-                Spacer(minLength: 8)
-                // The kept card's Change sits where a position would (#5554 Design, Screen 4); under the detail at large sizes.
-                if !isLargeText, let change = card.headlineAction { changeButton(change) }
-                if let position = card.trailingPosition {
-                    Text(position)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .accessibilityIdentifier(isReview ? "review.progress" : "marginCard.position")
-                }
+            headlineRow
+            lowerWords
+        }
+        // The written card turning into the kept card: the icon, the detail and Change cross-fade (#5554). Still under
+        // Reduce Motion.
+        .motionAnimation(.easeInOut(duration: 0.3), value: keptInApp)
+    }
+
+    /// The icon, the headline and, except on its side at accessibility sizes, the count or Change beside it.
+    private var headlineRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: icon)
+                .foregroundStyle(isLinkNote ? AppColors.listeningEvergreen : Color.white)
+                .accessibilityHidden(true)
+            Text(card.headline)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+                .foregroundStyle(.white)
+                // Wraps at every size: the one-line rule (#3597) shrank and then cut a long name (#5707). A long
+                // name can add a line between stages; a cut one was worse.
+                .fixedSize(horizontal: false, vertical: true)
+                .numericTextTransition()
+                .accessibilityFocused($focusedPart, equals: .headline)
+                .accessibilityIdentifier(headlineIdentifier)
+            Spacer(minLength: 8)
+            // The kept card's Change sits where a position would (#5554 Design, Screen 4); under the detail at large sizes.
+            if !isLargeText, let change = card.headlineAction { changeButton(change) }
+            if !countUnderHeadline, let position = card.trailingPosition {
+                Text(position)
+                    .font(Self.positionFont)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .accessibilityIdentifier(positionIdentifier)
             }
+            if let fold, fold.offersFold { foldButton(folds: true, fold) }
+        }
+    }
+
+    private static let positionFont = Font.footnote.weight(.semibold)
+    private var positionIdentifier: String { isReview ? "review.progress" : "marginCard.position" }
+
+    /// The detail line, which the count starts on its side at accessibility sizes, and Change under it at large sizes.
+    private var lowerWords: some View {
+        VStack(alignment: .leading, spacing: 8) {
             // The detail, and under an assistant's question its own status line, share one colour.
             VStack(alignment: .leading, spacing: 4) {
-                detailText
+                detailLine
                     // An assistant's question is set in the serif title style, as the Design's board draws it (#6345).
                     .font(isQuestion ? .system(.title3, design: .serif).weight(.semibold) : .footnote)
                     // The transcript of a Margin waiting for a tap, or of a silent one the listener went to (#4934), is capped at every
@@ -277,10 +397,6 @@ struct PinnedMarginCardBody: View {
                     .lineLimit(card.decision != nil ? nil : capsDetail ? (isLargeText ? 4 : 2) : (isLargeText ? nil : 2))
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
-                    // VoiceOver reads the plain words. The inline icon (`detailText`) is only a picture of the control the words name.
-                    .accessibilityLabel(detail)
-                    .accessibilityFocused($focusedPart, equals: .detail)
-                    .accessibilityIdentifier("marginCard.detail")
                 // Under an assistant's question, its own line: "✓ Answered: …" or "No default: …", so neither cuts the other.
                 if let status = card.decisionStatus {
                     Text(status)
@@ -293,9 +409,27 @@ struct PinnedMarginCardBody: View {
             .foregroundStyle(.white.opacity(0.85))
             if isLargeText, let change = card.headlineAction { changeButton(change) }
         }
-        // The written card turning into the kept card: the icon, the detail and Change cross-fade (#5554). Still under
-        // Reduce Motion.
-        .motionAnimation(.easeInOut(duration: 0.3), value: keptInApp)
+    }
+
+    /// "3 of 3 · It plays by itself…" on its side at accessibility sizes, else the detail alone. VoiceOver reads the count,
+    /// then the plain words; the inline icon (`detailText`) is only a picture of the control the words name.
+    @ViewBuilder private var detailLine: some View {
+        if countUnderHeadline, let position = card.trailingPosition {
+            (Text(position).font(Self.positionFont) + Text(" · ") + detailText)
+                .accessibilityRepresentation {
+                    VStack(alignment: .leading) {
+                        Text(position).accessibilityIdentifier(positionIdentifier)
+                        Text(detail)
+                            .accessibilityFocused($focusedPart, equals: .detail)
+                            .accessibilityIdentifier("marginCard.detail")
+                    }
+                }
+        } else {
+            detailText
+                .accessibilityLabel(detail)
+                .accessibilityFocused($focusedPart, equals: .detail)
+                .accessibilityIdentifier("marginCard.detail")
+        }
     }
 
     private var keptInApp: Bool {
@@ -400,6 +534,9 @@ struct PinnedMarginCardBody: View {
         let held = action.job.followsNavigationLock && navigationLocked
         // The identifier goes on the button itself, not on a container around the switch (#2898).
         return styledButton(action, fills: fills)
+            // A long press shows the title full size only where the card's words stop growing (on its side, `body`);
+            // upright the title is already full size (audit on 6bb4580).
+            .modifier(SplitCardButtonLargeContent(on: onItsSide, title: action.title, symbol: Self.symbol(action.job)))
             // On the button, not its label, so the row lays the hugging buttons out first.
             .layoutPriority(fills ? 0 : 1)
             .disabled(held)
@@ -481,6 +618,22 @@ struct PinnedMarginCardBody: View {
         case .answer: "checkmark"
         case .undoAnswer: "arrow.uturn.backward"
         case .nextStop: "forward.end.fill"
+        }
+    }
+}
+
+/// The Large Content Viewer on a friend's card's button, only on its side, where the card's words stop at xxxLarge
+/// (#5490 Design ruling, call 2). Upright nothing changes.
+private struct SplitCardButtonLargeContent: ViewModifier {
+    let on: Bool
+    let title: String
+    let symbol: String
+
+    func body(content: Content) -> some View {
+        if on {
+            content.accessibilityShowsLargeContentViewer { Label(title, systemImage: symbol) }
+        } else {
+            content
         }
     }
 }

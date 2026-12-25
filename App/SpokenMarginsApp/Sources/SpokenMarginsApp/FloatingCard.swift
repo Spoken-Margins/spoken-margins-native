@@ -14,10 +14,18 @@ struct FloatingCard<Card: View>: ViewModifier {
             // Held to the slot's cap like the pinned cards (#6352), scrolling past it, so at the largest text sizes it never
             // covers more of the pane than a pinned card could take.
             PinnedSlotHeightCap(maxHeight: maxHeight) {
-                ViewThatFits(in: .vertical) {
+                if maxHeight == nil {
+                    // No cap, so nothing to scroll past. Offered the whole pane with no card to draw, `ViewThatFits`
+                    // fell to its scroll view, which then filled the pane on an opaque background: on its side under a
+                    // friend's waiting card at accessibility sizes it covered the page as a "Vertical scroll bar" (Test
+                    // Desk on 9eadad8, where the player draws no floating card and passes no cap).
                     AnyView(card())
-                    ScrollView { AnyView(card()) }
-                        .scrollBounceBehavior(.basedOnSize)
+                } else {
+                    ViewThatFits(in: .vertical) {
+                        AnyView(card())
+                        ScrollView { AnyView(card()) }
+                            .scrollBounceBehavior(.basedOnSize)
+                    }
                 }
             }
             .background(AppColors.listeningBackground)

@@ -249,6 +249,78 @@ final class PlayerSplitLayoutTests: XCTestCase {
         XCTAssertFalse(PlayerSplitLayout.columnRestsOnKeptRow(content: 360, visible: 260, keepFrom: 400))
     }
 
+    /// #5490 Design ruling, second amendment (2026-12-22): only a card whose Margin is sounding or about to sound holds the
+    /// pane on its side; a resting card leaves the Now page showing under it.
+    func testOnlyACardWhoseMarginSoundsHoldsThePane() {
+        let holds: [PinnedMarginCard.Stage] = [.loading, .speaking, .reading, .voicePaused, .failed, .comingUp(msRemaining: 8_000),
+                                               .comingUp(msRemaining: nil), .waitingForTap]
+        let rests: [PinnedMarginCard.Stage] = [
+            .silentHere(words: "A note", isApproximate: false), .upNext(msRemaining: 120_000, arrival: .playsByItself),
+            .upNext(msRemaining: nil, arrival: .waitsForYou), .answerSaved(atMs: 65_000, sentTo: "Cole"), .savedHere(atMs: 65_000),
+            .lastMargin(senders: 1), .lastMargin(senders: 3, intro: true),
+            .caughtUp(stillNew: 0, allReplies: true, shareText: "Caught up", placeBack: nil),
+        ]
+        for stage in holds { XCTAssertTrue(stage.holdsThePane, "\(stage) sounds, so it holds the pane") }
+        for stage in rests { XCTAssertFalse(stage.holdsThePane, "\(stage) rests, so the page shows under it") }
+    }
+
+    /// #5490 Design ruling, fifth amendment (2026-12-22): the page shows under a card only where one whole row fits clear
+    /// of Next Margin, counted from where the pill is drawn.
+    func testThePageShowsUnderACardOnlyWhereARowFitsClearOfNextMargin() {
+        XCTAssertGreaterThanOrEqual(PlayerSplitLayout.pageRowUnderCard, 66, "never under one passage line at accessibility5")
+        XCTAssertGreaterThanOrEqual(PlayerSplitLayout.splitPillRoom, NextMarginPillClearance.points,
+                                    "the fallback never under NextMarginPillClearance")
+        // Room above the pill as the Test Desk measured it on 49cbb30: iPhone SE 221 (pill top 231, slot top 10); an
+        // iPhone 17 has more. The last-Margin card (about 120), the countdown (about 198), the waiting card (254).
+        XCTAssertTrue(PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: 221, slotHeight: 120), "SE, last-Margin card")
+        XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: 221, slotHeight: 198), "SE, countdown card")
+        XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: 221, slotHeight: 254), "SE, waiting card")
+        XCTAssertTrue(PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: 239, slotHeight: 120), "iPhone 17, last-Margin card")
+        XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: 239, slotHeight: 198), "iPhone 17, countdown card")
+        // Exactly one row of room shows it; a point less hides it.
+        let edge = 221 - PlayerSplitLayout.pageRowUnderCard
+        XCTAssertTrue(PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: 221, slotHeight: edge))
+        XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: 221, slotHeight: edge + 1))
+    }
+
+    /// #5490 Design ruling, eighth amendment (2026-12-22, comment 7947879513), rule 3: the pill a card counts its room for
+    /// is read from the model's offer, never from a frame: one line while a Margin is ahead or Margins are off, the tall
+    /// second-listen or share pill when nothing is ahead or no pill is offered yet.
+    func testTheCountedPillComesFromTheOffer() {
+        let skip = NextMarginSkip(marginTimeMs: 60_000, leadInStartMs: 55_000, msUntilMargin: 78_000, action: .seekToLeadIn)
+        XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .next(skip)), .oneLine)
+        XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .off), .oneLine)
+        XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .share(.yourMargins)), .tall)
+        XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .share(.paperBack)), .tall)
+        XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .taster), .tall)
+        XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .hidden), .tall)
+        // On a paper that a pause turns into "Send the paper back", even a countdown counts the tall pill.
+        XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .next(skip), paperBackOnPause: true), .tall)
+        XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .off, paperBackOnPause: true), .tall)
+    }
+
+    /// Audit on 4f4fa0a: a last-Margin card that arrives while the listener's own Margin is ahead ("Next Margin in …") rests
+    /// in that stage past it to the item's end, where the tall pill rises, so it counts the tall pill from the start. So do
+    /// the other resting stages that can last to the end; a countdown and a sounding card count the pill offered now.
+    func testACardThatCanRestUntilTheItemsEndCountsTheTallPillWhileAMarginIsAhead() {
+        let skip = NextMarginSkip(marginTimeMs: 60_000, leadInStartMs: 55_000, msUntilMargin: 78_000, action: .seekToLeadIn)
+        let resting: [PinnedMarginCard.Stage] = [
+            .lastMargin(senders: 1), .caughtUp(stillNew: 0, allReplies: false, shareText: ""),
+            .answerSaved(atMs: 1_000, sentTo: "Ben"), .savedHere(atMs: 1_000), .silentHere(words: nil, isApproximate: false),
+        ]
+        for stage in resting {
+            XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .next(skip), stage: stage), .tall, "\(stage)")
+            XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .off, stage: stage), .tall, "\(stage)")
+        }
+        let passing: [PinnedMarginCard.Stage] = [
+            .upNext(msRemaining: 78_000, arrival: .playsByItself), .speaking, .reading, .voicePaused, .loading, .failed,
+            .comingUp(msRemaining: 5_000), .waitingForTap,
+        ]
+        for stage in passing {
+            XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .next(skip), stage: stage), .oneLine, "\(stage)")
+        }
+    }
+
     /// #6917: the card floating under the pinned slot takes only the room the slot leaves, and isn't drawn when that is
     /// less than the smallest card.
     func testTheFloatingCardTakesTheRoomThePinnedSlotLeaves() {
