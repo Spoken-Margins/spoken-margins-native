@@ -190,6 +190,39 @@ def state_after_build_fault(state: str, results: dict, fetch_fault: bool) -> str
     return state
 
 
+UNEXPECTED_SKIP = re.compile(r'Unexpected skip: ([^\s;]+)')
+SKIP_LINE = re.compile(r'^\w+: Unexpected skip: ')
+
+
+def unexpected_skips(details: list) -> list:
+    """The tests a run's details name as unexpected skips, in order, once each. verify-tests.py joins a step's errors
+    with '; ', so one detail line can name several."""
+    found = [m.group(1) for d in details if SKIP_LINE.match(d or '') for m in UNEXPECTED_SKIP.finditer(d)]
+    return list(dict.fromkeys(found))
+
+
+def skip_seen_before(earlier: list) -> bool:
+    """Whether an earlier main-t3 status on this commit was a runner fault for an unexpected skip (#7016)."""
+    return any(s.get('state') == 'error' and 'Unexpected skip' in (s.get('description') or '') for s in earlier)
+
+
+def state_after_unexpected_skips(state: str, results: dict, details: list, seen_before: bool) -> tuple:
+    """(state, results) for a run whose tests ran and which ended INCONCLUSIVE because a test skipped that the plan
+    doesn't allow. The first time on a commit it stays `error`: some app tests skip on the runner's state (a wedged voice
+    service, heat), and `error` gets its one retry. When the commit's earlier run ended the same way (`seen_before`), the
+    skip is in main's tests: `failure`, with the skipped tests named as failed, so the failure issue is filed. #7016: a
+    test drawn only in the iPhone SE's window skipped on main-t3's iPhone 17 on every run, and six runs in a row read as
+    runner faults that filed nothing."""
+    skipped = unexpected_skips(details)
+    if state != 'error' or not skipped or not results.get('passed') or not seen_before:
+        return state, results
+    failed = list(results.get('failed') or [])
+    named = {test for test, _ in failed}
+    failed += [(test, ['skipped again, and the plan allows no skip on main-t3 (#7016)'])
+               for test in skipped if test not in named]
+    return 'failure', {**results, 'failed': failed}
+
+
 def short_test(name: str) -> str:
     return name[len(TARGET_PREFIX):] if name.startswith(TARGET_PREFIX) else name
 
@@ -669,6 +702,13 @@ def command_run(args) -> int:
                                                    'unknown', {'passed': 0, 'failed': [], 'retried': []})
     state = VERDICT_STATE.get(verdict, 'error')  # a crash flood with no failed test is INCONCLUSIVE there: `error`
     state = state_after_build_fault(state, results, fetch_fault_in_builds(evidence))
+    if state == 'error' and unexpected_skips(details):
+        try:
+            earlier = [s for s in statuses(args.sha) if s.get('context') == CONTEXT]
+        except (RuntimeError, ValueError, subprocess.SubprocessError) as error:
+            print(f'::warning::Could not read the earlier {CONTEXT} statuses: {error}', flush=True)
+            earlier = []
+        state, results = state_after_unexpected_skips(state, results, details, skip_seen_before(earlier))
     text = description(state, results, details)
     set_status(args.sha, status_payload(state, args.run_url, text))
     write_outputs(state=state)
