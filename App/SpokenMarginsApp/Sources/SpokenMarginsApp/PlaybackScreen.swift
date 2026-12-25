@@ -829,6 +829,10 @@ struct PlaybackScreen: View {
                 allowed: selectedPane == .now && !timelineDock.hidesDock && !nowBandShowsBackToPlaying)
                 .hiddenUnderMarkStrip(model.markCenter))
         }
+        // Behind its own `AnyView`, like the pane's other deep subtrees (#5993).
+        .overlay(alignment: .bottom) {
+            AnyView(MarkStripSlot(center: model.markCenter, lift: selectedPane == .now && nowBandShowsBackToPlaying ? 56 : 0))
+        }
         // Pinned above every pane, not inside the Now pane's scrolling header: a failure about this
         // listen hides the top banner, so the tag must stay in sight on Timeline and Margins too (#430).
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -893,12 +897,6 @@ struct PlaybackScreen: View {
             // ruling, sixth amendment). Here, on the pinned stack that is always laid out, and not in the playback body's
             // long chain, which the compiler could no longer type-check in time (Test Desk build of b16e010).
             .onChange(of: cardFoldKey) { (_: CardFoldKey, _: CardFoldKey) in cardFolded = false })
-        }
-        // After the pinned cards, so the strip is drawn over them where the pane has no room for both (#6961).
-        // Behind its own `AnyView`, like the pane's other deep subtrees (#5993).
-        .overlay(alignment: .bottom) {
-            AnyView(MarkStripSlot(center: model.markCenter, lift: selectedPane == .now && nowBandShowsBackToPlaying ? 56 : 0,
-                                  below: pinnedTopHeight))
         }
     }
 

@@ -9,10 +9,6 @@ struct MarkStripSlot: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Room below for a band the strip must not cover.
     var lift: CGFloat = 0
-    /// The height of the cards pinned at the top of the pane. The strip is offered the room under them, so it takes its
-    /// compact form there; where that is still too little it rises over them, drawn on top, so Undo and Close stay in
-    /// reach (#6961). The cards themselves never move.
-    var below: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -23,8 +19,6 @@ struct MarkStripSlot: View {
                     .padding(.bottom, 8 + lift)
             }
         }
-        .frame(minHeight: 0, maxHeight: .infinity, alignment: .bottom)
-        .padding(.top, below)
         // The player's questions are presented here: mounted on every pane (Now, Timeline and Margins rows open them).
         .modifier(MarkQuestionsCover(center: center, fromPlayer: true))
         // Opening the player takes the words off the Lock Screen card: the choice is here now.
