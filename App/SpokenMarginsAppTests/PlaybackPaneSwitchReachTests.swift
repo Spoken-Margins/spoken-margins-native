@@ -1066,6 +1066,177 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
+    /// The SE's two windows and the iPhone 17's two; main-t3's iPhone 17 draws all but the SE's landscape one (#7016).
+    private static let markStripWindows: [(name: String, size: CGSize)] = [
+        windows[0], windows[1], ("iPhone 17 portrait", CGSize(width: 402, height: 874)),
+        ("iPhone 17 landscape", CGSize(width: 874, height: 402)),
+    ]
+
+    /// #6961: the mark strip's top row ("Marked", Undo, Close) was drawn under a friend's card pinned above the pane, so a
+    /// mark made by mistake could not be undone from it (Test Desk on 38783364b, iPhone SE on its side at accessibility5).
+    /// An accessibility frame can't say what is drawn on top, so this compares the window's pixels before and after the
+    /// strip arrives: where the card covers a button, nothing there changes. The card must not move either (#6478).
+    func testAFriendsCardNeverCoversTheMarkStripsTopRow() async throws {
+        for window in Self.markStripWindows {
+            // Frames are compared with pixels, so a landscape phone window runs only on the phone it stands for.
+            guard Self.standsForThisSimulator(window.size) else { continue }
+            // xxxLarge upright on the SE-sized window is where no form may fit, so the strip lies over the card.
+            let sizes: [DynamicTypeSize] = window.size.width == 375 ? [.large, .xxxLarge, .accessibility5] : [.large, .accessibility5]
+            for size in sizes {
+                let place = "the mark strip under a friend's card, \(window.name), \(size)"
+                let model = makePodcastModelWithAFriendsCard()
+                let mounted = try mount(model, size: window.size, textSize: size)
+                defer { mounted.close() }
+                let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                _ = try await tree.waitForNode("the card in \(place)") { $0.identifier == "marginCard" }
+                // The card has stopped moving once two looks in a row agree.
+                var card = CGRect.null
+                let settleDeadline = ContinuousClock.now + Self.stateCeiling
+                repeat {
+                    let now = tree.nodes().first(where: { $0.identifier == "marginCard" })?.frame ?? .null
+                    if now == card { break }
+                    card = now
+                    try await Task.sleep(for: .milliseconds(300))
+                } while ContinuousClock.now < settleDeadline
+                let before = try Self.pixels(of: mounted.window)
+
+                model.markCenter.strip = Self.mark(itemId: model.selectedItem.id)
+
+                var problems: [String] = []
+                let pollDeadline = ContinuousClock.now + Self.stateCeiling
+                repeat {
+                    let nodes = tree.nodes()
+                    let after = try Self.pixels(of: mounted.window)
+                    problems = []
+                    for id in ["playback.mark.undo", "playback.mark.close"] {
+                        guard let frame = nodes.first(where: { $0.identifier == id })?.frame else {
+                            problems.append("\(id) is not in the accessibility tree")
+                            continue
+                        }
+                        if !CGRect(origin: .zero, size: window.size).insetBy(dx: -0.5, dy: -0.5).contains(frame)
+                            || frame.width < 43.5 || frame.height < 43.5 {
+                            problems.append("\(id) at \(frame) is not a whole 44 pt button in the window")
+                        } else if !Self.halves(of: frame.insetBy(dx: 8, dy: 8)).allSatisfy({ Self.differs(before, after, in: $0) }) {
+                            problems.append("\(id) at \(frame) is not drawn: the card at \(card) covers it")
+                        }
+                    }
+                    if nodes.first(where: { $0.identifier == "marginCard" })?.frame != card {
+                        problems.append("the friend's card moved when the strip arrived")
+                    }
+                    // #6961 Design: at the default size and accessibility5 no form of the strip touches a card button.
+                    // A card at its cap scrolls in its slot, so only the part of a button that shows counts.
+                    if size != .xxxLarge, let strip = nodes.first(where: { $0.identifier == "playback.mark.strip" })?.frame {
+                        for node in nodes where node.identifier.map({ Self.cardButtons.contains($0) }) == true {
+                            let shown = Self.shownPart(of: node.frame, card: card, window: mounted.window)
+                            if !shown.isEmpty, shown.intersects(strip) {
+                                problems.append("the strip at \(strip) covers \(node.identifier ?? "") at \(shown)")
+                            }
+                        }
+                    }
+                    if problems.isEmpty { break }
+                    try await Task.sleep(for: .milliseconds(100))
+                } while ContinuousClock.now < pollDeadline
+                for problem in problems { XCTFail("\(place): \(problem)") }
+            }
+        }
+    }
+
+    /// The part of a card's button that is drawn: inside the card and every scroll view that holds the card's top.
+    private static func shownPart(of button: CGRect, card: CGRect, window: UIWindow) -> CGRect {
+        var shown = button.intersection(card)
+        var stack: [UIView] = [window]
+        while let view = stack.popLast() {
+            if let scroll = view as? UIScrollView, !scroll.isHidden {
+                let frame = scroll.convert(scroll.bounds, to: window)
+                if frame.contains(CGPoint(x: card.midX, y: card.minY + 1)) { shown = shown.intersection(frame) }
+            }
+            stack.append(contentsOf: view.subviews)
+        }
+        return shown
+    }
+
+    /// #6961 Design: the strip's form is chosen once for a mark, so a card arriving afterwards swaps no button under a
+    /// finger (#6478).
+    func testACardArrivingUnderTheMarkStripKeepsItsFormAndButtons() async throws {
+        for window in [Self.windows[0], (name: "iPhone 17 portrait", size: CGSize(width: 402, height: 874))] {
+            let place = "a card arriving under the mark strip, \(window.name)"
+            let model = makePodcastModelWithAFriendsCard(saying: String(repeating: "A friend's long words about this part. ", count: 7))
+            let layers = model.selectedItem.importedCommentaryLayers
+            let records = model.selectedItem.importedCommentaryInterjections
+            let prompt = model.pendingImportedCommentary
+            model.selectedItem.importedCommentaryLayers = []
+            model.selectedItem.importedCommentaryInterjections = [:]
+            model.pendingImportedCommentary = nil
+            let mounted = try mount(model, size: window.size, textSize: .large)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            _ = try await tree.waitForNode("the play button in \(place)") { $0.identifier == "playback.play.button" }
+            model.markCenter.strip = Self.mark(itemId: model.selectedItem.id)
+            _ = try await tree.waitForNode("Undo in \(place)") { $0.identifier == "playback.mark.undo" }
+            let deadline = ContinuousClock.now + Self.stateCeiling
+            while model.markCenter.heldStripForm == nil, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            let held = try XCTUnwrap(model.markCenter.heldStripForm, "\(place): the strip's form was never held")
+            let ids = ["playback.mark.agree.button", "playback.mark.undo", "playback.mark.close"]
+            func buttons() -> [CGRect?] {
+                let nodes = tree.nodes()
+                return ids.map { id in nodes.first(where: { $0.identifier == id })?.frame }
+            }
+            let before = buttons()
+
+            model.selectedItem.importedCommentaryLayers = layers
+            model.selectedItem.importedCommentaryInterjections = records
+            model.pendingImportedCommentary = prompt
+            _ = try await tree.waitForNode("the card in \(place)") { $0.identifier == "marginCard" }
+            XCTAssertEqual(model.markCenter.heldStripForm, held, "\(place): the form changed when the card arrived")
+            XCTAssertEqual(buttons(), before, "\(place): the strip's buttons moved when the card arrived")
+        }
+    }
+
+    private static func mark(itemId: String) -> Interjection {
+        Interjection(
+            id: "reach-mark", itemId: itemId, sessionId: "reach-session", targetType: .item, targetId: itemId,
+            createdAt: Date(timeIntervalSince1970: 100), roughPercent: 3,
+            anchor: Anchor(anchorType: .media, startChar: 0, endChar: 0, anchorBefore: "", anchorAfter: "",
+                           mediaTimeMs: 50_000),
+            audioPath: nil, audioStatus: "none", transcriptionStatus: "none", transcript: nil,
+            cleanedTranscript: nil, displayText: nil, status: "active", captureKind: .written)
+    }
+
+    /// The window as drawn, one point to a pixel.
+    private static func pixels(of window: UIWindow) throws -> CGImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        return try XCTUnwrap(image.cgImage)
+    }
+
+    /// The top and bottom of a button, checked apart so a half-covered one doesn't pass.
+    private static func halves(of rect: CGRect) -> [CGRect] {
+        let (top, bottom) = rect.divided(atDistance: rect.height / 2, from: .minYEdge)
+        return [top, bottom]
+    }
+
+    /// Whether anything in `rect` is clearly different: a button's words or glyph drawn where there were none.
+    private static func differs(_ before: CGImage, _ after: CGImage, in rect: CGRect) -> Bool {
+        func bytes(_ image: CGImage) -> [UInt8] {
+            guard let part = image.cropping(to: rect.integral) else { return [] }
+            var data = [UInt8](repeating: 0, count: part.width * part.height * 4)
+            data.withUnsafeMutableBytes { buffer in
+                CGContext(data: buffer.baseAddress, width: part.width, height: part.height, bitsPerComponent: 8,
+                          bytesPerRow: part.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+                    .draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
+            }
+            return data
+        }
+        return zip(bytes(before), bytes(after)).contains { abs(Int($0) - Int($1)) > 48 }
+    }
+
     /// #6352, #5490: on an iPhone on its side at accessibility-large, the speech ask ("Want your Margins as text too?")
     /// pinned on Now had no cap: it filled the pane and made the whole player taller than the window, so Back, Share and
     /// ⋯ went above the top edge and the switch and Record below the bottom (Test Desk on 2d259c93c). With the speech ask
