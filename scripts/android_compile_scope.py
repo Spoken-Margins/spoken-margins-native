@@ -10,7 +10,7 @@ from pathlib import Path
 
 # This check's own files run both halves, so a change to the check is proved by the check.
 OWN = r'\.github/workflows/hosted-portable\.yml|Android/scripts/|scripts/android_compile_scope\.py'
-CORE = re.compile(rf'(?:{OWN}|Android/bridge/|Packages/SessionKit/(?:Sources/|Package))')
+CORE = re.compile(rf'(?:{OWN}|Android/bridge/|Packages/SessionKit/(?:Sources/|Linux/|Package))')
 APP = re.compile(rf'(?:{OWN}|Android/(?!bridge/)(?!.*\.md$))')
 
 

@@ -17,6 +17,7 @@ class ScopeTests(unittest.TestCase):
         for path, expected in [
             ('Packages/SessionKit/Sources/SessionKit/PasteIntake.swift', (True, False)),
             ('Packages/SessionKit/Package.swift', (True, False)),
+            ('Packages/SessionKit/Linux/SQLite3/shim.h', (True, False)),
             ('Packages/SessionKit/Tests/SessionKitCoreTests/PasteIntakeTests.swift', (False, False)),
             ('Android/bridge/Sources/AndroidCore/Handlers/ImportHandlers.swift', (True, False)),
             ('Android/core/data/src/test/kotlin/X.kt', (False, True)),
