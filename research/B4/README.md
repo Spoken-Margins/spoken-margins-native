@@ -117,7 +117,8 @@ week, a month, then permanent) has someone to pause. The flow:
 
 Off until `serve` gets both `-android-service-account` (the JSON key of a service account in the Google Cloud
 project linked to the app in Play Console, with the Play Integrity API enabled) and `-android-cert-sha256` (Play's
-app signing certificate, from Play Console). The app makes a Keystore key and registers it at
+app signing certificate, from Play Console). The service unit names both, with the key at
+`/etc/smserver/play.json` (root:smserver, 0640); until that file exists Android stays off. The app makes a Keystore key and registers it at
 `POST /api/v1/attest/android/register` with a Play Integrity token bound to the key and a challenge; only the
 Play-installed app on a phone that passes device integrity is accepted. It then signs like an iPhone, may only
 ping and ask to make a link, and makes at most 3 links a day in its first week and 10 after. Its sender is the
