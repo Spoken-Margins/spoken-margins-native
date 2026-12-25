@@ -53,7 +53,7 @@ data class LibraryItem(
     /** Finished by hand, so "Mark unfinished" can clear it. */
     val canMarkUnfinished: Boolean = false,
 ) {
-    val kind: ItemKind get() = if (mediaType in setOf("text", "pdf")) ItemKind.Text else ItemKind.Audio
+    val kind: ItemKind get() = if (mediaType in setOf("text", "pdf", "epub")) ItemKind.Text else ItemKind.Audio
 }
 
 @Serializable
