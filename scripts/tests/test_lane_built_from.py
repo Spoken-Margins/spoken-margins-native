@@ -55,14 +55,27 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertTrue(any(git(tree.path, 'rev-parse', 'HEAD')[:12] in line for line in notes), notes)
 
-    def test_a_lane_folder_holding_another_commit_than_its_name_is_refused(self):
+    def test_a_reused_lane_folder_built_from_its_head_runs_with_a_note(self):
+        # The 12-23 shape: lane-6806-cae4c71 rebuilt at e7f0d30. The desk may not make a new lane- worktree.
         probe = Worktree(self.temporary.name, 'probe')
         named = probe.commit('the commit the folder was named for')
         tree = Worktree(self.temporary.name, f'lane-6806-{named[:7]}')
         tree.build()
-        problems, _ = lane_built_from.check(tree.plan)
-        self.assertEqual(len(problems), 1, problems)
-        self.assertIn(f'named for {named[:7]}', problems[0])
+        problems, notes = lane_built_from.check(tree.plan)
+        self.assertEqual(problems, [])
+        self.assertTrue(any(f'named for {named[:7]}' in line for line in notes), notes)
+
+    def test_a_relative_test_plan_path_names_its_worktree(self):
+        tree = Worktree(self.temporary.name, 'lane-6915-desk')
+        tree.build()
+        here = os.getcwd()
+        os.chdir(tree.path)
+        try:
+            problems, notes = lane_built_from.check(Path('.build/dd/Build/Products') / tree.plan.name)
+        finally:
+            os.chdir(here)
+        self.assertEqual(problems, [])
+        self.assertTrue(any('from lane-6915-desk at' in line for line in notes), notes)
 
     def test_a_lane_folder_holding_its_named_commit_runs(self):
         tree = Worktree(self.temporary.name, 'placeholder')
@@ -107,11 +120,31 @@ class CheckTests(unittest.TestCase):
         self.assertTrue(any('built before #6997' in line for line in notes), notes)
 
 
+POOL_2 = 'B453D594-08F7-48FB-B4C9-797370558353'
+OTHER = 'E74FC795-29FA-4338-8F57-99403FD32AAA'
+
+
+def proc_path(udid):
+    return f'/Users/USER/Library/Developer/CoreSimulator/Devices/{udid}/data/Containers/Bundle/Application/X/SpokenMarginsApp.app/SpokenMarginsApp'
+
+
 class StaleLaunchTests(unittest.TestCase):
-    def write(self, folder, name, termination):
+    def write(self, folder, name, termination, udid=POOL_2):
         path = Path(folder) / name
-        path.write_text(json.dumps({'app_name': 'SpokenMarginsApp'}) + '\n' + json.dumps({'termination': termination}))
+        body = {'procPath': proc_path(udid), 'termination': termination}
+        path.write_text(json.dumps({'app_name': 'SpokenMarginsApp'}) + '\n' + json.dumps(body))
         return path
+
+    def test_the_destination_names_the_simulator(self):
+        self.assertEqual(lane_built_from.destination_udid(['-destination', f'platform=iOS Simulator,id={POOL_2.lower()}']), POOL_2)
+        self.assertIsNone(lane_built_from.destination_udid(['-destination', 'platform=iOS Simulator,name=iPhone 17']))
+        self.assertIsNone(lane_built_from.destination_udid(['-scheme', 'S']))
+
+    def test_another_simulators_stale_launch_leaves_a_real_failure_a_failure(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.write(folder, 'SpokenMarginsApp-other.ips', {'namespace': 'DYLD', 'indicator': 'Symbol missing'}, OTHER)
+            self.assertEqual(lane_built_from.stale_launches(0, POOL_2, folder), [])
+            self.assertEqual(lane_built_from.stale_launches(0, None, folder), [])
 
     def test_a_launch_dyld_stopped_on_a_missing_symbol_is_named_as_a_stale_build(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -120,7 +153,7 @@ class StaleLaunchTests(unittest.TestCase):
                 'reasons': ['Symbol not found: _$s10SessionKit10TasterLinkV10ResolutionO21__derived_enum_equals']})
             self.write(folder, 'SpokenMarginsApp-2026-12-24-015421.ips', {
                 'namespace': 'SIGNAL', 'indicator': 'Trace/BPT trap: 5'})
-            found = lane_built_from.stale_launches(0, folder)
+            found = lane_built_from.stale_launches(0, POOL_2, folder)
         self.assertEqual([name for name, _ in found], ['SpokenMarginsApp-2026-12-24-032413.ips'])
         self.assertIn('TasterLink', found[0][1])
 
@@ -128,7 +161,7 @@ class StaleLaunchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             old = self.write(folder, 'SpokenMarginsApp-old.ips', {'namespace': 'DYLD', 'indicator': 'Symbol missing'})
             os.utime(old, (1000, 1000))
-            self.assertEqual(lane_built_from.stale_launches(2000, folder), [])
+            self.assertEqual(lane_built_from.stale_launches(2000, POOL_2, folder), [])
 
 
 if __name__ == '__main__':

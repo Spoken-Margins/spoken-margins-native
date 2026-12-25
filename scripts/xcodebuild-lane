@@ -111,11 +111,11 @@ def main(argv):
         if problems:
             note('[lane] nothing was tested: a runner fault, not a test result (#6997)')
             return lane_built_from.STALE_EXIT
-    started = time.time()
     if action not in {'clean', 'test-without-building'} and lane_package_seed.seed(root, Path(derived), cache, note):
         if '-skipPackageUpdates' not in args:
             args.append('-skipPackageUpdates')
     with build_slot(label):
+        started = time.time()  # inside the slot: time spent queued isn't this run's
         print(f'[lane] DerivedData: {derived}', file=sys.stderr, flush=True)
         if action in {'test', 'test-without-building'}:
             result = run_tests([xcodebuild, *args])
@@ -133,7 +133,7 @@ def main(argv):
         if action in {'build', 'build-for-testing', 'test'}:
             lane_built_from.record(root, derived)
     if result != 0 and action in {'test', 'test-without-building'}:
-        stale = lane_built_from.stale_launches(started)
+        stale = lane_built_from.stale_launches(started, lane_built_from.destination_udid(args))
         for name, reason in stale:
             note(f'[lane] STALE BUILD: the app could not start ({name}: {reason}). Clean {derived} and build '
                  'again; this is not an app failure (#6997).')
