@@ -1831,15 +1831,6 @@ final class Gate1AppModel: ObservableObject {
         diagnostics["pendingAutoPlayReason"] = reason
     }
 
-    func importedCommentaryPrompts(includeAnnounced: Bool) -> [ImportedCommentaryPrompt] {
-        SharedMarginPrompts.prompts(
-            layers: selectedItem.importedCommentaryLayers,
-            recordsByLayerID: selectedItem.importedCommentaryInterjections,
-            announcedIDs: includeAnnounced ? [] : sharedMarginOffers.announcedIDs, // nextOffer's autoclosure runs inside its modify of sharedMarginOffers
-            includeAnnounced: includeAnnounced, durationMs: selectedItem.mediaDurationMs
-        )
-    }
-
     nonisolated static func isPlayableImportedCommentaryResolution(_ resolution: ImportedAnchorResolution) -> Bool {
         SharedMarginPrompts.isPlayable(resolution)
     }
