@@ -144,11 +144,12 @@ enum LinkMakingHandlers {
         case .useFile(let fallback): return no(words(fallback))
         case .link(let url, let expiresAt):
             sent = true
-            try? written.record()
             // The box's key lives only in its record, so a link that promises answers is offered only once it's kept.
             if let record = made.replyBoxRecord(itemId: itemId, sharedPackageDigest: digest) {
                 do { try context.store.saveReplyBox(record) } catch { return no(notNow) }
             }
+            // Last, so a failure above marks nothing.
+            try? written.record()
             if let record = SentShareLink(link: url, serverExpiresAt: expiresAt, itemID: itemId, createdAt: Date()) {
                 let file = try records()
                 try? file.save(file.load(now: Date()) + [record])
