@@ -25,7 +25,7 @@ Making the signing key, signing and uploading are the owner's. This part needs n
 
 ```
 Android/scripts/build-core.sh arm64-v8a
-cd Android && ./gradlew :app:bundleRelease :app:assembleRelease
+cd Android && ./gradlew :app:bundleRelease :app:assembleRelease -PsmPlayCloudProject=104688922344   # makes share links
 ```
 
 The bundle for Google Play is `app/build/outputs/bundle/release/app-release.aab`; the app file is
