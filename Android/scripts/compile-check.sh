@@ -34,6 +34,8 @@ case "${1:-}" in
     fi
     # Our own SDK folder, so it does not matter which one the runner image has.
     export ANDROID_HOME="${RUNNER_TEMP:-/tmp}/android-sdk"
+    # A runner also names its own SDK here, and Gradle refuses two different ones.
+    export ANDROID_SDK_ROOT="$ANDROID_HOME"
     manager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
     if [ ! -x "$manager" ]; then
       mkdir -p "$ANDROID_HOME/cmdline-tools"
