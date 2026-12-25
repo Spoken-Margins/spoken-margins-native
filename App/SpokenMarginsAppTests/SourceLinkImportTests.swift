@@ -49,6 +49,36 @@ final class SourceLinkImportTests: XCTestCase {
         XCTAssertEqual(result.selectedCandidate?.title, "Episode 3200")
     }
 
+    /// TEMPORARY (#6929 live run): the real feed, added the way the Add sheet adds it. Removed before the PR.
+    func testLiveLargeFeedProof() async throws {
+        for link in ["feed://feeds.simplecast.com/54nAGcIl", "https://feeds.simplecast.com/54nAGcIl"] {
+            let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+            model.resetAndSeed()
+            let before = Set(model.libraryItems.map(\.id))
+            let base = MemoryFootprintReader.footprintBytes() ?? 0
+            var peak = base
+            let sampler = Task.detached { () -> UInt64 in
+                var high: UInt64 = 0
+                while !Task.isCancelled {
+                    high = max(high, MemoryFootprintReader.footprintBytes() ?? 0)
+                    try? await Task.sleep(for: .milliseconds(20))
+                }
+                return high
+            }
+            let started = Date()
+            let outcome = model.pasteAndGo(link)
+            while model.isResolvingSourceLink || model.sourceLinkImportState == "resolving", Date().timeIntervalSince(started) < 120 {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            sampler.cancel()
+            peak = max(peak, await sampler.value)
+            try await Task.sleep(for: .seconds(3))
+            let added = model.libraryItems.filter { !before.contains($0.id) }
+            print("PROOF6929 link=\(link) outcome=\(outcome) state=\(model.sourceLinkImportState) message=\(model.sourceLinkImportMessage ?? "-") added=\(added.map(\.title)) seconds=\(Date().timeIntervalSince(started)) baseMB=\(base >> 20) peakMB=\(peak >> 20)")
+            XCTAssertEqual(model.sourceLinkImportState, "success", link)
+        }
+    }
+
     #if canImport(UIKit)
     func testPasteAFeedLinkFillsTheFollowingFieldFromTheClipboard() {
         // #153: the empty Following screen's "Paste a feed link" only focused the field.
