@@ -84,7 +84,8 @@ struct LiveSessionView: View, Equatable {
 
     private struct MarginTarget: Identifiable { let id: String }
     /// The start screen's sheets (#1989): a new book, picking a book up, or today's setup for a meeting or something else.
-    private enum StartSheet: Identifiable, Equatable {
+    /// Not private, with `startSheetView`: an app test draws a tile's sheet on a screen whose own kind is another (#6974).
+    enum StartSheet: Identifiable, Equatable {
         case book(LiveSessionStartSheet.Mode)
         case other(ElsewhereKind)
         var id: String {
@@ -504,7 +505,7 @@ struct LiveSessionView: View, Equatable {
     }
 
     @ViewBuilder
-    private func startSheetView(_ sheet: StartSheet) -> some View {
+    func startSheetView(_ sheet: StartSheet) -> some View {
         switch sheet {
         case let .book(mode):
             LiveSessionStartSheet(mode: mode) { bookTitle, author, read in
