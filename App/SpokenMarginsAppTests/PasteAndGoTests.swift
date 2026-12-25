@@ -58,6 +58,56 @@ final class PasteAndGoTests: XCTestCase {
         XCTAssertNil(model.lastError)
     }
 
+    /// #6922: a pasted quote link opens as a tapped one does, from every door, and never reaches the page import.
+    /// The link names no episode, so opening it says so at once, with no network.
+    func testAPastedQuoteLinkOpensAsATappedOneDoes() {
+        let link = "https://spokenmargins.com/q#at=1:00"
+        let refusal = "Couldn't open this link. \(QuoteLink.Refusal.noEpisode.words)"
+        let doors: [(String, (Gate1AppModel) -> Void)] = [
+            ("the bar's Paste", { XCTAssertEqual($0.pasteAndGo(link), .openingQuoteLink) }),
+            ("the typed field", { $0.sourceLinkURL = link; XCTAssertEqual($0.addTypedSourceLink(), .openingQuoteLink) }),
+            ("the copied-link card", { XCTAssertEqual($0.pasteAIReply("Hear it: \(link)", surface: .card), .openingQuoteLink) }),
+            ("a source-link hand-off URL", {
+                $0.handleIncomingURL(URL(string: "spokenmargins://source-link?inputURL=https%3A%2F%2Fspokenmargins.com%2Fq%23at%3D1%3A00")!)
+            }),
+            ("the link form", { $0.sourceLinkURL = link; XCTAssertTrue($0.beginSourceLinkImportFromForm()) }),
+        ]
+        for (door, paste) in doors {
+            let model = makeModel()
+            let before = model.libraryItems.map(\.id)
+            paste(model)
+            XCTAssertEqual(model.lastError, refusal, door)
+            XCTAssertNotEqual(model.sourceLinkImportState, "resolving", door)
+            XCTAssertEqual(model.libraryItems.map(\.id), before, door)
+        }
+    }
+
+    /// #6922: a quote link shared to Spoken Margins opens the same way when the app drains the share sheet's hand-off.
+    func testASharedQuoteLinkOpensAsATappedOneDoes() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("spoken-margins-quote-share-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = SourceLinkHandoffStore(baseDirectory: directory)
+        let model = Gate1AppModel(
+            sourceLinkHandoffStore: store,
+            browserTextHandoffStore: Gate5BrowserTextHandoffStore(baseDirectory: directory),
+            audioPlaybackClient: NoopAudioPlaybackClient())
+        model.resetAndSeed()
+        let before = model.libraryItems.map(\.id)
+        _ = try store.save(SourceLinkHandoff(
+            id: "source-link-\(UUID().uuidString)", inputURL: "https://spokenmargins.com/q#at=1:00",
+            sourceSurface: "share_sheet", startSession: false))
+
+        model.importPendingSourceLinkHandoffs()
+        try await waitFor("the quote link to be opened") {
+            model.lastError == "Couldn't open this link. \(QuoteLink.Refusal.noEpisode.words)"
+        }
+        try await waitFor("the drain to finish") { !model.isImportingPendingSourceLinkHandoffs }
+
+        XCTAssertTrue(try store.pendingPayloads().isEmpty, "the hand-off is done with")
+        XCTAssertEqual(model.libraryItems.map(\.id), before)
+    }
+
     func testAnEmptyClipboardCreatesNothingAndSaysWhy() {
         let model = makeModel()
         let before = model.libraryItems.map(\.id)

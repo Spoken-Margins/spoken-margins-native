@@ -178,13 +178,13 @@ const PARAGRAPH_MARK = "\u2029";
 // The node's words, with a space where a paragraph or line break separates
 // them. Read only: the fallback path runs on the listener's live page.
 // The paragraph walk passes a newline as the break instead.
-function cellWords(node, parts, breakText = " ") {
+function cellWords(node, parts, breakText = " ", skipped = null) {
   if (node.nodeType === 3) {
     parts.push(node.nodeValue);
     return;
   }
   const tag = String(node.tagName || "").toLowerCase();
-  if (NON_READABLE_TAGS.has(tag)) {
+  if (NON_READABLE_TAGS.has(tag) || skipped?.has(node)) {
     return;
   }
   const breaks = TABLE_CELL_BREAKS.has(tag) || (breakText !== " " && PARAGRAPH_BREAKS.has(tag));
@@ -192,7 +192,7 @@ function cellWords(node, parts, breakText = " ") {
     parts.push(breakText);
   }
   for (const child of Array.from(node.childNodes || [])) {
-    cellWords(child, parts, breakText);
+    cellWords(child, parts, breakText, skipped);
   }
   if (breaks) {
     parts.push(breakText);
@@ -220,20 +220,53 @@ export function readableText(element) {
 // would land as one paragraph. innerText already carries the breaks a reader
 // sees; only its ends are trimmed. When it is empty (a page never laid out),
 // the walk skips scripts like readableText and breaks at every block.
-export function readableParagraphs(element) {
+// `skipped` elements are left out either way. innerText can only leave out what
+// is not drawn, so they are hidden for the one read and put back.
+export function readableParagraphs(element, skipped = null) {
   const rendered = String(element?.innerText || "").trim();
   if (rendered) {
-    return rendered;
+    // A drawn page whose every word is skipped reads as nothing: the walk would
+    // bring back what the page hides.
+    return skipped ? renderedWithout(element, skipped) : rendered;
   }
   const parts = [];
   for (const child of Array.from(element?.childNodes || [])) {
-    cellWords(child, parts, PARAGRAPH_MARK);
+    cellWords(child, parts, PARAGRAPH_MARK, skipped);
   }
   return parts.join("")
     .split(PARAGRAPH_MARK)
     .map(normalizeWhitespace)
     .filter(Boolean)
     .join("\n\n");
+}
+
+// `display` is set through the style object, which a page's content security
+// policy does not block as it can a `style` attribute.
+function renderedWithout(element, skipped) {
+  const restores = [];
+  try {
+    for (const node of skipped) {
+      const attribute = node.getAttribute("style");
+      const display = node.style.getPropertyValue("display");
+      const priority = typeof node.style.getPropertyPriority === "function" ? node.style.getPropertyPriority("display") : "";
+      restores.push(() => {
+        if (display) {
+          node.style.setProperty("display", display, priority);
+        } else {
+          node.style.removeProperty?.("display");
+        }
+        if (attribute === null) {
+          // Read first: Chromium otherwise leaves style="" behind.
+          node.getAttribute("style");
+          node.removeAttribute("style");
+        }
+      });
+      node.style.setProperty("display", "none", "important");
+    }
+    return String(element.innerText || "").trim();
+  } finally {
+    restores.reverse().forEach(undo => undo());
+  }
 }
 
 // A page's whole text that is one JSON value is a script's data, not an
@@ -717,23 +750,61 @@ const PAGE_CHROME_SELECTOR = [
 // Fewer words than this outside the chrome and it was not chrome: keep the whole page.
 const WORDS_OUTSIDE_CHROME_MIN = 150;
 
+function isOutsidePageChrome(element, root) {
+  for (let node = element; node && node !== root; node = node.parentElement) {
+    if (node.matches?.(PAGE_CHROME_SELECTOR)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Whether the page without its chrome is still the article. A theme can name the article's own wrapper
+// "sidebar". So what is left must hold the page's title heading, or be at least half the page's words.
+function isChromeSafeToDrop(headings, outside, kept, all, documentRef) {
+  const pageTitle = metaContent(documentRef, ["meta[property='og:title']"]) || normalizeWhitespace(documentRef.title);
+  // A title heading left inside the chrome too (a site name outside it, the essay's own title in a "sidebar")
+  // says nothing about which side holds the article.
+  const titled = headings.filter(element => /^h[12]$/i.test(element.tagName)
+    && readableText(element) && pageTitle.includes(readableText(element)));
+  const holdsTitle = titled.length > 0 && titled.every(element => outside.includes(element));
+  return kept >= WORDS_OUTSIDE_CHROME_MIN && (holdsTitle || kept * 2 >= all);
+}
+
 function withoutPageChrome(blocks, root, documentRef) {
-  const outside = blocks.filter(element => {
-    for (let node = element; node && node !== root; node = node.parentElement) {
-      if (node.matches?.(PAGE_CHROME_SELECTOR)) {
+  const outside = blocks.filter(element => isOutsidePageChrome(element, root));
+  const words = list => list.reduce((sum, element) => sum + readableText(element).split(" ").length, 0);
+  return isChromeSafeToDrop(blocks, outside, words(outside), words(blocks), documentRef) ? outside : blocks;
+}
+
+// The whole body as plain text without its menus and sidebars (#6932), for the
+// share extension when Defuddle throws. It keeps every other word, and all of an
+// <article> or <main>: an aside or footer in there is the author's.
+export function readableParagraphsOutsideChrome(documentRef) {
+  const body = documentRef.body;
+  if (!body) {
+    return "";
+  }
+  const all = readableParagraphs(body);
+  const chrome = new Set(Array.from(body.querySelectorAll?.(PAGE_CHROME_SELECTOR) || [])
+    // Nor a box that holds the article, whatever the theme named it.
+    .filter(element => element.style && !element.closest("article, main") && !element.querySelector("main, article h1")));
+  if (!chrome.size) {
+    return all;
+  }
+  const words = text => text.split(/\s+/).filter(Boolean).length;
+  const headings = Array.from(body.querySelectorAll("h1,h2"));
+  // Kept means not left out, by the same set the text is read with.
+  const kept = headings.filter(element => {
+    for (let node = element; node && node !== body; node = node.parentElement) {
+      if (chrome.has(node)) {
         return false;
       }
     }
     return true;
   });
-  const words = list => list.reduce((sum, element) => sum + readableText(element).split(" ").length, 0);
-  const kept = words(outside);
-  // A theme can name the article's own wrapper "sidebar". So what is left must hold the page's title heading,
-  // or be at least half the page's words.
-  const pageTitle = metaContent(documentRef, ["meta[property='og:title']"]) || normalizeWhitespace(documentRef.title);
-  const holdsTitle = outside.some(element => /^h[12]$/i.test(element.tagName)
-    && readableText(element) && pageTitle.includes(readableText(element)));
-  return kept >= WORDS_OUTSIDE_CHROME_MIN && (holdsTitle || kept * 2 >= words(blocks)) ? outside : blocks;
+  const outside = readableParagraphs(body, chrome);
+  return isChromeSafeToDrop(headings, kept, words(outside), words(all), documentRef) ? outside : all;
 }
 
 export function fallbackReadableMarkdown(documentRef) {

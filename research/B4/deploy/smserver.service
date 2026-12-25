@@ -31,6 +31,10 @@
 # Margins with the episode (#2168). The page's script sends only a browser that holds the
 # key, with the key in the # part, and only to this one origin.
 #
+# Android installs (#6991) check in with Google Play Integrity. /etc/smserver/play.json is the service account's
+# key, owned by root:smserver with mode 0640, put there by the owner; without it the server runs with Android off.
+# The two fingerprints are Play's app signing certificates (public values): the classical and the post-quantum one.
+#
 # The quote finder (#6376, POST /api/v1/quote) is OFF: no -quote-* flags are set, so it
 # answers 503 "unconfigured", and the "quote" switch is off by default ("disabled").
 # Leave it off until a session has measured how fast whisper.cpp transcribes a minute of
@@ -60,7 +64,7 @@ Wants=network-online.target
 [Service]
 User=smserver
 Group=smserver
-ExecStart=/usr/local/bin/smserver serve -listen 127.0.0.1:@PORT@ -state /var/lib/smserver -public @SERVER_ROOT@ -behind-proxy -maps-cap-usd 10 -maps-model claude-haiku-5-5 -maps-input-usd-per-mtok 0.10 -maps-output-usd-per-mtok 0.50 -relay-origins https://app.spokenmargins.com,https://app.spokenmargins.proximitytoprogress.com -link-origins https://app.spokenmargins.com,https://app.spokenmargins.proximitytoprogress.com -links-install-url /join/ -links-web-url https://app.spokenmargins.com
+ExecStart=/usr/local/bin/smserver serve -listen 127.0.0.1:@PORT@ -state /var/lib/smserver -public @SERVER_ROOT@ -behind-proxy -maps-cap-usd 10 -maps-model claude-haiku-5-5 -maps-input-usd-per-mtok 0.10 -maps-output-usd-per-mtok 0.50 -relay-origins https://app.spokenmargins.com,https://app.spokenmargins.proximitytoprogress.com -link-origins https://app.spokenmargins.com,https://app.spokenmargins.proximitytoprogress.com -links-install-url /join/ -links-web-url https://app.spokenmargins.com -android-service-account /etc/smserver/play.json -android-cert-sha256 E9:0A:52:A8:09:42:F2:A8:2C:6F:CF:C0:DD:29:04:ED:3C:4F:55:54:ED:C6:C3:CD:B6:31:D8:D8:DE:89:D6:C1,31:13:1A:60:EC:31:8C:A9:DB:6A:32:28:33:3C:4E:EC:2A:26:C2:EB:C4:8F:D0:CD:74:A3:A4:D7:B4:1E:C9:E7
 EnvironmentFile=-/etc/smserver/maps.env
 StateDirectory=smserver
 StateDirectoryMode=0700

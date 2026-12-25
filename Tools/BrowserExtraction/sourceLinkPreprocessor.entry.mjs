@@ -1,4 +1,4 @@
-import { extractReadableMarkdown, isDataBlob, readableParagraphs, sourceMetadata } from "./browserExtractionCore.mjs";
+import { extractReadableMarkdown, isDataBlob, readableParagraphsOutsideChrome, sourceMetadata } from "./browserExtractionCore.mjs";
 import { pagePDFBase64 } from "./pagePDF.mjs";
 
 // #5338: Safari hands the result to the share extension as a property list, and a
@@ -68,7 +68,7 @@ globalThis.SourceLinkPreprocessor.prototype = {
     } catch (error) {
       // Never a script's text: a script-drawn page's body can be only its JSON (#5810).
       // Paragraphs kept: this is saved as plain_text, one paragraph per break.
-      const bodyText = document.body ? readableParagraphs(document.body) : "";
+      const bodyText = readableParagraphsOutsideChrome(document);
       const fallbackText = isDataBlob(bodyText) ? "" : bodyText;
       completeWithPagePDF(argumentsObject, {
         url: window.location.href,

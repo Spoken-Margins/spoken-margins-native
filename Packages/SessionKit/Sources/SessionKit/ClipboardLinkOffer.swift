@@ -157,7 +157,7 @@ public struct ClipboardLinkOffer: Equatable, Sendable {
         }
         let takesLinks = surface == .card || surface == .bar
         switch PasteIntake.classify(content) {
-        case .shareLink(let url): // a friend's link is added too (#3782)
+        case .shareLink(let url), .quoteLink(let url): // a friend's link (#3782) and a quote link (#6922) open
             return takesLinks ? .link(url) : .notALink
         case .intake(.link(let url)):
             guard takesLinks else { return .notALink }
