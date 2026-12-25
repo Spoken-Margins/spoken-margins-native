@@ -103,6 +103,7 @@ struct LiveSessionView: View, Equatable {
     }
 
     // Setup
+    /// The kind picked on `setupScreen`. A start screen tile's sheet carries its own kind instead.
     @State private var kind: ElsewhereKind = .meeting
     @State private var title = ""
     @State private var startPosition = ""
@@ -497,7 +498,6 @@ struct LiveSessionView: View, Equatable {
                 if OutsideBook.isBookKind(chosen) {
                     startSheet = .book(.new(chosen))
                 } else {
-                    kind = chosen
                     startSheet = .other(chosen)
                 }
             }
@@ -522,7 +522,7 @@ struct LiveSessionView: View, Equatable {
                         Text(chosen == .meeting ? "New meeting" : "New session")
                             .font(.system(.title2, design: .serif).weight(.bold))
                             .accessibilityAddTraits(.isHeader)
-                        setupCard(fromTile: true)
+                        setupCard(for: chosen, fromTile: true)
                         Text("Only your Margins are kept. Nothing else is recorded.")
                             .font(.footnote)
                             .foregroundStyle(AppColors.secondaryText)
@@ -533,7 +533,7 @@ struct LiveSessionView: View, Equatable {
                 .background(AppColors.bone)
                 .miniPlayerKeepOut() // a sheet, which the pill never covers; the scan reads every stack root
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    startButton.padding(.horizontal, 20).padding(.vertical, 10).background(AppColors.bone)
+                    startButton(for: chosen).padding(.horizontal, 20).padding(.vertical, 10).background(AppColors.bone)
                 }
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -591,7 +591,7 @@ struct LiveSessionView: View, Equatable {
 
     private var setupScreen: some View {
         ScrollView {
-            setupCard(fromTile: false)
+            setupCard(for: kind, fromTile: false)
                 .padding(20)
                 .frame(maxWidth: 720)
                 .frame(maxWidth: .infinity)
@@ -599,7 +599,7 @@ struct LiveSessionView: View, Equatable {
         .scrollDismissesKeyboard(.interactively)
         // Start Session sits above the keyboard, so one tap reaches it with the keyboard up (#3547).
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            startButton
+            startButton(for: kind)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 10)
                 .frame(maxWidth: 720)
@@ -610,8 +610,10 @@ struct LiveSessionView: View, Equatable {
 
     /// `fromTile`: opened from a start screen tile (#1989), which already chose the kind, so the picture, its paragraph
     /// and the kind picker are left out.
-    private func setupCard(fromTile: Bool) -> some View {
-        let fields = LiveSessionSetupFields.setup(for: kind)
+    /// `shown` is the kind whose fields to draw. A tile's sheet passes the sheet item's kind: its content can run
+    /// against a copy of this view taken before the tap, so state set by that tap still reads as `.meeting` (#6974).
+    private func setupCard(for shown: ElsewhereKind, fromTile: Bool) -> some View {
+        let fields = LiveSessionSetupFields.setup(for: shown)
         // On bone with no panel of its own: the picture is the only card, so there is no card in a card (#4678 Design).
         return VStack(alignment: .leading, spacing: 14) {
             if !fromTile {
@@ -624,7 +626,7 @@ struct LiveSessionView: View, Equatable {
                 }
                 LiveSessionKindMenu(kind: $kind, identifier: "liveSession.setup.kind")
             }
-            AppTextField(kind == .meeting ? "Meeting name" : "Title", text: $title)
+            AppTextField(shown == .meeting ? "Meeting name" : "Title", text: $title)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("liveSession.setup.title")
             switch fields.clock {
@@ -644,8 +646,8 @@ struct LiveSessionView: View, Equatable {
             }
             if fields.place == .shown {
                 LiveSessionPlaceField(
-                    prompt: kind == .paper ? "Page, chapter or percent" : "Page, chapter or percent (optional)",
-                    defaultUnit: LiveSessionPlace.defaultUnit(for: kind), text: $startWhere
+                    prompt: shown == .paper ? "Page, chapter or percent" : "Page, chapter or percent (optional)",
+                    defaultUnit: LiveSessionPlace.defaultUnit(for: shown), text: $startWhere
                 )
             }
         }
@@ -685,7 +687,7 @@ struct LiveSessionView: View, Equatable {
 
     /// Pinned under the setup card, above the keyboard (#3547). From the meetings door, Try It for 30 Seconds sits above
     /// Start Session (#4678).
-    private var startButton: some View {
+    private func startButton(for shown: ElsewhereKind) -> some View {
         VStack(spacing: 8) {
             if offersPractice {
                 Button(action: startPractice) {
@@ -699,11 +701,11 @@ struct LiveSessionView: View, Equatable {
             }
             Button {
                 // A meeting has no page field, so a page typed under another kind is not sent with it.
-                let whereText = LiveSessionSetupFields.setup(for: kind).place == .shown ? startWhere : ""
-                let read = LiveSessionWhere.interpret(clockText: startPosition, whereText: whereText, kind: kind)
+                let whereText = LiveSessionSetupFields.setup(for: shown).place == .shown ? startWhere : ""
+                let read = LiveSessionWhere.interpret(clockText: startPosition, whereText: whereText, kind: shown)
                 isPractice = false
                 controller.start(
-                    kind: kind, title: title,
+                    kind: shown, title: title,
                     startPositionMs: read.positionMs, // blank stays unknown, never a guessed 0:00 (#3241)
                     startWhere: read.text, startPlace: read.place
                 )
