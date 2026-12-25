@@ -289,10 +289,32 @@ final class LargestTextLeftoverLayoutTests: XCTestCase {
 
             let row = try await mounted.waitForNode("the \(symbol) row") { $0.label?.contains("Notes") == true }
             let drawn = try XCTUnwrap(columns(in: mounted.window, mounted.window.bounds) { isEvergreen($0) }, "no symbol")
-            // The row spans the window, and its words start 54 pt in: 14 of padding, the 26 pt column and 14 of air. The
-            // row's own frame can be just its words, so the window's edge is the measure.
+            // The symbol keeps its 26 pt column, 14 pt in (at this size the words sit below it, #6918). The row's own
+            // frame can be just its words, so the window's edge is the measure.
             XCTAssertGreaterThanOrEqual(drawn.lowerBound, 6, "\(symbol): \(drawn), words in \(row.frame)")
             XCTAssertLessThanOrEqual(drawn.upperBound, 46, "\(symbol): \(drawn), words in \(row.frame)")
+        }
+    }
+
+    /// #6918: on an iPhone SE (375 pt, less the screen's 20 pt margins) "Obsidian" broke in two beside the symbol and the
+    /// chevron. A row whose title word is whole is as tall as the same row titled with one letter.
+    func testAtAX5OnASmallPhoneEveryNotesPlaceTitleWordStaysWhole() {
+        func height(_ title: String, _ caption: String?) -> CGFloat {
+            UIHostingController(
+                rootView: GrowNotesPlaceRowLabel(symbol: "folder", title: title, caption: caption, busy: false)
+                    .environment(\.dynamicTypeSize, .accessibility5)
+            ).sizeThatFits(in: CGSize(width: 335, height: 10_000)).height
+        }
+        let rows: [(words: [String], caption: String?)] = [
+            (["Obsidian"], GrowNotesQuestionScreen.obsidianCaption),
+            (["Another", "folder"], nil),
+            (["Readwise"], nil),
+            (["Zotero"], nil),
+        ]
+        for row in rows {
+            for word in row.words {
+                XCTAssertEqual(height(word, row.caption), height("O", row.caption), accuracy: 1, "\(word) breaks")
+            }
         }
     }
 }

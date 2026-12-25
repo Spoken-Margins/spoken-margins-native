@@ -307,10 +307,10 @@ struct GrowNotesQuestionScreen: View {
             VStack(spacing: 0) {
                 GrowNotesPlaceRow(symbol: "point.3.connected.trianglepath.dotted", title: "Obsidian", caption: Self.obsidianCaption,
                                   busy: busyRoute == .obsidian, identifier: "growNotes.place.obsidian") { choose(.obsidian) }
-                Divider().padding(.leading, 54)
+                GrowNotesPlaceDivider()
                 GrowNotesPlaceRow(symbol: "folder", title: "Another folder", caption: nil,
                                   busy: busyRoute == .anotherFolder, identifier: "growNotes.place.folder") { choose(.anotherFolder) }
-                Divider().padding(.leading, 54)
+                GrowNotesPlaceDivider()
                 NavigationLink {
                     // Today's Readwise step, unchanged; the flow ends there.
                     ReadwiseConnectStep(sync: model.readwiseHighlightSync, done: done)
@@ -320,7 +320,7 @@ struct GrowNotesQuestionScreen: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("growNotes.place.readwise")
-                Divider().padding(.leading, 54)
+                GrowNotesPlaceDivider()
                 NavigationLink {
                     // Zotero's page in destination mode (#4342 Design, Flow step 8): connect, or its sending section,
                     // then Done; a key that can write turns sending on.
@@ -501,31 +501,71 @@ struct GrowNotesPlaceRowLabel: View {
     let caption: String?
     let busy: Bool
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: symbol)
-                .slotGlyphFont(20)
-                .foregroundStyle(AppColors.evergreen)
-                .frame(width: 26)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline).foregroundStyle(AppColors.text)
-                if let caption { Text(caption).font(.footnote).foregroundStyle(AppColors.secondaryText) }
-            }
-            Spacer(minLength: 8)
-            if busy {
-                ProgressView().accessibilityLabel("Writing your note")
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                // Symbol and chevron sit above the words, which get the whole row: beside them "Obsidian" broke in two
+                // on a small iPhone (#6918).
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        glyph
+                        Spacer(minLength: 8)
+                    }
+                    words
+                }
+                // Laid over, not in the row, so VoiceOver still says the words before "Writing your note".
+                .overlay(alignment: .topTrailing) { trailing }
+                .padding(.vertical, 12)
             } else {
-                Image(systemName: "chevron.forward")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(AppColors.secondaryText)
-                    .accessibilityHidden(true)
+                HStack(spacing: 14) {
+                    glyph
+                    words
+                    Spacer(minLength: 8)
+                    trailing
+                }
             }
         }
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    private var glyph: some View {
+        Image(systemName: symbol)
+            .slotGlyphFont(20)
+            .foregroundStyle(AppColors.evergreen)
+            .frame(width: 26)
+            .accessibilityHidden(true)
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.headline).foregroundStyle(AppColors.text)
+            if let caption { Text(caption).font(.footnote).foregroundStyle(AppColors.secondaryText) }
+        }
+    }
+
+    @ViewBuilder private var trailing: some View {
+        if busy {
+            ProgressView().accessibilityLabel("Writing your note")
+        } else {
+            Image(systemName: "chevron.forward")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(AppColors.secondaryText)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The line between two place rows: from the words' edge, which at accessibility sizes is the symbol's.
+struct GrowNotesPlaceDivider: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        Divider().padding(.leading, dynamicTypeSize.isAccessibilitySize ? 14 : 54)
     }
 }
 
@@ -544,7 +584,7 @@ struct GrowNotesWhichVaultScreen: View {
                     .screenTitle()
                 VStack(spacing: 0) {
                     ForEach(Array(vaults.enumerated()), id: \.offset) { index, vault in
-                        if index > 0 { Divider().padding(.leading, 54) }
+                        if index > 0 { GrowNotesPlaceDivider() }
                         GrowNotesPlaceRow(symbol: "point.3.connected.trianglepath.dotted", title: vault, caption: nil, busy: false,
                                           identifier: "growNotes.vault.\(index)") { choose(vault) }
                     }
