@@ -40,6 +40,25 @@ final class LargePodcastFeedTests: XCTestCase {
         }
     }
 
+    /// The cheap check must say yes exactly when the full parse does.
+    func testTheFeedCheckAgreesWithTheFullParse() {
+        let replies = [
+            #"<rss version="2.0"><channel><item><title>A</title><link>https://a.example</link></item></channel></rss>"#,
+            #"<rss version="2.0"><channel></channel></rss>"#,
+            #"<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>A</title></entry></feed>"#,
+            #"<rss version="2.0"><channel><item><title>cut off"#,
+            "<!doctype html><html><body>page</body></html>",
+            #"<opml version="2.0"><body/></opml>"#,
+            #"{"version":"https://jsonfeed.org/version/1.1","title":"J","items":[]}"#,
+            #"{"a":1}"#,
+            "",
+        ]
+        for reply in replies {
+            let data = Data(reply.utf8)
+            XCTAssertEqual(FeedParser().isFeed(data), (try? FeedParser().parse(data: data)) != nil, reply)
+        }
+    }
+
     private func padded(_ opening: String) -> Data {
         var data = Data(opening.utf8)
         data.append(Data(repeating: 0x20, count: Self.limit + 1 - data.count))

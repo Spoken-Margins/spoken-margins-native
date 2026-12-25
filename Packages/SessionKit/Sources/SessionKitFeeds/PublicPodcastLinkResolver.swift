@@ -838,7 +838,7 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
                                 fallbackShowImageURL: String? = nil) throws -> LinkResolutionResult? {
         let data = try fetch(url)
         if let refusal = oversizedFeed(data, url: url, request: request, expectedTitle: expectedTitle) { return refusal }
-        guard (try? FeedParser().parse(data: data)) != nil else { return nil }
+        guard FeedParser().isFeed(data) else { return nil }
         let parser = RSSFeedParser()
         let items = parser.parse(data: data)
         guard !items.isEmpty else {
@@ -881,7 +881,7 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
     ) async throws -> LinkResolutionResult? {
         let data = try await fetchAsync(url, timeout: requestTimeoutSeconds)
         if let refusal = oversizedFeed(data, url: url, request: request, expectedTitle: expectedTitle) { return refusal }
-        guard (try? FeedParser().parse(data: data)) != nil else { return nil }
+        guard FeedParser().isFeed(data) else { return nil }
         let parser = RSSFeedParser()
         let items = parser.parse(data: data)
         guard !items.isEmpty else {
