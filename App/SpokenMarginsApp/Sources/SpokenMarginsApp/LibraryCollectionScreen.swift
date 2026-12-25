@@ -498,7 +498,7 @@ struct LibraryCollectionScreen: View {
             }
         } label: {
             ExperienceFilterChip(isActive: showing != .all, allowsWrapping: true) {
-                Label(showing.title, systemImage: showing.symbol)
+                LibraryChipLabel(title: showing.title, systemImage: showing.symbol)
             }
         }
         .accessibilityLabel("Show in collection")

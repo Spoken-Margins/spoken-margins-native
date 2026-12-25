@@ -637,8 +637,8 @@ struct ExperienceLibraryScreen: View {
         } label: {
             // Words at every text size, so the fill never carries the state alone (#4762).
             ExperienceFilterChip(isActive: chip.isNarrowing, allowsWrapping: true) {
-                Label(
-                    chip.title,
+                LibraryChipLabel(
+                    title: chip.title,
                     systemImage: chip.isNarrowing ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle"
                 )
             }
@@ -660,7 +660,7 @@ struct ExperienceLibraryScreen: View {
             }
         } label: {
             ExperienceFilterChip(isActive: model.libraryQuery.sort != .recentlyAdded, allowsWrapping: true) {
-                Label(displayName(model.libraryQuery.sort.rawValue), systemImage: "arrow.up.arrow.down")
+                LibraryChipLabel(title: displayName(model.libraryQuery.sort.rawValue), systemImage: "arrow.up.arrow.down")
             }
         }
         .accessibilityLabel("Sort Library")
@@ -1457,6 +1457,16 @@ struct LibraryRowPlayLabel: View {
             }
             .accessibilityHidden(true)
         }
+    }
+}
+
+/// The icon and words of a Library Filter, Sort or Show chip.
+struct LibraryChipLabel: View {
+    let title: String
+    let systemImage: String
+
+    var body: some View {
+        Label(title, systemImage: systemImage)
     }
 }
 
