@@ -69,6 +69,8 @@ CONTRACTS = ('checks contracts, fixtures or catalog data, not a rule on the Swif
              'step validates the tree')
 NOT_SCANS = {
     'test_main_t3': PIPELINE,
+    'test_android_compile_scope': ('tests which Android compile steps a change runs (#7012); Packages/ paths appear '
+                                   'only as made-up changed file names'),
     'test_batch_compile_check': ('tests the optional batch compile check (#6469); App/ paths appear only in made-up '
                                  'xcodebuild error lines and in a throwaway git repository it builds'),
     'test_dep_vuln_watch': ('tests the weekly dependency vulnerability watch (#6273); it reads only the bundled '

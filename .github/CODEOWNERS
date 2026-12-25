@@ -29,6 +29,7 @@
 /ops/voice-catalog/sm-voice-catalog.timer @uncomposed
 /scripts/TestFlightOwnerUploadOptions.plist @uncomposed
 /scripts/TestFlightUploadOptions.plist @uncomposed
+/scripts/android_compile_scope.py    @uncomposed
 /scripts/bootstrap-python-tools.sh @uncomposed
 /scripts/branch_t3.py           @uncomposed
 /scripts/check-build29-database.sh @uncomposed
