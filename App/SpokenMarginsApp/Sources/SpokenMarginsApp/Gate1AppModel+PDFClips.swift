@@ -16,10 +16,13 @@ extension Gate1AppModel {
     /// Saves the pictures cut from a PDF under the item the import ended with, off the main thread. Only the floats of
     /// the document the item now stores get one, so an import that kept an older document saves nothing that doesn't
     /// belong to it. Best effort: no clip is ever a reason for an import to fail, and a row without one shows its text.
-    func savePDFClips(_ clips: [String: Data], itemId: String) async {
+    /// `cutFrom`: the reading the pictures were cut from. A PDF reopened under a document with other floats (#6970: added
+    /// from Files by an older extractor) keeps the pictures it has, since float ids are only positions.
+    func savePDFClips(_ clips: [String: Data], itemId: String, cutFrom: StructuredDocument? = nil) async {
         guard let store, let clipStore = pdfClipStore() else { return }
         await Task.detached(priority: .utility) {
             let document = try? store.loadStructuredDocument(itemId: itemId)
+            if let cutFrom, let document, Set(document.floats.map(\.id)) != Set(cutFrom.floats.map(\.id)) { return }
             try? clipStore.replaceClips(clips, forItem: itemId, document: document)
         }.value
     }

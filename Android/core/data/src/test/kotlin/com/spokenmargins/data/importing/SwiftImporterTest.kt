@@ -5,8 +5,11 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import org.robolectric.RuntimeEnvironment
 import com.spokenmargins.bridge.SwiftCore
+import com.spokenmargins.contracts.Chapter
 import com.spokenmargins.contracts.ImportRequest
 import com.spokenmargins.contracts.ImportResult
+import com.spokenmargins.contracts.ItemKind
+import com.spokenmargins.contracts.ItemText
 import com.spokenmargins.contracts.LibraryItem
 import com.spokenmargins.contracts.Pasted
 import com.spokenmargins.contracts.StoreChanges
@@ -103,18 +106,28 @@ class SwiftImporterTest {
         assertEquals(listOf("original.docx"), File(context.filesDir, "ItemOriginals").walk().filter { it.isFile }.map { it.name }.toList())
     }
 
-    @Test fun anEpubTakesItsTitleFromTheBook() = runTest {
+    @Test fun anEpubTakesItsTitleFromTheBookAndIsReadAloud() = runTest {
         val book = file("download (3).epub") {
             zip(
                 it,
                 "mimetype" to "application/epub+zip",
                 "META-INF/container.xml" to """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>""",
-                "book.opf" to """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">book-1</dc:identifier><dc:title>The Lighthouse</dc:title><dc:language>en</dc:language><dc:creator>A. Keeper</dc:creator></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>""",
+                "book.opf" to """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">book-1</dc:identifier><dc:title>The Lighthouse</dc:title><dc:language>en</dc:language><dc:creator>A. Keeper</dc:creator></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest><spine><itemref idref="c1"/></spine></package>""",
+                "nav.xhtml" to """<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="c1.xhtml">One</a></li></ol></nav></body></html>""",
                 "c1.xhtml" to """<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>One</title></head><body><h1>One</h1><p>The lamp was lit at dusk and tended until morning.</p></body></html>""",
             )
         }
-        assertEquals("The Lighthouse", added(book).title)
+        val item = added(book)
+        assertEquals("The Lighthouse", item.title)
         assertEquals(1, File(context.filesDir, "SourceDocuments").walk().count { it.isFile })
+
+        // The player reads an item of kind Text aloud and looks for a recording for any other (#7006).
+        assertEquals(ItemKind.Text, library().single { it.id == item.itemId }.kind)
+        val id = mapOf("itemId" to item.itemId)
+        assertTrue(SwiftCore.call<Map<String, String>, ItemText>("library.text", id).text.contains("The lamp was lit at dusk"))
+        val chapters = SwiftCore.call<Map<String, String>, List<Chapter>>("map.chapters", id)
+        assertEquals(listOf("One"), chapters.map { it.title })
+        assertTrue("a chapter of a book sits at a place in its words: $chapters", chapters.all { it.charStart != null && it.startMs == null })
     }
 
     @Test fun aPdfsWordsReachTheLibrary() = runTest {

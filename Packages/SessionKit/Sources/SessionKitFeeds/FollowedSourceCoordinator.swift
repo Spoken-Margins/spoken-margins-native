@@ -23,7 +23,7 @@ public enum FollowedSourceError: Error, LocalizedError {
         switch self {
         case .invalidURL: "Enter a valid feed URL."
         case .insecureURL: "Followed sources must use HTTPS."
-        case .responseTooLarge: "The feed exceeds the 16 MB safety limit."
+        case .responseTooLarge: "The feed exceeds the \(FeedParserLimits.defaultMaximumMegabytes) MB safety limit."
         case .htmlResponseTooLarge: "The source website exceeds the 1 MB discovery limit. Try its RSS feed URL directly."
         case .invalidResponse: "The source did not return a supported feed."
         case .noFeedCandidates: "This website doesn't offer a feed Spoken Margins can follow."
@@ -114,7 +114,7 @@ public actor FollowedSourceCoordinator {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.httpMaximumConnectionsPerHost = 2
             configuration.timeoutIntervalForRequest = 20
-            configuration.timeoutIntervalForResource = 30
+            configuration.timeoutIntervalForResource = 90 // a 20 MB feed below 6 Mbit/s (#6929)
             configuration.urlCache = nil
             self.session = Self.boundedSession(configuration: configuration)
         }

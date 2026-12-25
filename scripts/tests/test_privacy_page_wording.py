@@ -45,8 +45,15 @@ ANDROID_APPROVED = {
         ("core/data/src/main/kotlin/com/spokenmargins/data/notes/NotesWorker.kt", "(30, TimeUnit.MINUTES)"),
     "Your access token or key is locked with a key held in Android's Keystore.":
         ("core/data/src/main/kotlin/com/spokenmargins/data/notes/AndroidNotes.kt", "KeystoreSecretStore("),
-    "It can't make share links or answer through one":
+    # Share links, approved 2026-12-25. Only a build given a Cloud project makes them.
+    "Some test builds can make a share link and take answers through it":
         ("app/build.gradle.kts", 'gradleProperty("smPlayCloudProject").getOrElse("0")'),
+    "asks Google to confirm that the app and phone are genuine":
+        ("core/data/src/main/kotlin/com/spokenmargins/data/sharing/LinkProof.kt", "IntegrityManagerFactory.createStandard("),
+    "a scrambled form of the ID Android gives it on your phone":
+        ("core/data/src/main/kotlin/com/spokenmargins/data/sharing/LinkProof.kt", "Settings.Secure.ANDROID_ID"),
+    "The Android app has no setting to hide \u201cOpened\u201d on links you send.":
+        ("bridge/Sources/AndroidCore/Handlers/LinkMakingHandlers.swift", "receiptsOn: true"),
 }
 CALENDAR = ("A meeting's name, people and notes go into its session. They leave the phone when you share that session, and the "
             "name also goes with its Margins if you send Margins to Readwise or a notes folder.")

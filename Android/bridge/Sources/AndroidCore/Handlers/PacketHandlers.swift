@@ -74,9 +74,9 @@ enum PacketHandlers {
     }
     /// `sendPath` is a smaller copy of the voice to send in place of the recording.
     struct Choice: Decodable { let id: String; let text: String?; let sendVoice: Bool; let durationMs: Int?; let sendPath: String? }
-    /// `record` is false for a backup, which marks no Margin as shared.
-    struct Export: Decodable { let itemId: String; let margins: [Choice]; let senderName: String?; let includeText: Bool; let record: Bool }
-    struct Outcome: Decodable { let kind: String; let count: Int?; let title: String?; let reason: String? }
+    /// `record` is false for a backup, which marks no Margin as shared. `isBackup` keeps the time each was made.
+    struct Export: Decodable { let itemId: String; let margins: [Choice]; let senderName: String?; let includeText: Bool; let record: Bool; var isBackup: Bool? }
+    struct Outcome: Decodable { let kind: String; let itemId: String?; let count: Int?; let title: String?; let reason: String? }
     struct Outcomes: Decodable { let outcomes: [Outcome] }
     struct Exported: Encodable { let path: String; let marginCount: Int; let omission: String?; let includesText: Bool }
     struct ShareInfo: Encodable { let itemTitle: String; let margins: [Shareable]; let canIncludeText: Bool }
@@ -128,8 +128,8 @@ enum PacketHandlers {
         "sharing.restoreSummary": method { (input: Outcomes) in
             MarginsBackupImportSummary.text(for: input.outcomes.map { outcome in
                 switch outcome.kind {
-                case "added": .added(itemId: "", newMarginCount: outcome.count ?? 0)
-                case "alreadyIn": .alreadyIn(itemId: "")
+                case "added": .added(itemId: outcome.itemId ?? "", newMarginCount: outcome.count ?? 0)
+                case "alreadyIn": .alreadyIn(itemId: outcome.itemId ?? "")
                 default: .failed(title: outcome.title ?? "", reason: outcome.reason ?? "")
                 }
             })
@@ -329,26 +329,8 @@ enum PacketHandlers {
            let layer = try store.loadImportedCommentaryLayer(packageDigest: digest) {
             return try describe(layer, store: store, itemId: itemId)
         }
-        let itemId: String
-        if let chosen = input.itemId {
-            itemId = chosen
-        } else {
-            switch PackageImportPolicy.itemSource(
-                matchingItemId: try matchingItemId(for: contents, store: store),
-                transportKind: manifest.itemTransport.kind, itemType: manifest.item.itemType) {
-            case .existing(let id): itemId = id
-            case .embeddedText: itemId = try installEmbeddedItem(contents, store: store)
-            case .acquirePodcast: itemId = try await installPodcast(manifest.item, store: store)
-            case .acquireArticle: throw CoreFailure("needs_item", "Add the same source to your Library first.")
-            }
-        }
-        let item = try store.loadItem(id: itemId)
-        let ownedAudiobook = ownedDigest(item, store: store)
-        let local = SharedPacketItemMatcher.localIdentity(for: item, ownedAudiobookDigest: ownedAudiobook)
-        // The rule the preview's match and the import use, so Accept takes the item the preview offered (#6969 audit).
-        guard ImportedItemResolver.mayHold(manifest.item, on: local) else {
-            throw failure(PacketOpenFailureSheetContent(row: .fileDoesNotMatchLibrary))
-        }
+        let (item, local) = try await destination(for: contents, chosen: input.itemId, store: store)
+        let itemId = item.id
         if let existing = try store.loadImportedCommentaryLayer(packageDigest: digest) {
             // Removed, or left on a wrong or deleted item: the same file brings it back onto this one.
             try SpokenMarginsPackageImporter.repairAssociation(
@@ -365,6 +347,33 @@ enum PacketHandlers {
             ?? store.loadImportedCommentaryLayers(itemId: itemId).filter { $0.deletedAt == nil }.max { $0.importedAt < $1.importedAt }
         guard let layer else { throw CoreFailure("import_failed", "These Margins couldn't be added. Nothing was changed.") }
         return try describe(layer, store: store, itemId: itemId)
+    }
+
+    /// The Library item a packet's Margins go on, added when the packet carries or names enough to add it.
+    static func destination(
+        for contents: VerifiedSpokenMarginsPackage, chosen: String?, store: SQLiteSessionStore
+    ) async throws -> (item: Item, local: SharedItemIdentity) {
+        let manifest = contents.manifest
+        let itemId: String
+        if let chosen {
+            itemId = chosen
+        } else {
+            switch PackageImportPolicy.itemSource(
+                matchingItemId: try matchingItemId(for: contents, store: store),
+                transportKind: manifest.itemTransport.kind, itemType: manifest.item.itemType) {
+            case .existing(let id): itemId = id
+            case .embeddedText: itemId = try installEmbeddedItem(contents, store: store)
+            case .acquirePodcast: itemId = try await installPodcast(manifest.item, store: store)
+            case .acquireArticle: throw CoreFailure("needs_item", "Add the same source to your Library first.")
+            }
+        }
+        let item = try store.loadItem(id: itemId)
+        let local = SharedPacketItemMatcher.localIdentity(for: item, ownedAudiobookDigest: ownedDigest(item, store: store))
+        // The rule the preview's match and the import use, so Accept takes the item the preview offered (#6969 audit).
+        guard ImportedItemResolver.mayHold(manifest.item, on: local) else {
+            throw failure(PacketOpenFailureSheetContent(row: .fileDoesNotMatchLibrary))
+        }
+        return (item, local)
     }
 
     private static func installEmbeddedItem(_ contents: VerifiedSpokenMarginsPackage, store: SQLiteSessionStore) throws -> String {
@@ -580,7 +589,9 @@ enum PacketHandlers {
             let (margin, choice, text) = entry
             let revision = InterjectionShareRevision(
                 id: "share-revision-\(UUID().uuidString.lowercased())", interjectionId: margin.id, itemId: margin.itemId,
-                sessionId: margin.sessionId, createdAt: Date(),
+                sessionId: margin.sessionId,
+                // A backup keeps when each Margin was made, so a restored one keeps its place in the list.
+                createdAt: input.isBackup == true ? margin.createdAt : Date(),
                 approvedTranscript: text.trimmingCharacters(in: .whitespacesAndNewlines), cleanedAudioPath: nil,
                 cleanedAudioDurationMs: nil, decisions: [], anchorBefore: margin.anchor.anchorBefore,
                 anchorAfter: margin.anchor.anchorAfter, status: .senderApproved)

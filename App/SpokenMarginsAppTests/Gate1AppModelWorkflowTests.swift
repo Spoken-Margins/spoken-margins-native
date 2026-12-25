@@ -6185,6 +6185,42 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         XCTAssertTrue(model.selectedItem.text.contains("A readable PDF paragraph for Spoken Margins."))
     }
 
+    /// #6970: the same PDF shared again came in under a new id each time and made a second copy.
+    func testTheSamePDFSharedTwiceIsOneItemAndSaysAlreadyHere() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "spoken-margins-twice-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appending(path: "Shared Twice.pdf")
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792))
+        try renderer.writePDF(to: file) { context in
+            context.beginPage()
+            ("A paper that is shared twice must stay one paper." as NSString).draw(
+                at: CGPoint(x: 40, y: 40), withAttributes: [.font: UIFont.systemFont(ofSize: 18)])
+        }
+        let handoffs = SourceLinkHandoffStore(baseDirectory: directory.appending(path: "group", directoryHint: .isDirectory))
+        let model = Gate1AppModel(sourceLinkHandoffStore: handoffs, audioPlaybackClient: NoopAudioPlaybackClient())
+        model.resetAndSeed()
+        let batches = try model.resolvedSharedFileBatchFolder()
+        let store = try model.libraryStoreForTesting()
+        func copies() throws -> Int { try store.listItems(includeDeleted: true).filter { $0.mediaType == "pdf" && $0.text?.contains("shared twice") == true }.count }
+        func share() async throws {
+            let writer = batches.begin()
+            try writer.add(from: file, fileName: "Shared Twice.pdf")
+            try writer.commit()
+            await model.importSharedFileBatches()
+            try await waitFor("the shared batch to import", timeoutNanoseconds: 10_000_000_000) {
+                !model.isImportingSources && (try? batches.pending().isEmpty) == true && SharedFileBatchImports.shared.inFlight == nil
+            }
+        }
+
+        try await share()
+        XCTAssertEqual(try copies(), 1)
+        try await share()
+        XCTAssertEqual(try copies(), 1)
+        XCTAssertEqual(model.diagnostics["lastObsidianImportCount"], "1", "the item already here still lands")
+    }
+
     /// A scanned reading, pages that are only pictures, was refused as "only pictures of pages" (#6408). Now its
     /// pages are read on the device and the words become the item, with each page's words kept on that page.
     func testScannedPDFOfPagePicturesImportsItsWords() async throws {

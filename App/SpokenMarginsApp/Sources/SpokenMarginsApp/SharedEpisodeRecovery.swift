@@ -205,7 +205,7 @@ enum SharedEpisodeFeedFetcher {
     static func fetch(_ url: URL) async throws -> ParsedFeed {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 20
-        configuration.timeoutIntervalForResource = 30
+        configuration.timeoutIntervalForResource = 90 // a 20 MB feed below 6 Mbit/s (#6929)
         configuration.urlCache = nil
         let session = URLSession(configuration: configuration)
         defer { session.finishTasksAndInvalidate() }

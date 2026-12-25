@@ -260,7 +260,7 @@ extension Gate1AppModel {
         }
         await sweepShareHandoffLeftovers()
         var addedItemIds: [String] = []
-        // What each shared Markdown or text file was to the drafts already here (#5523), for its banner.
+        // What each shared file or PDF was to the items already here (#5523, #6970), for its banner.
         var importOutcomes: [String: ImportOutcome] = [:]
         var failedSharedArticles = 0
         var transcriptRefusals: [TranscriptImportMessage] = []
@@ -328,7 +328,16 @@ extension Gate1AppModel {
                 importPayload: { payloadID in
                     let handoff = try await Self.offMain { try handoffStore.handoff(payloadID: payloadID) }
                     self.firstRunArrivalSink?.arrivalReading("link:" + payloadID, sourceURL: handoff.inputURL, title: nil)
-                    if let itemId = try await self.importSourceLinkInBackground(handoff) {
+                    // A shared quote link opens as a tapped one does, never as a web page (#6922).
+                    if let shared = URL(string: handoff.inputURL.trimmingCharacters(in: .whitespacesAndNewlines)),
+                       let quoteLink = PasteIntake.quoteLinkURL(shared) {
+                        self.openQuoteLink(quoteLink)
+                        return
+                    }
+                    var outcome = ImportOutcome.added
+                    if let itemId = try await self.importSourceLinkInBackground(handoff, onOutcome: { outcome = $0 }) {
+                        // As for shared text below: a second share in the same drain is not "already here".
+                        if outcome != .added, !addedItemIds.contains(itemId) { importOutcomes[itemId] = outcome }
                         addedItemIds.append(itemId)
                         self.firstRunArrivalSink?.arrivalAdded("link:" + payloadID, itemId: itemId)
                     }

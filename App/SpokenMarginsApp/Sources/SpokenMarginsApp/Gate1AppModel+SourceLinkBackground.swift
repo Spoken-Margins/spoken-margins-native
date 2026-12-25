@@ -84,7 +84,7 @@ extension Gate1AppModel {
     /// `episodeOnly: true` for an episode found by search (#5449): a link that doesn't resolve to audio fails rather than
     /// importing the Apple page as an article.
     /// `artwork`: the episode's and show's pictures from a feed the caller already read, for a bare audio link (#6025).
-    func importSourceLinkInBackground(_ handoff: SourceLinkHandoff, feedEntry: FeedEntry? = nil, subscription: FeedSubscription? = nil, declaredAudio: Bool = false, listenerAdded: Bool = true, episodeOnly: Bool = false, artwork: ItemArtworkStore.ImportedArt? = nil) async throws -> String? {
+    func importSourceLinkInBackground(_ handoff: SourceLinkHandoff, feedEntry: FeedEntry? = nil, subscription: FeedSubscription? = nil, declaredAudio: Bool = false, listenerAdded: Bool = true, episodeOnly: Bool = false, artwork: ItemArtworkStore.ImportedArt? = nil, onOutcome: ((ImportOutcome) -> Void)? = nil) async throws -> String? {
         let trimmed = handoff.inputURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if handoff.sourceSurface == "share_sheet_pdf_file",
            let fileURL = URL(string: trimmed),
@@ -93,7 +93,8 @@ extension Gate1AppModel {
             guard handoffStore.isManagedPDFURL(fileURL) else {
                 throw SessionKitError.persistenceFailed("The shared PDF is no longer available to import.")
             }
-            let itemId = try await importLocalSharedPDFInBackground(url: fileURL, webAddress: handoff.sourceAddress) // #6520
+            let itemId = try await importLocalSharedPDFInBackground(
+                url: fileURL, webAddress: handoff.sourceAddress, onOutcome: onOutcome) // #6520
             // The handed-off folder is removed off the main actor (#2510).
             await Task.detached(priority: .utility) { handoffStore.deleteManagedPDF(at: fileURL) }.value
             return itemId
@@ -107,7 +108,7 @@ extension Gate1AppModel {
         }
         let url = ArxivPaperLink.openingURL(for: feedEntry == nil ? link.url : shared) // #5049
         if Self.isRemotePDFHandoff(handoff) {
-            return try await importRemotePDFInBackground(url: url)
+            return try await importRemotePDFInBackground(url: url, onOutcome: onOutcome)
         }
         // A Google Doc is tried once as a Word export (#2998). Never for a feed item or a search result.
         if feedEntry == nil, !episodeOnly, let doc = GoogleDocLink.parse(link.url.absoluteString) {
@@ -137,7 +138,9 @@ extension Gate1AppModel {
             return nil
         }
         guard result.status == .playable else {
-            if feedEntry == nil, !episodeOnly, result.isPDFDocument { return try await importRemotePDFInBackground(url: url) } // #758
+            if feedEntry == nil, !episodeOnly, result.isPDFDocument {
+                return try await importRemotePDFInBackground(url: url, onOutcome: onOutcome) // #758
+            }
             let provider = result.originalLink.provider ?? result.candidates.first?.sourceLink.provider
             diagnostics["lastSourceLinkFailureCategory"] = result.failureReason
                 ?? result.status.rawValue

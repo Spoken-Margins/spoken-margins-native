@@ -1987,6 +1987,81 @@ function sidebarFirstPage({ essayWords = 80, wrapper = "" } = {}) {
   return document;
 }
 
+// What the share extension saves when Defuddle throws (#6932). `drawn` gives the page an innerText that leaves
+// out what is not displayed, as Safari's does; without it the page was never laid out.
+function sharedWhenTheReaderGivesUp(document, { drawn }) {
+  if (!drawn) {
+    for (const element of [document.body, ...document.querySelectorAll("*")]) {
+      Object.defineProperty(element, "innerText", { value: "", configurable: true });
+    }
+  } else {
+    const text = node => node.nodeType === 3 ? node.nodeValue
+      : /display:\s*none/.test(node.getAttribute?.("style") || "") ? ""
+        : Array.from(node.childNodes).map(text).join("") + "\n\n";
+    Object.defineProperty(document.body, "innerText", { get: () => text(document.body), configurable: true });
+  }
+  Object.defineProperty(document, "URL", { value: "https://example.com/essay" });
+  // No querySelector for the canonical link is reached once the reader throws.
+  Object.defineProperty(document, "implementation", { get: () => { throw new Error("gave up"); }, configurable: true });
+  let payload;
+  const context = { console, URL, document, window: { location: { href: "https://example.com/essay" } } };
+  vm.runInNewContext(fs.readFileSync(preprocessorPath, "utf8"), context);
+  context.ExtensionPreprocessingJS.run({ completionFunction: (value) => { payload = value; } });
+  assert.equal(payload.contentFormat, "plain_text");
+  assert.ok(payload.extractionError);
+  return payload.text;
+}
+
+test("Safari preprocessor's fallback keeps an article's own asides and an essay titled inside a sidebar", () => {
+  const prose = "<p>" + "The essay goes on. ".repeat(100) + "</p>";
+  const notes = "<p>" + "A reader writes back. ".repeat(50) + "</p>";
+  const marked = `<nav><p>Home</p></nav><article><h1>My Essay</h1>${prose}<aside>Sidenote</aside><footer>Footnote one</footer></article>`;
+  const titledInSidebar = `<h1>Site Name</h1><div class="sidebar"><h1>My Essay</h1>${prose}</div><div>${notes}</div>`;
+  for (const drawn of [true, false]) {
+    const page = body => parseHTML(`<html><head><title>My Essay - Site Name</title></head><body>${body}</body></html>`).document;
+    const text = sharedWhenTheReaderGivesUp(page(marked), { drawn });
+    assert.match(text, /^\s*My Essay[\s\S]*Sidenote\s+Footnote one/, `drawn ${drawn}`);
+    assert.doesNotMatch(text, /Home/, `drawn ${drawn}`);
+    assert.match(sharedWhenTheReaderGivesUp(page(titledInSidebar), { drawn }), /The essay goes on/, `drawn ${drawn}`);
+  }
+});
+
+test("Safari preprocessor's fallback never hides a main or titled article inside a box named sidebar", () => {
+  const prose = "<p>" + "The essay goes on. ".repeat(100) + "</p>";
+  const short = "<p>" + "The essay goes on. ".repeat(40) + "</p>";
+  const comments = "<p>" + "A reader writes back. ".repeat(50) + "</p>";
+  const shapes = [
+    `<main><h1>My Essay</h1>${prose}</main>`,
+    `<article><h1>My Essay</h1>${prose}</article>`,
+    // Comments longer than the essay: only leaving the wrapper in keeps it.
+    `<main><h1>My Essay</h1>${short}</main>`
+  ];
+  for (const drawn of [true, false]) {
+    for (const inside of shapes) {
+      const { document } = parseHTML(`<html><head><title>My Essay</title></head><body>
+        <nav><p>Home</p></nav><div class="sidebar">${inside}</div><section>${comments}</section></body></html>`);
+      const text = sharedWhenTheReaderGivesUp(document, { drawn });
+      assert.match(text, /The essay goes on/, `drawn ${drawn}: ${inside.slice(0, 20)}`);
+      assert.doesNotMatch(text, /Home/, `drawn ${drawn}`);
+    }
+  }
+});
+
+test("Safari preprocessor's fallback starts with the essay, not its menu or sidebar", () => {
+  for (const drawn of [true, false]) {
+    for (const wrapper of ["", 'class="sidebar"']) {
+      const page = sidebarFirstPage({ essayWords: 400, wrapper });
+      const before = page.body.innerHTML;
+      const text = sharedWhenTheReaderGivesUp(page, { drawn });
+      assert.match(text, /^\s*The Essay Title\s+By A\. Writer\s+The essay goes on\./, `drawn ${drawn}: ${text.slice(0, 80)}`);
+      assert.doesNotMatch(text, /Home|Archives|donat|newsletter/, `drawn ${drawn}`);
+      assert.equal(page.body.innerHTML, before, "the listener's page is put back");
+    }
+    const short = sharedWhenTheReaderGivesUp(sidebarFirstPage({ essayWords: 40 }), { drawn });
+    assert.match(short, /Home[\s\S]*Archives[\s\S]*The essay goes on/, `drawn ${drawn}`);
+  }
+});
+
 function bothFallbacks(document) {
   const swift = fs.readFileSync("App/SpokenMarginsApp/Sources/SpokenMarginsApp/AppOwnedReadablePageExtractor.swift", "utf8");
   const script = swift.split('private static let semanticFallbackJavaScript = #"""')[1].split('"""#')[0];

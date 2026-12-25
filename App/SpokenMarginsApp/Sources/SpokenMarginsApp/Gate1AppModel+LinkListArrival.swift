@@ -367,7 +367,7 @@ extension Gate1AppModel {
     private func finishReplyRead(_ readID: Int, _ outcome: PasteAndGoOutcome) {
         switch outcome {
         case .notAdded(let reason): linkListArrival.finishRead(readID, .refused(reason))
-        case .openingShareLink, .openingClubInvite, .addedText: linkListArrival.finishRead(readID, .added)
+        case .openingShareLink, .openingQuoteLink, .openingClubInvite, .addedText: linkListArrival.finishRead(readID, .added)
         case .resolvingLink, .readingLinkList: linkListArrival.finishRead(readID, .idle)
         }
     }

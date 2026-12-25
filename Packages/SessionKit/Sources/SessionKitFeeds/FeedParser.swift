@@ -5,7 +5,11 @@ import FoundationXML
 import SessionKit
 
 public struct FeedParserLimits: Equatable, Sendable {
-    public static let defaultMaximumBytes = 16 * 1_024 * 1_024
+    /// Long-running daily shows list every episode: The Daily's feed was 20.8 MB on 2026-12-24 (#6929). The app reads a
+    /// feed whole, and parsing one costs about three times its size in memory.
+    public static let defaultMaximumBytes = 32 * 1_024 * 1_024
+    /// The limit as a listener is told it.
+    public static var defaultMaximumMegabytes: Int { defaultMaximumBytes / (1_024 * 1_024) }
 
     public var maximumBytes: Int
     public var maximumEntries: Int
@@ -90,7 +94,7 @@ public enum FeedParserError: Error, LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .responseTooLarge: return "The feed exceeds the 16 MB safety limit."
+        case .responseTooLarge: return "The feed exceeds the \(FeedParserLimits.defaultMaximumMegabytes) MB safety limit."
         case .malformed: return "That link isn't a podcast or news feed. Check the address."
         case .tooDeep: return "That link isn't a podcast or news feed. Check the address."
         case .unsupported: return "That link isn't a podcast or news feed. Check the address."
@@ -106,13 +110,24 @@ public final class FeedParser: @unchecked Sendable {
     /// list one to four formats.
     public static let maximumTranscriptLinksPerItem = 8
 
+    /// Whether `data` is a feed `parse` reads, without building its episodes: for a caller that reads them itself.
+    /// Building all 3,000 of a long-running show's took 18 s on a simulator (#6929).
+    public func isFeed(_ data: Data) -> Bool {
+        (try? parse(data: data, contentType: nil, readingEntries: false)) != nil
+    }
+
     public func parse(data: Data, contentType: String? = nil) throws -> ParsedFeed {
+        try parse(data: data, contentType: contentType, readingEntries: true)
+    }
+
+    private func parse(data: Data, contentType: String?, readingEntries: Bool) throws -> ParsedFeed {
         guard data.count <= limits.maximumBytes else { throw FeedParserError.responseTooLarge }
         let trimmed = data.drop { $0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09 }
         if trimmed.first == 0x7B {
             return try parseJSON(data)
         }
         let delegate = XMLFeedDelegate(limits: limits)
+        delegate.readsEntries = readingEntries
         let parser = XMLParser(data: data)
         parser.shouldReportNamespacePrefixes = true // `podcast:transcript` is read by its declared namespace (#6159)
         parser.shouldResolveExternalEntities = false
@@ -253,6 +268,7 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
     /// The root is `rdf:RDF`: RSS 0.90 and 1.0 (#6441). It is a feed once it holds a `channel`.
     private var rdfRoot = false
     var tooDeep = false
+    var readsEntries = true
     private var inChannelImage = false
     private var depth = 0
     private var currentElement = ""
@@ -263,6 +279,11 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
     init(limits: FeedParserLimits) { self.limits = limits }
 
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
+        drainingEachElement { startElement(parser, elementName, namespaceURI, qName, attributeDict) }
+    }
+
+    private func startElement(_ parser: XMLParser, _ elementName: String, _ namespaceURI: String?, _ qName: String?,
+                              _ attributeDict: [String: String]) {
         depth += 1
         if depth > limits.maximumXMLDepth { tooDeep = true; parser.abortParsing(); return }
         let name = normalized(qName ?? elementName)
@@ -375,7 +396,17 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) { text += String(decoding: CDATABlock, as: UTF8.self) }
 
     func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
+        drainingEachElement { endElement(elementName, namespaceURI, qName) }
+    }
+
+    private func endElement(_ elementName: String, _ namespaceURI: String?, _ qName: String?) {
         let name = normalized(qName ?? elementName)
+        if inEntry, !readsEntries {
+            if name == "item" || name == "entry" { item = nil; inEntry = false }
+            text = ""
+            depth = max(0, depth - 1)
+            return
+        }
         let value = sanitize(text)
         let prefix = Self.prefix(of: qName ?? elementName)
         if PublisherBlockSignal.isBlock(qName ?? elementName, namespaceURI: namespaceURI, value: text) {

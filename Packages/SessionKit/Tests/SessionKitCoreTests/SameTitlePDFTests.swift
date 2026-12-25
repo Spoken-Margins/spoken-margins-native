@@ -49,8 +49,14 @@ final class SameTitlePDFTests: XCTestCase {
     private func share(
         _ name: String, title: String, _ body: String, file: String?, header: String? = nil, web: Bool = false
     ) async throws -> Item {
+        try await shareWithOutcome(name, title: title, body, file: file, header: header, web: web).item
+    }
+
+    private func shareWithOutcome(
+        _ name: String, title: String, _ body: String, file: String?, header: String? = nil, web: Bool = false
+    ) async throws -> (item: Item, outcome: ImportOutcome) {
         let document = document(title, body, file: file, header: header)
-        return try await engine.importBrowserTextInBackgroundOffMain(BrowserTextHandoff(
+        return try await engine.importBrowserTextInBackgroundOffMainWithOutcome(BrowserTextHandoff(
             captureMode: .markdownFile,
             source: BrowserTextSource(url: (web ? "https://example.org/" : "shared-file://share-sheet/") + name, title: title),
             text: document.text, contentFormat: .plainText), structuredDocument: document)
@@ -84,6 +90,75 @@ final class SameTitlePDFTests: XCTestCase {
         let sessionId = "session-\(itemId)"
         XCTAssertEqual(try store.loadInterjections(sessionId: sessionId).map(\.anchor.startChar), [start], line: line)
         XCTAssertEqual(try store.loadSession(id: sessionId)?.position.charOffset, start, line: line)
+    }
+
+    // MARK: - The same file twice (#6970)
+
+    /// A PDF added as Files' picker and a several-file share add it: its own id each time, saved by the caller unless
+    /// the planner finds the file here already.
+    private func pick(_ name: String, title: String, _ body: String, file: String?) throws -> DraftImportPlanner.Plan {
+        let document = document(title, body, file: file)
+        let item = Item(
+            id: "item-obsidian-\(UUID().uuidString)", title: title, mediaType: "pdf", text: document.text,
+            externalReference: name, status: "ready", externalReferenceType: "file", createdAt: Date())
+        let plan = try DraftImportPlanner.plan(
+            item, fileNameStem: DraftMatch.fileNameStem(name), repository: store, document: document)
+        if case .add(let added, _) = plan {
+            try store.saveItem(added)
+            try store.saveStructuredDocument(document, itemId: added.id)
+        }
+        return plan
+    }
+
+    private func reopenedId(_ plan: DraftImportPlanner.Plan) -> String? {
+        if case .alreadyHere(let existing) = plan { return existing.id }
+        return nil
+    }
+
+    private func count() throws -> Int { try store.listItems(includeDeleted: true).count }
+
+    func testTheSameFilePickedAgainIsAlreadyHere() throws {
+        guard case .add(let first, _) = try pick("essay.pdf", title: longTitle, alice, file: "alice") else {
+            return XCTFail("the first import is added")
+        }
+        XCTAssertEqual(reopenedId(try pick("essay.pdf", title: longTitle, alice, file: "alice")), first.id)
+        XCTAssertEqual(reopenedId(try pick("renamed.pdf", title: longTitle, alice, file: "alice")), first.id)
+        XCTAssertEqual(try count(), 1)
+    }
+
+    func testAnotherFileUnderTheSameNameIsStillAdded() throws {
+        _ = try pick("essay.pdf", title: longTitle, alice, file: "alice")
+        XCTAssertNil(reopenedId(try pick("essay.pdf", title: longTitle, bob, file: "bob")))
+        // The same printed words in another file, such as two filled-in copies of one form.
+        XCTAssertNil(reopenedId(try pick("essay.pdf", title: longTitle, alice, file: "alice, filled in")))
+        XCTAssertEqual(try count(), 3)
+    }
+
+    func testAFileSharedAloneThenInABatchIsOneItem() async throws {
+        let first = try await share("essay.pdf", title: longTitle, alice, file: "alice")
+        XCTAssertEqual(reopenedId(try pick("essay.pdf", title: longTitle, alice, file: "alice")), first.id)
+        XCTAssertEqual(try count(), 1)
+    }
+
+    func testAFilePickedThenSharedAloneIsOneItem() async throws {
+        guard case .add(let first, _) = try pick("essay.pdf", title: longTitle, alice, file: "alice") else {
+            return XCTFail("the first import is added")
+        }
+        let again = try await shareWithOutcome("essay.pdf", title: longTitle, alice, file: "alice")
+        XCTAssertEqual(again.item.id, first.id)
+        XCTAssertEqual(again.outcome, .alreadyHere)
+        XCTAssertEqual(try count(), 1)
+    }
+
+    func testTheSamePDFSharedAloneTwiceSaysAlreadyHere() async throws {
+        let first = try await shareWithOutcome("essay.pdf", title: longTitle, alice, file: "alice")
+        let again = try await shareWithOutcome("essay.pdf", title: longTitle, alice, file: "alice")
+        XCTAssertEqual(first.outcome, .added)
+        XCTAssertEqual(again.outcome, .alreadyHere)
+        XCTAssertEqual(again.item.id, first.item.id)
+        let other = try await shareWithOutcome("essay.pdf", title: longTitle, bob, file: "bob")
+        XCTAssertNotEqual(other.outcome, .alreadyHere) // another file is added, and asked about as before
+        XCTAssertNotEqual(other.item.id, first.item.id)
     }
 
     func testTwoDifferentPapersAreBothKept() async throws {

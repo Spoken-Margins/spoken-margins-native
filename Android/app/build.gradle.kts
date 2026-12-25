@@ -15,7 +15,7 @@ extensions.configure<ApplicationExtension> {
         applicationId = "com.spokenmargins.listener"
         minSdk = 28
         targetSdk = 37
-        versionCode = 1
+        versionCode = 4
         versionName = "0.1"
         // Set (-PsmPlayCloudProject=<number>) to build an app that makes share links; 0, the default, doesn't.
         buildConfigField("long", "PLAY_CLOUD_PROJECT", "${providers.gradleProperty("smPlayCloudProject").getOrElse("0")}L")

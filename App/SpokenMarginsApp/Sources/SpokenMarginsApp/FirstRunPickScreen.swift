@@ -585,6 +585,9 @@ struct FirstRunArticleSheet: View {
             // A friend's link opens its own import review, as a tapped link does (#3291 orders the rest).
             dismiss()
             model.openShareLink(url)
+        case .quoteLink(let url):
+            dismiss()
+            model.openQuoteLink(url)
         case .intake(.link(let url)):
             guard !model.connectivity.isOffline else {
                 problem = ("You're offline", "Connect, then paste again.")

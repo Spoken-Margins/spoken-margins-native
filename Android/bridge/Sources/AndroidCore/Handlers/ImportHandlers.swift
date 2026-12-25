@@ -168,7 +168,8 @@ enum ImportHandlers {
     static func classify(_ content: String) -> Classified {
         switch PasteIntake.classify(content) {
         case .shareLink(let url): return Classified(kind: "shareLink", url: url.absoluteString)
-        case .intake(.link(let url)): return Classified(kind: "link", url: url.absoluteString)
+        // Android has no quote link screen yet, so a quote link (#6922) is a web link here.
+        case .quoteLink(let url), .intake(.link(let url)): return Classified(kind: "link", url: url.absoluteString)
         case .intake(.text(let title, let body)): return Classified(kind: "text", title: title, body: body)
         case .intake(.unusable(let reason)): return Classified(kind: "unusable", message: reason.message)
         }
@@ -487,7 +488,8 @@ enum ImportHandlers {
         var draft: DraftImportResult?
         if DraftMatch.takesPart(prepared.item) {
             switch try DraftImportPlanner.plan(
-                prepared.item, fileNameStem: DraftMatch.fileNameStem(prepared.item.externalReference), repository: store) {
+                prepared.item, fileNameStem: DraftMatch.fileNameStem(prepared.item.externalReference), repository: store,
+                document: prepared.structuredDocument) {
             case .alreadyHere(var existing):
                 existing.deletedAt = nil
                 existing = ItemFinishedRule.addedAgain(existing, at: Date())

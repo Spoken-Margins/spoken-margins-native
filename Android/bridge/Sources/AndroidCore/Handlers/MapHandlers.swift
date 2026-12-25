@@ -107,8 +107,8 @@ enum MapHandlers {
         return isRecording(item) ? try recordingChapters(item: item, store: store) : try textChapters(item: item, store: store)
     }
 
-    /// The split Kotlin's `LibraryItem.kind` makes: text and PDFs are read, everything else is a recording.
-    static func isRecording(_ item: Item) -> Bool { item.mediaType != "text" && item.mediaType != "pdf" }
+    /// The split Kotlin's `LibraryItem.kind` makes: text, PDFs and EPUBs are read, everything else is a recording.
+    static func isRecording(_ item: Item) -> Bool { !["text", "pdf", "epub"].contains(item.mediaType) }
 
     private static func legacyMap(itemId: String, store: SQLiteSessionStore) throws -> ListeningMap? {
         try store.loadListeningMap(itemId: itemId) ?? (try? store.loadCanonicalSource(itemId: itemId))?.derivedListeningMap()
