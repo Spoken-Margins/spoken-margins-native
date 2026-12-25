@@ -39,6 +39,8 @@ public enum SourceLinkFailureMessage {
             return "That link is not playable in Spoken Margins yet."
         case "invalid_url":
             return "That doesn't look like a web link I can use. Check the address."
+        case "rss_feed_too_large":
+            return "This show's feed is larger than the \(FeedParserLimits.defaultMaximumMegabytes) MB the app reads."
         case "rss_feed_empty":
             return "That feed has no episodes in it yet."
         case "rss_audio_enclosure_missing":
