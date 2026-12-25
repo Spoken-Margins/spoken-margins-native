@@ -748,6 +748,7 @@ class StepTableTests(unittest.TestCase):
         'Python tools and Node packages': PLAN, 'Portable fast plan': PLAN, 'Pipeline harness': TEST,
         'SessionKitCoreTests on Linux': PLAN, 'Keep the Linux test list': TEST, 'Keep the step logs': TEST,
         'Record what was tested, for the lane runner': TEST, 'Report time': TEST,
+        'The Android core compiles': PLAN, 'The Android app compiles': PLAN,
         'Do the Mac checks have anything to test?': TEST, 'Python tools': PLAN,
         'SessionKit build and SessionKitCoreTests': PLAN, 'List LFS objects': PLAN, 'Fetch LFS files': PLAN,
         'Unpack the compilation cache': SETUP, 'Build the app for the simulator (build-for-testing, no tests)': PLAN,

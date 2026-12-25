@@ -125,7 +125,7 @@ jobs:
     runs-on: ubuntu-latest
     # Successful runs take 20 to 29 minutes, so a 30-minute limit cancelled busy runs that were passing; in the merge
     # queue that drops a PR for no real failure (#4693, 2026-11-20). The limit is a ceiling, not a pace.
-    timeout-minutes: 45
+    timeout-minutes: 55
     outputs:
       # The SessionKitCoreTests that passed only on their Linux rerun, for linux-retry-tally (#2176).
       retried: ${{ steps.core.outputs.retried }}
@@ -255,6 +255,21 @@ jobs:
           path: artifacts/test-runs/
           if-no-files-found: ignore
           retention-days: 7
+      # PR 7001 (2026-12-25) added a SessionKit enum case the Android core did not handle, and main stopped compiling
+      # for Android with every check green: nothing built it. In this job, not one of its own, because the merge queue
+      # already requires it. Only when the diff can break that half (scripts/android_compile_scope.py).
+      # Cost and catch: free hosted Linux minutes (public repository), no Mac, no tokens. About 3 minutes for the Swift
+      # core (Android/bridge or SessionKit sources), about 6 for the Kotlin app (the rest of Android/), per PR push and
+      # again per merge group. The Swift half fails on PR 7001's break. Waste signal: two months in which neither step
+      # fails a PR or a group, or either passes 10 minutes.
+      - name: The Android core compiles
+        if: needs.scope.outputs.android_core != 'false'
+        run: >-
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src swift:6.4.4-noble
+          bash Android/scripts/compile-check.sh swift
+      - name: The Android app compiles
+        if: needs.scope.outputs.android_app != 'false'
+        run: bash Android/scripts/compile-check.sh kotlin
       - name: Record what was tested, for the lane runner
         if: success() && (github.event_name == 'pull_request' || inputs.base != '')
         run: |
@@ -285,6 +300,8 @@ jobs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
       app: ${{ steps.scope.outputs.app }}
       app_reason: ${{ steps.scope.outputs.app_reason }}
+      android_core: ${{ steps.scope.outputs.android_core }}
+      android_app: ${{ steps.scope.outputs.android_app }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -337,6 +354,8 @@ jobs:
             echo "app=true" | tee -a "$GITHUB_OUTPUT"
           fi
           grep -q '^app=' "$GITHUB_OUTPUT" || echo "app=true" >> "$GITHUB_OUTPUT"
+          # The two Android steps in `portable`. No output, or no list, runs them.
+          python3 scripts/android_compile_scope.py "$list" | tee -a "$GITHUB_OUTPUT" || true
           # Docs-only: every changed path is one the old paths-ignore list skipped. No list says false. The Site/
           # folders that hold code with tests are not docs (Site/quiz/, #5048): a change there runs the portable plan,
           # whose runner tests in the merge group include test_quiz_page.
