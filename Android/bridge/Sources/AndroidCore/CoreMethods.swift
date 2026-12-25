@@ -31,7 +31,7 @@ enum CoreMethods {
         var table: [String: CoreHandler] = [:]
         for area in [
             CoreHandlers.table, LibraryHandlers.table, ImportHandlers.table, FeedHandlers.table, MarginHandlers.table,
-            ListeningHandlers.table, PacketHandlers.table, ShareLinkHandlers.table, SpeechHandlers.table, MapHandlers.table,
+            ListeningHandlers.table, PacketHandlers.table, ShareLinkHandlers.table, LinkMakingHandlers.table, SpeechHandlers.table, MapHandlers.table,
             NotesHandlers.table, ClubHandlers.table,
             PlayerHandlers.table,
             SettingsHandlers.table,

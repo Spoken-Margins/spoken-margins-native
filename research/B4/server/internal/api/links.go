@@ -146,13 +146,14 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	handle := ""
+	handle, daily := "", 0
 	if permit != "" {
-		var ok bool
-		if handle, ok = s.permits.take(permit, now); !ok {
+		spent, ok := s.permits.take(permit, now)
+		if !ok {
 			fail(w, http.StatusForbidden, "bad_permit")
 			return
 		}
+		handle, daily = spent.handle, spent.dailyLinks
 		// A strike can land between the check and the upload.
 		if allowed, err := s.Senders.Allowed(handle, now); err != nil {
 			fail(w, http.StatusInternalServerError, "internal")
@@ -172,7 +173,19 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 		}
 		opts.ManageHash = h
 	}
+	// An Android install's links today, counted as they are made so permits held together can't pass the cap.
+	day := ""
+	if daily > 0 {
+		var ok bool
+		if day, ok = s.androidLinks.reserve(handle, 1, daily, now); !ok {
+			fail(w, http.StatusTooManyRequests, "daily_limit")
+			return
+		}
+	}
 	id, expires, err := s.Links.PutWith(packet, preview, now, opts)
+	if err != nil && day != "" {
+		s.androidLinks.refund(handle, 1, day)
+	}
 	if errors.Is(err, links.ErrFull) {
 		fail(w, http.StatusServiceUnavailable, "full")
 		return

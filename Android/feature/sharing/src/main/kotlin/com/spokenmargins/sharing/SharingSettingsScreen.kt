@@ -148,4 +148,4 @@ private fun Heading(text: String) = Text(text, style = MaterialTheme.typography.
 
 /** Outlined buttons default to the grey of secondary text, which reads as switched off. */
 @Composable
-private fun outlined() = ButtonDefaults.outlinedButtonColors(contentColor = MarginTheme.colors.evergreen)
+internal fun outlined() = ButtonDefaults.outlinedButtonColors(contentColor = MarginTheme.colors.evergreen)

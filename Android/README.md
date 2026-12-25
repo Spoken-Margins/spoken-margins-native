@@ -34,6 +34,10 @@ No code is stripped or renamed, so a release differs from a debug build in two w
 clubs are off. Every upload needs a higher `versionCode` in `app/build.gradle.kts`. The application id
 `com.spokenmargins.listener` can never change after the first upload.
 
+Making share links is off in a build unless it is given the Google Cloud project that checks installs:
+`-PsmPlayCloudProject=<project number>`. The server must be set up for it too (`research/B4/README.md`, "Android
+installs"), and only a copy installed from Google Play passes the check.
+
 ## How it fits together
 
 - `bridge/`: a Swift package with one entry point, `sm_core_call(method, json) -> json`. Each area has one file in `Sources/AndroidCore/Handlers/` and names its methods `area.verb`.

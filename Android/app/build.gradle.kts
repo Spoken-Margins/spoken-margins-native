@@ -17,6 +17,8 @@ extensions.configure<ApplicationExtension> {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1"
+        // Set (-PsmPlayCloudProject=<number>) to build an app that makes share links; 0, the default, doesn't.
+        buildConfigField("long", "PLAY_CLOUD_PROJECT", "${providers.gradleProperty("smPlayCloudProject").getOrElse("0")}L")
         // The other libraries come for every processor. Packing them where the core is missing makes an app that
         // installs there and then stops, and Google Play would offer it to those devices.
         ndk { abiFilters += builtCores.ifEmpty { listOf("arm64-v8a", "x86_64") } }

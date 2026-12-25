@@ -6,6 +6,7 @@ plugins { id("sm.library") }
 dependencies {
     implementation(project(":core:bridge"))
     implementation(libs.okhttp)
+    implementation(libs.play.integrity)
     implementation(libs.jsoup)
     implementation(libs.datastore)
     implementation(libs.work)

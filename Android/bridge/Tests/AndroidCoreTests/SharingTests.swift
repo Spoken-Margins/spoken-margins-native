@@ -52,6 +52,36 @@ extension CoreDispatchSuites.CoreDispatchTests {
         return voice.path.hasPrefix(files + "/") ? String(voice.path.dropFirst(files.count + 1)) : voice.path
     }
 
+    /// A link that never reached the server must leave no Margin marked as shared, or a later reply names a packet
+    /// no friend has.
+    @Test func onlyALinkTheServerTookMarksItsMarginsShared() async throws {
+        _ = try await freshLibrary()
+        try addItem("mine", text: sea)
+        try addMargin("m1", item: "mine", words: "I don't buy this.", voice: nil)
+        _ = try await reply("links.agree", [:])
+        defer { ClubTransportConfiguration.shared.testStub = nil }
+        let input: [String: Any] = ["permit": "permit", "export": [
+            "itemId": "mine", "margins": [["id": "session-mine::m1", "sendVoice": false]], "senderName": "Dana",
+            "includeText": true, "record": false,
+        ] as [String: Any]]
+        func shared() throws -> Bool {
+            try CoreContext.current().store.loadInterjections(itemId: "mine").contains { $0.sharedAs?.isEmpty == false }
+        }
+
+        ClubTransportConfiguration.shared.testStub = { _, _, _, _ in (503, Data(#"{"error":"full"}"#.utf8)) }
+        let refused = try #require(try await reply("links.make", input) as? [String: Any])
+        #expect(refused["url"] == nil)
+        #expect(try !shared())
+
+        let id = String(repeating: "a", count: 32)
+        ClubTransportConfiguration.shared.testStub = { _, _, _, _ in
+            (201, Data(#"{"id":"\#(id)","path":"/l/\#(id)","expiresAt":"2099-01-01T00:00:00Z"}"#.utf8))
+        }
+        let made = try #require(try await reply("links.make", input) as? [String: Any])
+        #expect(made["url"] as? String != nil)
+        #expect(try shared())
+    }
+
     private var sea: String { "The sea was the first clock. Harbours kept their hours by it." }
 
     @Test func whatAndroidSendsOpensOnAnotherPhoneAndRepliesFindTheirWay() async throws {
