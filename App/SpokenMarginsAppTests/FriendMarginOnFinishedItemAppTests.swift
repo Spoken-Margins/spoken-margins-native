@@ -3,6 +3,8 @@ import SessionKit
 import SessionKitAudio
 import SessionKitPersistence
 import SessionKitSharing
+import SwiftUI
+import UIKit
 import XCTest
 @testable import SpokenMarginsApp
 
@@ -48,6 +50,7 @@ final class FriendMarginOnFinishedItemAppTests: XCTestCase {
         model.openItem(id: itemID)
         await model.settleLibraryReload()
         assertNew("after reopening", model)
+        try await look("finished-item", model: model)
     }
 
     /// The path that still counted her Margin heard: an audiobook is loaded, the friend's episode page is only open, and
@@ -89,7 +92,43 @@ final class FriendMarginOnFinishedItemAppTests: XCTestCase {
         XCTAssertFalse(jumped, "the open page's Margin is not one the loaded book can jump to")
         XCTAssertNil(model.playingImportedCommentary)
         XCTAssertEqual(model.snapshot.itemId, audiobookID)
+        try await look("after-lock-screen-tap", model: model)
         XCTAssertLessThan(player.currentMediaTimeMs() ?? 0, 60_000, "the listener's place in the book did not move")
+    }
+
+    private func look(_ name: String, model: Gate1AppModel) async throws {
+        let was = AccessibilityAutomation.enable()
+        defer { if let was { AccessibilityAutomation.set(was) } }
+        let coordinator = Build23SharingCoordinator(model: model)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = scene.screen.bounds
+        window.rootViewController = UIHostingController(rootView: LookHost(model: model, coordinator: coordinator))
+        window.makeKeyAndVisible()
+        let mounted = MountedTree(window: window, previousKeyWindow: previousKeyWindow)
+        defer { mounted.close() }
+        _ = try await mounted.waitForNode("the item title") { ($0.label ?? "").contains("End Margin") }
+        try await Task.sleep(for: .milliseconds(2000))
+        window.layoutIfNeeded()
+        for node in mounted.nodes() where !(node.label ?? "").isEmpty {
+            print("SMNODE \(name) \(node.identifier ?? "-") \"\(node.label ?? "")\" \(node.frame)")
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let data = try XCTUnwrap(image.pngData()).base64EncodedString()
+        let chunk = 8000
+        let count = (data.count + chunk - 1) / chunk
+        var start = data.startIndex
+        for index in 1...count {
+            let end = data.index(start, offsetBy: chunk, limitedBy: data.endIndex) ?? data.endIndex
+            print("SMSHOT \(name) \(index)/\(count) \(data[start..<end])")
+            start = end
+        }
+        fflush(stdout)
     }
 
     private func importPacket(_ packetURL: URL, into model: Gate1AppModel) async throws {
@@ -201,5 +240,16 @@ final class FriendMarginOnFinishedItemAppTests: XCTestCase {
                 if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
             }
         }
+    }
+}
+
+private struct LookHost: View {
+    @ObservedObject var model: Gate1AppModel
+    let coordinator: Build23SharingCoordinator
+
+    var body: some View {
+        NavigationStack { ExperienceItemDetailScreen() }
+            .environmentObject(model)
+            .environmentObject(coordinator)
     }
 }
