@@ -45,6 +45,7 @@ OWNER_TAP_FILES = frozenset({
     'ops/voice-catalog/sm-voice-catalog.timer',
     'scripts/TestFlightOwnerUploadOptions.plist',
     'scripts/TestFlightUploadOptions.plist',
+    'scripts/android_compile_scope.py',  # decides which Android steps a required check runs (#7012)
     'scripts/bootstrap-python-tools.sh',
     'scripts/branch_t3.py',
     'scripts/check-build29-database.sh',
