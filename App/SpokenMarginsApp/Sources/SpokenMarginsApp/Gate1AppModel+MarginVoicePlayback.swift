@@ -394,6 +394,20 @@ extension Gate1AppModel {
         }
     }
 
+    /// The friend Margins that can play now: the open page's, and only while that page is the loaded item. Every playback
+    /// control reads this (the crossing, the Lock Screen's "Next Margin", the pinned card, Skim). An import or a tap can
+    /// open another item's page over the loaded one, and its Margin then played over that item's clock and counted as
+    /// heard (#5701).
+    func importedCommentaryPrompts(includeAnnounced: Bool) -> [ImportedCommentaryPrompt] {
+        guard SharedMarginPrompts.playsOnLoadedSession(openItemId: selectedItem.id, loadedItemId: snapshot.itemId) else { return [] }
+        return SharedMarginPrompts.prompts(
+            layers: selectedItem.importedCommentaryLayers,
+            recordsByLayerID: selectedItem.importedCommentaryInterjections,
+            announcedIDs: includeAnnounced ? [] : sharedMarginOffers.announcedIDs, // nextOffer's autoclosure runs inside its modify of sharedMarginOffers
+            includeAnnounced: includeAnnounced, durationMs: selectedItem.mediaDurationMs
+        )
+    }
+
     func jumpToImportedCommentary(interjectionID: String) -> Bool {
         guard let prompt = importedCommentaryPrompts(includeAnnounced: true)
             .first(where: { $0.interjection.id == interjectionID }) else {
