@@ -124,7 +124,7 @@ jobs:
         run: |
           source Android/scripts/env.sh
           adb install -r -g Android/app/build/outputs/apk/debug/app-debug.apk
-          python3 harness/scripts/android_emulator_journey.py --out artifacts/android-emulator
+          python3 harness/scripts/android_emulator_features.py --out artifacts/android-emulator
       - name: Keep the screenshots and the log
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
