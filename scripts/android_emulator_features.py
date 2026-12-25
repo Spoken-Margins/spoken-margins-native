@@ -307,6 +307,112 @@ class Check(Journey):
         finally:
             self.report()
 
+    # backup and restore
+    def margin_count(self):
+        """Every Margin chevron on the Margins tab, scrolling until nothing new shows."""
+        self.home()
+        self.tab("Margins")
+        time.sleep(3)
+        seen, last = set(), None
+        for _ in range(6):
+            screen = self.screen()
+            seen |= {t or d for t, d, _, _ in screen if re.match(r"Details, ", t or d)}
+            said = [t or d for t, d, _, _ in screen]
+            if said == last:
+                break
+            last = said
+            self.swipe_up()
+        print(f"Margins tab: {sorted(seen)}", flush=True)
+        print(f"Margins screen: {last}", flush=True)
+        self.shot("margins")
+        return seen
+
+    def sums(self):
+        out = shell("run-as", PACKAGE, "find", "files", "-type", "f", "-exec", "md5sum", "{}", ";", check=False)
+        print(out[-5000:], flush=True)
+        return {line.split()[0]: line.split(None, 1)[1] for line in out.splitlines()
+                if re.search(r"\.(m4a|caf|wav|aac|mp4)\s*$", line)}
+
+    def restore_round(self):
+        self.clean()
+        made = []
+        for label, make in [("text", self.text_item), ("pdf", self.pdf), ("article", self.article), ("podcast", self.podcast)]:
+            try:
+                self.home()
+                make()
+                if label != "podcast":  # the podcast check records its own
+                    self.record()
+                made.append(label)
+            except Exception as error:
+                print(f"Could not make a Margin on the {label}: {error}", flush=True)
+        print(f"Margins made on: {made}", flush=True)
+        before_rows, before_sums = self.margin_count(), self.sums()
+        self.home()
+        self.tab("Settings")
+        self.touch(self.seek("Friends & Sharing"))
+        self.touch(self.seek("Back up all Margins"))
+        end = time.monotonic() + 120
+        while True:
+            zips = [f.split("|")[0] for f in self.files() if "Spoken-Margins-backup.zip|" in f and int(f.split("|")[1]) > 0]
+            if zips:
+                break
+            if time.monotonic() > end:
+                raise Failed(f"No backup file. On screen: {self.texts()}")
+            time.sleep(2)
+        time.sleep(5)
+        print(f"After backup, on screen: {self.texts()}", flush=True)
+        print("Left-out note: " + shell("run-as", PACKAGE, "cat", zips[0] + ".note", check=False), flush=True)
+        local = self.out / "Spoken-Margins-backup.zip"
+        local.write_bytes(adb("exec-out", "run-as", PACKAGE, "cat", zips[0], binary=True, check=False))
+        print(f"Backup size {local.stat().st_size}", flush=True)
+        with zipfile.ZipFile(local) as outer:
+            for name in outer.namelist():
+                data = outer.read(name)
+                print(f"  {name} {len(data)} bytes", flush=True)
+                if zipfile.is_zipfile(io.BytesIO(data)):
+                    with zipfile.ZipFile(io.BytesIO(data)) as inner:
+                        for entry in inner.infolist():
+                            print(f"    {entry.filename} {entry.file_size}", flush=True)
+                            if entry.filename.endswith(".json"):
+                                print("      " + inner.read(entry).decode("utf-8", "replace")[:1500], flush=True)
+                else:
+                    print(f"    starts {data[:200]!r}", flush=True)
+        # Erase the app, then restore from Downloads through the system file picker.
+        shell("input", "keyevent", "KEYCODE_HOME")
+        self.clean()
+        print(f"Margins after erasing: {len(self.margin_count())}", flush=True)
+        content_uri(local, local.name)
+        for attempt in (1, 2):
+            self.home()
+            self.tab("Settings")
+            self.touch(self.seek("Friends & Sharing"))
+            self.touch(self.seek("Restore from a backup"))
+            time.sleep(4)
+            if not find(self.screen(), r"Spoken-Margins-backup.*"):
+                self.tap("Show roots")
+                self.tap("Downloads")
+            self.tap(r"Spoken-Margins-backup.*")
+            time.sleep(5)
+            end = time.monotonic() + 300
+            while find(self.screen(), "Working…"):
+                if time.monotonic() > end:
+                    raise Failed("Restore never finished")
+                time.sleep(3)
+            print(f"Restore {attempt} said: {self.texts()}", flush=True)
+            self.shot(f"restore{attempt}")
+            if attempt == 1:
+                after_rows, after_sums = self.margin_count(), self.sums()
+        lost = [path for digest, path in before_sums.items() if digest not in after_sums]
+        print(f"Rows before {len(before_rows)}, after {len(after_rows)}", flush=True)
+        print(f"Recording-type files before {len(before_sums)}; not byte-identical after restore: {lost}", flush=True)
+        if len(after_rows) < len(before_rows) or not after_rows:
+            raise Failed(f"Margins before {len(before_rows)}, after {len(after_rows)}")
+        return f"Margins on {made}; rows {len(before_rows)} before and {len(after_rows)} after"
+
+    def text_item(self):
+        self.share_text("Emulator restore text", "restore text")
+        self.listen()
+
     # 2
     def podcast(self):
         errors = []
@@ -419,8 +525,7 @@ class Check(Journey):
         return f"engine: {' '.join(engines.split())[:200]}"
 
 
-CHECKS = [("epub-clean-gutenberg", Check.epub_clean_real), ("epub-clean-generated", Check.epub_clean_generated),
-          ("epub-after-pdf", Check.epub_after_pdf), ("3-backup", Check.backup)]
+CHECKS = [("backup-restore", Check.restore_round)]
 
 
 def keep_evidence(check):
