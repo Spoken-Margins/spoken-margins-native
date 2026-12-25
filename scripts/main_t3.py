@@ -190,6 +190,25 @@ def state_after_build_fault(state: str, results: dict, fetch_fault: bool) -> str
     return state
 
 
+UNEXPECTED_SKIP = re.compile(r'^\w+: Unexpected skip: (\S+)')
+
+
+def state_after_unexpected_skips(state: str, results: dict, details: list) -> tuple:
+    """(state, results): a run whose tests ran, and which ended INCONCLUSIVE because a test skipped that the plan doesn't
+    allow, failed on main's own code. The skip is in main's tests (#7016: a test drawn only in the iPhone SE's window
+    skipped on main-t3's iPhone 17 on every run), so it is `failure`, the skipped test is named as failed and the
+    failure issue is filed, instead of `error`, which retries once and files nothing, and read as a runner fault for
+    six runs in a row."""
+    skipped = [m.group(1) for d in details if (m := UNEXPECTED_SKIP.match(d or ''))]
+    if state != 'error' or not skipped or not results.get('passed'):
+        return state, results
+    failed = list(results.get('failed') or [])
+    named = {test for test, _ in failed}
+    failed += [(test, ['skipped, and the plan allows no skip on main-t3 (#7016)'])
+               for test in dict.fromkeys(skipped) if test not in named]
+    return 'failure', {**results, 'failed': failed}
+
+
 def short_test(name: str) -> str:
     return name[len(TARGET_PREFIX):] if name.startswith(TARGET_PREFIX) else name
 
@@ -669,6 +688,7 @@ def command_run(args) -> int:
                                                    'unknown', {'passed': 0, 'failed': [], 'retried': []})
     state = VERDICT_STATE.get(verdict, 'error')  # a crash flood with no failed test is INCONCLUSIVE there: `error`
     state = state_after_build_fault(state, results, fetch_fault_in_builds(evidence))
+    state, results = state_after_unexpected_skips(state, results, details)
     text = description(state, results, details)
     set_status(args.sha, status_payload(state, args.run_url, text))
     write_outputs(state=state)

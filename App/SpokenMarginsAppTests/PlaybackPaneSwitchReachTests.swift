@@ -327,11 +327,15 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.screen.bounds.size ?? .zero
     }
 
-    /// Skips a test drawn in one landscape phone window on any other phone's simulator, saying so (`standsForThisSimulator`).
-    static func skipUnlessThisSimulator(_ size: CGSize, _ name: String) throws {
-        guard standsForThisSimulator(size) else {
-            throw XCTSkip("\(name) runs on the phone it stands for, not on this \(simulatorScreen) screen")
+    /// The landscape phone window in `windows` that stands for this simulator (`standsForThisSimulator`); a skip, saying
+    /// so, when none does. Every list it is given holds the iPhone 17's window, the phone main-t3 tests on
+    /// (`lane_sim.DEVICE_TYPE`), so main-t3 runs the test instead of failing on its skip: a test given only the SE's window
+    /// skipped there on every run and held main red (#7016). `scripts/tests/test_app_simulator_skips.py` checks the lists.
+    static func windowStandingForThisSimulator(_ windows: [(name: String, size: CGSize)]) throws -> (name: String, size: CGSize) {
+        guard let window = windows.first(where: { standsForThisSimulator($0.size) }) else {
+            throw XCTSkip("none of \(windows.map { $0.name }) stands for this \(simulatorScreen) screen")
         }
+        return window
     }
 
     /// One pixel's RGBA bytes from a rendered window, at a point in its coordinates.
@@ -1367,10 +1371,10 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
     /// #6760: the Test Desk saw Now go blank on an iPhone SE on its side with PR #6730's build, after the Welcome article
     /// was paused past its first screen at accessibility5 and the text size went back to the default; `main` redrew it.
-    /// After a text-size change the page must still show the passage.
+    /// After a text-size change the page must still show the passage. It runs in the window of the phone it runs on, the
+    /// SE's on an SE and the iPhone 17's on main-t3's iPhone 17 (#7016).
     func testOnItsSideAfterTheTextSizeDropsNowStillShowsThePassage() async throws {
-        let window = Self.windows[1].size
-        try Self.skipUnlessThisSimulator(window, "the iPhone SE landscape window")
+        let window = try Self.windowStandingForThisSimulator(Self.restingWindows).size
         let text = "Welcome to Spoken Margins. " + (1...40).map { "Sentence number \($0) of a long article that keeps going." }
             .joined(separator: " ")
         let model = makeArticleModel()
