@@ -80,11 +80,38 @@ enum BackupRestore {
             }
             added += 1
         }
-        // Version 1 restored a backup as a friend's Margins. The listener has them as their own now.
-        if let layer = try store.loadImportedCommentaryLayer(packageDigest: digest), layer.deletedAt == nil {
-            try ImportedLayerChange.apply(toLayerWithId: layer.id, on: store) { $0.deletedAt = Date() }
-        }
+        try clearVersion1Copies(of: contents, digest: digest, itemId: item.id, context: context)
         return Restored(itemId: item.id, added: added, kept: kept)
+    }
+
+    /// Version 1 restored a backup as a friend's Margins, and the listener has these as their own now. A second backup
+    /// restored on version 1 added only the Margins it didn't share with the first, so this packet's Margins can sit in
+    /// an earlier backup's layer. Only an unnamed layer with this backup's own sender id is touched, never a friend's.
+    private static func clearVersion1Copies(
+        of contents: VerifiedSpokenMarginsPackage, digest: String, itemId: String, context: CoreContext
+    ) throws {
+        let store = context.store
+        let sender = SenderID.valid(contents.senderIdentities.first?.senderId)
+        let tokens = Set((contents.commentaryLayers.first?.interjections ?? []).compactMap {
+            $0.defaultRepresentation.flatMap { MarginShareProvenance.token(representationID: $0.id) }
+        })
+        var keeper = HiddenSendersKeeper(directory: context.files.appendingPathComponent("SpokenMargins/Senders"))
+        for layer in try store.loadImportedCommentaryLayers(itemId: itemId) where layer.deletedAt == nil {
+            let held = try store.loadImportedCommentaryInterjections(layerId: layer.id)
+            var copies = held
+            if layer.packageDigest != digest {
+                guard let sender, SenderID.valid(layer.senderId) == sender,
+                      SharedPacketArrival.senderName(layer.displayLabel) == nil else { continue }
+                copies = held.filter { $0.shareProvenance.map(tokens.contains) ?? false }
+                if copies.isEmpty { continue }
+            }
+            if copies.count == held.count {
+                try ImportedLayerChange.apply(toLayerWithId: layer.id, on: store) { $0.deletedAt = Date() }
+            } else {
+                // The rest of that backup isn't in this one, so it stays until its own backup is restored.
+                for copy in copies { _ = keeper.hideMargin(copy.id, senderLabel: layer.displayLabel, text: copy.approvedTranscript) }
+            }
+        }
     }
 
     /// The same Margin, still here or restored before: the one the packet was made from, or the same moment with the

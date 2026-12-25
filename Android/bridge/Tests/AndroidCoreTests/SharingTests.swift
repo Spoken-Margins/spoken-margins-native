@@ -436,6 +436,50 @@ extension CoreDispatchSuites.CoreDispatchTests {
         try await check()
     }
 
+    /// Version 1 kept a Margin that two backups share in the first one's layer, and only the new ones in the second's.
+    @Test func restoringOneBackupClearsWhatVersion1RestoredFromAnother() async throws {
+        let root = try await freshLibrary()
+        try addItem("mine", text: sea)
+        func backUp(_ ids: [String], as name: String) async throws -> String {
+            let sent = try #require(try await reply("sharing.export", [
+                "itemId": "mine", "includeText": true, "record": false, "isBackup": true,
+                "margins": ids.map { ["id": $0, "sendVoice": false] },
+            ]) as? [String: Any])
+            let kept = root.appendingPathComponent(name)
+            try FileManager.default.copyItem(atPath: try #require(sent["path"] as? String), toPath: kept.path)
+            return kept.path
+        }
+        func rows() async throws -> [String] {
+            let all = try #require(try await reply("margins.list", [:]) as? [[String: Any]])
+            return all.map { "\($0["layerId"] == nil ? "own" : "friend"): \($0["text"] as? String ?? "")" }.sorted()
+        }
+        // Made the way the app makes them: only a real session's id gives a Margin the token its copies share.
+        var ids: [String] = []
+        for words in ["One.", "Two.", "Three."] {
+            let made = try await reply("margins.addWritten", ["itemId": "mine", "place": ["charStart": 0], "text": words])
+            ids.append(try #require((made as? [String: Any])?["id"] as? String))
+        }
+        let first = try await backUp([ids[0], ids[1]], as: "first.spokenmargins")
+        let second = try await backUp(ids, as: "second.spokenmargins")
+        let later = try await backUp([ids[1], ids[2]], as: "later.spokenmargins")
+
+        // Everything in the first backup is in the second, so nothing of it is left as a friend's.
+        _ = try await freshLibrary()
+        for path in [first, second] { _ = try await reply("sharing.accept", ["path": path]) }
+        #expect(try await rows() == ["friend: One.", "friend: Three.", "friend: Two."])
+        _ = try await reply("sharing.restoreOwn", ["path": second])
+        #expect(try await rows() == ["own: One.", "own: Three.", "own: Two."])
+        #expect((try await reply("sharing.layers", [:]) as? [Any])?.isEmpty == true)
+
+        // A Margin only the first one holds stays, until that one is restored too.
+        _ = try await freshLibrary()
+        for path in [first, later] { _ = try await reply("sharing.accept", ["path": path]) }
+        _ = try await reply("sharing.restoreOwn", ["path": later])
+        #expect(try await rows() == ["friend: One.", "own: Three.", "own: Two."])
+        _ = try await reply("sharing.restoreOwn", ["path": first])
+        #expect(try await rows() == ["own: One.", "own: Three.", "own: Two."])
+    }
+
     @Test func aFriendsNamedFileIsNeverRestoredAsTheListenersOwn() async throws {
         _ = try await freshLibrary()
         try addItem("mine", text: sea)
