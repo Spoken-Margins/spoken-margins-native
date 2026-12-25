@@ -87,6 +87,10 @@ jobs:
           KNOWN_HOSTS: ${{ secrets.SM_DEPLOY_KNOWN_HOSTS }}
           HOST: ${{ secrets.SM_DEPLOY_HOST }}
         run: scripts/deploy-ssh-setup.sh
+      - name: Wait until the server answers
+        env:
+          HOST: ${{ secrets.SM_DEPLOY_HOST }}
+        run: ops/server-deploy/wait-for-server.sh "$HOST"
       - name: Copy the website
         env:
           HOST: ${{ secrets.SM_DEPLOY_HOST }}

@@ -99,6 +99,8 @@ if "${ssh_cmd[@]}" "${host}" "test -d '${web_root}'"; then
     die "${host} cannot write to ${web_root}. On the server, as root: chown -R <deploy user> ${web_root} (create-deploy-user.sh does it)"
   root_exists=1
 else
+  # 255 is ssh's own failure, not the test's answer: don't report a missing folder for a server that wasn't reached.
+  (($? != 255)) || die "the server was never reached (ssh failed), so nothing on it changed"
   root_exists=0
 fi
 if ((dry_run)); then

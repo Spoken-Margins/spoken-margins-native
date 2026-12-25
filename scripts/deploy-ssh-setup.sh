@@ -29,6 +29,9 @@ Host *
   BatchMode yes
   IdentitiesOnly yes
   IdentityFile ~/.ssh/sm_deploy
+  # Retries only the TCP connection, before anything is sent, so no command ever runs twice (#6960).
+  ConnectTimeout 20
+  ConnectionAttempts 3
 EOF
 chmod 600 "${HOME}/.ssh/config"
 echo "SSH is set up: strict host key checking, no prompts."

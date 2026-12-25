@@ -81,12 +81,13 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
           trap 'rm -f ~/.ssh/deploy_key' EXIT
+          ops/server-deploy/wait-for-server.sh "$DEPLOY_HOST"
           rc=0
           for target in $LIST; do
             echo "::group::deploy $target at $GITHUB_SHA"
             ok=0
             for attempt in 1 2 3; do
-              if ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
+              if ssh -i ~/.ssh/deploy_key -o ConnectTimeout=20 -o ConnectionAttempts=3 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
                   "smci@${DEPLOY_HOST}" "$target $GITHUB_SHA"; then ok=1; break; fi
               echo "attempt $attempt failed"; sleep 5
             done
