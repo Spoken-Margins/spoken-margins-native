@@ -41,6 +41,7 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 REPO = os.environ.get('SM_DIAL_REPO', 'Spoken-Margins/spoken-margins-native')
 DIAL_ISSUE = int(os.environ.get('SM_DIAL_ISSUE', '589'))
@@ -99,9 +100,12 @@ def trusted(comment: dict) -> bool:
 STATUS_MARK = '<!-- dial-gate-status -->'
 ACK_MARK = '<!-- dial-coordinator -->'
 # The notes Cole put in the project instructions (2026-10-01). They must open the comment,
-# so a quoted example inside other text doesn't count.
-CLAIM_RE = re.compile(r'[*_\s]*Claimed by project thread "([^"]+)"')
-STOP_RE = re.compile(r'[*_\s]*Thread "([^"]+)" stopping:\s*(.*)')
+# so a quoted example inside other text doesn't count. A title may quote words of its own, plain or written \":
+# in a claim, a quote after a space, "(" or another quote opens a pair and the next unpaired quote closes the title;
+# in a stop note the closing quote is the one before " stopping:" (#6920).
+# sm_claude_worker.py and sm_project_sync.py read the same notes; test_dial_gate.py fails if the three drift.
+CLAIM_RE = re.compile(r'[*_\s]*Claimed by project thread "((?:(?<![^\s"(])"[^"\n]*[^"\s]"|[^"\n])+)"')
+STOP_RE = re.compile(r'[*_\s]*Thread "([^\n]+?)" stopping:\s*(.*)')
 
 MODES = ('off', 'paced', 'cloud max')
 
@@ -267,6 +271,10 @@ def issue_number(c: dict) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def unescaped(c: dict) -> str:
+    return (c.get('body') or '').replace('\\"', '"')
+
+
 def parse_threads(comments: list[dict], events: list[dict], now: dt.datetime) -> list[dict]:
     """Project threads from their claim and stop notes (repo-wide issue comments, oldest
     first) plus signs of life: a comment that names the thread in quotes, or a push to the
@@ -278,7 +286,7 @@ def parse_threads(comments: list[dict], events: list[dict], now: dt.datetime) ->
     threads: dict[str, dict] = {}
     comments = [c for c in comments if trusted(c)]
     for c in comments:
-        body = c.get('body') or ''
+        body = unescaped(c)
         at = parse_time(c['created_at'])
         m = CLAIM_RE.match(body)
         if m:
@@ -302,7 +310,7 @@ def parse_threads(comments: list[dict], events: list[dict], now: dt.datetime) ->
     for t in threads.values():
         named = f'"{t["title"]}"'
         seen = [t['last_claim']]
-        seen += [parse_time(c['created_at']) for c in comments if named in (c.get('body') or '')]
+        seen += [parse_time(c['created_at']) for c in comments if named in unescaped(c)]
         branch = f"refs/heads/ws/{t['issues'][-1]}-" if t['issues'] else None
         for e in events:
             ref = (e.get('payload') or {}).get('ref') or ''
@@ -511,7 +519,7 @@ def hours(delta: dt.timedelta) -> str:
 
 
 def status_text(now, dial, usage_info, ready_count, ack, state, decision, threads) -> str:
-    eastern = dt.timezone(dt.timedelta(hours=-4))  # EDT; the gate only reports times
+    eastern = ZoneInfo('America/New_York')  # daylight and standard time; the gate only reports times
     t = lambda d: d.astimezone(eastern).strftime('%a %H:%M')
     u = usage_info['usage']
     lines = [STATUS_MARK, f"**Dial gate**, read {t(now)} (Eastern)", '']

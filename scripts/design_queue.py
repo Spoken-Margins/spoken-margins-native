@@ -77,7 +77,7 @@ DESIGN_HEAD = re.compile(r'^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*Design\s*(?:\*\*|__)
 DESIGN_UPDATE_HEAD = re.compile(
     r'^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*Design\s+(?:update|ruling)\s*(?:\*\*|__)?\s*(?:$|[(:—–-]|\*\*|__)', re.I)
 # The Mac worker's note or a cloud design thread's (2026-11-29), so both pace a batch the same way.
-STOP_NOTE = re.compile(r'Thread "[^"\n]+" stopping: design pass, (\d+) of (\d+) designed')
+STOP_NOTE = re.compile(r'Thread "[^\n]+?" stopping: design pass, (\d+) of (\d+) designed')
 FAULT_NOTE = re.compile(r'Thread "Claude Mac worker \d+" stopping: design pass not run\b')   # never reached the model
 FAULT_WINDOW = dt.timedelta(hours=24)
 MAX_FAULTS = 3                                  # as the worker's MAX_FAULTS: past this the anchor waits for a person
