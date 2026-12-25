@@ -33,8 +33,12 @@ LANDSCAPE_WINDOW = {'com.apple.CoreSimulator.SimDeviceType.iPhone-17': (874, 402
 PICK = re.compile(r'windowStandingForThisSimulator\(\s*(?:Self\.)?(\w+)\s*\)')
 LOOP = re.compile(r'\bfor\b[^\n{]*\bin\s+Self\.(\w+)\s*\{')
 SIZE = re.compile(r'CGSize\(\s*width:\s*(\d+(?:\.\d+)?)\s*,\s*height:\s*(\d+(?:\.\d+)?)\s*\)')
-FUNC = re.compile(r'^\s*(?:@\w+\s+)*(?:(?:private|fileprivate|static|override)\s+)*func\s+(\w+)\s*\(', re.M)
-SCREEN_SKIP = re.compile(r'XCTSkip\([^\n]*simulatorScreen')
+FUNC = re.compile(r'^\s*(?:@\w+\s+)*(?:(?:private|fileprivate|internal|public|static|class|final|override|nonisolated)'
+                  r'\s+)*func\s+(\w+)\s*\(', re.M)
+# A skip whose condition or message reads the simulator's screen, the message on the same line or the next few.
+SCREEN_SKIP = re.compile(r'XCTSkip(?:If|Unless)?\s*\([^;{}]{0,300}?'
+                         r'(?:simulatorScreen|standsForThisSimulator|screen\.bounds|UIScreen)')
+CALL = re.compile(r'windowStandingForThisSimulator\(')
 HELPER = 'windowStandingForThisSimulator'
 
 
@@ -60,7 +64,8 @@ def runs_on(list_text, text, window, seen=()):
             entries = SIZE.findall(base)
             if int(index) < len(entries):
                 sizes.append(tuple(float(v) for v in entries[int(index)]))
-    return any((w, h) == window or w < h for w, h in sizes)
+    # `standsForThisSimulator` lets a portrait or iPad-sized window (500 pt tall or more) run on any simulator.
+    return any((w, h) == window or w < h or h >= 500 for w, h in sizes)
 
 
 def functions(text):
@@ -70,38 +75,50 @@ def functions(text):
         yield name, text[start:end]
 
 
-def problems(text, where, window):
+def screen_skippers(texts):
+    """Functions, in any of `texts`, that throw a skip on the simulator's screen with no window list to check. Each of
+    their callers can only skip where its window isn't drawn, so it is flagged too."""
+    return {name for text in texts for name, body in functions(text)
+            if name != HELPER and SCREEN_SKIP.search(body) and not PICK.search(body)}
+
+
+def problems(text, where, window, skippers=None):
     found = []
-    # A helper that throws a skip naming the screen, with no list to check, makes each of its callers one too.
-    skippers = {name for name, body in functions(text)
-                if name != HELPER and SCREEN_SKIP.search(body) and not PICK.search(body)}
+    skippers = screen_skippers([text]) if skippers is None else skippers
     for name, body in functions(text):
+        if name in (HELPER, 'standsForThisSimulator'):
+            continue
         for skipper in sorted(skippers - {name}):
             if re.search(rf'\b{skipper}\(', body):
                 found.append(f'{where} {name}: calls `{skipper}`, which skips on the simulator\'s screen with no window '
                              f'list this scan can check')
+        if len(CALL.findall(body)) > len(PICK.findall(body)):
+            found.append(f'{where} {name}: `{HELPER}` is given something other than a named window list')
         lists = set(PICK.findall(body))
-        if 'standsForThisSimulator(' in body and name not in (HELPER, 'standsForThisSimulator'):
-            lists |= set(LOOP.findall(body))
+        if 'standsForThisSimulator(' in body:
+            loops = set(LOOP.findall(body))
+            if not loops and not lists:
+                found.append(f'{where} {name}: reads `standsForThisSimulator` outside a loop over a named window list')
+            lists |= loops
         for list_name in sorted(lists):
             list_text = definition(text, list_name)
             if list_text is None:
                 found.append(f'{where} {name}: no `static let {list_name}` list in this file to check')
             elif not runs_on(list_text, text, window):
                 found.append(f'{where} {name}: `{list_name}` has no window main-t3\'s phone draws '
-                             f'({window[0]:g} by {window[1]:g}, or a portrait one), so the test can only skip there')
-        if name != HELPER and SCREEN_SKIP.search(body) and not lists:
+                             f'({window[0]:g} by {window[1]:g}, or a portrait or iPad one), so the test can only skip there')
+        if SCREEN_SKIP.search(body) and not lists:
             found.append(f'{where} {name}: skips on the simulator\'s screen without a window list this scan can check')
     return found
 
 
 def all_problems(root=APP_TESTS):
     window = LANDSCAPE_WINDOW[lane_sim.DEVICE_TYPE]
+    texts = {path.name: path.read_text(errors='replace') for path in sorted(root.rglob('*.swift'))}
+    skippers = screen_skippers(texts.values())
     found = []
-    for path in sorted(root.rglob('*.swift')):
-        text = path.read_text(errors='replace')
-        if 'standsForThisSimulator' in text or HELPER in text or SCREEN_SKIP.search(text):
-            found += problems(text, path.name, window)
+    for where, text in texts.items():
+        found += problems(text, where, window, skippers)
     return found
 
 
@@ -151,11 +168,29 @@ class AppSimulatorSkipsTests(unittest.TestCase):
     func testCallsAOneWindowSkip() throws {
         try Self.skipUnlessHere(CGSize(width: 667, height: 375))
     }
+    func testLiteralList() async throws {
+        let window = try Self.windowStandingForThisSimulator([Self.windows[1]]).size
+    }
+    func testSkipUnlessOnTheScreen() throws {
+        try XCTSkipUnless(
+            Self.standsForThisSimulator(CGSize(width: 667, height: 375)),
+            "the SE only")
+    }
+    func testInlineLoop() async throws {
+        for size in [CGSize(width: 667, height: 375)] {
+            guard Self.standsForThisSimulator(size) else { continue }
+        }
+    }
+    private static let iPadSide: [(name: String, size: CGSize)] = [("iPad landscape", CGSize(width: 1180, height: 820))]
+    func testIPadLandscape() async throws {
+        let window = try Self.windowStandingForThisSimulator(Self.iPadSide).size
+    }
 '''
         found = problems(swift, 'X.swift', (874, 402))
-        self.assertEqual([line.split(':')[0] for line in found],
-                         ['X.swift testSEOnly', 'X.swift testLoopSEOnly', 'X.swift testBareSkip',
-                          'X.swift skipUnlessHere', 'X.swift testCallsAOneWindowSkip'])
+        flagged = {line.split(':')[0].split()[1] for line in found}
+        self.assertEqual(flagged, {'testSEOnly', 'testLoopSEOnly', 'testBareSkip', 'skipUnlessHere',
+                                   'testCallsAOneWindowSkip', 'testLiteralList', 'testSkipUnlessOnTheScreen',
+                                   'testInlineLoop'})
 
 
 if __name__ == '__main__':
