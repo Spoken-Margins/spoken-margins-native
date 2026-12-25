@@ -26,13 +26,17 @@ extension Gate1AppModel {
         guard !sourceLinkGate.isBusy else { return false }
         // A friend's share link is not a source to resolve: open it as a tapped link, clear the field and let the sheet
         // close (#3782). Pasting it into the field used to import it as a web page the app could not read.
-        if case .shareLink(let link) = PasteIntake.classify(sourceLinkURL) {
+        // A quote link from the listener's AI likewise (#6922): both go where a tap would take them.
+        switch PasteIntake.classify(sourceLinkURL) {
+        case .shareLink(let link), .quoteLink(let link):
             sourceLinkURL = ""
             sourceLinkSafariOffer = nil
             sourceLinkImportMessage = nil
             sourceLinkImportState = "success"
-            openShareLink(link)
+            handleIncomingURL(link)
             return true
+        case .intake:
+            break
         }
         let submittedURL = sourceLinkURL.trimmingCharacters(in: .whitespacesAndNewlines)
         // The link comes out of what was typed or pasted, as it does for Paste & go: "Check this out https://…" is that link (#4809).

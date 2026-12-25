@@ -328,6 +328,12 @@ extension Gate1AppModel {
                 importPayload: { payloadID in
                     let handoff = try await Self.offMain { try handoffStore.handoff(payloadID: payloadID) }
                     self.firstRunArrivalSink?.arrivalReading("link:" + payloadID, sourceURL: handoff.inputURL, title: nil)
+                    // A shared quote link opens as a tapped one does, never as a web page (#6922).
+                    if let shared = URL(string: handoff.inputURL.trimmingCharacters(in: .whitespacesAndNewlines)),
+                       let quoteLink = PasteIntake.quoteLinkURL(shared) {
+                        self.openQuoteLink(quoteLink)
+                        return
+                    }
                     if let itemId = try await self.importSourceLinkInBackground(handoff) {
                         addedItemIds.append(itemId)
                         self.firstRunArrivalSink?.arrivalAdded("link:" + payloadID, itemId: itemId)

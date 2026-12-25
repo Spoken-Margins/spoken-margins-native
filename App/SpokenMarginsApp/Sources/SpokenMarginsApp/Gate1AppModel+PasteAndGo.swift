@@ -12,6 +12,8 @@ extension Gate1AppModel {
         case addedText
         /// A friend's share link opened as a tapped one does (#3782); its progress and failure show as a tapped link's do.
         case openingShareLink
+        /// A quote link opened as a tapped one does (#6922).
+        case openingQuoteLink
         /// A book club invite opened Join (or the club), as a tapped invite does (#1799). Nothing is sent before Join.
         case openingClubInvite
         /// The text holds a link list from the listener's own AI (#4683). It is read and added by a task; the surface
@@ -75,6 +77,9 @@ extension Gate1AppModel {
         case .shareLink(let url):
             openShareLink(url)
             return .openingShareLink
+        case .quoteLink(let url):
+            openQuoteLink(url)
+            return .openingQuoteLink
         case .intake(.link(let url)):
             sourceLinkURL = url.absoluteString
             guard beginSourceLinkImportFromForm(startSession: startSession) else {

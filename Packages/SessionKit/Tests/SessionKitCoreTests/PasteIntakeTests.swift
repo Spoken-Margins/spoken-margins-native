@@ -162,4 +162,40 @@ final class PasteIntakeTests: XCTestCase {
             XCTAssertEqual(PasteIntake.webLink(in: pasted), expected, "\(String(describing: pasted?.debugDescription))")
         }
     }
+
+    // MARK: Quote links (#6922): pasted as tapped, never imported as a web page
+
+    func testAPastedQuoteLinkIsAQuoteLinkWhereverItIsPasted() {
+        let rest = "/q#episode=https%3A%2F%2Fexample.com%2Fep&at=23:10&quote=one+two+three&by=Claude"
+        for name in QuoteLink.hosts {
+            let link = "https://\(name)\(rest)"
+            let url = URL(string: link)!
+            for pasted in [link, "  \(link)\n", "Hear this moment: \(link)", "<\(link)>", "[Hear it](\(link))",
+                           "http://\(name)\(rest)", "\(name)\(rest)"] {
+                XCTAssertEqual(PasteIntake.classify(pasted), .quoteLink(url), pasted)
+                XCTAssertEqual(PasteIntake.webLink(in: pasted), url, pasted)
+                XCTAssertEqual(ClipboardLinkOffer.pasteResult(for: pasted), .link(url), pasted)
+                XCTAssertEqual(ClipboardLinkOffer.pasteResult(for: pasted, surface: .bar, origin: .typed), .link(url), pasted)
+                XCTAssertEqual(ClipboardLinkOffer.pasteResult(for: pasted, surface: .yourAI), .notALink, pasted)
+            }
+        }
+        // A link with no episode, or a bare address, is still a quote link: opening it says what is wrong.
+        for link in ["https://\(host)/q", "https://\(host)/q/", "https://\(host.uppercased())/q#at=1:00"] {
+            XCTAssertEqual(PasteIntake.classify(link), .quoteLink(URL(string: link)!), link)
+        }
+    }
+
+    func testLookAlikesAndAnArticleThatQuotesAQuoteLinkAreNotQuoteLinks() {
+        let fragment = "#episode=https%3A%2F%2Fexample.com%2Fep"
+        for pasted in [
+            "https://\(host)/quote\(fragment)", "https://\(host)/q/abc\(fragment)", "https://\(host)/Q\(fragment)",
+            "https://www.\(host)/q\(fragment)", "https://app.\(host)/q\(fragment)", "https://\(host).example.com/q\(fragment)",
+            "https://example.com/q\(fragment)", "https://example.com/go?u=https://\(host)/q", "ftp://\(host)/q",
+            "https://example.com/post",
+        ] {
+            if case .quoteLink = PasteIntake.classify(pasted) { XCTFail("a quote link was found in: \(pasted)") }
+        }
+        let article = String(repeating: "A sentence of an article about links. ", count: 10) + "https://\(host)/q\(fragment)"
+        guard case .intake(.text) = PasteIntake.classify(article) else { return XCTFail("an article stays text") }
+    }
 }
