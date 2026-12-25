@@ -1070,6 +1070,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         var overlapped = false
         for window in [Self.windows[0], Self.windows[1], (name: "iPhone 17 portrait", size: CGSize(width: 402, height: 874)),
                        (name: "iPhone 17 landscape", size: CGSize(width: 874, height: 402))] {
+            // Frames are compared with pixels, so a landscape phone window runs only on the phone it stands for.
+            guard Self.standsForThisSimulator(window.size) else { continue }
             for size in [DynamicTypeSize.large, .accessibility5] {
                 let place = "the mark strip under a friend's card, \(window.name), \(size)"
                 let model = makePodcastModelWithAFriendsCard()
@@ -1114,7 +1116,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                         if !CGRect(origin: .zero, size: window.size).insetBy(dx: -0.5, dy: -0.5).contains(frame)
                             || frame.width < 43.5 || frame.height < 43.5 {
                             problems.append("\(id) at \(frame) is not a whole 44 pt button in the window")
-                        } else if !Self.differs(before, after, in: frame.insetBy(dx: 8, dy: 8)) {
+                        } else if !Self.halves(of: frame.insetBy(dx: 8, dy: 8)).allSatisfy({ Self.differs(before, after, in: $0) }) {
                             problems.append("\(id) at \(frame) is not drawn: the card at \(card) covers it")
                         }
                     }
@@ -1140,6 +1142,12 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         return try XCTUnwrap(image.cgImage)
+    }
+
+    /// The top and bottom of a button, checked apart so a half-covered one doesn't pass.
+    private static func halves(of rect: CGRect) -> [CGRect] {
+        let (top, bottom) = rect.divided(atDistance: rect.height / 2, from: .minYEdge)
+        return [top, bottom]
     }
 
     /// Whether anything in `rect` is clearly different: a button's words or glyph drawn where there were none.
