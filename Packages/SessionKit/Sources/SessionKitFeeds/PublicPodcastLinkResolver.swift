@@ -932,7 +932,7 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
            let collection = Podcasting2ChapterJSONParser.parse(data) {
             collections.append(collection)
         }
-        collections.append(contentsOf: item.publisherChapterCollections)
+        collections.append(contentsOf: item.ownChapterCollections())
         return collections
     }
 
@@ -947,7 +947,7 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
            let collection = Podcasting2ChapterJSONParser.parse(data) {
             collections.append(collection)
         }
-        collections.append(contentsOf: item.publisherChapterCollections)
+        collections.append(contentsOf: item.ownChapterCollections())
         return collections
     }
 
@@ -1620,7 +1620,9 @@ private struct RSSFeedItem {
     var publisherChapterCollections: [PublisherChapterCollection] = []
     var podloveChapters: [PublisherChapter] = []
     var description: String?
-    var descriptionChapters: PublisherChapterCollection?
+    /// The item's `description`, `content:encoded` and `summary` as written. Their chapter lists are read only for the
+    /// episode chosen (#6929): reading every episode's cost seconds on a feed of thousands.
+    var showNotes: [String] = []
     var publishedAt: String?
     var durationMs: Int?
     var isExactMatch = false
@@ -1632,6 +1634,16 @@ private struct RSSFeedItem {
     var mediaThumbnail: String?
     /// The show's picture: the channel's `itunes:image`, else `<image><url>` (#6025).
     var showImageURL: String?
+
+    /// Podlove's chapters, then the longest list in the show notes. A short summary often precedes the full notes.
+    func ownChapterCollections() -> [PublisherChapterCollection] {
+        var longest: PublisherChapterCollection?
+        for chapters in showNotes.lazy.compactMap(TimestampedDescriptionChapterParser.parse)
+        where chapters.chapters.count > (longest?.chapters.count ?? 0) {
+            longest = chapters
+        }
+        return publisherChapterCollections + [longest].compactMap { $0 }
+    }
 
     /// The same two links as a candidate takes them; `fallbackShow` (Apple's artwork) only when the feed names none.
     func images(fallbackShow: String? = nil) -> (item: String?, show: String?) {
@@ -1676,6 +1688,11 @@ private final class RSSFeedParser: NSObject, XMLParserDelegate {
     }
 
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
+        drainingEachElement { startElement(parser, elementName, namespaceURI, qName, attributeDict) }
+    }
+
+    private func startElement(_ parser: XMLParser, _ elementName: String, _ namespaceURI: String?, _ qName: String?,
+                              _ attributeDict: [String: String]) {
         let element = localName(elementName)
         let namespace = namespaceURI?.lowercased()
         currentElement = element
@@ -1729,6 +1746,10 @@ private final class RSSFeedParser: NSObject, XMLParserDelegate {
     }
 
     func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
+        drainingEachElement { endElement(elementName, namespaceURI, qName) }
+    }
+
+    private func endElement(_ elementName: String, _ namespaceURI: String?, _ qName: String?) {
         let element = localName(elementName)
         let text = currentText.trimmingCharacters(in: .whitespacesAndNewlines)
         if PublisherBlockSignal.isBlock(qName ?? elementName, namespaceURI: namespaceURI, value: text) {
@@ -1750,12 +1771,7 @@ private final class RSSFeedParser: NSObject, XMLParserDelegate {
                 if currentItem?.description?.isEmpty != false, !text.isEmpty {
                     currentItem?.description = text
                 }
-                // A short summary often precedes the full show notes. Retain
-                // the richest usable chapter list rather than the first text.
-                if let chapters = TimestampedDescriptionChapterParser.parse(text),
-                   chapters.chapters.count > (currentItem?.descriptionChapters?.chapters.count ?? 0) {
-                    currentItem?.descriptionChapters = chapters
-                }
+                if !text.isEmpty { currentItem?.showNotes.append(text) }
             case "chapters":
                 if namespaceURI?.lowercased() == "http://podlove.org/simple-chapters" {
                     isInPodloveChapters = false
@@ -1769,9 +1785,6 @@ private final class RSSFeedParser: NSObject, XMLParserDelegate {
                             source: .podloveSimpleChapters,
                             chapters: item.podloveChapters
                         ))
-                    }
-                    if let descriptionChapters = item.descriptionChapters {
-                        item.publisherChapterCollections.append(descriptionChapters)
                     }
                     items.append(item)
                 }

@@ -32,9 +32,9 @@ final class SourceLinkImportTests: XCTestCase {
     /// tests because Linux's XML parser refuses a document over about 10 MB, and the app's own parser must read it.
     func testAFeedTheSizeOfALongRunningDailyShowResolvesToItsNewestEpisode() async throws {
         let notes = String(repeating: "Words about the episode. ", count: 250)
-        let items = (0..<3_200).map { index in
-            "<item><title>Episode \(3_200 - index)</title><description>\(notes)</description>"
-                + "<enclosure url=\"https://media.example/\(3_200 - index).mp3\" type=\"audio/mpeg\"/></item>"
+        let items = (0..<3_400).map { index in
+            "<item><title>Episode \(3_400 - index)</title><description>\(notes)</description>"
+                + "<enclosure url=\"https://media.example/\(3_400 - index).mp3\" type=\"audio/mpeg\"/></item>"
         }.joined()
         let feed = Data("<rss version=\"2.0\"><channel><title>Daily</title>\(items)</channel></rss>".utf8)
         XCTAssertGreaterThan(feed.count, 20_818_131)
@@ -46,7 +46,35 @@ final class SourceLinkImportTests: XCTestCase {
 
         print("large feed: \(feed.count) bytes resolved in \(Date().timeIntervalSince(started)) s")
         XCTAssertEqual(result.status, .playable)
-        XCTAssertEqual(result.selectedCandidate?.title, "Episode 3200")
+        XCTAssertEqual(result.selectedCandidate?.title, "Episode 3400")
+    }
+
+    func testLiveLargeFeedPhases() async throws {
+        let url = URL(string: "https://feeds.simplecast.com/54nAGcIl")!
+        func measure(_ name: String, _ work: @escaping @Sendable () async throws -> String) async throws {
+            let base = MemoryFootprintReader.footprintBytes() ?? 0
+            let sampler = Task.detached { () -> UInt64 in
+                var high: UInt64 = 0
+                while !Task.isCancelled {
+                    high = max(high, MemoryFootprintReader.footprintBytes() ?? 0)
+                    try? await Task.sleep(for: .milliseconds(20))
+                }
+                return high
+            }
+            let started = Date()
+            let note = try await Task.detached { try await work() }.value
+            sampler.cancel()
+            let peak = await sampler.value
+            print("PROOF6929 phase=\(name) seconds=\(Date().timeIntervalSince(started)) baseMB=\(base >> 20) peakMB=\(peak >> 20) \(note)")
+        }
+        let (feed, _) = try await URLSession.shared.data(from: url)
+        try await measure("feedParser") { "items=\(try FeedParser().parse(data: feed).items.count) bytes=\(feed.count)" }
+        try await measure("resolver") {
+            let resolver = PublicPodcastLinkResolver(asynchronousFetch: { _ in feed })
+            let result = try await resolver.resolveAsync(LinkResolutionRequest(
+                id: "p", inputURL: url.absoluteString, sourceSurface: "in_app", createdAt: Date()), overallTimeoutSeconds: 300)
+            return "status=\(result.status.rawValue)"
+        }
     }
 
     /// TEMPORARY (#6929 live run): the real feed, added the way the Add sheet adds it. Removed before the PR.

@@ -267,6 +267,11 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
     init(limits: FeedParserLimits) { self.limits = limits }
 
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
+        drainingEachElement { startElement(parser, elementName, namespaceURI, qName, attributeDict) }
+    }
+
+    private func startElement(_ parser: XMLParser, _ elementName: String, _ namespaceURI: String?, _ qName: String?,
+                              _ attributeDict: [String: String]) {
         depth += 1
         if depth > limits.maximumXMLDepth { tooDeep = true; parser.abortParsing(); return }
         let name = normalized(qName ?? elementName)
@@ -379,6 +384,10 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) { text += String(decoding: CDATABlock, as: UTF8.self) }
 
     func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
+        drainingEachElement { endElement(elementName, namespaceURI, qName) }
+    }
+
+    private func endElement(_ elementName: String, _ namespaceURI: String?, _ qName: String?) {
         let name = normalized(qName ?? elementName)
         let value = sanitize(text)
         let prefix = Self.prefix(of: qName ?? elementName)
