@@ -1908,7 +1908,7 @@ final class Gate1AppModel: ObservableObject {
             if let payloadID = SourceLinkHandoffURL.payloadID(from: url) {
                 queueSourceLinkPayload(url: url, payloadID: payloadID)
             } else if let handoff = SourceLinkHandoffURL.handoff(from: url) {
-                if let quoteLink = URL(string: handoff.inputURL).flatMap(PasteIntake.quoteLink) {
+                if let quoteLink = URL(string: handoff.inputURL).flatMap(PasteIntake.quoteLinkURL) {
                     openQuoteLink(quoteLink) // never a web page (#6922)
                 } else if sourceLinkResolver == nil {
                     Task { @MainActor in

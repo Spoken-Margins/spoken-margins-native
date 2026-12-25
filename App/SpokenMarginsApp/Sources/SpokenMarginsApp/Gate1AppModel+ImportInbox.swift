@@ -330,7 +330,7 @@ extension Gate1AppModel {
                     self.firstRunArrivalSink?.arrivalReading("link:" + payloadID, sourceURL: handoff.inputURL, title: nil)
                     // A shared quote link opens as a tapped one does, never as a web page (#6922).
                     if let shared = URL(string: handoff.inputURL.trimmingCharacters(in: .whitespacesAndNewlines)),
-                       let quoteLink = PasteIntake.quoteLink(shared) {
+                       let quoteLink = PasteIntake.quoteLinkURL(shared) {
                         self.openQuoteLink(quoteLink)
                         return
                     }

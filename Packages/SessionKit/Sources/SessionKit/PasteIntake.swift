@@ -17,13 +17,13 @@ public enum PasteIntake: Equatable, Sendable {
         if let link = PastedShareLink.first(in: content) { return .shareLink(link) }
         let intake = ClipboardIntakeClassifier.classify(content)
         // Only where the paste is one link (with a short note or not): an article that quotes a `/q` link stays text.
-        if case .link(let url) = intake, let link = quoteLink(url) { return .quoteLink(link) }
+        if case .link(let url) = intake, let link = quoteLinkURL(url) { return .quoteLink(link) }
         return .intake(intake)
     }
 
     /// `url` on `https` when it is a quote link's address (`QuoteLink.isQuoteLinkAddress`), else nil. A link written
     /// `http` is read as `https`, as a pasted share link is.
-    public static func quoteLink(_ url: URL) -> URL? {
+    public static func quoteLinkURL(_ url: URL) -> URL? {
         var secure = url
         if url.scheme?.lowercased() == "http" {
             guard let upgraded = URL(string: "https" + url.absoluteString.dropFirst("http".count)) else { return nil }
