@@ -2345,6 +2345,14 @@ extension PlaybackPaneSwitchReachTests {
         try await cardThenStrip("17-side-ax5-waiting", Self.seventeenSide, .accessibility5, playing: false)
     }
 
+    func testLookXXXL() async throws {
+        try await cardThenStrip("se-side-xxxl-waiting", Self.seSide, .xxxLarge, playing: false)
+        try await cardThenStrip("se-side-xxxl-playing", Self.seSide, .xxxLarge, playing: true)
+        try await cardThenStrip("17-up-xxxl-waiting", Self.seventeen, .xxxLarge, playing: false)
+        try await cardThenStrip("17-side-xxxl-waiting", Self.seventeenSide, .xxxLarge, playing: false)
+        try await cardThenStrip("se-side-ax5-playing", Self.seSide, .accessibility5, playing: true)
+    }
+
     func testLookCardArrives() async throws {
         try await stripThenCard("arrive-se-up-large", Self.se, .large)
         try await stripThenCard("arrive-17-up-large", Self.seventeen, .large)
