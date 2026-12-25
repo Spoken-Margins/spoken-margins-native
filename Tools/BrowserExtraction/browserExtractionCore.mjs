@@ -787,13 +787,22 @@ export function readableParagraphsOutsideChrome(documentRef) {
   }
   const all = readableParagraphs(body);
   const chrome = new Set(Array.from(body.querySelectorAll?.(PAGE_CHROME_SELECTOR) || [])
-    .filter(element => !element.closest("article, main")));
+    // Nor a box that holds the article, whatever the theme named it.
+    .filter(element => element.style && !element.closest("article, main") && !element.querySelector("main, article h1")));
   if (!chrome.size) {
     return all;
   }
   const words = text => text.split(/\s+/).filter(Boolean).length;
   const headings = Array.from(body.querySelectorAll("h1,h2"));
-  const kept = headings.filter(element => element.closest("article, main") || isOutsidePageChrome(element, body));
+  // Kept means not left out, by the same set the text is read with.
+  const kept = headings.filter(element => {
+    for (let node = element; node && node !== body; node = node.parentElement) {
+      if (chrome.has(node)) {
+        return false;
+      }
+    }
+    return true;
+  });
   const outside = readableParagraphs(body, chrome);
   return isChromeSafeToDrop(headings, kept, words(outside), words(all), documentRef) ? outside : all;
 }

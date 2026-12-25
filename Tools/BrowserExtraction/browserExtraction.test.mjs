@@ -2026,6 +2026,27 @@ test("Safari preprocessor's fallback keeps an article's own asides and an essay 
   }
 });
 
+test("Safari preprocessor's fallback never hides a main or titled article inside a box named sidebar", () => {
+  const prose = "<p>" + "The essay goes on. ".repeat(100) + "</p>";
+  const short = "<p>" + "The essay goes on. ".repeat(40) + "</p>";
+  const comments = "<p>" + "A reader writes back. ".repeat(50) + "</p>";
+  const shapes = [
+    `<main><h1>My Essay</h1>${prose}</main>`,
+    `<article><h1>My Essay</h1>${prose}</article>`,
+    // Comments longer than the essay: only leaving the wrapper in keeps it.
+    `<main><h1>My Essay</h1>${short}</main>`
+  ];
+  for (const drawn of [true, false]) {
+    for (const inside of shapes) {
+      const { document } = parseHTML(`<html><head><title>My Essay</title></head><body>
+        <nav><p>Home</p></nav><div class="sidebar">${inside}</div><section>${comments}</section></body></html>`);
+      const text = sharedWhenTheReaderGivesUp(document, { drawn });
+      assert.match(text, /The essay goes on/, `drawn ${drawn}: ${inside.slice(0, 20)}`);
+      assert.doesNotMatch(text, /Home/, `drawn ${drawn}`);
+    }
+  }
+});
+
 test("Safari preprocessor's fallback starts with the essay, not its menu or sidebar", () => {
   for (const drawn of [true, false]) {
     for (const wrapper of ["", 'class="sidebar"']) {
