@@ -7,11 +7,12 @@ SessionKit.framework beside a newer app: two launches at 03:24 died in dyld with
 `Symbol not found: ... SessionKit.TasterLink.Resolution ==`.
 
 - A `build-for-testing`, or a `test` whose build part finished, writes `<plan>.xctestrun.built-from.json` beside
-  each test plan it rewrote: the worktree's HEAD and a digest of its uncommitted changes, untracked files
-  included, as they stood when the build started. A record belongs to the test plan its build made: a plain
+  each test plan it rewrote (after a good build, also the platform's plans it left untouched): the worktree's HEAD
+  and a digest of its uncommitted changes, counting untracked files only under BUILD_INPUTS so the desk's
+  `build.log` and `test.log` don't count, as they stood when the build started. A record belongs to the test plan its build made: a plain
   `build`, a device build, or a build that failed writes none, so it can't vouch for a test plan it didn't make
   (#7005 audit). Files that change while the build runs leave a record no worktree can match, and a later
-  simulator build that rewrites no test plan marks the plans beside it superseded.
+  simulator `build` (or a failed build-for-testing or test) marks the plans it didn't rewrite superseded.
 - Before a `test-without-building -xctestrun <path>`, `check` names the worktree the test plan came from and the
   commit it holds, and refuses the run (a runner fault, nothing tested) when:
   - the build was made from a different HEAD, or different uncommitted changes, than the worktree holds now;
@@ -37,15 +38,22 @@ def _git(worktree, *args):
     return result.stdout if result.returncode == 0 else None
 
 
+# Untracked files only count where they can feed the app build. Logs, captures and other output the desk writes
+# into its worktree (`> build.log`, `> test.log`) must not make a build look changed (#7005, third audit).
+BUILD_INPUTS = ('App', 'Packages', 'Contracts', 'Config', 'TestPlans', 'SpokenMarginsNative.xcodeproj', 'project.yml')
+
+
 def state(worktree):
-    """(HEAD, digest of uncommitted changes, untracked files included), or None outside a git worktree."""
+    """(HEAD, digest of uncommitted changes, including untracked files under BUILD_INPUTS), or None outside a
+    git worktree."""
     head = _git(worktree, 'rev-parse', 'HEAD')
     if not head:
         return None
     digest = hashlib.sha256()
     diff = _git(worktree, 'diff', 'HEAD', '--binary') or ''
     digest.update(diff.encode())
-    untracked = sorted(filter(None, (_git(worktree, 'ls-files', '--others', '--exclude-standard', '-z') or '').split('\0')))
+    listed = _git(worktree, 'ls-files', '--others', '--exclude-standard', '-z', '--', *BUILD_INPUTS) or ''
+    untracked = sorted(filter(None, listed.split('\0')))
     for name in untracked:
         digest.update(b'\0' + name.encode() + b'\0')
         try:
@@ -71,8 +79,8 @@ def builds_for_device_only(args):
 
 
 def supersede_plans(derived, since):
-    """After a simulator build that rewrote no test plan, mark the plans it may have overwritten parts of: their
-    app and frameworks can now come from another build than their test bundles."""
+    """After a simulator `build`, or a build-for-testing or test whose build failed, mark the plans it did not
+    rewrite: their app and frameworks may now come from another build than their test bundles."""
     marked = []
     try:
         records = sorted(products_dir(derived).glob('*.xctestrun.built-from.json'))
@@ -92,12 +100,15 @@ def supersede_plans(derived, since):
     return marked
 
 
-def record_plans(worktree, derived, since, before):
+def record_plans(worktree, derived, since, before, succeeded=False, args=()):
     """After a build that rewrote test plans: tie each plan rewritten since `since` to the commit it was built
     from. `before` is `state(worktree)` taken when the build started; if the worktree changed since, the record
-    says so and no run can match it. Returns the records written."""
+    says so and no run can match it. When the build succeeded, the plans for its platform count too even if
+    xcodebuild left them untouched (a no-op warm rebuild): their products are this build's. Returns the records
+    written."""
     if not before:
         return []
+    platform = 'iphoneos' if builds_for_device_only(list(args)) else 'iphonesimulator'
     after = state(worktree)
     changes = before[1] if after == before else 'changed-while-building'
     written = []
@@ -108,9 +119,10 @@ def record_plans(worktree, derived, since, before):
         return written
     for plan in plans:
         try:
-            if plan.stat().st_mtime < since - 1:  # one second for file-time rounding
-                continue
+            rewritten = plan.stat().st_mtime >= since - 1  # one second for file-time rounding
         except OSError:
+            continue
+        if not rewritten and not (succeeded and f'_{platform}' in plan.name):
             continue
         path = record_path(plan)
         path.write_text(json.dumps({'head': before[0], 'changes': changes, 'worktree': str(worktree)}) + '\n')

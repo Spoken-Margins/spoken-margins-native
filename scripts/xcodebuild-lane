@@ -131,10 +131,11 @@ def main(argv):
             result = process.wait()
     if result == 0 and action not in {'clean', 'test-without-building'}:
         lane_package_seed.keep_shared(root, Path(derived), cache, note)
-    if action == 'test' or (action == 'build-for-testing' and result == 0):
+    if action in {'build-for-testing', 'test'}:
         # A `test` whose tests failed still rewrote its test plan if its build part finished (#7005 audit).
-        lane_built_from.record_plans(root, derived, started, before)
-    if action in {'build', 'build-for-testing', 'test'} and not lane_built_from.builds_for_device_only(args):
+        lane_built_from.record_plans(root, derived, started, before, succeeded=result == 0, args=args)
+    if (action == 'build' or (action in {'build-for-testing', 'test'} and result != 0)) \
+            and not lane_built_from.builds_for_device_only(args):
         lane_built_from.supersede_plans(derived, started)  # plans this build didn't rewrite no longer match it
     if result != 0 and action in {'test', 'test-without-building'}:
         stale = lane_built_from.stale_launches(started, lane_built_from.destination_udid(args))

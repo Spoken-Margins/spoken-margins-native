@@ -47,8 +47,8 @@ class Worktree:
         self.plan.parent.mkdir(parents=True, exist_ok=True)
         if kind in {'build-for-testing', 'test'}:
             self.plan.write_text('{}')  # xcodebuild rewrites the test plan only on these
-            lane_built_from.record_plans(self.path, self.derived, started, before)
-        if not lane_built_from.builds_for_device_only(list(args)):
+            lane_built_from.record_plans(self.path, self.derived, started, before, succeeded=True, args=list(args))
+        if kind == 'build' and not lane_built_from.builds_for_device_only(list(args)):
             lane_built_from.supersede_plans(self.derived, started)
         old = time.time() - 60  # the next build starts later than this one, as on the Mac
         for path in (self.plan, lane_built_from.record_path(self.plan)):
@@ -183,9 +183,12 @@ class RecordBelongsToItsTestPlanTests(unittest.TestCase):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn('changed while', problems[0])
 
-    def test_a_new_untracked_file_after_the_build_is_refused(self):
+    def test_a_new_untracked_source_after_the_build_is_refused_and_a_log_is_not(self):
         self.tree.build('build-for-testing')
-        (self.tree.path / 'New.swift').write_text('struct New {}')
+        (self.tree.path / 'build.log').write_text('** TEST BUILD SUCCEEDED **')
+        self.assertEqual(self.refused(), [])
+        (self.tree.path / 'App').mkdir()
+        (self.tree.path / 'App' / 'New.swift').write_text('struct New {}')
         self.assertEqual(len(self.refused()), 1)
 
     def test_a_test_plan_rebuilt_outside_the_lane_is_refused(self):
@@ -201,6 +204,98 @@ class RecordBelongsToItsTestPlanTests(unittest.TestCase):
         self.assertFalse(lane_built_from.builds_for_device_only(['-destination', 'generic/platform=iOS Simulator']))
         self.assertFalse(lane_built_from.builds_for_device_only(['-destination', 'platform=iOS Simulator,id=X']))
         self.assertFalse(lane_built_from.builds_for_device_only([]))
+
+
+# A stand-in xcodebuild for the desk flow: build-for-testing prints a long log and writes the simulator test plan
+# (FAKE_KEEP_PLAN leaves an existing one untouched, as a no-op warm rebuild might); test-without-building passes.
+DESK_XCODEBUILD = r'''#!/usr/bin/env python3
+import os, sys
+args = sys.argv[1:]
+derived = args[args.index("-derivedDataPath") + 1]
+products = os.path.join(derived, "Build", "Products")
+if "build-for-testing" in args:
+    os.makedirs(products, exist_ok=True)
+    plan = os.path.join(products, "SpokenMarginsApp_iphonesimulator27.2-arm64.xctestrun")
+    for line in range(3000):
+        print("CompileSwift normal arm64 /App/Sources/File%d.swift" % line)
+    if not (os.environ.get("FAKE_KEEP_PLAN") and os.path.exists(plan)):
+        open(plan, "w").write("{}")
+    print("** TEST BUILD SUCCEEDED **")
+else:
+    print("Test Case '-[SpokenMarginsAppTests.ClubLookTests testLook]' passed (1.0 seconds).")
+    print("Test Suite 'ClubLookTests' passed at 2026-12-25 05:00:00.000.")
+    print("\t Executed 1 test, with 0 failures (0 unexpected) in 1.0 (1.0) seconds")
+    print("Test Suite 'SpokenMarginsAppTests.xctest' passed at 2026-12-25 05:00:00.000.")
+    print("\t Executed 1 test, with 0 failures (0 unexpected) in 1.0 (1.0) seconds")
+    print("** TEST EXECUTE SUCCEEDED **")
+'''
+
+
+class DeskFlowTests(unittest.TestCase):
+    """desk-notes.md steps 2 to 4, run through the real wrapper from the worktree root with its logs written
+    there (#7005, third audit: an untracked build.log refused every desk run)."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        base = Path(self.temporary.name)
+        self.tree = Worktree(base, 'lane-6806-cae4c71')
+        fake = base / 'xcodebuild'
+        fake.write_text(DESK_XCODEBUILD)
+        fake.chmod(0o755)
+        self.env = {**os.environ, 'SM_LANE_XCODEBUILD': str(fake), 'SM_LANE_STATE_DIR': str(base / 'state'),
+                    'SM_LANE_PACKAGE_SEED': 'off', 'SM_TEST_FINISH_GRACE_SECONDS': '1'}
+        self.env.pop('SM_EXPECT_COMMIT', None)
+        self.lane = f'{sys.executable} {SCRIPTS / "xcodebuild-lane"}'
+        self.derived = self.tree.path / '.build' / 'dd'
+
+    def shell(self, command, **extra):
+        return subprocess.run(['/bin/zsh', '-c', command], cwd=self.tree.path, env={**self.env, **extra},
+                              capture_output=True, text=True, timeout=120).returncode
+
+    def build(self, **extra):
+        return self.shell(f"{self.lane} -project P.xcodeproj -scheme SpokenMarginsApp -derivedDataPath {self.derived} "
+                          f"-destination 'generic/platform=iOS Simulator' build-for-testing > build.log 2>&1", **extra)
+
+    def test(self):
+        plan = '.build/dd/Build/Products/SpokenMarginsApp_iphonesimulator27.2-arm64.xctestrun'
+        return self.shell(f'{self.lane} test-without-building -xctestrun {plan} -derivedDataPath {self.derived} '
+                          '-destination "id=B453D594-08F7-48FB-B4C9-797370558353" '
+                          '-only-testing:SpokenMarginsAppTests/ClubLookTests/testLook > test.log 2>&1')
+
+    def log(self, name):
+        return (self.tree.path / name).read_text()
+
+    def test_the_documented_desk_flow_runs_with_its_logs_in_the_worktree(self):
+        tests = self.tree.path / 'App' / 'SpokenMarginsAppTests'
+        tests.mkdir(parents=True)
+        (tests / 'ClubLookTests.swift').write_text('// the one test the desk wrote (step 2)')
+        self.assertEqual(self.build(), 0, self.log('build.log')[-2000:])
+        self.assertIn('TEST BUILD SUCCEEDED', self.log('build.log'))
+        self.assertEqual(self.test(), 0, self.log('test.log'))
+        self.assertIn('[lane] test plan from lane-6806-cae4c71 at', self.log('test.log'))
+        self.assertEqual(self.test(), 0, self.log('test.log'))  # a rerun rewrites test.log; still runs
+
+    def test_the_desk_flow_after_a_commit_without_a_rebuild_is_refused(self):
+        self.assertEqual(self.build(), 0, self.log('build.log')[-2000:])
+        self.tree.commit('the next PR')
+        self.assertEqual(self.test(), lane_built_from.STALE_EXIT, self.log('test.log'))
+        self.assertIn('Build again', self.log('test.log'))
+
+    def test_a_warm_rebuild_that_leaves_the_plan_untouched_still_vouches_for_it(self):
+        self.assertEqual(self.build(), 0, self.log('build.log')[-2000:])
+        self.tree.commit('the next PR')
+        old = time.time() - 120
+        plan = next((self.derived / 'Build' / 'Products').glob('*.xctestrun'))
+        os.utime(plan, (old, old))
+        self.assertEqual(self.build(FAKE_KEEP_PLAN='1'), 0, self.log('build.log')[-2000:])
+        self.assertEqual(self.test(), 0, self.log('test.log'))
+
+    def test_an_edited_source_after_the_build_is_refused(self):
+        self.assertEqual(self.build(), 0, self.log('build.log')[-2000:])
+        (self.tree.path / 'App').mkdir()
+        (self.tree.path / 'App' / 'New.swift').write_text('struct New {}')
+        self.assertEqual(self.test(), lane_built_from.STALE_EXIT, self.log('test.log'))
 
 
 class StaleLaunchTests(unittest.TestCase):
