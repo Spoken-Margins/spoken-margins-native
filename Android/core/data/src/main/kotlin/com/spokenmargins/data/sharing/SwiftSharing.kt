@@ -85,21 +85,21 @@ class SwiftSharing(
 
     override suspend fun accept(path: String, itemId: String?): FriendLayer {
         val preview = preview(path)
-        var item = itemId
-        if (item == null && preview.alreadyInItemId == null) {
-            item = when (preview.needs) {
-                "article" -> fetchArticle(preview)
-                "ownCopy" -> throw SharingException(
-                    "needs_item",
-                    "This file doesn't include \u201C${preview.itemTitle}\u201D. Add your copy to the Library, then choose it here.",
-                )
-                else -> null
-            }
-        }
+        val item = itemId ?: if (preview.alreadyInItemId == null) itemFor(preview) else null
         val link = File("${preview.path}.link").takeIf { it.exists() }?.readText()
         val layer: FriendLayer = core { SwiftCore.call("sharing.accept", Accept(preview.path, item, link)) }
         StoreChanges.changed()
         return layer
+    }
+
+    /** The item to put a packet on when the core can't find or add it alone: an article is fetched here. */
+    private suspend fun itemFor(preview: PacketPreview): String? = when (preview.needs) {
+        "article" -> fetchArticle(preview)
+        "ownCopy" -> throw SharingException(
+            "needs_item",
+            "This file doesn't include \u201C${preview.itemTitle}\u201D. Add your copy to the Library, then choose it here.",
+        )
+        else -> null
     }
 
     override suspend fun acceptMap(path: String, itemId: String?): AddedMap {
@@ -137,8 +137,8 @@ class SwiftSharing(
     override suspend fun export(request: ShareRequest): SharedFile = export(request, record = true)
 
     /** [record] marks the Margins as shared; [shrink] sends smaller copies of the voices. A backup does neither. */
-    private suspend fun export(request: ShareRequest, record: Boolean, shrink: Boolean = record): SharedFile {
-        val file: SharedFile = withExport(request, record, shrink) { core { SwiftCore.call("sharing.export", it) } }
+    private suspend fun export(request: ShareRequest, record: Boolean, shrink: Boolean = record, isBackup: Boolean = false): SharedFile {
+        val file: SharedFile = withExport(request, record, shrink) { core { SwiftCore.call("sharing.export", it.copy(isBackup = isBackup)) } }
         // Sending marks the Margins as shared.
         if (record) StoreChanges.changed()
         return file
@@ -199,7 +199,7 @@ class SwiftSharing(
     /** One packet for [margins]; if that fails, one each, so only what's really broken is left out. */
     private suspend fun backupPackets(item: BackedUp, margins: List<ShareableMargin>, notes: MutableList<String>): List<SharedFile> {
         suspend fun write(some: List<ShareableMargin>, voice: Boolean) =
-            export(ShareRequest(item.id, some.map { ShareChoice(it.id, sendVoice = voice) }, includeText = true), record = false)
+            export(ShareRequest(item.id, some.map { ShareChoice(it.id, sendVoice = voice) }, includeText = true), record = false, isBackup = true)
         suspend fun tried(some: List<ShareableMargin>, voice: Boolean): SharedFile? = try {
             write(some, voice)
         } catch (error: SharingException) {
@@ -250,10 +250,12 @@ class SwiftSharing(
                 val preview = preview(packet.path)
                 title = preview.itemTitle
                 when {
-                    preview.alreadyInItemId != null -> Outcome("alreadyIn")
                     preview.needs == "map" -> Outcome("failed", title = title, reason = "It\u2019s a Listening Map. Open its file on its own.")
-                    preview.needs == "ownCopy" -> Outcome("failed", title = title, reason = ADD_COPY)
-                    else -> Outcome("added", count = accept(preview.path).let { it.marginCount + it.ownCopies })
+                    preview.needs == "ownCopy" && preview.alreadyInItemId == null -> Outcome("failed", title = title, reason = ADD_COPY)
+                    // A backup's own packets carry no name, as the web's don't. A named one in it is a friend's.
+                    preview.senderName == null -> restoreOwn(preview)
+                    preview.alreadyInItemId != null -> Outcome("alreadyIn", itemId = preview.alreadyInItemId)
+                    else -> accept(preview.path).let { Outcome("added", itemId = it.itemId, count = it.marginCount + it.ownCopies) }
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -262,6 +264,14 @@ class SwiftSharing(
             }
         }
         return core { SwiftCore.call("sharing.restoreSummary", Outcomes(outcomes)) }
+    }
+
+    /** The listener's own Margins, back as their own (#7010). */
+    private suspend fun restoreOwn(preview: PacketPreview): Outcome {
+        val item = preview.alreadyInItemId ?: itemFor(preview)
+        val put: PutBack = core { SwiftCore.call("sharing.restoreOwn", Accept(preview.path, item, null)) }
+        StoreChanges.changed()
+        return if (put.added > 0) Outcome("added", itemId = put.itemId, count = put.added) else Outcome("alreadyIn", itemId = put.itemId)
     }
 
     override val canCreateLinks get() = senderCheck != null
@@ -348,11 +358,12 @@ class SwiftSharing(
     @Serializable private data class Opened(val path: String, val linkId: String)
     @Serializable private data class Choice(val id: String, val text: String?, val sendVoice: Boolean, val durationMs: Long?, val sendPath: String?)
     @Serializable private data class AcceptMap(val path: String, val itemId: String?)
-    @Serializable private data class Export(val itemId: String, val margins: List<Choice>, val senderName: String?, val includeText: Boolean, val record: Boolean)
+    @Serializable private data class Export(val itemId: String, val margins: List<Choice>, val senderName: String?, val includeText: Boolean, val record: Boolean, val isBackup: Boolean = false)
     @Serializable private data class BackedUp(val id: String, val title: String)
     @Serializable private data class Backable(val items: List<BackedUp>, val noPlace: Int, val deleted: Int)
     @Serializable private data class Restored(val path: String, val name: String)
-    @Serializable private data class Outcome(val kind: String, val count: Int? = null, val title: String? = null, val reason: String? = null)
+    @Serializable private data class PutBack(val itemId: String, val added: Int, val kept: Int)
+    @Serializable private data class Outcome(val kind: String, val itemId: String? = null, val count: Int? = null, val title: String? = null, val reason: String? = null)
     @Serializable private data class Outcomes(val outcomes: List<Outcome>)
 }
 
