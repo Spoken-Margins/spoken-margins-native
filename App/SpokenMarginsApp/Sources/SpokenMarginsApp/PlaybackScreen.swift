@@ -898,7 +898,7 @@ struct PlaybackScreen: View {
         // Behind its own `AnyView`, like the pane's other deep subtrees (#5993).
         .overlay(alignment: .bottom) {
             AnyView(MarkStripSlot(center: model.markCenter, lift: selectedPane == .now && nowBandShowsBackToPlaying ? 56 : 0,
-                                  below: pinnedTopHeight))
+                                  below: pinnedTopHeight, layout: "\(selectedPane) \(activeSplit != nil)"))
         }
     }
 

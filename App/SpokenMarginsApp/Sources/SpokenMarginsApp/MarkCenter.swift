@@ -11,6 +11,14 @@ final class MarkCenter: ObservableObject {
     /// The mark just made with the player on screen: the strip offering Agree, Disagree and Question.
     @Published var strip: Interjection?
     var lastMade: Interjection?
+    /// The strip's form, once chosen: the next card to arrive doesn't swap the buttons under a finger (#6961, #6478).
+    @Published var heldStripForm: HeldStripForm?
+
+    struct HeldStripForm: Equatable {
+        /// The mark and the layout it was chosen for; another mark, a turned phone or another pane chooses again.
+        let key: String
+        let form: MarkStripForm
+    }
     /// Every mark nobody has answered, oldest first.
     @Published private(set) var unanswered: [Interjection] = []
     @Published private(set) var titles: [String: String] = [:]
