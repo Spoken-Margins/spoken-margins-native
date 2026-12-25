@@ -32,7 +32,7 @@ Inputs: the plain button is "Replay" only when the session can't resume, meaning
 | 14 | Part way | No | Heard | "Continue" | Rule only for the button. The model's unheard list going empty once heard: `MediaPlaybackInterruptionTests` :565, `WrittenMarginPlayEntryPointsAppTests` :344 | High. Where every share ends up |
 | 15 | Part way | No | Unheard reply | Ahead of the place: "Play" / "Skip to Sam's reply · N min". Behind it: "Hear Sam's reply first · N min" / "Listen without them". Which one depends on where the reply sits, which this row doesn't say | Rule only: :106; :222 (`testTheFirstButtonNamesWhoseAndWhatLikeTheSkipChoice`, "Hear Sam's replies first") | Medium. You're re-listening when a reply lands |
 | 16 | Part way | Yes | None | "Continue" | Rule only | Low. Marked done mid-episode |
-| 17 | Part way | Yes | Unheard, ahead | "Play" / "Skip to Sam's Margins · N min" | Rule only | Low (but see the 2026-12-02 case below: the code puts it here) |
+| 17 | Part way | Yes | Unheard, ahead | "Play" / "Skip to Sam's Margins · N min" | **End to end**: J14 `testACompletedEpisodePartWayOffersAMarginInItsLastSecond` (a Margin in the last second; #5701). | Low (but see the 2026-12-02 case below: the code puts it here) |
 | 18 | Part way | Yes | Unheard, behind | "Hear Sam's Margins first · N min" / "Listen without them" | Rule only | Low |
 | 19 | Part way | Yes | Heard | "Continue" | Rule only | Low |
 | 20 | Part way | Yes | Unheard reply | Catch-up: "Hear Sam's replies · N min" / "Continue" (under 99% resumes, so `resumesShortOfEnd` is true: `ExperienceItemDetailScreen.swift:678`, `PlayRule.swift:225-231`) | Rule only: `ConversationCatchUpTests` :126-130 (the re-listen case); `CatchUpPlaceTests` :26. Journey doc only: J14 step 8, "re-listen at 40%" | Low |
@@ -42,17 +42,17 @@ Inputs: the plain button is "Replay" only when the session can't resume, meaning
 | 24 | Near end | No | Heard | "Continue" | Rule only | Low. Needs an un-mark |
 | 25 | Near end | No | Unheard reply | Catch-up: "Hear Sam's replies · N min" / "Play from the start" (99% never resumes for catch-up) | Rule only: `ConversationCatchUpTests` :160 ("a session at 99%"), :113 | Low. Needs an un-mark |
 | 26 | Near end | Yes | None | "Continue" | Rule only: :88 | High. Podcasts often stop just short of 100% |
-| 27 | Near end | Yes | Unheard, ahead | "Play" / "Skip to Sam's Margins · N min". A Margin with no usable time counts as behind instead, which gives row 28 (`FriendMarginsPlan.swift:39`) | **None** for this exact state: no test or script puts a Margin after a place at the end. Rule only for the words: `ItemListeningChoicesTests` :31 | Medium. A closing thought in the last seconds; the owner's case is next to this |
+| 27 | Near end | Yes | Unheard, ahead | "Play" / "Skip to Sam's Margins · N min". A Margin with no usable time counts as behind instead, which gives row 28 (`FriendMarginsPlan.swift:39`) | **End to end**: J14 `testACompletedEpisodeNearItsEndOffersAMarginInItsLastSecond` (a Margin in the last second; #5701). | Medium. A closing thought in the last seconds; the owner's case is next to this |
 | 28 | Near end | Yes | Unheard, behind | "Hear Sam's Margins first · N min" / "Play from the start" | **End to end**: J14 rows 1b and 1c (:60, :81). The seed sets no hand mark, but its 99% session makes the item count as finished. Rule: :167 row D | High. You finish, then a friend's mid-episode Margins arrive |
 | 29 | Near end | Yes | Heard | "Continue" | Rule only | High |
 | 30 | Near end | Yes | Unheard reply | Catch-up: "Hear Sam's replies · N min" / "Play from the start" | Rule only: `ConversationCatchUpTests` :113, :160. Journey doc only: J14 steps 6 and 8, row 1 | Medium-High. The conversation loop: you finished, sent a Margin, Sam answered |
 | 31 | Finished (100%) | No | None | "Replay" (:159-160) | Rule only: :89 | Low. Needs an un-mark |
-| 32 | Finished | No | Unheard, ahead | "Play" / "Skip to Sam's Margins · N min". Play starts again from 0 and the Margins play in place | Rule only: :31 (finished: true). The J14 doc expects "Replay" (see disagreements). The row 4 script isn't run (`journeys.md:279`) | Low. Needs an un-mark |
+| 32 | Finished | No | Unheard, ahead | "Play" / "Skip to Sam's Margins · N min". Play starts again from 0 and the Margins play in place | **End to end**: J14 `testAFinishedEpisodeOffersAMarginInItsLastSecond` (a Margin in the last second; #5701). | Low. Needs an un-mark |
 | 33 | Finished | No | Unheard, behind | Can't happen: 100% starts from 0 | n/a | n/a |
 | 34 | Finished | No | Heard | "Replay" | Rule only | Low |
 | 35 | Finished | No | Unheard reply | Catch-up: "Hear Sam's replies · N min" / "Play from the start" | Rule only: `ConversationCatchUpTests` :113 | Low |
 | 36 | Finished | Yes | None | "Replay" | Rule only: :89 | High |
-| 37 | Finished | Yes | Unheard, ahead | "Play" / "Skip to Sam's Margins · N min" | Rule only: :31. Journey doc only, and it expects different words: J14 row 4 says "Replay" | High. Both of you heard it to the end, then Sam shares |
+| 37 | Finished | Yes | Unheard, ahead | "Play" / "Skip to Sam's Margins · N min" | **End to end**: J14 `testAFinishedAndCompletedEpisodeOffersAMarginInItsLastSecond` (a Margin in the last second; #5701). | High. Both of you heard it to the end, then Sam shares |
 | 38 | Finished | Yes | Unheard, behind | Can't happen | n/a | n/a |
 | 39 | Finished | Yes | Heard | "Replay" | Rule only | High |
 | 40 | Finished | Yes | Unheard reply | Catch-up: "Hear Sam's replies · N min" / "Play from the start" | Rule only: `ConversationCatchUpTests` :113, :155 ("a finished session at 100%"). Journey doc only: J14 steps 6 and 8, row 4 | Medium-High. A reply on an episode you finished |
@@ -69,24 +69,22 @@ Things the rows don't hold that change the words:
 - **What the code would show:** "Play" / "Skip to <friend>'s Margins · 1 min".
 - **What he saw:** "Continue" alone. That's the branch for no unheard friend Margins plus a session that can resume (`ItemListeningChoices.swift:156-162`).
 - **So the button rule isn't the fault.** The unheard list was empty when the screen drew. The candidates are the filters in fact 3 above: the Margin already marked heard, no playable file or voice file, the clock filter, a hidden sender, or the open item's layers not yet holding the import (`Gate1AppModel+SharedMarginReview.swift:37-41`).
-- **Inference, not checked:** a Margin placed 0.6 s before the episode's end is the kind of edge where the placement or clock filters could drop it. His Diagnostics export or a repro with a Margin in the last second would settle it.
-- **No test covers this state.** Every script seeds the friend's Margin at 5:00 (J14:15, J9:14).
+- **Found (2026-12-24, #5701):** the last second was not the cause. His database showed the Margin marked heard 2.5 minutes after the import, while he was on an audiobook. Two ways to get there are closed: a voice cut off at its first sound no longer counts (#5734), and the open page's Margins no longer play over another loaded item (the Lock Screen's "Next Margin" did that). Which one happened that day is not known.
+- **Covered now:** J14's last-second script (rows 17, 27, 32 and 37) and `FriendMarginOnFinishedItemAppTests`.
 
 ## Where docs/journeys.md disagrees with the code
 
-1. **J14 row 4, finished with a Margin ahead.** `journeys.md:263` says the screen shows "Replay". The code gives "Play" / "Skip to Sam's Margins · N min" (`ItemListeningChoices.swift:144-155`), and a unit test asserts exactly that (`ItemListeningChoicesTests.swift:31-41`, finished: true).
+1. **J14 row 4, finished with a Margin ahead.** `journeys.md` (J14 step 4) says the screen shows "Replay". The code gives "Play" / "Skip to Sam's Margins · N min" (`ItemListeningChoices.swift:144-155`), and a unit test asserts exactly that (`ItemListeningChoicesTests.swift:31-41`, finished: true).
 2. **J14 step 1** (`journeys.md:260`) says the 5:00 Margin is "behind the place in rows 1 and 4". At 100% nothing is behind, because Play starts from 0 (`PlayRule.swift:143-146`, `PlayRuleTests.swift:361`). Step 2's own row 4 sentence says "ahead of 0", so the doc contradicts itself.
 3. **J9's "scripted for part way" claim** (`journeys.md:140`) points at `testHearAFriendsNewMarginThenCarryOnWhereYouWere`. That test never opens the item screen. It uses the Library row's Continue question (`J9HearNewMarginsJourneyUITests.swift:81-89`), and its Margin sits behind the place, which would be the "Hear … first" state, not "Play" / "Skip to". The part-way item screen is actually checked only by `ScreenTourTests` (row 13), and row 12 isn't checked at all.
 4. **J14 row 2's script** checks the "Skip to" words but only that the big button exists, not that it says "Play" (`J14…UITests.swift:140-141`).
 
 ## Gaps that matter (High or Medium-High rows with only rule or doc coverage), ranked
 
-1. **Row 37: finished and complete, a friend's Margins ahead.** "Play" / "Skip to …". This is the most common share state ("we both heard it"). It's rule only, the doc expects "Replay", and the row 4 seed exists but isn't scripted.
-2. **Row 27: near end and complete, a Margin after the place.** This is the owner's real failure, and nothing covers it. Everything seeds the Margin at 5:00.
-3. **Rows 30 and 40: catch-up on a finished or near-end episode.** "Hear Sam's replies" / "Play from the start". The whole reply loop is rule only plus J14 steps 6 and 8, with no script and no app-hosted test of the store, model and button together.
-4. **Row 26: near end and complete, no friend Margins.** "Continue". It's rule only, but it's what the owner saw, and it's the fallback for any Margin the unheard list drops.
-5. **Rows 36 and 39: finished, nothing new or all heard.** "Replay". Rule only and low risk.
-6. **Row 29: near end, all heard.** "Continue". Rule only and low risk.
-7. **Row 12 (Medium): part way with a Margin ahead.** Rule only, and the J9 doc claims a script that doesn't cover it.
+1. **Rows 30 and 40: catch-up on a finished or near-end episode.** "Hear Sam's replies" / "Play from the start". The whole reply loop is rule only plus J14 steps 6 and 8, with no script and no app-hosted test of the store, model and button together.
+2. **Row 26: near end and complete, no friend Margins.** "Continue". It's rule only, but it's what the owner saw, and it's the fallback for any Margin the unheard list drops.
+3. **Rows 36 and 39: finished, nothing new or all heard.** "Replay". Rule only and low risk.
+4. **Row 29: near end, all heard.** "Continue". Rule only and low risk.
+5. **Row 12 (Medium): part way with a Margin ahead.** Rule only, and the J9 doc claims a script that doesn't cover it.
 
 No app-hosted XCTest builds the item screen's choices from a real store. The only tests of the store, model and button together are the scripted UI journeys (J9, J12, J14, ScreenTour), and they run at phone cuts, not per PR (`AGENTS.md`, "Scripted journeys").
