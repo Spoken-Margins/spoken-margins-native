@@ -6199,7 +6199,7 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
                 at: CGPoint(x: 40, y: 40), withAttributes: [.font: UIFont.systemFont(ofSize: 18)])
         }
         let handoffs = SourceLinkHandoffStore(baseDirectory: directory.appending(path: "group", directoryHint: .isDirectory))
-        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), sourceLinkHandoffStore: handoffs)
+        let model = Gate1AppModel(sourceLinkHandoffStore: handoffs, audioPlaybackClient: NoopAudioPlaybackClient())
         model.resetAndSeed()
         let batches = try model.resolvedSharedFileBatchFolder()
         let store = try model.libraryStoreForTesting()
