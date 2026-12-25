@@ -227,7 +227,7 @@ struct PasteAndGoBar: View {
             // The sheet closes when the list has arrived (`LinkListPhaseWatcher`); a refusal shows above the field.
             notAddedMessage = nil
             isReadingLinkList = true
-        case .addedText, .openingShareLink, .openingClubInvite:
+        case .addedText, .openingShareLink, .openingQuoteLink, .openingClubInvite:
             // A friend's link opens its own import review and a club invite its Join, as a tapped link does; the sheet
             // is done.
             notAddedMessage = nil

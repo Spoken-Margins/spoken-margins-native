@@ -1,6 +1,6 @@
 import Foundation
 
-/// What a paste into the app found (#3782): a friend's share link, or whatever `ClipboardIntakeClassifier` makes of it.
+/// What a paste into the app found (#3782): a friend's share link, a quote link (#6922), or whatever `ClipboardIntakeClassifier` makes of it.
 ///
 /// Every place a link can be pasted classifies with this and not with `ClipboardIntakeClassifier` alone (Paste & go,
 /// the Library's copied-link card, the Link or Podcast form). A share link pasted into those used to go to the article
@@ -9,18 +9,35 @@ import Foundation
 public enum PasteIntake: Equatable, Sendable {
     /// A link to a friend's Margins, already on `https`, to open as a tapped link is opened (`openShareLink`).
     case shareLink(URL)
+    /// A quote link from the listener's AI (`/q`), already on `https`, to open as a tapped one is (`openQuoteLink`).
+    case quoteLink(URL)
     case intake(ClipboardIntake)
 
     public static func classify(_ content: String?) -> PasteIntake {
         if let link = PastedShareLink.first(in: content) { return .shareLink(link) }
-        return .intake(ClipboardIntakeClassifier.classify(content))
+        let intake = ClipboardIntakeClassifier.classify(content)
+        // Only where the paste is one link (with a short note or not): an article that quotes a `/q` link stays text.
+        if case .link(let url) = intake, let link = quoteLink(url) { return .quoteLink(link) }
+        return .intake(intake)
+    }
+
+    /// `url` on `https` when it is a quote link's address (`QuoteLink.isQuoteLinkAddress`), else nil. A link written
+    /// `http` is read as `https`, as a pasted share link is.
+    public static func quoteLink(_ url: URL) -> URL? {
+        var secure = url
+        if url.scheme?.lowercased() == "http" {
+            guard let upgraded = URL(string: "https" + url.absoluteString.dropFirst("http".count)) else { return nil }
+            secure = upgraded
+        }
+        return QuoteLink.isQuoteLinkAddress(secure) ? secure : nil
     }
 
     /// The one web link a paste is, with a short note around it or not, for a field that takes only a link (the Link form
-    /// and the model's paste buttons, #4809): a friend's share link or an `http(s)` link, else nil.
+    /// and the model's paste buttons, #4809): a friend's share link, a quote link or an
+    /// `http(s)` link, else nil.
     public static func webLink(in content: String?) -> URL? {
         switch classify(content) {
-        case .shareLink(let url):
+        case .shareLink(let url), .quoteLink(let url):
             return url
         case .intake(.link(let url)):
             guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else { return nil }

@@ -350,7 +350,7 @@ struct ClipboardLinkOfferCard: View {
             // The link's own import review (or its failure sheet) takes over; the card is done, as after any paste.
             withMotion { clipboard.finishedAdding(added: true) }
             announce("Opening your friend's Margins")
-        case .openingClubInvite:
+        case .openingClubInvite, .openingQuoteLink:
             withMotion { clipboard.finishedAdding(added: true) }
         case .notAdded(let reason):
             // The card stays with this note until the X, another Paste or a new copy.
