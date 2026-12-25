@@ -6,8 +6,12 @@ evidence said which commit the build folder held, and a folder rebuilt in place 
 SessionKit.framework beside a newer app: two launches at 03:24 died in dyld with
 `Symbol not found: ... SessionKit.TasterLink.Resolution ==`.
 
-- After a build that succeeds, `record` writes `built-from.json` next to the build's products: the worktree's
-  HEAD and a digest of its uncommitted tracked changes.
+- A `build-for-testing`, or a `test` whose build part finished, writes `<plan>.xctestrun.built-from.json` beside
+  each test plan it rewrote: the worktree's HEAD and a digest of its uncommitted changes, untracked files
+  included, as they stood when the build started. A record belongs to the test plan its build made: a plain
+  `build`, a device build, or a build that failed writes none, so it can't vouch for a test plan it didn't make
+  (#7005 audit). Files that change while the build runs leave a record no worktree can match, and a later
+  simulator build that rewrites no test plan marks the plans beside it superseded.
 - Before a `test-without-building -xctestrun <path>`, `check` names the worktree the test plan came from and the
   commit it holds, and refuses the run (a runner fault, nothing tested) when:
   - the build was made from a different HEAD, or different uncommitted changes, than the worktree holds now;
@@ -24,7 +28,6 @@ from pathlib import Path
 import re
 import subprocess
 
-RECORD = 'built-from.json'
 STALE_EXIT = 75  # EX_TEMPFAIL: the run was refused before any test ran
 LANE_NAME = re.compile(r'^lane-\d+-(?:main-)?([0-9a-f]{7,40})(?:$|-)')
 
@@ -35,29 +38,84 @@ def _git(worktree, *args):
 
 
 def state(worktree):
-    """(HEAD, digest of uncommitted tracked changes), or None outside a git worktree."""
+    """(HEAD, digest of uncommitted changes, untracked files included), or None outside a git worktree."""
     head = _git(worktree, 'rev-parse', 'HEAD')
     if not head:
         return None
+    digest = hashlib.sha256()
     diff = _git(worktree, 'diff', 'HEAD', '--binary') or ''
-    return head.strip(), hashlib.sha256(diff.encode()).hexdigest()[:16] if diff else ''
+    digest.update(diff.encode())
+    untracked = sorted(filter(None, (_git(worktree, 'ls-files', '--others', '--exclude-standard', '-z') or '').split('\0')))
+    for name in untracked:
+        digest.update(b'\0' + name.encode() + b'\0')
+        try:
+            digest.update((Path(worktree) / name).read_bytes())
+        except OSError:
+            digest.update(b'<unreadable>')
+    return head.strip(), digest.hexdigest()[:16] if (diff or untracked) else ''
 
 
 def products_dir(derived):
     return Path(derived) / 'Build' / 'Products'
 
 
-def record(worktree, derived):
-    """After a good build: say which commit this build folder now holds."""
-    current = state(worktree)
-    if not current:
-        return None
+def record_path(plan):
+    return Path(plan).with_name(Path(plan).name + '.built-from.json')
+
+
+def builds_for_device_only(args):
+    """True when every -destination is a physical-device platform, so the build can't touch simulator products."""
+    destinations = [args[i + 1] for i, a in enumerate(args) if a == '-destination' and i + 1 < len(args)]
+    return bool(destinations) and all('Simulator' not in d and 'id=' not in d and 'platform=iOS' in d
+                                      for d in destinations)
+
+
+def supersede_plans(derived, since):
+    """After a simulator build that rewrote no test plan, mark the plans it may have overwritten parts of: their
+    app and frameworks can now come from another build than their test bundles."""
+    marked = []
+    try:
+        records = sorted(products_dir(derived).glob('*.xctestrun.built-from.json'))
+    except OSError:
+        return marked
+    for path in records:
+        plan = path.with_name(path.name[:-len('.built-from.json')])
+        try:
+            if plan.exists() and plan.stat().st_mtime >= since - 1:
+                continue
+            built = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        built['changes'] = 'superseded-by-a-later-build'
+        path.write_text(json.dumps(built) + '\n')
+        marked.append(path)
+    return marked
+
+
+def record_plans(worktree, derived, since, before):
+    """After a build that rewrote test plans: tie each plan rewritten since `since` to the commit it was built
+    from. `before` is `state(worktree)` taken when the build started; if the worktree changed since, the record
+    says so and no run can match it. Returns the records written."""
+    if not before:
+        return []
+    after = state(worktree)
+    changes = before[1] if after == before else 'changed-while-building'
+    written = []
     folder = products_dir(derived)
-    if not folder.is_dir():  # nothing was built here (an information-only call, or a stand-in xcodebuild)
-        return None
-    path = folder / RECORD
-    path.write_text(json.dumps({'head': current[0], 'changes': current[1], 'worktree': str(worktree)}) + '\n')
-    return path
+    try:
+        plans = sorted(folder.glob('*.xctestrun'))
+    except OSError:
+        return written
+    for plan in plans:
+        try:
+            if plan.stat().st_mtime < since - 1:  # one second for file-time rounding
+                continue
+        except OSError:
+            continue
+        path = record_path(plan)
+        path.write_text(json.dumps({'head': before[0], 'changes': changes, 'worktree': str(worktree)}) + '\n')
+        written.append(path)
+    return written
 
 
 def xctestrun_path(args):
@@ -95,11 +153,26 @@ def check(xctestrun, expect=None):
                      'the build record decides whether this run may go on (#6997)')
     if expect and not head.startswith(expect):
         problems.append(f'[lane] STALE BUILD: SM_EXPECT_COMMIT is {expect} but {worktree.name} holds {head[:12]}.')
-    path = Path(xctestrun).parent / RECORD
+    path = record_path(xctestrun)
     try:
         built = json.loads(path.read_text())
     except (OSError, ValueError):
-        notes.append(f'[lane] no {RECORD} beside the test plan (built before #6997); the build\'s commit is not checked')
+        notes.append(f'[lane] no {path.name} beside the test plan (built before #6997); the build\'s commit is not checked')
+        return problems, notes
+    try:
+        if Path(xctestrun).stat().st_mtime > path.stat().st_mtime + 1:
+            problems.append('[lane] STALE BUILD: the test plan was rewritten after its build record, by a build that '
+                            'did not go through scripts/xcodebuild-lane. Build again through it (#6997).')
+            return problems, notes
+    except OSError:
+        pass
+    if built.get('changes') == 'changed-while-building':
+        problems.append(f'[lane] STALE BUILD: {worktree.name} changed while this test plan was being built. '
+                        'Build again before testing (#6997).')
+        return problems, notes
+    if built.get('changes') == 'superseded-by-a-later-build':
+        problems.append('[lane] STALE BUILD: a later simulator build rewrote this folder\'s products after the test '
+                        'plan was built. Run build-for-testing again before testing (#6997).')
         return problems, notes
     if built.get('head') != head:
         problems.append(f'[lane] STALE BUILD: the test plan was built from {str(built.get("head"))[:12]} but '

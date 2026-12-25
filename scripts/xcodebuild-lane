@@ -116,6 +116,7 @@ def main(argv):
             args.append('-skipPackageUpdates')
     with build_slot(label):
         started = time.time()  # inside the slot: time spent queued isn't this run's
+        before = lane_built_from.state(root) if action in {'build-for-testing', 'test'} else None
         print(f'[lane] DerivedData: {derived}', file=sys.stderr, flush=True)
         if action in {'test', 'test-without-building'}:
             result = run_tests([xcodebuild, *args])
@@ -130,8 +131,11 @@ def main(argv):
             result = process.wait()
     if result == 0 and action not in {'clean', 'test-without-building'}:
         lane_package_seed.keep_shared(root, Path(derived), cache, note)
-        if action in {'build', 'build-for-testing', 'test'}:
-            lane_built_from.record(root, derived)
+    if action == 'test' or (action == 'build-for-testing' and result == 0):
+        # A `test` whose tests failed still rewrote its test plan if its build part finished (#7005 audit).
+        lane_built_from.record_plans(root, derived, started, before)
+    if action in {'build', 'build-for-testing', 'test'} and not lane_built_from.builds_for_device_only(args):
+        lane_built_from.supersede_plans(derived, started)  # plans this build didn't rewrite no longer match it
     if result != 0 and action in {'test', 'test-without-building'}:
         stale = lane_built_from.stale_launches(started, lane_built_from.destination_udid(args))
         for name, reason in stale:

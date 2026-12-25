@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -27,6 +28,8 @@ class Worktree:
         git(self.path, 'init', '-q')
         git(self.path, 'config', 'user.email', 'lane@example.invalid')
         git(self.path, 'config', 'user.name', 'lane')
+        (self.path / '.gitignore').write_text('.build/\n')  # as in the repo: build folders are ignored
+        git(self.path, 'add', '.gitignore')
         self.commit('one')
         self.derived = self.path / '.build' / 'dd'
         self.plan = self.derived / 'Build' / 'Products' / 'SpokenMarginsApp_iphonesimulator.xctestrun'
@@ -37,10 +40,20 @@ class Worktree:
         git(self.path, 'commit', '-q', '-m', text)
         return git(self.path, 'rev-parse', 'HEAD')
 
-    def build(self):
+    def build(self, kind='build-for-testing', args=()):
+        """What xcodebuild-lane does around a build: state at the start, the build, then the records."""
+        started = time.time()
+        before = lane_built_from.state(self.path)
         self.plan.parent.mkdir(parents=True, exist_ok=True)
-        self.plan.write_text('{}')
-        lane_built_from.record(self.path, self.derived)
+        if kind in {'build-for-testing', 'test'}:
+            self.plan.write_text('{}')  # xcodebuild rewrites the test plan only on these
+            lane_built_from.record_plans(self.path, self.derived, started, before)
+        if not lane_built_from.builds_for_device_only(list(args)):
+            lane_built_from.supersede_plans(self.derived, started)
+        old = time.time() - 60  # the next build starts later than this one, as on the Mac
+        for path in (self.plan, lane_built_from.record_path(self.plan)):
+            if path.exists():
+                os.utime(path, (old, old))
 
 
 class CheckTests(unittest.TestCase):
@@ -84,8 +97,9 @@ class CheckTests(unittest.TestCase):
         tree.path.rename(renamed)
         plan = renamed / '.build' / 'dd' / 'Build' / 'Products' / 'x.xctestrun'
         plan.parent.mkdir(parents=True)
+        started, before = time.time(), lane_built_from.state(renamed)
         plan.write_text('{}')
-        lane_built_from.record(renamed, renamed / '.build' / 'dd')
+        lane_built_from.record_plans(renamed, renamed / '.build' / 'dd', started, before)
         self.assertEqual(lane_built_from.check(plan)[0], [])
 
     def test_a_build_made_before_the_worktree_moved_to_another_commit_is_refused(self):
@@ -126,6 +140,67 @@ OTHER = 'E74FC795-29FA-4338-8F57-99403FD32AAA'
 
 def proc_path(udid):
     return f'/Users/USER/Library/Developer/CoreSimulator/Devices/{udid}/data/Containers/Bundle/Application/X/SpokenMarginsApp.app/SpokenMarginsApp'
+
+
+class RecordBelongsToItsTestPlanTests(unittest.TestCase):
+    """#7005's re-audit: a record must vouch only for the test plan its own build made."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.tree = Worktree(self.temporary.name, 'desk')
+
+    def refused(self):
+        return lane_built_from.check(self.tree.plan)[0]
+
+    def test_a_device_build_at_a_new_commit_does_not_vouch_for_the_old_test_plan(self):
+        self.tree.build('build-for-testing')
+        self.tree.commit('a fix')
+        self.tree.build('build', ['-destination', 'generic/platform=iOS'])
+        self.assertEqual(len(self.refused()), 1)
+
+    def test_a_simulator_build_after_the_test_plan_supersedes_it(self):
+        self.tree.build('build-for-testing')
+        self.tree.build('build', ['-destination', 'generic/platform=iOS Simulator'])
+        problems = self.refused()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn('later simulator build', problems[0])
+
+    def test_a_test_run_with_failing_tests_still_records_the_plan_it_rebuilt(self):
+        self.tree.build('build-for-testing')
+        self.tree.commit('another commit')
+        self.tree.build('test', ['-destination', 'id=B453D594-08F7-48FB-B4C9-797370558353'])
+        self.assertEqual(self.refused(), [])
+
+    def test_a_worktree_that_changed_while_building_is_refused(self):
+        started, before = time.time(), lane_built_from.state(self.tree.path)
+        self.tree.plan.parent.mkdir(parents=True)
+        self.tree.plan.write_text('{}')
+        (self.tree.path / 'file.txt').write_text('edited during the build')
+        lane_built_from.record_plans(self.tree.path, self.tree.derived, started, before)
+        (self.tree.path / 'file.txt').write_text('one')  # put back: the record must still refuse
+        problems = self.refused()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn('changed while', problems[0])
+
+    def test_a_new_untracked_file_after_the_build_is_refused(self):
+        self.tree.build('build-for-testing')
+        (self.tree.path / 'New.swift').write_text('struct New {}')
+        self.assertEqual(len(self.refused()), 1)
+
+    def test_a_test_plan_rebuilt_outside_the_lane_is_refused(self):
+        self.tree.build('build-for-testing')
+        self.tree.commit('a fix')
+        self.tree.plan.write_text('{}')  # plain xcodebuild build-for-testing: new plan, no new record
+        problems = self.refused()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn('did not go through', problems[0])
+
+    def test_only_physical_device_destinations_count_as_device_only(self):
+        self.assertTrue(lane_built_from.builds_for_device_only(['-destination', 'generic/platform=iOS']))
+        self.assertFalse(lane_built_from.builds_for_device_only(['-destination', 'generic/platform=iOS Simulator']))
+        self.assertFalse(lane_built_from.builds_for_device_only(['-destination', 'platform=iOS Simulator,id=X']))
+        self.assertFalse(lane_built_from.builds_for_device_only([]))
 
 
 class StaleLaunchTests(unittest.TestCase):
