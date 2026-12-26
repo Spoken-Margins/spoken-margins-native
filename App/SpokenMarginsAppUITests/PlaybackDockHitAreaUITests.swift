@@ -59,6 +59,8 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
                 for point in edgePoints(of: pane) {
                     if id != "playback.now.button" { app.buttons["playback.now.button"].tap() }
                     else { app.buttons["playback.timeline.button"].firstMatch.tap() }
+                    // The pane must be off before the edge tap, or a missed tap would find it still selected.
+                    XCTAssertTrue(waitFor(pane, "selected == false"), "\(id) stayed selected after another pane's tap")
                     tap(point)
                     XCTAssertTrue(waitFor(pane, "selected == true"), "A tap at \(point) did not select \(id)")
                 }
@@ -106,9 +108,10 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
             for point in edgePoints(of: more, minimum: 0) { // a top-bar item: the system sizes it (#6336)
                 tap(point)
                 let options = app.buttons["playback.paneMenu.options"]
-                XCTAssertTrue(options.waitForExistence(timeout: 5), "A tap at \(point) did not open the ⋯")
+                XCTAssertTrue(options.waitForExistence(timeout: Self.tapResultCeiling), "A tap at \(point) did not open the ⋯")
                 options.tap()
-                XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5), "Listening options did not open")
+                XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: Self.tapResultCeiling),
+                              "Listening options did not open")
                 app.buttons["Done"].tap()
                 XCTAssertTrue(waitFor(app.buttons["Done"], "exists == false"), "More did not close")
             }
@@ -124,9 +127,10 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
                 XCTAssertTrue(waitFor(element("playback.screen"), "exists == false") && element("home.screen").exists,
                               "A tap at \(point) did not open the Library")
                 let open = app.buttons["miniPlayer.open.button"]
-                XCTAssertTrue(open.waitForExistence(timeout: 5), "The mini player is missing")
+                XCTAssertTrue(open.waitForExistence(timeout: Self.tapResultCeiling), "The mini player is missing")
                 open.tap()
-                XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 5), "Now Playing did not reopen")
+                XCTAssertTrue(element("playback.screen").waitForExistence(timeout: Self.tapResultCeiling),
+                              "Now Playing did not reopen")
             }
         }
     }
@@ -199,6 +203,9 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
     /// The bundled three-chapter article (J1 step 4's fixture): the chapter row's forward control, Skim forward going
     /// to the next chapter (#460), and the chapter title.
     func testChapterRowControlsTakeTapsAcrossTheirWholeTarget() throws {
+        // Half speed, so the article can't run out between a chapter jump and the pause that follows it (#6336). A
+        // launch argument, so the speed isn't saved for later scripts.
+        app.launchArguments += ["-speechRate", "0.25"]
         app.launch()
         let start = app.buttons["queue.start.item-pill"]
         XCTAssertTrue(start.waitForExistence(timeout: 8), "The fixture article's start control is missing")
@@ -210,8 +217,28 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
         XCTContext.runActivity(named: "The chapter row's forward control moves on from its leading and top edges") { _ in
             let chapter = app.buttons["playback.dock.chapter.button"]
             XCTAssertTrue(chapter.waitForExistence(timeout: 5), "The chapter title is missing")
-            // Three chapters: two moves from chapter one. Leading and top are the edges a glyph-only target misses.
+            // Named, not read off the screen: chapter one is a few seconds of speech, so a slow pause can land past it
+            // (#6336).
+            let firstChapter = "Ch. 1: Reasonable distrust"
+            // Two single moves, each from chapter one. Leading and top are the edges a glyph-only target misses.
             for index in [0, 2] {
+                // The dock can move after the first chapter change, so the position is worked out at tap time (#3152).
+                let edge = ["leading", "trailing", "top", "bottom"][index]
+                // Each tap starts paused in chapter one, so only the tap can change the chapter. A chapter jump starts
+                // playback, and the fixture's second chapter is about 6 s of speech at normal speed: on a slow hosted Mac
+                // the pause landed after the article had read into chapter three, which has no next chapter (#6336, run
+                // 50981460599). A tap on the scrubber's leading end seeks back to chapter one and leaves it paused.
+                pausePlaybackIfPlaying()
+                XCTAssertTrue(waitFor(playPause, "label == %@", "Play"), "The article did not pause before the tap")
+                if chapter.label != firstChapter {
+                    let scrubber = element("playback.scrubber")
+                    let track = settledFrame(of: scrubber)
+                    tap(CGPoint(x: track.minX + track.width * 0.03, y: track.midY))
+                    XCTAssertTrue(waitFor(chapter, "label == %@", firstChapter),
+                                  "A tap at the scrubber's start did not go back to \(firstChapter)")
+                    XCTAssertEqual(playPause.label, "Play", "The seek back to chapter one started playback")
+                }
+                // Checked only once back in chapter one: the last chapter has no next one.
                 // Since #460 the next chapter is a Skim stop, so the slot right of the title shows Skim forward even
                 // without a Listening Map; Next chapter shows there only when Skim has nowhere to go (#3920).
                 let next = app.buttons.matching(NSPredicate(format: "identifier IN %@",
@@ -219,8 +246,6 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
                 XCTAssertTrue(next.waitForExistence(timeout: 5), "Neither Skim forward nor Next chapter is showing")
                 XCTAssertTrue(waitFor(next, "enabled == true"), "The chapter row's forward control is dimmed")
                 let before = chapter.label
-                // The dock can move after the first chapter change, so the position is worked out at tap time (#3152).
-                let edge = ["leading", "trailing", "top", "bottom"][index]
                 tapEdge(of: next, index)
                 XCTAssertTrue(waitFor(chapter, "label != %@", before),
                               "A tap at the \(edge) edge of \(next.identifier) did not move to the next chapter")
@@ -233,7 +258,7 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
             // and before the tap, so a tap at the frame read earlier hit empty space (#2884, #3152). The coordinate
             // is relative to the button, so it is worked out when the tap is made, not before.
             tapTrailingEnd(of: chapter)
-            XCTAssertTrue(element("item.screen").waitForExistence(timeout: 5)
+            XCTAssertTrue(element("item.screen").waitForExistence(timeout: Self.tapResultCeiling)
                           && waitFor(element("playback.screen"), "exists == false"),
                           "A tap at the end of the chapter row, past a short title, did not open the item")
         }
@@ -306,7 +331,16 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
     }
 
-    private func waitFor(_ element: XCUIElement, _ format: String, _ args: Any..., timeout: TimeInterval = 5) -> Bool {
+    /// How long a check waits for what a tap does. A ceiling, never a pause: a tap that missed never changes what is
+    /// checked, however long the wait, and each check returns as soon as the change shows. Each check is made where
+    /// nothing else can satisfy it: playback is paused before skips, speed, scrubber and chapter taps; a pane is seen
+    /// off before its tap; Play/Pause accepts only Play or Pause, and an article that runs out reads Replay. 5 s was too close to how long the work takes on a busy hosted Mac (#6336, hosted run 50957066005): there a
+    /// pane switch and a podcast skip that did land showed on screen about 5 to 6 s after the tap, and one read of
+    /// the screen took up to 7 s, so the 5 s wait ran out on taps the screen recording shows working.
+    static let tapResultCeiling: TimeInterval = 20
+
+    private func waitFor(_ element: XCUIElement, _ format: String, _ args: Any...,
+                         timeout: TimeInterval = PlaybackDockHitAreaUITests.tapResultCeiling) -> Bool {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: format, argumentArray: args),
                                                     object: element)
         return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
