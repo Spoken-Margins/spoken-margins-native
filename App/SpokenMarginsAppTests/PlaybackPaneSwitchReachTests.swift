@@ -2132,7 +2132,12 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
                 let after = try await settledPill()
                 XCTAssertEqual(after, before, "\(place): Next Margin moved")
-                if tree.nodes().contains(where: { $0.identifier == "marginCard.silent.dismiss" }) { drawn += 1 }
+                let nodes = tree.nodes()
+                let dismiss = nodes.first { $0.identifier == "marginCard.silent.dismiss" }?.frame
+                if dismiss != nil { drawn += 1 }
+                // Which windows still draw the card, for the run's log: hiding it everywhere on phones would be too much.
+                let cards = nodes.filter { $0.identifier == "marginCard" }.map(\.frame)
+                print("#6962 \(place): pill \(before), cards \(cards), link note Dismiss \(dismiss.map { "\($0)" } ?? "not drawn")")
                 let pixelsAfter = try Self.pixels(of: mounted.window)
                 XCTAssertFalse(Self.differs(pixelsBefore, pixelsAfter, in: before.insetBy(dx: 4, dy: 8)),
                                "\(place): the link note's card covers Next Margin at \(before)")
