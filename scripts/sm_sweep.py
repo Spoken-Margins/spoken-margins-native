@@ -119,8 +119,8 @@ About 40 to 85 GitHub calls a run, none of them model tokens. Rules 9 to 14 add 
 issues with their last three comments (100 a page), one page of PRs merged into `next`, one GraphQL lookup of the PRs
 a hold names, and at most DRIFT_READ_CAP issue-comment reads for reverts; what the cap leaves out is printed.
 Where GraphQL is refused (a cloud session, #7028) the same facts come from REST: one comment read per open issue with
-comments, one events read per reopened or `needs-design` issue, and one read per PR number a hold names (about 100
-calls more on 2026-12-26).
+comments, one events read per reopened or `needs-design` issue, and one read per PR number a hold names (about 530
+calls more on 2026-12-26: 519 comment reads and 10 events reads for 535 open issues).
 Rule 16 adds one page of open PRs, one commit read per unarmed PR, one issue read per issue a stalled PR names and one
 timeline read per stalled PR with no issue of its own
 Rule 3 adds one commit read per unarmed PR that names a claim nothing else proved active (#5699; none on 2026-12-13).
