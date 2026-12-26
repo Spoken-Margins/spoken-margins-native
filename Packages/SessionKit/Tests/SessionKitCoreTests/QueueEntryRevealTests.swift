@@ -17,6 +17,17 @@ final class QueueEntryRevealTests: XCTestCase {
         XCTAssertTrue(reveal.showsEntry(isQueued: true))
     }
 
+    func testASecondAddInsideTheWaitStartsItAgain() {
+        var reveal = QueueEntryReveal()
+        reveal.appeared(isQueued: false)
+        XCTAssertNil(reveal.queuedAnother(), "nothing waits, so nothing restarts")
+        guard case let .showAfter(_, first) = reveal.queueChanged(isQueued: true, topInView: true),
+              case let .showAfter(_, second)? = reveal.queuedAnother() else { return XCTFail("both adds wait") }
+        XCTAssertFalse(reveal.settleFinished(generation: first, topInView: true), "the second swiped row is still held")
+        XCTAssertTrue(reveal.settleFinished(generation: second, topInView: true))
+        XCTAssertNil(reveal.queuedAnother(), "a shown entry never goes back to waiting")
+    }
+
     func testQueueThatEmptiesInsideTheWaitNeverShows() {
         var reveal = QueueEntryReveal()
         reveal.appeared(isQueued: false)

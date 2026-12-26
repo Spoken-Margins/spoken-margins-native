@@ -71,6 +71,14 @@ public struct QueueEntryReveal: Equatable, Sendable {
         return isQueued ? .showAfter(Self.settleDelay, generation: generation) : .hideNow
     }
 
+    /// Another item was queued while the first add's wait runs, maybe by a second swipe whose row UIKit still holds, so
+    /// the wait starts again. Nil when nothing is waiting.
+    public mutating func queuedAnother() -> Step? {
+        guard isHeld else { return nil }
+        generation += 1
+        return .showAfter(Self.settleDelay, generation: generation)
+    }
+
     /// Ends a `.showAfter` wait. Returns whether the entry comes in now; false when the queue changed since.
     public mutating func settleFinished(generation finished: Int, topInView: Bool) -> Bool {
         guard finished == generation, isHeld else { return false }
