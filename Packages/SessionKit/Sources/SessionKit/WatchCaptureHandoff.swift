@@ -1,3 +1,7 @@
+// NOT SHIPPED: the handoff itself is run by no app. Only `WatchCaptureAnchorOutcome` is named elsewhere,
+// by the types in WatchMarginOutbox.swift.
+// Kept for untethered Watch playback (#75, deferred). Decided as a default on #6528.
+
 import Foundation
 
 /// The item the phone is playing, as both devices name it (#788).
