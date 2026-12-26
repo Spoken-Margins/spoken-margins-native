@@ -689,9 +689,11 @@ class CaddyTests(Base):
             return done(out='active\n')
         return done()
 
-    def caddy(self, dry_run=False, **kw):
+    def caddy(self, dry_run=False, extra=(), **kw):
         names = d.TARGETS['caddy']['caddy']['names']
         files = {f'research/B4/deploy/{n}': (REPO / 'research/B4/deploy' / n).read_bytes() for n in names}
+        for name, text in extra:
+            files[f'research/B4/deploy/{name}'] += text
         d.Deployer(get=FakeGitHub(files, **kw), run=self.run_box, root=self.root, sleep=lambda _: None).deploy(
             'caddy', SHA, dry_run)
 
@@ -729,6 +731,13 @@ class CaddyTests(Base):
         # caddy's words can quote a neighbour: they stay on the box.
         self.assertNotIn('secret-neighbour', str(refused.exception) + '\n'.join(self.logs))
         self.assertIn('secret-neighbour', '\n'.join(self.on_box))
+
+    def test_a_block_file_cannot_bring_a_second_block(self):
+        for name in d.TARGETS['caddy']['caddy']['names']:
+            for text in (b'\nhttp://extra.example {\n\tfile_server\n}\n', b'import /etc/other\n'):
+                with self.assertRaisesRegex(d.Refused, 'must hold its one block', msg=name):
+                    self.caddy(extra=[(name, text)])
+        self.assertEqual((self.live.read_text(), self.reloads), (self.LIVE, 0))
 
     def test_no_merged_code_is_fetched(self):
         self.assertEqual([n for n in d.TARGETS['caddy']['caddy']['names'] if not n.endswith('.caddy')], [])

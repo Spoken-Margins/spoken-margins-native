@@ -118,8 +118,12 @@ TARGETS = {
         'timers': [],
         'caddy': {
             'folder': 'research/B4/deploy',
-            'names': ['caddy-global.caddy', 'caddy-site.caddy', 'caddy-legacy-site.caddy',
-                      'caddy-www.caddy', 'caddy-legacy-web.caddy', 'caddy-web.caddy'],
+            # Each file and the one block it may hold.
+            'names': {'caddy-global.caddy': '{', 'caddy-site.caddy': 'spokenmargins.com {',
+                      'caddy-legacy-site.caddy': 'spokenmargins.proximitytoprogress.com {',
+                      'caddy-www.caddy': 'www.spokenmargins.com {',
+                      'caddy-legacy-web.caddy': 'app.spokenmargins.proximitytoprogress.com {',
+                      'caddy-web.caddy': 'app.spokenmargins.com {'},
             'dest': '/etc/caddy/Caddyfile',
         },
     },
@@ -242,6 +246,14 @@ def caddy_blocks(text):
             if line == '}':
                 current = None
     return out
+
+
+def require_one_block(name, text, opening):
+    """Refuses a block file that holds anything but its own block: the script copies each file whole, and only the
+    block's lines are previewed."""
+    lines = [l for l in text.splitlines() if l.strip() and not l.strip().startswith('#')]
+    if not lines or lines[0] != opening or '}' not in lines or lines.index('}') != len(lines) - 1:
+        raise Refused(f'{name} must hold its one block, from {opening!r} to a closing brace at column 0, and nothing else')
 
 
 def render(text, values):
@@ -620,6 +632,8 @@ class Deployer:
         if script is None:
             raise Refused(f'{EDIT_CADDYFILE} is not installed; run ops/server-deploy/install-on-server.sh once')
         files = {name: self.raw(sha, f'{spec["folder"]}/{name}') for name in spec['names']}
+        for name, opening in spec['names'].items():
+            require_one_block(name, files[name].decode(errors='replace'), opening)
         files.update({'live': live, 'edit-caddyfile.sh': script})
         work = self.work_folder(f'{BUILD_HOME}/work', BUILD_USER, 0o700)
         try:
