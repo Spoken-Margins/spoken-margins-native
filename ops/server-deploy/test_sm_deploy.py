@@ -330,13 +330,21 @@ class RepoDriftTests(unittest.TestCase):
                  'command="/usr/local/sbin/sm-deploy-ssh server",restrict ssh-ed25519 SERVER s\n')
         out = subprocess.run(['sed', '-n', '-E', expr], input=lines, capture_output=True, text=True, check=True).stdout
         self.assertEqual(out.splitlines(), ['ssh-ed25519 OLD old', 'ssh-ed25519 TOOLS t'])
+        server = next(l for l in (HERE / 'bootstrap-root.sh').read_text().splitlines()
+                      if "sed -n -E 's/^command=" in l and 'ssh server' in l)
+        expr = re.search(r"sed -n -E '([^']+)'", server).group(1)
+        out = subprocess.run(['sed', '-n', '-E', expr], input=lines, capture_output=True, text=True, check=True).stdout
+        self.assertEqual(out.splitlines(), ['ssh-ed25519 SERVER s'])
 
     def test_bootstrap_installs_both_key_lines_and_ends_with_the_dry_run(self):
         text = (HERE / 'bootstrap-root.sh').read_text()
         self.assertIn('command="/usr/local/sbin/sm-deploy-ssh tools",restrict', text)
         self.assertIn('command="/usr/local/sbin/sm-deploy-ssh server",restrict', text)
         self.assertIn('/usr/local/sbin/sm-deploy --key tools backstop "$sha"', text)
-        self.assertTrue(text.rstrip().splitlines()[-2].startswith('/usr/local/sbin/sm-deploy --key server smserver "$sha" --dry-run'))
+        self.assertIn('/usr/local/sbin/sm-deploy --key server smserver "$sha" --dry-run\n', text)
+        # The web server rules are applied only by a hand install that keeps the server key (#7025).
+        self.assertIn('if [ "$keep_server" = 1 ]; then', text)
+        self.assertLess(text.index('if [ "$keep_server" = 1 ]'), text.index('sm-deploy --key server caddy "$sha"'))
         self.assertIn('the tools and server keys must differ', text)
         lines = text.splitlines()
         tool = next(i for i, l in enumerate(lines) if '/usr/local/sbin/sm-deploy-ssh' in l and l.startswith('install '))
@@ -640,6 +648,115 @@ class SmserverTests(Base):
         self.assertTrue(any(l.startswith('+ExecStart=') for l in self.logs))
         self.assertIn('unchanged    /etc/systemd/journald@smserver.conf', self.logs)
         self.assertIn('NOTE: This changes the Maps spending cap', self.logs)
+
+
+class CaddyTests(Base):
+    """The `caddy` target (#7025): the commit's real edit-caddyfile.sh runs on a real Caddyfile; the rest is faked."""
+
+    LIVE = ('proximitytoprogress.com {\n\trespond "home"\n}\n\n'
+            'other.example.com {\n\tbasic_auth {\n\t\tme $2a$14$' + 'x' * 53 + '\n\t}\n}\n\n'
+            'spokenmargins.proximitytoprogress.com {\n\troot * /srv/www/spokenmargins\n\tencode gzip\n\tfile_server\n}\n')
+
+    def setUp(self):
+        super().setUp()
+        self.live = Path(self.root, 'etc/caddy/Caddyfile')
+        self.live.parent.mkdir(parents=True)
+        self.live.write_text(self.LIVE)
+        self.live.chmod(0o644)
+        self.users, self.reloads, self.valid, self.reload_ok = [], 0, True, True
+        self.answers = lambda url, text: '200'
+
+    def run_box(self, cmd, **kw):
+        done = lambda rc=0, out='', err='': subprocess.CompletedProcess(cmd, rc, stdout=out, stderr=err)
+        if cmd[0] == d.RUNUSER:
+            user, rest = cmd[2], cmd[4:]
+            self.users.append(user)
+            if '/bin/bash' in rest:
+                return subprocess.run(rest[rest.index('/bin/bash'):], **kw)
+            return done(0 if self.valid else 1, err='' if self.valid else 'bad directive')
+        if cmd[0] == '/usr/bin/curl':
+            return done(out=self.answers(cmd[-1], self.live.read_text()))
+        if cmd[0] == '/usr/bin/systemctl':
+            if cmd[1] == 'reload':
+                self.reloads += 1
+                return done(0 if self.reload_ok or self.reloads > 1 else 1)
+            return done(out='active\n')
+        return done()
+
+    def caddy(self, dry_run=False, **kw):
+        names = d.TARGETS['caddy']['caddy']['names']
+        files = {f'research/B4/deploy/{n}': (REPO / 'research/B4/deploy' / n).read_bytes() for n in names}
+        d.Deployer(get=FakeGitHub(files, **kw), run=self.run_box, root=self.root, sleep=lambda _: None).deploy(
+            'caddy', SHA, dry_run)
+
+    def backups(self):
+        return sorted(self.live.parent.glob('Caddyfile.before-sm-deploy.*'))
+
+    def test_applies_our_blocks_keeps_the_rest_and_backs_up(self):
+        self.caddy()
+        text = self.live.read_text()
+        self.assertIn('app.spokenmargins.com {', text)
+        self.assertIn('Content-Security-Policy', text)
+        self.assertIn('other.example.com {', text)
+        self.assertEqual([b.read_text() for b in self.backups()], [self.LIVE])
+        self.assertEqual(self.live.stat().st_mode & 0o777, 0o644)
+        self.assertEqual(self.reloads, 1)
+        # The merged script runs as the no-login build user and validate as caddy: neither as root.
+        self.assertEqual(self.users, [d.BUILD_USER, d.CADDY_USER])
+        self.caddy()
+        self.assertEqual(self.reloads, 1, 'a second run has nothing to do')
+
+    def test_dry_run_changes_nothing_and_prints_no_neighbour_or_secret(self):
+        self.caddy(dry_run=True)
+        self.assertEqual(self.live.read_text(), self.LIVE)
+        self.assertEqual((self.backups(), self.reloads), ([], 0))
+        out = '\n'.join(self.logs)
+        self.assertIn('+app.spokenmargins.com {', out)
+        for private in ('other.example.com', 'basic_auth', '$2a$'):
+            self.assertNotIn(private, out)
+
+    def test_an_invalid_candidate_changes_nothing(self):
+        self.valid = False
+        with self.assertRaises(d.Refused):
+            self.caddy()
+        self.assertEqual((self.live.read_text(), self.reloads), (self.LIVE, 0))
+
+    def test_a_block_someone_else_wrote_is_refused(self):
+        self.live.write_text(self.LIVE + '\napp.spokenmargins.com {\n\trespond "someone else"\n}\n')
+        with self.assertRaisesRegex(d.Refused, 'would not edit'):
+            self.caddy()
+        self.assertEqual(self.reloads, 0)
+
+    def test_a_site_that_answers_differently_puts_the_old_file_back(self):
+        self.answers = lambda url, text: '502' if 'Strict-Transport' in text and 'app.' in url else '200'
+        with self.assertRaisesRegex(RuntimeError, 'the old Caddyfile is back'):
+            self.caddy()
+        self.assertEqual((self.live.read_text(), self.reloads), (self.LIVE, 2))
+
+    def test_a_failed_reload_puts_the_old_file_back(self):
+        self.reload_ok = False
+        with self.assertRaisesRegex(RuntimeError, 'would not reload; the old Caddyfile is back'):
+            self.caddy()
+        self.assertEqual(self.live.read_text(), self.LIVE)
+
+    def test_classes_and_refusals(self):
+        self.assertEqual(d.parse_args(['--key', 'server', 'caddy', SHA]), ('server', 'caddy', SHA, False))
+        d.parse_args(['--key', 'tools', 'caddy', SHA, '--dry-run'])
+        with self.assertRaises(d.Refused):
+            d.parse_args(['--key', 'tools', 'caddy', SHA])
+        with self.assertRaises(d.Refused):
+            self.caddy(compare={'status': 'diverged', 'behind_by': 1})
+        self.assertNotIn('caddy', d.TOOLS)
+
+    def test_workflow_triggers_on_every_fetched_file(self):
+        text = (REPO / '.github/workflows/caddy-deploy.yml').read_text()
+        for name in d.TARGETS['caddy']['caddy']['names']:
+            self.assertIn(f"- 'research/B4/deploy/{name}'", text)
+            self.assertEqual(d.targets_for([f'research/B4/deploy/{name}']), ['caddy'])
+        self.assertEqual(re.findall(r'^    environment: (\S+)$', text, re.M), ['server-deploy', 'smserver-deploy'])
+        self.assertIn('smserver_gate.py --run-id', text)
+        for banned in ('pull_request', 'issue_comment', 'workflow_run'):
+            self.assertNotIn(f'  {banned}:', text)
 
 
 class SwitchTests(Base):

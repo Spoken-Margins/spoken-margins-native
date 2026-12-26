@@ -1,9 +1,10 @@
 # Server deploys from GitHub (#4866, #5403)
 
-Two workflows install code from `main` on the VPS, with no one at a terminal:
+Three workflows install code from `main` on the VPS, with no one at a terminal:
 
 - **`server-deploy`**: the four VPS tools (`backstop`, `dial`, `bandwidth`, `voice-catalog`). A merge that touches a tool's files installs it; it can also be run by hand from the Actions tab. No approval.
 - **`smserver-deploy`**: the product server, smserver. A merge that touches `research/B4/server/**`, `research/B4/deploy/smserver.service` or `research/B4/deploy/journald@smserver.conf` starts it. It tests the commit, shows a dry run from the box, and then waits for the owner's **Approve** before anything changes. It also sets the `replies` switch.
+- **`caddy-deploy`** (#7025): the web server's own site blocks. A merge that touches `research/B4/deploy/caddy-*.caddy` or `edit-caddyfile.sh` starts it: a dry run from the box, then the owner's **Approve** (the same `smserver-deploy` environment and key).
 
 The table of files and destinations is `TARGETS` in `sm_deploy.py`; tests keep it in step with both workflows, the older `ops/*/deploy.sh` scripts and the Go version pinned in `bootstrap-root.sh`.
 
@@ -19,9 +20,10 @@ The table of files and destinations is `TARGETS` in `sm_deploy.py`; tests keep i
 4. `sm-deploy` (root-owned, installed by hand) accepts exactly `--key <class> <target> <40-hex sha>`, optionally followed by `--dry-run`, and nothing else. It checks the sha is already on `main` through GitHub's compare API.
    - **A tool** (tools key): it fetches only the table's files from that commit and writes them atomically. It reloads systemd and restarts a timer only when that timer is already enabled and its unit changed. It never enables a timer.
    - **`smserver`** (server key; the tools key only with `--dry-run`): it refuses unless `smserver.service` is installed and enabled. It does nothing when loopback health already reports that commit and the rendered unit and journald conf are unchanged. Otherwise it fetches `research/B4/server` and the two unit files from that commit, renders the unit (port 8795, root `/srv/www/spokenmargins-server`; any `@NAME@` left is refused), and builds the binary in a fresh folder under `/var/lib/smbuild/work` as the no-login `smbuild` user, with `GOPROXY=off`, `GOTOOLCHAIN=local` and a 5-minute limit. A failed build changes nothing. It then copies the running binary, unit and conf to `.previous`, installs the new ones, reloads systemd if the unit changed, try-restarts smserver's journald if the conf changed, restarts smserver, and waits up to 10 seconds for `/api/v1/health` to answer `ok` with the new commit. On failure it puts the three `.previous` files back, restarts, and exits 1, saying whether the previous one is healthy.
+   - **`caddy`** (server key; the tools key only with `--dry-run`): it fetches `edit-caddyfile.sh` and the `caddy-*.caddy` blocks from that commit and runs the script **as `smbuild`** on a copy of `/etc/caddy/Caddyfile`, so only our own blocks change and no merged script ever runs as root. It runs `caddy validate` on the result as the `caddy` user, prints the changed lines (no context, long tokens and hashes masked, because the run log is public), and stops there on a dry run or when nothing differs. Otherwise it copies the Caddyfile to `Caddyfile.before-sm-deploy.<time>`, installs the new one, reloads (never restarts) Caddy, and checks that each address in `CADDY_CHECKS` answers the same status as before; if not, it puts the old file back and reloads.
    - **`switch:replies:on|off`** (server key): it runs exactly `runuser -u smserver -- /usr/local/bin/smserver switch -public /srv/www/spokenmargins-server replies on|off`. No restart: smserver reads `config.json` on each request.
    - **`--dry-run`**: fetches, and for smserver builds in a temporary folder, then prints what would change (for smserver: the binary's sha256 now and after, the unit and conf diffs, and any change to the Maps cap, the Maps model or prices, or the web addresses allowed links or the relay, named in words). It writes nothing outside the temporary folder and the build cache, and restarts nothing.
-   - It never reads or writes `/etc/sm-*`, `/etc/smserver` or `/var/lib/smserver`, never touches Caddy, and logs to `/var/log/sm-deploy.log`.
+   - It never reads or writes `/etc/sm-*`, `/etc/smserver` or `/var/lib/smserver`, changes Caddy only through the `caddy` target, and logs to `/var/log/sm-deploy.log`.
 
 ## The smserver run
 
@@ -64,9 +66,15 @@ Then:
 ops/server-deploy/install-on-server.sh ptp server_key.pub <main-sha>
 ```
 
+To replace only the tool (a change to `sm_deploy.py`), no new key is needed. This also applies the merged web server rules:
+
+```sh
+ops/server-deploy/install-on-server.sh ptp keep <main-sha>
+```
+
 It opens one ssh connection and one sudo session (one password prompt) and sends the files inside the command; root unpacks them into its own private folder and runs `bootstrap-root.sh`. That installs the tool and wrapper, creates `smci` and writes both key lines (it keeps the tools key already on the box; set `TOOLS_KEY=<file>` to replace it), creates `smbuild`, installs Go (the version and sha256 pinned in the script; skipped when already there), installs the sudoers drop-in after `visudo -cf`, redeploys the backstop through the tool, and ends with an smserver dry run that changes nothing. Add `--check` as a fourth argument to validate without sudo.
 
-**When the terminal is still needed:** each Go toolchain bump the server adopts (a test fails until `go.mod`'s `toolchain` and the pin in `bootstrap-root.sh` agree, and the box then needs this install), each new switch name, and each change to `sm-deploy` itself. First installs of smserver and Caddy changes stay with `research/B4/deploy/deploy.sh`.
+**When the terminal is still needed:** each Go toolchain bump the server adopts (a test fails until `go.mod`'s `toolchain` and the pin in `bootstrap-root.sh` agree, and the box then needs this install), each new switch name, and each change to `sm-deploy` itself. First installs of smserver and of the Caddy blocks stay with `research/B4/deploy/deploy.sh`.
 
 ## Adding a target or a switch
 
