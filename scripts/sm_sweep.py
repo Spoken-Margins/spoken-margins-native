@@ -476,7 +476,8 @@ def proof_reader(api):
             pr_comments = comment_trust.trusted_only(api.pages(f'issues/{pull["number"]}/comments'))
         except (sm_status.GitHubError, KeyError, TypeError):
             return False
-        return real_use_proof.verdict_for(number, comments, [(pull, pr_comments, True)], events).ok
+        return real_use_proof.verdict_for(number, comments, [(pull, pr_comments, True)], events,
+                                          title=row.get('title') or '').ok
     return proved
 
 

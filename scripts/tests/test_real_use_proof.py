@@ -583,6 +583,65 @@ if __name__ == '__main__':
 
 
 
+class ShippedSampleTests(unittest.TestCase):
+    """#6998: the sample paper's own issue (#6902) can be proved on the sample paper; nothing else can."""
+
+    TITLE = 'The sample paper\'s Timeline opens with a junk "Table" made from the "Check for updates" badge'
+    DESK = 'the app\'s own sample paper, "Ten simple rules for reading a scientific paper".'
+
+    def test_table(self):
+        page = 'The sample page does nothing when shared from Safari'
+        rows = {
+            'the #6902 record': (self.TITLE, self.DESK, False),
+            'curly apostrophe, capitals': (self.TITLE, 'The App\u2019s Own Sample Paper', False),
+            'built-in': (self.TITLE, 'the app\'s built-in sample paper', False),
+            'bundled': (self.TITLE, 'the app\'s bundled sample paper on a simulator', False),
+            'title says the app\'s': ('The app\'s sample paper loses its figures', self.DESK, False),
+            'title says bundled': ('The bundled sample page will not share', 'the app\'s own sample page', False),
+            'another app\'s, no owner named': (self.TITLE, 'the built-in sample paper in Adobe Acrobat', True),
+            'the page, for a page issue': (page, 'the app\'s own sample page', False),
+            'issue about something else': ('My PDF loses its figures', self.DESK, True),
+            'title only says sample': ('Sample rows are wrong', self.DESK, True),
+            'title only mentions it': ('My PDF import is replaced by the sample paper', self.DESK, True),
+            'title mentions the page': ('Sharing a link opens the sample page instead', 'the app\'s own sample page', True),
+            'title says sample pages': ('The sample pages of my PDF are skipped', 'the app\'s own sample page', True),
+            'title says sample paperwork': ('The sample paperwork import', self.DESK, True),
+            'page numbers of my PDF': ('Sample page numbers are wrong in my PDF', 'the app\'s own sample page', True),
+            'another app\'s sample': (self.TITLE, 'the Preview app\'s sample paper', True),
+            'another app\'s built-in sample': (self.TITLE, 'Preview\'s built-in sample paper', True),
+            'a file in its style': (self.TITLE, 'the app\'s own sample paper-style PDF I made', True),
+            'no title': ('', self.DESK, True),
+            'the other sample': (self.TITLE, 'the app\'s own sample page', True),
+            'a sample paper of my own': (self.TITLE, 'a sample paper I wrote', True),
+            'bare the sample paper': (self.TITLE, 'the sample paper', True),
+            'a fixtures file': (self.TITLE, 'fixtures/sample-paper.pdf', True),
+            'fixtures beside the sample': (self.TITLE, self.DESK + ' and fixtures/a.pdf', True),
+            'a mock of it': (self.TITLE, 'a mock of the app\'s own sample paper', True),
+            'made-up data beside it': (self.TITLE, 'the app\'s built-in sample paper with synthetic rows', True),
+            'test data beside it': (self.TITLE, 'the app\'s own sample paper as test data', True),
+        }
+        for name, (title, value, held) in rows.items():
+            with self.subTest(name):
+                self.assertEqual(proof._fixture_problem(value, frozenset(), title), held)
+
+    def sweep_6902(self, title, real_input):
+        record = re.sub(r'Real input: .*', f'Real input: {real_input}', GOOD)
+        issue = {'number': 6902, 'title': title, 'state_reason': 'completed', 'closed_at': '2026-11-23T12:00:00Z',
+                 'labels': [{'name': 'area: get it in'}], 'body': 'Seen on the sample paper.'}
+        gh = SweepTests.Gh([issue], {6902: [comment(record)]})
+        return proof.sweep(gh, dt.datetime(2026, 11, 1, tzinfo=dt.timezone.utc), now=dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc))
+
+    def test_the_sweep_and_the_merge_check_read_the_issue_title(self):
+        self.assertEqual(self.sweep_6902(self.TITLE, self.DESK)['flagged'], [])
+        # The body mentions the sample paper, the title does not: still held.
+        self.assertEqual([f['issue'] for f in self.sweep_6902('My PDF loses its figures', self.DESK)['flagged']], [6902])
+        record = re.sub(r'Real input: .*', f'Real input: {self.DESK}', GOOD)
+        for title, held in ((self.TITLE, 0), ('My PDF loses its figures', 1)):
+            api = FakeApi({6902: {'title': title, 'labels': [{'name': 'area: get it in'}]}})
+            reasons = proof.pr_blockers(api, 9, pull('Closes #6902\n\n' + record), [], lambda: ['aaaaaaa0' + 'b' * 32], lambda c: [])
+            self.assertEqual(len(reasons), held, reasons)
+
+
 class SharingTestKitPacketTests(unittest.TestCase):
     """Cole, 2026-12-02: a docs/sharing-test-kit packet counts as real input for an app sharing flow."""
 
