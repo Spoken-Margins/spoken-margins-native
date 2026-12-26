@@ -102,25 +102,29 @@ final class LibraryTabReselectUITests: XCTestCase {
 /// TEMPORARY (#5360 diagnosis): a real swipe and tap, with the app recording its own list.
 final class QueueBlankDiagnosticUITests: XCTestCase {
     func testBase() throws { try run("base") }
-    func testLate() throws { try run("late") }
-    func testNoAnimation() throws { try run("noanim") }
+    func testFix() throws { try run("fix") }
+    func testFixNoAnimation() throws { try run("fixnoanim") }
+    func testFixLargestText() throws {
+        try run("fixax5", arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+    }
 
-    private func run(_ name: String) throws {
+    private func run(_ name: String, arguments: [String] = []) throws {
         continueAfterFailure = false
         for suffix in ["txt", "jpg"] { try? FileManager.default.removeItem(atPath: "/tmp/sm5360-\(name).\(suffix)") }
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing",
             "-libraryViewMode", "items", "-libraryContentTypeFilter", "all", "-libraryListeningStateFilter", "unfinished",
             "-libraryOfflineStateFilter", "all", "-librarySort", "recently_added", "-libraryUnfinishedDefaultApplied", "YES"]
+        app.launchArguments += arguments
         app.launchEnvironment["SPOKEN_MARGINS_UI_TESTING"] = "1"
         app.launchEnvironment["SPOKEN_MARGINS_UI_TEST_LIBRARY_FILLER"] = "3"
         app.launchEnvironment["SM5360"] = name
         app.launch()
-        let row = app.descendants(matching: .any).matching(identifier: "library.row.item-ui-filler-2").firstMatch
+        let row = app.descendants(matching: .any).matching(identifier: "library.row.item-ui-filler-1").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
         let from = row.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
         from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 150, dy: 0)))
-        let add = app.buttons["library.queueSwipe.item-ui-filler-2"].firstMatch
+        let add = app.buttons["library.queueSwipe.item-ui-filler-1"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 5), app.debugDescription)
         add.tap()
         let log = "/tmp/sm5360-\(name).txt"
