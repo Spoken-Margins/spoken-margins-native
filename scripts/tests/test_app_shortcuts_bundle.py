@@ -14,7 +14,7 @@ import app_shortcuts_bundle as asb  # noqa: E402
 EXPECTED = asb.source_shortcuts(asb.PROVIDER.read_text())
 
 
-def make_app(root, *, display="Spoken Margins", shortcuts=None, nlu=True, metadata=True, discoverable=True):
+def make_app(root, *, display="Spoken Margins", shortcuts=None, nlu=True, metadata=True, discoverable=True, tools=()):
     """A bundle shaped like the d4f4b35 phone build's (read 2026-12-15): Info.plist plus Metadata.appintents."""
     app = Path(root) / "SpokenMarginsApp.app"
     app.mkdir()
@@ -34,7 +34,8 @@ def make_app(root, *, display="Spoken Margins", shortcuts=None, nlu=True, metada
         ],
         "actions": {
             intent: {"isDiscoverable": discoverable, "visibilityMetadata": {"assistantOnly": False,
-                                                                           "isDiscoverable": discoverable}}
+                                                                           "isDiscoverable": discoverable},
+                     "systemProtocols": [asb.TOOL_PROTOCOL] if intent in tools else []}
             for intent in shortcuts
         },
     }
@@ -54,6 +55,37 @@ class SourceTests(unittest.TestCase):
     def test_an_unreadable_shortcut_is_an_error_not_a_pass(self):
         with self.assertRaises(ValueError):
             asb.source_shortcuts('AppShortcut(intent: X(), phrases: ["a"], shortTitle: "t")\nAppShortcut(intent: Y())')
+
+
+class ToolTests(unittest.TestCase):
+    """#6858: the owner's builds carry both Margin actions as Siri tools."""
+
+    def check(self, **kwargs):
+        with tempfile.TemporaryDirectory() as root:
+            return asb.tool_problems(make_app(root, **kwargs))
+
+    def test_both_actions_marked_passes(self):
+        self.assertEqual(self.check(tools=asb.TOOL_INTENTS), [])
+
+    def test_a_build_without_the_setting_fails_for_each_action(self):
+        lines = self.check()
+        self.assertEqual(len(lines), 2)
+        for intent, line in zip(asb.TOOL_INTENTS, lines):
+            self.assertIn(intent, line)
+
+    def test_either_action_alone_unmarked_fails(self):
+        for marked, missing in (asb.TOOL_INTENTS, asb.TOOL_INTENTS[::-1]):
+            lines = self.check(tools=(marked,))
+            self.assertEqual(len(lines), 1)
+            self.assertIn(missing, lines[0])
+
+    def test_no_metadata_fails(self):
+        self.assertTrue(self.check(metadata=False))
+
+    def test_the_switch_covers_every_checked_action(self):
+        source = (ROOT / "App/SpokenMarginsApp/Sources/SpokenMarginsApp/SiriToolTest.swift").read_text()
+        for intent in asb.TOOL_INTENTS:
+            self.assertIn(f"extension {intent}: ToolIntent", source)
 
 
 class BundleTests(unittest.TestCase):

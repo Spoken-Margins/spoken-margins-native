@@ -1,7 +1,7 @@
 #if SM_SIRI_TOOLS
 import AppIntents
 
-/// A test, in `scripts/phone-build --siri-test` builds only (#4814): offers both Margin actions to Siri AI as tools, so
+/// In the owner's own TestFlight builds (#6858) and `scripts/phone-build --siri-test` builds only (#4814): offers both Margin actions to Siri AI as tools, so
 /// "add a Margin" may work without the app's name while Spoken Margins is in front or its Live Activity shows. Needs
 /// iOS 27.3 and a phone with Apple Intelligence.
 ///

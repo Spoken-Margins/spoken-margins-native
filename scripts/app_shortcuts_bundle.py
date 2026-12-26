@@ -76,6 +76,25 @@ def siri_mentions(app):
     return found
 
 
+TOOL_PROTOCOL = "com.apple.link.systemProtocol.ToolIntent"
+# Both, because an app with any tool loses its App Shortcut phrases in Siri (SiriToolTest.swift).
+TOOL_INTENTS = ("AddMarginToSpokenMarginsIntent", "RecordMarginShortcutIntent")
+
+
+def tool_problems(app):
+    """For a build meant to carry Siri's tool actions (#6858, project.yml's SM_SIRI_TOOLS): each Margin action the built metadata
+    does not mark as a tool. Read from an Xcode 27.3 archive built both ways on 2026-12-23: with the setting each
+    action's `systemProtocols` names TOOL_PROTOCOL, without it the list is empty."""
+    try:
+        data = json.loads((Path(app) / "Metadata.appintents" / "extract.actionsdata").read_text())
+    except (OSError, ValueError) as error:
+        return [f"no readable Metadata.appintents/extract.actionsdata: {error}"]
+    actions = data.get("actions") or {}
+    return [f"{intent} is not marked as a tool: was the app built with SM_SIRI_TOOLS off?"
+            for intent in TOOL_INTENTS
+            if TOOL_PROTOCOL not in ((actions.get(intent) or {}).get("systemProtocols") or [])]
+
+
 def problems(app, expected):
     """What is wrong with the built app's App Shortcuts, as plain lines; empty when it carries every phrase."""
     app = Path(app)

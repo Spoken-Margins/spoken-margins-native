@@ -52,9 +52,10 @@ settings:
     # without it hands `/q` links to the web listener so the link still works.
     SM_QUOTE_LINKS_CONDITIONS_YES: SM_QUOTE_LINKS
     SM_QUOTE_LINKS_CONDITIONS_NO: ""
-    # The Siri AI test (#4814, SiriToolTest.swift). Off in every configuration and in Config/PhoneBuild.xcconfig: with any
-    # Siri tool in the app, iOS 27.3 stops offering the App Shortcut phrases to Siri. Only `scripts/phone-build
-    # --siri-test` turns it on, on a Mac with Xcode 27.3 or later; the hosted Macs' Xcode 27.0 can't compile it.
+    # Siri's tool actions (#4814, #6858, SiriToolTest.swift). Off in every configuration and in
+    # Config/PhoneBuild.xcconfig: with any Siri tool in the app, iOS 27.3 stops offering the App Shortcut phrases to Siri.
+    # Two places turn it on, both needing Xcode 27.3 or later: the owner's own TestFlight builds
+    # (testflight-owner.yml, a group of one) and `scripts/phone-build --siri-test`.
     SM_SIRI_TOOLS: NO
     SM_SIRI_TOOLS_CONDITIONS_YES: SM_SIRI_TOOLS
     SM_SIRI_TOOLS_CONDITIONS_NO: ""

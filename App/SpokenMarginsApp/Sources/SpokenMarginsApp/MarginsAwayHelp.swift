@@ -30,7 +30,17 @@ struct MarginsAwayHelp: View {
     static let title = "Ways to add a Margin"
 
     static func ways(watchPaired: Bool) -> [Way] {
-        Way.allCases.filter { $0 != .watch || watchPaired }
+        Way.allCases.filter { ($0 != .watch || watchPaired) && ($0 != .siri || siriTakesPhrases) }
+    }
+
+    /// False where the build carries Siri's tool actions on an iOS that has them (#6858): Apple says an app with any
+    /// tool loses its App Shortcut phrases in Siri, so the page doesn't teach them there. It teaches no sentence in their
+    /// place, since none has been shown to work.
+    static var siriTakesPhrases: Bool {
+        #if SM_SIRI_TOOLS
+        if #available(iOS 27.3, *) { return false }
+        #endif
+        return true
     }
 
     @AppStorage(HeadphoneDoublePressAction.storageKey) private var headphoneDoublePress = HeadphoneDoublePressAction.default.rawValue
