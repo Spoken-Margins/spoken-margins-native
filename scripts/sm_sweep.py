@@ -118,6 +118,9 @@ Exit codes: 0 the sweep ran (actions or none), 2 GitHub unreachable or unreadabl
 About 40 to 85 GitHub calls a run, none of them model tokens. Rules 9 to 14 add about 6: GraphQL pages of the open
 issues with their last three comments (100 a page), one page of PRs merged into `next`, one GraphQL lookup of the PRs
 a hold names, and at most DRIFT_READ_CAP issue-comment reads for reverts; what the cap leaves out is printed.
+Where GraphQL is refused (a cloud session, #7028) the same facts come from REST: one comment read per open issue with
+comments, one events read per reopened or `needs-design` issue, and one read per PR number a hold names (about 100
+calls more on 2026-12-26).
 Rule 16 adds one page of open PRs, one commit read per unarmed PR, one issue read per issue a stalled PR names and one
 timeline read per stalled PR with no issue of its own
 Rule 3 adds one commit read per unarmed PR that names a claim nothing else proved active (#5699; none on 2026-12-13).
@@ -596,7 +599,36 @@ def owner_name(api):
 
 
 def open_issues(api):
-    """Every open issue with its labels, its last reopening and its last three comments, in a few GraphQL pages."""
+    """Every open issue with its labels, its last reopening and its last three comments. A few GraphQL pages, or
+    over REST where GraphQL is refused (a cloud session, #7028), so rules 9 to 14 read there too."""
+    try:
+        return _graphql_open_issues(api)
+    except sm_status.GitHubError as error:
+        if not sm_status.graphql_refused(error):
+            raise
+        return _rest_open_issues(api)
+
+
+def _rest_open_issues(api):
+    """open_issues' rows from REST: one comment read per issue with comments, and the events of only the issues
+    whose reopening (rule 9) or `needs-design` label time (rule 14) a rule reads."""
+    rows = []
+    for node in sm_status.rest_open_issues(api, comments=3):
+        reopened, labeled = [], []
+        if node['reopened'] or NEEDS_DESIGN in node['labels']:
+            events = api.pages(f'issues/{node["number"]}/events')
+            reopened = [e['created_at'] for e in events if e.get('event') == 'reopened']
+            labeled = [e['created_at'] for e in events
+                       if e.get('event') == 'labeled' and (e.get('label') or {}).get('name') == NEEDS_DESIGN]
+        rows.append({'number': node['number'], 'title': node['title'], 'body': node['body'],
+                     'created_at': node['createdAt'], 'by_bot': node['author']['__typename'] == 'Bot',
+                     'labels': sorted(node['labels']), 'milestone': (node.get('milestone') or {}).get('title'),
+                     'reopened_at': max(reopened, default=None), 'design_since': max(labeled, default=None),
+                     'comments': sorted(node['comments'], key=lambda c: c['createdAt'])})
+    return rows
+
+
+def _graphql_open_issues(api):
     rows, after = [], None
     for _ in range(OPEN_ISSUE_PAGES):
         page = api.graphql(OPEN_ISSUES, dict(owner_name(api), after=after))['repository']['issues']
@@ -618,21 +650,42 @@ def open_issues(api):
 
 
 def lookup_pulls(api, numbers):
-    """{number: {number, merged_at, _base, title, body, head}} for the PRs among `numbers`, in one GraphQL read.
-    Issue numbers come back as nothing. The first LOOKUP_CAP numbers are asked about."""
+    """{number: {number, merged_at, _base, title, body, head}} for the PRs among `numbers`, in one GraphQL read
+    (one REST read each where GraphQL is refused). Issue numbers come back as nothing. The first LOOKUP_CAP numbers are asked about."""
     numbers = sorted(set(numbers))[:LOOKUP_CAP]
     if not numbers:
         return {}
     fields = ' '.join(f'n{n}: issueOrPullRequest(number: {n}) {{ ... on PullRequest {{ number mergedAt baseRefName '
                       f'headRefName title body }} }}' for n in numbers)
-    data = api.graphql(f'query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {fields} }} }}',
-                       owner_name(api))['repository']
+    try:
+        data = api.graphql(f'query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {fields} }} }}',
+                           owner_name(api))['repository']
+    except sm_status.GitHubError as error:
+        if not sm_status.graphql_refused(error):
+            raise
+        return _rest_pulls(api, numbers)
     found = {}
     for node in data.values():
         if node and node.get('number'):
             found[node['number']] = {'number': node['number'], 'merged_at': node.get('mergedAt'),
                                      '_base': node.get('baseRefName'), 'title': node.get('title') or '',
                                      'body': node.get('body') or '', 'head': {'ref': node.get('headRefName') or ''}}
+    return found
+
+
+def _rest_pulls(api, numbers):
+    """lookup_pulls over REST. A number that is not a PR answers 404 and is left out; any other failure raises."""
+    found = {}
+    for number in numbers:
+        try:
+            pull = api.get(f'pulls/{number}')
+        except sm_status.GitHubError as error:
+            if 'HTTP 404' in str(error):
+                continue
+            raise
+        found[number] = {'number': number, 'merged_at': pull.get('merged_at'),
+                         '_base': (pull.get('base') or {}).get('ref'), 'title': pull.get('title') or '',
+                         'body': pull.get('body') or '', 'head': {'ref': (pull.get('head') or {}).get('ref') or ''}}
     return found
 
 
