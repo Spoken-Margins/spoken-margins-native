@@ -47,7 +47,7 @@ final class AppFileReadGuardTests: XCTestCase {
             let matches = call.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text))
             if matches > 0 { counts[file.lastPathComponent] = matches }
         }
-        XCTAssertEqual(counts, ["EpisodeMapStoredNamesTests.swift": 1, "LocalAudioListeningPackageTests.swift": 3,
+        XCTAssertEqual(counts, ["EpisodeMapStoredNamesTests.swift": 1, "FriendMarginOnFinishedItemAppTests.swift": 1, "LocalAudioListeningPackageTests.swift": 3,
                                 "PodcastToArticleMemoryTests.swift": 1, "SkimBridgeControllerTests.swift": 1, "SourceLinkImportTests.swift": 1, "SpokenMarginsPackageHandoffTests.swift": 1,
                                 "SpokenMarginsPackageImportCoordinatorTests.swift": 2])
     }
