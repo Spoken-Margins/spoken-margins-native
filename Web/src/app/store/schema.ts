@@ -26,6 +26,8 @@
 //    #4426: a show record may carry `unfollowedAt` (the listener unfollowed it; the record and its episodes stay), and
 //    one settings row per dismissed episode, under the key `dismissed:<episode id>` with the value `{ dismissed, at }`.
 //    An older copy ignores both. Still shape 2.
+//    #6546: an episode under a friend's holder may carry `arrivedAt`, when their file or link last landed on it. An
+//    older copy ignores it. Still shape 2.
 //    #5419: one settings row per episode whose link carried a reply box, under the key `replyBox:<episode id>`, so
 //    "Send to <sender>" survives a reload. Its value is read by `readReplyBoxRow` (logic/reply-box.ts); here it passes
 //    through as it is. An older copy ignores it. Still shape 2.

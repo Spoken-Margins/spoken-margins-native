@@ -1,13 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useRestoreFocus } from '../focus.ts';
-import type { Episode, Show } from '../../shared/model.ts';
+import type { Episode, Margin, Show } from '../../shared/model.ts';
 import { useData } from '../data.tsx';
 import { minutes, shortDate } from '../format.ts';
 import { ChevronIcon, CloseIcon, MoreIcon, PlayIcon, PlusIcon, RefreshIcon } from '../icons.tsx';
 import { followedShows, isFollowed, onShowList, unfollowToast } from '../logic/follow-state.ts';
-import { followingMatches, followingRows, libraryRows, type LibraryRow } from '../logic/library.ts';
-import { inLibrary, libraryCountForShow, SHARED_SHOW_PREFIX } from '../logic/library-membership.ts';
+import { followingMatches, followingRows, libraryRows, type FollowingRow, type LibraryRow } from '../logic/library.ts';
+import { followsAShow, inLibrary, libraryCountForShow } from '../logic/library-membership.ts';
+import {
+  isHolder,
+  personIds,
+  personInitial,
+  personInLine,
+  personMarginsLine,
+  personName,
+  personOf,
+  personSummary,
+  showLine,
+  shownMargin,
+  type Person,
+} from '../logic/person-show.ts';
 import { MESSAGES } from '../logic/messages.ts';
+import { rowWords } from '../logic/arrival-card.ts';
 import { checkedLabel, needsRelayLine } from '../logic/refresh.ts';
 import { usePlayer } from '../player.tsx';
 import { useFeedRefresh } from '../refresh.tsx';
@@ -44,7 +58,13 @@ export function Following({
   // A dismissed episode leaves its show's row and "N new", unless it is in the Library (#4426).
   const listed = useCallback((episode: Episode) => onShowList(episode, data.dismissed, (id) => inLibrary(id, data.library)), [data.dismissed, data.library]);
   // Rebuilt only when the stored shows change, not on every keystroke.
-  const rows = useMemo(() => followingRows(followed, data.episodes, data.positions, listed), [followed, data.episodes, data.positions, listed]);
+  const persons = useMemo(() => personIds(data.shows, data.margins), [data.shows, data.margins]);
+  const rows = useMemo(
+    () => followingRows(followed, data.episodes, data.positions, listed, { ids: persons, margins: data.margins }),
+    [followed, data.episodes, data.positions, listed, persons, data.margins],
+  );
+  // Only a feed can be checked, so with just friends here there is no refresh button and no "Checked" line (#6546).
+  const checkable = followsAShow(data.shows);
   const matches = useMemo(() => followingMatches(query, rows), [query, rows]);
   const searching = query.trim() !== '';
   const episodeRows = useMemo(() => libraryRows(matches.episodes, data.shows, data.positions), [matches.episodes, data.shows, data.positions]);
@@ -75,7 +95,7 @@ export function Following({
     );
   }
 
-  const showRow = (row: (typeof rows)[number]) => (
+  const showRow = (row: FollowingRow) => row.person ? personRow(row, row.person) : (
     <li key={row.show.id} className="row show-row">
       <button
         type="button"
@@ -119,6 +139,54 @@ export function Following({
     </li>
   );
 
+  const personRow = (row: FollowingRow, person: Person) => {
+    const name = personName(row.show);
+    const line = personMarginsLine(person.margins);
+    const none = row.dismissedCount > 0 ? 'every episode dismissed' : 'no episodes yet';
+    return (
+      <li key={row.show.id} className="row show-row person-row">
+        <button
+          type="button"
+          className="row-open"
+          data-show-id={row.show.id}
+          onClick={() => setOpenShowId(row.show.id)}
+          aria-label={[`Open ${name}`, row.newest ? (line?.text ?? '') : '', row.newest ? `latest: ${row.newest.title}` : none].filter(Boolean).join(', ')}
+        >
+          <Artwork show={row.show} friend={personInitial(row.show)} />
+          <span className="row-main">
+            <span className="row-title">{name}</span>
+            {row.newest && <span className="row-sub">{row.newest.title}</span>}
+            {!row.newest ? (
+              <span className="row-meta">{row.dismissedCount > 0 ? 'Every episode dismissed' : 'No episodes yet'}</span>
+            ) : (
+              line && <span className="row-meta">{line.isNew ? <span className="tag tag-outline">{line.text}</span> : line.text}</span>
+            )}
+          </span>
+          <span className="row-chevron" aria-hidden="true">
+            <ChevronIcon />
+          </span>
+        </button>
+        {row.newest && (
+          <button
+            type="button"
+            className="icon-button play-newest"
+            aria-label={`Play the latest episode from ${name} that can play`}
+            onClick={() => {
+              void player.openNewestPlayable(row.episodes);
+              onPlay();
+            }}
+          >
+            <PlayIcon size={20} />
+          </button>
+        )}
+      </li>
+    );
+  };
+
+  // A search's matches: friends count as friends, and name the heading (#6546).
+  const friendMatches = matches.shows.filter((row) => row.person).length;
+  const matchHeading = friendMatches > 0 ? 'Shows and friends' : 'Shows';
+
   return (
     <div className="screen">
       <header className="screen-header">
@@ -126,7 +194,7 @@ export function Following({
           Following
         </h1>
         <div className="header-actions">
-          {rows.length > 0 && (
+          {checkable && (
             <button
               type="button"
               className="icon-button"
@@ -143,11 +211,11 @@ export function Following({
         </div>
       </header>
       {rows.length > 0 && <SearchField label={SEARCH_LABELS.following} value={query} onChange={setQuery} />}
-      {rows.length > 0 && <RefreshNotes />}
+      {checkable && <RefreshNotes />}
       {rows.length > 0 && (
         <SearchStatus
           query={query}
-          matchLine={matches.shows.length + matches.episodes.length > 0 ? followingMatchLine(matches.shows.length, matches.episodes.length) : undefined}
+          matchLine={matches.shows.length + matches.episodes.length > 0 ? followingMatchLine(matches.shows.length - friendMatches, matches.episodes.length, friendMatches) : undefined}
           noMatchLine={noMatchLine('following', query)}
         />
       )}
@@ -169,8 +237,8 @@ export function Following({
         <>
           {matches.shows.length > 0 && (
             <>
-              <h2 className="section-heading">Shows</h2>
-              <ul className="rows" aria-label="Shows that match">
+              <h2 className="section-heading">{matchHeading}</h2>
+              <ul className="rows" aria-label={`${matchHeading} that match`}>
                 {matches.shows.map(showRow)}
               </ul>
             </>
@@ -183,7 +251,7 @@ export function Following({
                   <FeedEpisodeRow
                     key={row.episode.id}
                     row={row}
-                    kicker={row.show?.title}
+                    kicker={showLine(row.show, row.episode, persons)}
                     onPlay={() => {
                       void player.open(row.episode.id);
                       onPlay();
@@ -195,7 +263,7 @@ export function Following({
           )}
         </>
       ) : (
-        <ul className="rows" aria-label="Shows you follow, newest episode first">
+        <ul className="rows" aria-label="Shows and friends you follow, newest first">
           {rows.map(showRow)}
         </ul>
       )}
@@ -262,6 +330,22 @@ function ShowScreen({ show, onBack, onPlay }: { show: Show; onBack: () => void; 
   const inLib = (id: string) => inLibrary(id, data.library);
   const rows = all.filter((row) => onShowList(row.episode, data.dismissed, inLib));
   const dismissedRows = data.migrated ? all.filter((row) => !onShowList(row.episode, data.dismissed, inLib)) : [];
+  const person = personIds([show], data.margins).has(show.id) ? personOf(show, rows.map((r) => r.episode), data.margins) : undefined;
+  // A friend's episodes come in the order they were sent (#6546); a show's by date.
+  if (person) {
+    const order = new Map(person.episodes.map((e, i) => [e.id, i]));
+    rows.sort((a, b) => order.get(a.episode.id)! - order.get(b.episode.id)!);
+  }
+  // The Margin under each row is chosen once per visit: one marked heard while the screen is open must not swap for a
+  // longer one and move the buttons below it (#6478).
+  const chosen = useRef(new Map<string, string>());
+  const marginFor = (from: Person, episodeId: string): Margin | undefined => {
+    const margin = from.margins.find((m) => m.id === chosen.current.get(episodeId)) ?? shownMargin(from, episodeId);
+    if (margin) chosen.current.set(episodeId, margin.id);
+    return margin;
+  };
+  const name = person ? personName(show) : show.title;
+  const summary = person && personSummary(person);
   const listId = `dismissed-${show.id.replace(/[^A-Za-z0-9_-]/g, '_')}`;
 
   const play = (row: LibraryRow) => {
@@ -276,7 +360,8 @@ function ShowScreen({ show, onBack, onPlay }: { show: Show; onBack: () => void; 
     // Counted before the write, from what is stored now.
     const toastLine = unfollowToast({
       title: show.title,
-      shared: show.id.startsWith(SHARED_SHOW_PREFIX),
+      person: person && personInLine(show),
+      shared: isHolder(show),
       migrated: data.migrated,
       inLibrary: libraryCountForShow(show.id, data.episodes, data.library, true),
       leaving: libraryCountForShow(show.id, data.episodes, data.library, false),
@@ -291,7 +376,7 @@ function ShowScreen({ show, onBack, onPlay }: { show: Show; onBack: () => void; 
     // The row is already gone from this render, so focus falls back to the Following heading.
     onBack();
     const showId = show.id;
-    const title = show.title;
+    const title = person ? personInLine(show) : show.title;
     toast(toastLine, 'info', {
       label: 'Undo',
       run: () =>
@@ -351,13 +436,13 @@ function ShowScreen({ show, onBack, onPlay }: { show: Show; onBack: () => void; 
         </button>
       </header>
       <div className="show-head">
-        <Artwork show={show} />
+        <Artwork show={show} friend={person && personInitial(show)} />
         <div>
           <h1 id="show-title" ref={heading} tabIndex={-1}>
-            {show.title}
+            {name}
           </h1>
-          {show.author && <p className="muted">{show.author}</p>}
-          <p className="muted">Following since {shortDate(show.followedAt)}</p>
+          {!person && show.author && <p className="muted">{show.author}</p>}
+          {person ? summary && <p className="muted">{summary}</p> : <p className="muted">Following since {shortDate(show.followedAt)}</p>}
         </div>
       </div>
       <div className="show-actions">
@@ -368,11 +453,13 @@ function ShowScreen({ show, onBack, onPlay }: { show: Show; onBack: () => void; 
       {rows.length === 0 && dismissedRows.length > 0 ? (
         <p className="muted">You’ve dismissed every episode here.</p>
       ) : (
-        <ul className="rows" aria-label={`Episodes of ${show.title}`}>
+        <ul className="rows" aria-label={person ? `Episodes from ${name}` : `Episodes of ${show.title}`}>
           {rows.map((row) => (
             <FeedEpisodeRow
               key={row.episode.id}
               row={row}
+              kicker={person && row.episode.showTitle}
+              friend={person && { name, margins: person.margins.filter((m) => m.episodeId === row.episode.id), shown: marginFor(person, row.episode.id) }}
               onPlay={() => play(row)}
               onMore={data.migrated && !inLib(row.episode.id) ? () => setDismissing(row) : undefined}
               moreRef={(el) => {
@@ -399,11 +486,12 @@ function ShowScreen({ show, onBack, onPlay }: { show: Show; onBack: () => void; 
             </span>
           </button>
           {dismissedOpen && (
-            <ul id={listId} className="rows" aria-label={`Dismissed episodes of ${show.title}`}>
+            <ul id={listId} className="rows" aria-label={person ? `Dismissed episodes from ${name}` : `Dismissed episodes of ${show.title}`}>
               {dismissedRows.map((row) => (
                 <FeedEpisodeRow
                   key={row.episode.id}
                   row={row}
+                  kicker={person && row.episode.showTitle}
                   onPlay={() => play(row)}
                   trailing={
                     <BringBack
@@ -516,7 +604,8 @@ function DismissSheet({ row, onDismiss, onCancel }: { row: LibraryRow; onDismiss
 /**
  * One stored episode of a followed show: play it, and, once the store is migrated, Add it to the Library (#4425). The
  * show screen and the Episodes section of a Following search draw it alike; `kicker` is the show's title in the latter.
- * It has no current-episode state, as the show screen's rows never had.
+ * It has no current-episode state, as the show screen's rows never had. On a friend's screen `friend` carries their
+ * Margins on the episode, one of which sits under the row and plays it too (#6546).
  */
 function FeedEpisodeRow({
   row,
@@ -525,6 +614,7 @@ function FeedEpisodeRow({
   onMore,
   moreRef,
   trailing,
+  friend,
 }: {
   row: LibraryRow;
   onPlay: () => void;
@@ -534,10 +624,14 @@ function FeedEpisodeRow({
   moreRef?: (el: HTMLButtonElement | null) => void;
   /** Drawn instead of Add (the Dismissed episodes list's Bring back). */
   trailing?: ReactNode;
+  friend?: { name: string; margins: Margin[]; shown: Margin | undefined };
 }) {
   const data = useData();
+  const unheard = friend && row.state === 'new' ? personMarginsLine(friend.margins) : undefined;
+  const margin = friend?.shown;
+  const words = margin && rowWords(margin);
   return (
-    <li className={data.migrated ? 'show-episode' : undefined}>
+    <li className={data.migrated || margin ? 'show-episode' : undefined}>
       <button type="button" className="row episode-row" onClick={onPlay}>
         <span className="row-play" aria-hidden="true">
           <PlayIcon size={20} />
@@ -546,7 +640,8 @@ function FeedEpisodeRow({
           {kicker && <span className="row-kicker">{kicker}</span>}
           <span className="row-title">{row.episode.title}</span>
           <span className="row-meta">
-            <StateTag row={row} />
+            {/* "2 new Margins" takes the place of "New" only: Resume at and Played stay (#6546). */}
+            {unheard?.isNew ? <span className="tag tag-outline">{unheard.text}</span> : <StateTag row={row} />}
             {[shortDate(row.episode.publishedAt), minutes(row.episode.durationSeconds)].filter(Boolean).join(', ')}
           </span>
         </span>
@@ -555,6 +650,16 @@ function FeedEpisodeRow({
       {onMore && (
         <button type="button" className="icon-button" aria-label={`More for ${row.episode.title}`} aria-haspopup="dialog" ref={moreRef} onClick={onMore}>
           <MoreIcon />
+        </button>
+      )}
+      {friend && words && (
+        <button
+          type="button"
+          className="person-margin"
+          onClick={onPlay}
+          aria-label={`Play ${row.episode.title}. ${friend.name}’s Margin: ${words.words ? `“${words.words}”` : words.voiceLine}`}
+        >
+          <span>{words.words ?? words.voiceLine}</span>
         </button>
       )}
     </li>

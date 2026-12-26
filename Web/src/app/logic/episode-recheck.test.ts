@@ -63,7 +63,8 @@ test('the packet’s feed is kept on a friend’s episode, and on a copy already
   assert.equal(again.newEpisode, true);
   assert.equal(again.episode.sourceFeedUrl, 'https://feeds.example/show.rss');
   // One it has is never replaced, and nothing is stored when nothing changed.
-  const has = placeImport(packet, [holder], [{ ...kept, sourceFeedUrl: 'https://feeds.example/first.rss' }], 'NOW');
+  // As a restored backup, which stamps no arrival time (#6546).
+  const has = placeImport(packet, [holder], [{ ...kept, sourceFeedUrl: 'https://feeds.example/first.rss' }], 'NOW', [], { backup: true });
   assert.equal(has.newEpisode, false);
   assert.equal(has.episode.sourceFeedUrl, 'https://feeds.example/first.rss');
 });

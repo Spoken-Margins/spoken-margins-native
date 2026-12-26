@@ -81,7 +81,7 @@ test('the Library says how many episodes match once typing pauses, and a query i
   const margins = page.getByRole('searchbox', { name: 'Search your Margins' });
   await margins.fill('zzzz');
   await tab(page, 'Following').click();
-  const following = page.getByRole('searchbox', { name: 'Search the shows you follow' });
+  const following = page.getByRole('searchbox', { name: 'Search Following' });
   await following.fill('episode 1');
   await tab(page, 'Library').click();
   await expect(library).toHaveValue('EPISODE 3');
@@ -108,7 +108,7 @@ test('opening a friend’s file clears the Library search', async ({ page }) => 
   await library.fill('episode 3');
   await expect(library).toHaveValue('episode 3');
   await tab(page, 'Following').click();
-  const following = page.getByRole('searchbox', { name: 'Search the shows you follow' });
+  const following = page.getByRole('searchbox', { name: 'Search Following' });
   await following.fill('test show');
   await openFriendsFile(page);
   await expect(library).toHaveValue('');
@@ -123,7 +123,7 @@ test('following a show clears the Library search, and its episodes show', async 
   await library.fill('zzzz');
   await expect(page.getByRole('status').filter({ hasText: 'Nothing in the Library matches' })).toBeVisible();
   await tab(page, 'Following').click();
-  const following = page.getByRole('searchbox', { name: 'Search the shows you follow' });
+  const following = page.getByRole('searchbox', { name: 'Search Following' });
   await following.fill('zzzz');
   await followFeed(page);
   await expect(following).toHaveValue('');
