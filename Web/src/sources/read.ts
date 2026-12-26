@@ -53,7 +53,7 @@ export interface ReadOptions {
   relayBase?: string;
   /** Required to be `'listener-tap'` or `'sender-share-check'` for a Substack post page. */
   reason?: ReadReason;
-  /** Largest body to accept. Default 4 MiB for a page, like the iPhone app. */
+  /** Largest body to accept. Default `DEFAULT_MAX_BYTES` (a page), or `FEED_MAX_BYTES` in `readFeed`. */
   maxBytes?: number;
   /**
    * A read the listener asked for by tapping refresh (#6544): through the relay it sends `fresh=1`, so the server
@@ -88,7 +88,15 @@ function relayFinalUrl(response: Response): string | undefined {
   }
 }
 
+/** The most a page or any other single read may be. */
 export const DEFAULT_MAX_BYTES = 4 * 1024 * 1024;
+
+/**
+ * The most a feed may be (#7003). A show's feed lists every episode, so a long-running one is far bigger than any page:
+ * on 2026-12-26 The Daily's was 20.8 MB and The Tim Ferriss Show's 30.7 MB. Only the newest items are parsed, so the
+ * size costs the download and the text in memory, not the parse. The relay stops at its own 5 MiB.
+ */
+export const FEED_MAX_BYTES = 64 * 1024 * 1024;
 
 export function relayUrl(relayBase: string, target: string, options: { fresh?: boolean } = {}): string {
   return `${relayBase.replace(/\/+$/, '')}/api/v1/relay?url=${encodeURIComponent(target)}${options.fresh ? '&fresh=1' : ''}`;
@@ -159,7 +167,8 @@ export async function readFeed(
   url: string,
   options: ReadOptions & Pick<ParseFeedOptions, 'maxItems' | 'followedAt' | 'keepWithoutAudio'> = {},
 ): Promise<ParsedFeed> {
-  const { body, finalUrl } = await readUrl(url, options);
+  const read = { ...options, maxBytes: options.maxBytes ?? FEED_MAX_BYTES };
+  const { body, finalUrl } = await readUrl(url, read);
   const parse = { maxItems: options.maxItems, followedAt: options.followedAt, keepWithoutAudio: options.keepWithoutAudio };
   try {
     return parseFeed(body, { feedUrl: url, baseUrl: finalUrl, ...parse });
@@ -167,7 +176,7 @@ export async function readFeed(
     if (!(error instanceof FeedParseError)) throw error;
     const discovered = discoverFeedUrl(body, finalUrl ?? url);
     if (!discovered || discovered === url || discovered === finalUrl) throw error;
-    const feed = await readUrl(discovered, options);
+    const feed = await readUrl(discovered, read);
     return parseFeed(feed.body, { feedUrl: discovered, baseUrl: feed.finalUrl, ...parse });
   }
 }

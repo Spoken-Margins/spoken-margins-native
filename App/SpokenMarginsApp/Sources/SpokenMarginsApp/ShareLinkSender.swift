@@ -962,13 +962,13 @@ final class ShareLinkPlayCheckRunner: NSObject, WKNavigationDelegate, WKScriptMe
         do {
             switch request {
             case .page(let url):
-                return (try await Self.readText(url, accept: "text/html, application/xhtml+xml").reply, nil)
+                return (try await Self.readText(url, accept: "text/html, application/xhtml+xml", maximumBytes: request.maximumTextBytes).reply, nil)
             case .appleLookup(let url):
-                let read = try await Self.readText(url, accept: "application/json, text/javascript;q=0.9")
+                let read = try await Self.readText(url, accept: "application/json, text/javascript;q=0.9", maximumBytes: request.maximumTextBytes)
                 if let body = read.body { noteLookupAnswer(body) }
                 return (read.reply, nil)
             case .feed(let url):
-                return (try await Self.readText(url, accept: "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8").reply, nil)
+                return (try await Self.readText(url, accept: "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8", maximumBytes: request.maximumTextBytes).reply, nil)
             case .audioStart(let url):
                 return (try await Self.readAudioStart(url), nil)
             }
@@ -1003,10 +1003,10 @@ final class ShareLinkPlayCheckRunner: NSObject, WKNavigationDelegate, WKScriptMe
     }
 
     /// A post's page, Apple's lookup answer or a show's feed, as `{ status, url, body }`, and the body's bytes. The body is
-    /// for a 2xx only, and never over `maximumPageBytes`: a larger one answers `{ status, url, tooLarge: true }` with no body,
+    /// for a 2xx only, and never over `maximumBytes` (a feed's is higher than a page's): a larger one answers `{ status, url, tooLarge: true }` with no body,
     /// which the page reads as its own size cap (`ReadTooLarge` in `Web/src/sources/read.ts`), so the sender's line says what
     /// a friend's browser, which stops at the same size, would say.
-    nonisolated static func readText(_ url: URL, accept: String) async throws -> (reply: [String: Any], body: Data?) {
+    nonisolated static func readText(_ url: URL, accept: String, maximumBytes: Int) async throws -> (reply: [String: Any], body: Data?) {
         let session = makeSession()
         defer { session.invalidateAndCancel() }
         let (bytes, response) = try await session.bytes(
@@ -1018,7 +1018,7 @@ final class ShareLinkPlayCheckRunner: NSObject, WKNavigationDelegate, WKScriptMe
         var reply: [String: Any] = ["status": http.statusCode, "url": finalURL.absoluteString]
         guard (200..<300).contains(http.statusCode) else { return (reply, nil) }
         let tooLarge: (reply: [String: Any], body: Data?) = (reply.merging(["tooLarge": true]) { $1 }, nil)
-        if http.expectedContentLength > Int64(ShareLinkPlayCheck.maximumPageBytes) { return tooLarge }
+        if http.expectedContentLength > Int64(maximumBytes) { return tooLarge }
         var data = Data()
         var chunk = [UInt8]()
         for try await byte in bytes {
@@ -1026,11 +1026,11 @@ final class ShareLinkPlayCheckRunner: NSObject, WKNavigationDelegate, WKScriptMe
             if chunk.count >= 16_384 {
                 data.append(contentsOf: chunk)
                 chunk.removeAll(keepingCapacity: true)
-                if data.count > ShareLinkPlayCheck.maximumPageBytes { return tooLarge }
+                if data.count > maximumBytes { return tooLarge }
             }
         }
         data.append(contentsOf: chunk)
-        guard data.count <= ShareLinkPlayCheck.maximumPageBytes else { return tooLarge }
+        guard data.count <= maximumBytes else { return tooLarge }
         reply["body"] = String(decoding: data, as: UTF8.self)
         return (reply, data)
     }

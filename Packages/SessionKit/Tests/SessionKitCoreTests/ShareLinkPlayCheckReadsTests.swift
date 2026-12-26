@@ -107,6 +107,14 @@ final class ShareLinkPlayCheckReadsTests: XCTestCase {
         return try! JSONSerialization.data(withJSONObject: ["resultCount": rows.count, "results": rows])
     }
 
+    /// #7003: a show's feed is read as far as a friend's browser reads it; a page is not.
+    func testAFeedMayBeFarBiggerThanAPage() throws {
+        let url = try XCTUnwrap(URL(string: "https://feeds.example.com/show.xml"))
+        XCTAssertEqual(ShareLinkPlayCheck.ReadRequest.feed(url).maximumTextBytes, 64 * 1024 * 1024)
+        XCTAssertEqual(ShareLinkPlayCheck.ReadRequest.page(url).maximumTextBytes, 4 * 1024 * 1024)
+        XCTAssertEqual(ShareLinkPlayCheck.ReadRequest.appleLookup(url).maximumTextBytes, 4 * 1024 * 1024)
+    }
+
     func testOnlyApplesLookupInItsOwnShapeIsReadAsALookup() {
         XCTAssertEqual(request("apple-lookup", lookup), .appleLookup(URL(string: lookup)!))
         let refused: [(String, String)] = [

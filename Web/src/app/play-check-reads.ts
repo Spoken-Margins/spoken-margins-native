@@ -9,8 +9,9 @@
 //   the episode, one read of the show's own feed (the address Apple's answer names), as the friend's page does.
 //
 // The app's handler is `window.webkit.messageHandlers.smPlayCheckRead`, a handler WebKit answers with a Promise:
-//   { kind: 'page', url }          -> { status, url?, body? }          the page's text (the app caps it as `read.ts` does:
-//                                                                      over the cap it answers `tooLarge: true` and no body)
+//   { kind: 'page', url }          -> { status, url?, body? }          the page's text (the app caps each text read as `read.ts`
+//                                                                      does, a feed higher than a page: over the cap it answers
+//                                                                      `tooLarge: true` and no body)
 //   { kind: 'apple-lookup', url }  -> { status, url?, body? }          Apple's lookup answer; the app reads only `appleLookupUrl`'s shape
 //   { kind: 'feed', url }          -> { status, url?, body? }          the show's feed; the app reads only a feed Apple's answer named
 //   { kind: 'audio-start', url }   -> { status, contentType? }         the first 1 KB of the audio, as a range read; no body comes back
@@ -18,7 +19,7 @@
 // a kind existed refuses it the same way). No page without the handler reads anything.
 import type { ReadTransport } from '../sources/native-http.ts';
 import { ReadTooLarge } from '../sources/errors.ts';
-import { DEFAULT_MAX_BYTES } from '../sources/read.ts';
+import { DEFAULT_MAX_BYTES, FEED_MAX_BYTES } from '../sources/read.ts';
 
 /** The kinds of read that answer with a page's text. */
 export type CheckTextReadKind = 'page' | 'apple-lookup' | 'feed';
@@ -39,7 +40,7 @@ export interface CheckReadReply {
   url?: string;
   body?: string;
   contentType?: string;
-  /** The body was over the app's cap (the same 4 MB a browser's read stops at), so none came back. */
+  /** The body was over the app's cap (where a browser's read stops), so none came back. */
   tooLarge?: boolean;
 }
 
@@ -75,7 +76,7 @@ export function checkTransport(handler: CheckReadHandler, kind: CheckTextReadKin
         throw new TypeError(`Network request failed: ${error instanceof Error ? error.message : String(error)}`);
       }
       // The app stopped at the size a browser's read stops at: the same answer `readUrl` gives a friend.
-      if (reply?.tooLarge === true) throw new ReadTooLarge(DEFAULT_MAX_BYTES);
+      if (reply?.tooLarge === true) throw new ReadTooLarge(kind === 'feed' ? FEED_MAX_BYTES : DEFAULT_MAX_BYTES);
       const status = reply?.status;
       if (typeof status !== 'number' || !Number.isInteger(status) || status < 200 || status > 599) {
         throw new TypeError(`Network request failed: the app answered with status ${String(status)}.`);
