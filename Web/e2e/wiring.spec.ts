@@ -114,7 +114,8 @@ test('follow, play, write and record Margins, export them, and open the file in 
   await tab(friendPage, 'Margins');
   await expect(friendPage.getByRole('button', { name: /Hear this voice Margin/ })).toBeVisible();
   await tab(friendPage, 'Following');
-  await expect(friendPage.getByRole('button', { name: /Open Shared (by|with)/ })).toBeVisible();
+  // The file names no sender, so the person on Following is "Your friend" (#6546).
+  await expect(friendPage.getByRole('button', { name: /^Open Your friend, 2 new Margins/ })).toBeVisible();
   await shot(friendPage, info, '23-friend-following');
   await friend.close();
 });
