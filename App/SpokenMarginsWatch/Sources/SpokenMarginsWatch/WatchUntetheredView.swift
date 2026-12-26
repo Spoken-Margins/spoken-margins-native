@@ -1,3 +1,6 @@
+// NOT BUILT: project.yml builds none of App/SpokenMarginsWatch/. The shipped Watch app is
+// App/SpokenMarginsWatchApp/. Kept for untethered Watch playback (#75, deferred). Decided as a default on #6528.
+
 import SessionKit
 import SwiftUI
 

@@ -1,3 +1,6 @@
+// NOT SHIPPED: no app uses anything in this file; only WatchMediaStore (also unused) and tests name it.
+// Kept for untethered Watch playback (#75, deferred). Decided as a default on #6528.
+
 import Foundation
 
 /// What a standalone Watch can play an item from (#789, slice of #75).

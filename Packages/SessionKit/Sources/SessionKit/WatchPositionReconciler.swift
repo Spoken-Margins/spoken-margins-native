@@ -1,3 +1,6 @@
+// NOT SHIPPED: no app uses anything in this file; only its tests run it.
+// Kept for untethered Watch playback (#75, deferred). Decided as a default on #6528.
+
 import Foundation
 
 /// A listening position reported by the phone or a standalone Watch (#789).

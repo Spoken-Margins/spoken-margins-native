@@ -1,3 +1,7 @@
+// NOT BUILT: project.yml leaves this file out of the app, and its test (Gate4WatchPackageRenderTests)
+// out of the app tests, so nothing compiles it.
+// Kept for untethered Watch playback (#75, deferred). Decided as a default on #6528.
+
 import Foundation
 import SessionKit
 
