@@ -19,8 +19,8 @@ case $sha in *[!0-9a-f]*|'') echo "main sha must be 40 hex characters" >&2; exit
 [ ${#sha} -eq 40 ] || { echo "main sha must be 40 hex characters" >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-cp "$here/sm_deploy.py" "$here/sm-deploy-ssh" "$here/sm-deploy.sudoers" "$here/bootstrap-root.sh" "$work/"
-files="sm_deploy.py sm-deploy-ssh sm-deploy.sudoers bootstrap-root.sh"
+cp "$here/sm_deploy.py" "$here/sm-deploy-ssh" "$here/sm-deploy.sudoers" "$here/bootstrap-root.sh" "$here/../../research/B4/deploy/edit-caddyfile.sh" "$work/"
+files="sm_deploy.py sm-deploy-ssh sm-deploy.sudoers bootstrap-root.sh edit-caddyfile.sh"
 if [ "$pub" != keep ]; then
   cp "$pub" "$work/server_key.pub"
   files="$files server_key.pub"

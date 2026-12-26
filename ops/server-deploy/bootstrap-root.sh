@@ -44,7 +44,7 @@ case "$go_sha256" in *[!0-9a-f]*|'') echo "Go sha256 not pinned" >&2; exit 1 ;; 
 [ ${#go_sha256} -eq 64 ] || { echo "Go sha256 not pinned" >&2; exit 1; }
 if [ "$check" = 1 ]; then
   # Dry run, no root and no changes: the same inputs are validated so a real run does not fail on them.
-  for f in sm_deploy.py sm-deploy-ssh sm-deploy.sudoers bootstrap-root.sh server_key.pub tools_key.pub; do test -s "$stage/$f"; done
+  for f in sm_deploy.py sm-deploy-ssh sm-deploy.sudoers bootstrap-root.sh edit-caddyfile.sh server_key.pub tools_key.pub; do test -s "$stage/$f"; done
   sh -n "$stage/sm-deploy-ssh"
   sh -n "$stage/bootstrap-root.sh"
   python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$stage/sm_deploy.py"
@@ -64,6 +64,8 @@ install -d -m 755 -o root -g root /home/smci/.ssh
   printf 'command="/usr/local/sbin/sm-deploy-ssh tools",restrict %s\n' "$(cat "$stage/tools_key.pub")"
   printf 'command="/usr/local/sbin/sm-deploy-ssh server",restrict %s\n' "$(cat "$stage/server_key.pub")"
 } > "$stage/authorized_keys"
+install -d -m 755 -o root -g root /usr/local/lib/sm-deploy
+install -m 644 -o root -g root "$stage/edit-caddyfile.sh" /usr/local/lib/sm-deploy/edit-caddyfile.sh
 # The new tool, its wrapper and the two key lines go in back to back: the old key line has no class, and the new
 # wrapper refuses a line without one.
 install -d -m 755 -o root -g root /usr/local/sbin

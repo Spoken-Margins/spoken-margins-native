@@ -22,9 +22,10 @@ as `.previous`, installs, restarts and health-checks on loopback, and puts the p
 switch target runs exactly `smserver switch -public <root> <name> on|off` as `smserver`. It never touches a secret
 under /etc/sm-* or /etc/smserver.
 
-For `caddy` (#7025) it runs that commit's edit-caddyfile.sh on a copy of the live Caddyfile as `smbuild`, never as
-root, so only our own site blocks change; validates the result as the `caddy` user; backs the Caddyfile up; installs
-it, reloads (never restarts) Caddy, and puts the old one back if a site answers differently. So a stolen key can only re-install code that already merged into main,
+For `caddy` (#7025) it takes only the caddy-*.caddy blocks from that commit, as data: the script that splices them
+into the live Caddyfile, edit-caddyfile.sh, is the copy installed beside this tool, so no merged code runs here. It
+validates the result as the `caddy` user, backs the Caddyfile up, installs it, reloads (never restarts) Caddy, and
+puts the old one back if a site answers differently. So a stolen key can only re-install code that already merged into main,
 onto the fixed targets its class allows, or flip a listed switch.
 
 --dry-run fetches (and for smserver, builds in a temporary folder; for caddy, writes and validates a candidate
@@ -117,7 +118,7 @@ TARGETS = {
         'timers': [],
         'caddy': {
             'folder': 'research/B4/deploy',
-            'names': ['edit-caddyfile.sh', 'caddy-global.caddy', 'caddy-site.caddy', 'caddy-legacy-site.caddy',
+            'names': ['caddy-global.caddy', 'caddy-site.caddy', 'caddy-legacy-site.caddy',
                       'caddy-www.caddy', 'caddy-legacy-web.caddy', 'caddy-web.caddy'],
             'dest': '/etc/caddy/Caddyfile',
         },
@@ -147,6 +148,11 @@ BUILD_TIMEOUT = 300
 RUNUSER = '/usr/sbin/runuser'
 CADDY = '/usr/bin/caddy'
 CADDY_USER = 'caddy'
+# Installed with this tool by bootstrap-root.sh. It comes from the repository but never from a deploy.
+EDIT_CADDYFILE = '/usr/local/lib/sm-deploy/edit-caddyfile.sh'
+# The blocks edit-caddyfile.sh writes; '{' is the global options block. Only their lines are ever printed.
+CADDY_BLOCKS = ['{', 'spokenmargins.proximitytoprogress.com {', 'spokenmargins.com {', 'www.spokenmargins.com {',
+                'app.spokenmargins.com {', 'app.spokenmargins.proximitytoprogress.com {']
 # What must answer the same after a Caddy reload as before it, asked on this box. The last two are the old host's API,
 # which shipped builds call.
 CADDY_CHECKS = [
@@ -224,6 +230,20 @@ def redact(text):
     return text
 
 
+def caddy_blocks(text):
+    """{opening line: the block's lines} for CADDY_BLOCKS, each closed by '}' at column 0."""
+    out, current = {}, None
+    for line in text.splitlines():
+        if current is None and line in CADDY_BLOCKS and line not in out:
+            current = line
+            out[current] = []
+        if current is not None:
+            out[current].append(line)
+            if line == '}':
+                current = None
+    return out
+
+
 def render(text, values):
     for name, value in values.items():
         text = text.replace(name, value)
@@ -260,6 +280,11 @@ def http_get(url, limit=MAX_FILE):
 
 def log(message):
     print(message, flush=True)
+    log_on_box(message)
+
+
+def log_on_box(message):
+    """To the log file on this box only: never to the caller, whose output is a public run log."""
     try:
         with open(LOG, 'a') as handle:
             handle.write(message + '\n')
@@ -323,9 +348,17 @@ class Deployer:
         temp = dest + '.sm-deploy-new'
         with open(temp, 'wb') as handle:
             handle.write(data)
+        # A replaced file keeps its owner: the Caddyfile may be readable only through its group.
+        if os.path.exists(dest):
+            self.keep_owner(dest, temp)
         os.chmod(temp, mode)
         os.replace(temp, dest)
         return True
+
+    @staticmethod
+    def keep_owner(source, target):
+        stat = os.stat(source)
+        os.chown(target, stat.st_uid, stat.st_gid)
 
     def tree_differs(self, files, dest):
         dest = self.dest(dest)
@@ -581,10 +614,13 @@ class Deployer:
         return tempfile.mkdtemp(prefix='caddy.', dir=self.dest(parent))
 
     def candidate_caddyfile(self, sha, live):
-        """The live Caddyfile with our blocks as the commit writes them. The commit's script runs as BUILD_USER."""
+        """The live Caddyfile with our blocks as the commit writes them, spliced by the installed script."""
         spec = TARGETS['caddy']['caddy']
+        script = self.read(EDIT_CADDYFILE)
+        if script is None:
+            raise Refused(f'{EDIT_CADDYFILE} is not installed; run ops/server-deploy/install-on-server.sh once')
         files = {name: self.raw(sha, f'{spec["folder"]}/{name}') for name in spec['names']}
-        files['live'] = live
+        files.update({'live': live, 'edit-caddyfile.sh': script})
         work = self.work_folder(f'{BUILD_HOME}/work', BUILD_USER, 0o700)
         try:
             for name, data in files.items():
@@ -598,8 +634,9 @@ class Deployer:
                                '/bin/bash', os.path.join(work, 'edit-caddyfile.sh'), os.path.join(work, 'live'), out,
                                SERVER_PORT, SERVER_ROOT], cwd=work, capture_output=True, text=True, timeout=60)
             if result.returncode != 0:
+                # Its refusals name a block, never a line of the file.
                 raise Refused('edit-caddyfile.sh would not edit the live Caddyfile: '
-                              + redact((result.stderr or result.stdout).strip()[-1000:]))
+                              + redact((result.stderr or result.stdout).strip()[-500:]))
             with open(out, 'rb') as handle:
                 return handle.read()
         finally:
@@ -617,8 +654,9 @@ class Deployer:
                                CADDY, 'validate', '--adapter', 'caddyfile', '--config', path],
                               capture_output=True, text=True, timeout=60)
             if result.returncode != 0:
-                raise Refused('caddy validate rejected the new Caddyfile; nothing changed: '
-                              + redact((result.stderr or result.stdout).strip()[-1500:]))
+                # caddy quotes the file it rejects, neighbours' lines included, so its words stay on the box.
+                log_on_box(redact((result.stderr or result.stdout).strip()[-4000:]))
+                raise Refused(f'caddy validate rejected the new Caddyfile; nothing changed. Its reason is in {LOG}')
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
@@ -632,7 +670,9 @@ class Deployer:
             if attempt:
                 self.sleep(1)
             now = self.statuses()
-            changed = [f'{url} answered {now[url]}, was {before[url]}' for url in CADDY_CHECKS if now[url] != before[url]]
+            # One that didn't answer before (a host this deploy adds) may answer anything below 500.
+            changed = [f'{url} answered {now[url]}, was {before[url]}' for url in CADDY_CHECKS
+                       if now[url] != before[url] and not (before[url] == '000' and now[url] < '500')]
             if not changed:
                 return []
         return changed
@@ -649,11 +689,13 @@ class Deployer:
             return
         self.validate_caddyfile(candidate)
         log(f'would change {dest}:')
-        # No context lines: only our own blocks' lines are ever printed, never a neighbouring site's.
-        for line in difflib.unified_diff(live.decode(errors='replace').splitlines(),
-                                         candidate.decode(errors='replace').splitlines(),
-                                         f'{dest} (now)', f'{dest} (after)', n=0, lineterm=''):
-            log(redact(line))
+        # Block by block, so no neighbouring site's line can reach the output.
+        old, new = caddy_blocks(live.decode(errors='replace')), caddy_blocks(candidate.decode(errors='replace'))
+        for opening in CADDY_BLOCKS:
+            name = 'global options' if opening == '{' else opening[:-2]
+            for line in difflib.unified_diff(old.get(opening, []), new.get(opening, []), f'{name} (now)',
+                                             f'{name} (after)', n=0, lineterm=''):
+                log(redact(line))
         if dry_run:
             log(f'dry run of caddy at {sha[:7]}: validated; nothing was changed')
             return
@@ -661,6 +703,7 @@ class Deployer:
         mode = os.stat(self.dest(dest)).st_mode & 0o777
         backup = f'{dest}.before-sm-deploy.{self.now().strftime("%Y%m%dT%H%M%SZ")}'
         shutil.copy2(self.dest(dest), self.dest(backup))
+        self.keep_owner(self.dest(dest), self.dest(backup))
         log(f'kept the old Caddyfile as {backup}')
         try:
             self.write(dest, candidate, mode)

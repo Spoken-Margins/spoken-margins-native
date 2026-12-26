@@ -651,7 +651,7 @@ class SmserverTests(Base):
 
 
 class CaddyTests(Base):
-    """The `caddy` target (#7025): the commit's real edit-caddyfile.sh runs on a real Caddyfile; the rest is faked."""
+    """The `caddy` target (#7025): the installed real edit-caddyfile.sh runs on a real Caddyfile; the rest is faked."""
 
     LIVE = ('proximitytoprogress.com {\n\trespond "home"\n}\n\n'
             'other.example.com {\n\tbasic_auth {\n\t\tme $2a$14$' + 'x' * 53 + '\n\t}\n}\n\n'
@@ -663,6 +663,12 @@ class CaddyTests(Base):
         self.live.parent.mkdir(parents=True)
         self.live.write_text(self.LIVE)
         self.live.chmod(0o644)
+        script = Path(self.root, d.EDIT_CADDYFILE.lstrip('/'))
+        script.parent.mkdir(parents=True)
+        shutil.copy(REPO / 'research/B4/deploy/edit-caddyfile.sh', script)
+        self.on_box = []
+        self._log_on_box, d.log_on_box = d.log_on_box, self.on_box.append
+        self.addCleanup(setattr, d, 'log_on_box', self._log_on_box)
         self.users, self.reloads, self.valid, self.reload_ok = [], 0, True, True
         self.answers = lambda url, text: '200'
 
@@ -673,7 +679,7 @@ class CaddyTests(Base):
             self.users.append(user)
             if '/bin/bash' in rest:
                 return subprocess.run(rest[rest.index('/bin/bash'):], **kw)
-            return done(0 if self.valid else 1, err='' if self.valid else 'bad directive')
+            return done(0 if self.valid else 1, err='' if self.valid else 'bad directive near secret-neighbour')
         if cmd[0] == '/usr/bin/curl':
             return done(out=self.answers(cmd[-1], self.live.read_text()))
         if cmd[0] == '/usr/bin/systemctl':
@@ -717,9 +723,32 @@ class CaddyTests(Base):
 
     def test_an_invalid_candidate_changes_nothing(self):
         self.valid = False
-        with self.assertRaises(d.Refused):
+        with self.assertRaises(d.Refused) as refused:
             self.caddy()
         self.assertEqual((self.live.read_text(), self.reloads), (self.LIVE, 0))
+        # caddy's words can quote a neighbour: they stay on the box.
+        self.assertNotIn('secret-neighbour', str(refused.exception) + '\n'.join(self.logs))
+        self.assertIn('secret-neighbour', '\n'.join(self.on_box))
+
+    def test_no_merged_code_is_fetched(self):
+        self.assertEqual([n for n in d.TARGETS['caddy']['caddy']['names'] if not n.endswith('.caddy')], [])
+        for name in ('bootstrap-root.sh', 'install-on-server.sh'):
+            self.assertIn('edit-caddyfile.sh', (HERE / name).read_text())
+
+    def test_the_file_keeps_its_owner_and_mode(self):
+        self.live.chmod(0o640)
+        kept = []
+        real, os.chown = os.chown, lambda path, uid, gid: kept.append((str(path).rsplit('/', 1)[1], uid, gid))
+        self.addCleanup(setattr, os, 'chown', real)
+        self.caddy()
+        owner = (os.getuid(), os.getgid())
+        self.assertEqual([k for k in kept if k[0] == 'Caddyfile.sm-deploy-new'], [('Caddyfile.sm-deploy-new', *owner)])
+        self.assertEqual(self.live.stat().st_mode & 0o777, 0o640)
+
+    def test_a_host_that_did_not_answer_before_may_start_answering(self):
+        self.answers = lambda url, text: '200' if 'app.spokenmargins.com {' in text or 'app.' not in url else '000'
+        self.caddy()
+        self.assertEqual(self.reloads, 1)
 
     def test_a_block_someone_else_wrote_is_refused(self):
         self.live.write_text(self.LIVE + '\napp.spokenmargins.com {\n\trespond "someone else"\n}\n')

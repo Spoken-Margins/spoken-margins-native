@@ -21,7 +21,6 @@ on:
   push:
     branches: [main]
     paths:
-      - 'research/B4/deploy/edit-caddyfile.sh'
       - 'research/B4/deploy/caddy-global.caddy'
       - 'research/B4/deploy/caddy-site.caddy'
       - 'research/B4/deploy/caddy-legacy-site.caddy'
