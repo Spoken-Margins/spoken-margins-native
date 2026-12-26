@@ -71,4 +71,25 @@ final class AddedToLibraryConfirmationTests: XCTestCase {
         XCTAssertEqual(FeedbackBannerPolicy.autoDismissSeconds(for: .success, offersAction: true), 8)
         XCTAssertNil(FeedbackBannerPolicy.autoDismissSeconds(for: .error, offersAction: true))
     }
+
+    /// #7026: the title is what gets cut, never the sentence around it.
+    func testABannerSentenceCutsOnlyTheTitle() {
+        typealias C = AddedToLibraryConfirmation
+        XCTAssertEqual(C.bannerMessage(for: .alreadyHere, title: "Desk share test"),
+                       "Desk share test is already in your Library, word for word.")
+        let long = "Losing The Human Voice In The Liberal Arts"
+        XCTAssertEqual(C.bannerTitle(long), "Losing The Human Voic…beral Arts")
+        for title in [long, String(repeating: "x", count: 500), "🎧" + String(repeating: "é", count: 60)] {
+            XCTAssertLessThanOrEqual(C.bannerTitle(title).count, C.bannerTitleLimit)
+            XCTAssertEqual(C.bannerMessage(for: .alreadyHere, title: title),
+                           "\(C.bannerTitle(title)) is already in your Library, word for word.")
+            XCTAssertEqual(C.bannerMessage(for: .newDraft(number: 2, previousItemId: "a"), title: title),
+                           "Added draft 2 of \(C.bannerTitle(title)). Draft 1 is kept.")
+            XCTAssertEqual(C.bannerMessage(for: .askedSimilar(otherItemId: "a", otherTitle: title), title: title),
+                           "Added \(C.bannerTitle(title)). It reads like a new draft of \(C.bannerTitle(title)).")
+        }
+        let exact = String(repeating: "a", count: C.bannerTitleLimit)
+        XCTAssertEqual(C.bannerTitle(exact), exact)
+        XCTAssertNil(C.bannerMessage(for: .added, title: long))
+    }
 }
