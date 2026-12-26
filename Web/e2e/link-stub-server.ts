@@ -457,7 +457,7 @@ createServer(async (req, res) => {
     return;
   }
   if (parts) return page(res, true);
-  // A quote link's page (#6376): the web host serves /q as link.html, the app with a base tag (caddy-web.caddy).
+  // A quote link's page (#6376): the web host's q/index.html is link.html, the app with a base tag (deploy-web.sh).
   if (url.pathname === '/q' || url.pathname === '/q/') return page(res, true);
   if (url.pathname === '/' || url.pathname === '/index.html') return page(res, false);
   if (file(res, url.pathname)) return;

@@ -110,13 +110,11 @@ new_block="$(block spokenmargins.com "${work}/c1")"
 for served in 'handle /l/\*' 'handle /c/\*' 'handle /api/\*' 'handle @smpublic'; do
   grep -q -e "${served}" <<<"${new_block}" || die "product host must serve: ${served}"
 done
-! grep -v 'redir https://app.spokenmargins.com/q 302' <<<"${new_block}" | grep -q 'redir' || die "product host must not redirect, except a quote link to the web listener"
-# A quote link (#6376): the product host sends /q to the web listener, which serves it as the app's page.
-grep -qF '@quote path /q /q/' <<<"${new_block}" && grep -qF 'redir https://app.spokenmargins.com/q 302' <<<"${new_block}" ||
-  die "product host must send /q and /q/ to app.spokenmargins.com/q"
+! grep -q 'redir' <<<"${new_block}" || die "product host must not redirect"
+# A quote link (#6376, #7025) is plain files: Site/q/ on this host, q/index.html in the web build. No rule here may
+# take /q over, or the page would wait on a person installing it.
 web_block="$(block app.spokenmargins.com "${work}/c1")"
-grep -qF '@quote path /q /q/' <<<"${web_block}" && grep -A2 -F 'handle @quote {' <<<"${web_block}" | grep -qF 'rewrite * /link.html' ||
-  die "web listener must serve /q and /q/ as the app's page"
+! grep -qE '(^|[[:space:]])/q(/|[[:space:]]|$)' <<<"${new_block}${web_block}" || die "a quote link is served as files, with no /q rule"
 sed 's|max-age=31536000|max-age=1|' "${work}/c1" >"${work}/web-old"
 edit "${work}/web-old" "${work}/web-new" || die "managed web block refused"
 cmp -s "${work}/c1" "${work}/web-new" || { diff -u "${work}/c1" "${work}/web-new"; die "managed web block not replaced in place"; }
@@ -251,7 +249,9 @@ ok "refuses: a server root that isn't a plain absolute path"
 if [[ -n "${CADDY:-}" && -n "${SMSERVER:-}" ]]; then
   # Serve the candidate on loopback: same blocks, site address swapped.
   root="${work}/server-root" site="${work}/site" web="${work}/web"
-  mkdir -p "${site}" "${web}/assets"
+  mkdir -p "${site}/q" "${web}/assets" "${web}/q"
+  echo "site quote page" >"${site}/q/index.html"
+  echo "quote page" >"${web}/q/index.html"
   echo "site index" >"${site}/index.html"
   echo "web index" >"${web}/index.html"
   echo "self.x=1" >"${web}/sw.js"
@@ -293,12 +293,15 @@ if [[ -n "${CADDY:-}" && -n "${SMSERVER:-}" ]]; then
   [[ "$(curl -sI http://127.0.0.1:18446/l/abc | tr -d '\r' | grep -i '^content-security-policy:')" == \
     "$(curl -sI http://127.0.0.1:18446/ | tr -d '\r' | grep -i '^content-security-policy:')" ]] || die "a share link's page must get the same policy as the app"
   curl -sI http://127.0.0.1:18446/l/abc | grep -qi '^referrer-policy: no-referrer' || die "a share link's page lost Referrer-Policy: no-referrer"
-  # A quote link (#6376): the site 302s /q to the web listener (the # part stays in the browser); the web host serves it.
-  for path in /q /q/; do
-    [[ "$(code "http://127.0.0.1:18443${path}")" == 302 ]] || die "site must 302 ${path}"
-    curl -sI "http://127.0.0.1:18443${path}" | tr -d '\r' | grep -qix 'location: https://app.spokenmargins.com/q' || die "site ${path} must go to app.spokenmargins.com/q"
-    [[ "$(csp_of "http://127.0.0.1:18446${path}")" == 1 ]] || die "a quote link's page must carry the app's policy"
+  # A quote link (#7025): a folder on each host, so file serving alone answers /q (on to /q/, the # part kept by the
+  # browser) and /q/.
+  for port in 18443 18446; do
+    [[ "$(code "http://127.0.0.1:${port}/q")" == 308 ]] || die "/q must go on to /q/ on port ${port}"
+    curl -sI "http://127.0.0.1:${port}/q" | tr -d '\r' | grep -qiE '^location: /?q/$' || die "/q must go to q/ on port ${port}"
+    [[ "$(csp_of "http://127.0.0.1:${port}/q/")" == 1 ]] || die "a quote link's page must carry the host's policy"
   done
+  [[ "$(curl -s http://127.0.0.1:18446/q/)" == "quote page" ]] || die "web quote page not served"
+  [[ "$(curl -s http://127.0.0.1:18443/q/)" == "site quote page" ]] || die "site quote page not served"
   [[ "$(csp_of http://127.0.0.1:18443/l/8badf00d8badf00d8badf00d8badf00d)" == 0 ]] || die "the site's policy must not cover smserver's /l/ pages"
   [[ "$(curl -s http://127.0.0.1:18446/)" == "web index" ]] || die "web app not served"
   curl -sI http://127.0.0.1:18446/sw.js | grep -qi '^cache-control: no-cache' || die "sw.js must be no-cache"

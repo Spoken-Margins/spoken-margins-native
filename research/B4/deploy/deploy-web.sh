@@ -84,7 +84,13 @@ if [[ -f "${dist}/index.html" ]]; then
   grep -qF -- "${base_tag}" "${dist}/link.html" || die "link.html did not get its base tag"
   grep -qF -- 'property="og:image"' "${dist}/link.html" || die "link.html did not get the preview card tags"
   ! grep -qF -- 'property="og:image"' "${dist}/index.html" || die "index.html carries the share link's preview card tags"
+  # A quote link (#6376, docs/quote-links.md) opens https://app.spokenmargins.com/q#…: a folder holding the same page,
+  # so the web server's plain file serving answers it (it sends /q on to /q/, and the browser keeps the # part). No
+  # web server rule, which only a person with the server's password could install (#7025).
+  mkdir -p "${dist}/q"
+  cp "${dist}/link.html" "${dist}/q/index.html"
 fi
+[[ -f "${dist}/q/index.html" ]] || die "build is missing q/index.html, the page a quote link opens"
 [[ -f "${dist}/index.html" && -f "${dist}/link.html" && -f "${dist}/sw.js" && -f "${dist}/manifest.webmanifest" ]] || die "build is missing index.html, link.html, sw.js or the manifest"
 grep -rqF -- "${relay_origin}" "${dist}/assets" || die "the relay origin is not in the build; VITE_RELAY_ORIGIN was not applied"
 ! grep -rqE -- 'relay\.test|127\.0\.0\.1:4174' "${dist}" || die "the build carries a test relay origin"
@@ -124,7 +130,7 @@ if ((dry_run)); then
   exit 0
 fi
 echo "== checking from this machine"
-for path in / /l/0123456789abcdef0123456789abcdef /sw.js /manifest.webmanifest; do
+for path in / /l/0123456789abcdef0123456789abcdef /q/ /sw.js /manifest.webmanifest; do
   echo "$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://${web_host}${path}" || true) https://${web_host}${path}"
 done
 echo "== deployed ${commit} to https://${web_host}/"
