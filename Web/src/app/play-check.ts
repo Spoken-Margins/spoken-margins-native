@@ -151,8 +151,8 @@ async function audioStartMessage(audioUrl: string, reads: CheckReadHandler, canP
  * Play (`findAppleEpisodeAudio`, Apple's lookup and then the show's feed matched by the packet's exact title), made through
  * the app's reads, then the audio's start. So the sender is told what the friend will meet:
  * - found, and its audio starts: `plays`; found, but the audio is refused or in a format browsers can't play: that `cannot`;
- * - Apple answered and neither it nor the feed holds the episode with audio (or the feed is over the 4 MB a browser reads
- *   too): `cannot` / `no-episode-audio`, the friend's card;
+ * - Apple answered and neither it nor the feed holds the episode with audio (or the feed is over what a browser
+ *   reads): `cannot` / `no-episode-audio`, the friend's card;
  * - a read failed (offline, Apple or the host in trouble): `failed`, which the app words "Not checked";
  * - the app refused a read (a build that predates these reads, or a second feed a page pointed to): `unverified`, as before.
  */

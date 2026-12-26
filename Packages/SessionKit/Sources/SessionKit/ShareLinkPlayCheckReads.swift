@@ -10,6 +10,9 @@ import Foundation
 extension ShareLinkPlayCheck {
     /// The most of a post's page the app returns, as `Web/src/sources/read.ts` allows itself.
     public static let maximumPageBytes = 4 * 1024 * 1024
+    /// The most of a show's feed the app returns, as `read.ts` allows a friend's browser (#7003): a long-running show's
+    /// feed is tens of megabytes.
+    public static let maximumFeedBytes = 64 * 1024 * 1024
     /// The audio's first bytes: enough to see the status and the type, never the episode.
     public static let audioStartBytes = 1_024
 
@@ -25,6 +28,12 @@ extension ShareLinkPlayCheck {
         /// A show's feed. Allowed only when Apple's lookup answer for this link named it (`ReadBudget`).
         case feed(URL)
         case audioStart(URL)
+
+        /// The most of this read's text the app hands the page.
+        public var maximumTextBytes: Int {
+            if case .feed = self { return ShareLinkPlayCheck.maximumFeedBytes }
+            return ShareLinkPlayCheck.maximumPageBytes
+        }
 
         public var url: URL {
             switch self {

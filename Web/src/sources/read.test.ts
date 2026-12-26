@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { FeedParseError } from './feed.ts';
 import { feedFixture, stubFetch } from './fixtures.ts';
 import {
+  DEFAULT_MAX_BYTES,
+  FEED_MAX_BYTES,
   NeedsRelayConsent,
   PaidPostNoVoice,
   PostPageReadRefused,
@@ -348,4 +350,28 @@ test('the share check is a tap for a post page and nothing else is: a page read 
   for (const reason of [undefined, 'feed-refresh', 'search'] as const) {
     await assert.rejects(readUrl(POST_URL, { fetch, reason }), PostPageReadRefused, String(reason));
   }
+});
+
+// #7003: a long-running show's feed is far bigger than any page (The Daily's was 20.8 MB on 2026-12-26).
+const bigFeed = (bytes: number): string =>
+  `<rss version="2.0"><channel><title>Long show</title><item><title>Newest</title><guid>1</guid>` +
+  `<description>${'n'.repeat(bytes)}</description>` +
+  `<enclosure url="https://media.example.com/1.mp3" type="audio/mpeg" length="1"/></item></channel></rss>`;
+
+test('readFeed reads a feed far over the page cap, while a page keeps that cap', async () => {
+  const fetch = stubFetch({ [FEED_URL]: { body: bigFeed(32 * 1024 * 1024) } });
+  const feed = await readFeed(FEED_URL, { fetch });
+  assert.equal(feed.show.title, 'Long show');
+  assert.equal(feed.episodes.length, 1);
+  await assert.rejects(readUrl(FEED_URL, { fetch }), (error: unknown) => error instanceof ReadTooLarge && error.message.includes(` ${DEFAULT_MAX_BYTES} `));
+});
+
+test('readFeed: the same through a home page that names a big feed, and a feed over its own cap is still refused', async () => {
+  const fetch = stubFetch({
+    [HOME]: { body: `<html><head><link rel="alternate" type="application/rss+xml" href="${FEED_URL}"></head></html>` },
+    [FEED_URL]: { body: bigFeed(DEFAULT_MAX_BYTES) },
+  });
+  assert.equal((await readFeed(HOME, { fetch })).show.feedUrl, FEED_URL);
+  const huge = stubFetch({ [FEED_URL]: { headers: { 'content-length': String(FEED_MAX_BYTES + 1) }, body: bigFeed(1) } });
+  await assert.rejects(readFeed(FEED_URL, { fetch: huge }), ReadTooLarge);
 });
