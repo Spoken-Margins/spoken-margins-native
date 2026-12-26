@@ -91,6 +91,8 @@ struct ExperienceLibraryScreen: View {
     /// own is animated: animating the height of the top row made the search box and chips drop and come back. Reduce
     /// Motion keeps the wait and drops the animation.
     private func queueEmptinessChanged(isQueued: Bool, onAppear: Bool) {
+        let diag = ProcessInfo.processInfo.environment["SM5360"]
+        if let diag, !onAppear, isQueued { Diag5360.shared.start(diag) }
         var next = queueReveal
         if onAppear {
             next.appeared(isQueued: isQueued)
@@ -103,7 +105,7 @@ struct ExperienceLibraryScreen: View {
         case let .showAfter(delay, generation):
             queueReveal = next
             Task { @MainActor in
-                try? await Task.sleep(for: delay)
+                try? await Task.sleep(for: diag == "late" ? .seconds(2) : delay)
                 var settled = queueReveal
                 guard settled.settleFinished(generation: generation, topInView: listTop.isInView) else { return }
                 setQueueReveal(settled)
@@ -115,7 +117,9 @@ struct ExperienceLibraryScreen: View {
         if next.hasOwnRow == queueReveal.hasOwnRow {
             queueReveal = next
         } else {
+            if ProcessInfo.processInfo.environment["SM5360"] == "noanim" { queueReveal = next } else {
             withMotion(.smooth(duration: 0.24)) { queueReveal = next }
+            }
         }
     }
 
@@ -1544,5 +1548,71 @@ struct LibraryChipRowLayout: Layout {
 
     private func gaps(_ count: Int) -> CGFloat {
         spacing * CGFloat(max(count - 1, 0))
+    }
+}
+
+/// TEMPORARY (#5360 diagnosis).
+@MainActor
+final class Diag5360 {
+    static let shared = Diag5360()
+
+    func start(_ name: String) {
+        guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+            .flatMap(\.windows).first(where: \.isKeyWindow) else { return }
+        func find(_ view: UIView) -> UICollectionView? {
+            if let list = view as? UICollectionView { return list }
+            return view.subviews.lazy.compactMap { find($0) }.first
+        }
+        guard let list = find(window) else { return }
+        Task { @MainActor in
+            var names: [ObjectIdentifier: String] = [:]
+            var log: [String] = []
+            var shots: [(Int, UIImage)] = []
+            let start = ContinuousClock.now
+            let length: Duration = name == "late" ? .milliseconds(3_600) : .milliseconds(1_800)
+            var nextShot = 0
+            while ContinuousClock.now - start < length {
+                let ms = Int((ContinuousClock.now - start) / .milliseconds(1))
+                var parts: [String] = []
+                for cell in list.subviews.compactMap({ $0 as? UICollectionViewCell }) {
+                    let id = ObjectIdentifier(cell)
+                    if names[id] == nil { names[id] = "c\(names.count)" }
+                    let shown = cell.layer.presentation() ?? cell.layer
+                    let content = cell.contentView.layer.presentation() ?? cell.contentView.layer
+                    let hosted = cell.contentView.subviews.first.map { $0.layer.presentation() ?? $0.layer }
+                    let path = list.indexPath(for: cell).map { "\($0.item)" } ?? "-"
+                    let others = cell.subviews.filter { $0 !== cell.contentView }
+                        .map { "\(type(of: $0)):\(Int($0.frame.minX)),\(Int($0.frame.width)),a\($0.alpha)\($0.isHidden ? "H" : "")" }
+                    parts.append("\(names[id]!)@\(path) y=\(Int(shown.frame.minY)) h=\(Int(shown.frame.height)) o=\(shown.opacity) cx=\(Int(content.frame.minX)) co=\(content.opacity) ho=\(hosted?.opacity ?? -1) z=\(shown.zPosition)\(cell.isHidden ? " HIDDEN" : "")\(cell.contentView.isHidden ? " CVHIDDEN" : "") [\(others.joined(separator: ";"))]")
+                }
+                let line = parts.sorted().joined(separator: " | ")
+                if log.last?.hasSuffix(line) != true { log.append("t=\(ms) \(line)") }
+                if ms >= nextShot, shots.count < 48 {
+                    let format = UIGraphicsImageRendererFormat()
+                    format.scale = 1
+                    let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+                        window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+                    }
+                    shots.append((ms, image))
+                    nextShot = ms + (name == "late" ? 90 : 45)
+                }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            let columns = 8
+            let cell = CGSize(width: window.bounds.width / 2, height: window.bounds.height / 2)
+            let rows = (shots.count + columns - 1) / columns
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let sheet = UIGraphicsImageRenderer(size: CGSize(width: cell.width * CGFloat(columns), height: cell.height * CGFloat(rows)), format: format).image { _ in
+                for (index, shot) in shots.enumerated() {
+                    let origin = CGPoint(x: CGFloat(index % columns) * cell.width, y: CGFloat(index / columns) * cell.height)
+                    shot.1.draw(in: CGRect(origin: origin, size: cell))
+                    ("\(shot.0) ms" as NSString).draw(at: CGPoint(x: origin.x + 4, y: origin.y + cell.height - 40),
+                        withAttributes: [.foregroundColor: UIColor.red, .font: UIFont.boldSystemFont(ofSize: 14)])
+                }
+            }
+            try? sheet.jpegData(compressionQuality: 0.35)?.write(to: URL(fileURLWithPath: "/tmp/sm5360-\(name).jpg"))
+            try? log.joined(separator: "\n").write(toFile: "/tmp/sm5360-\(name).txt", atomically: true, encoding: .utf8)
+        }
     }
 }

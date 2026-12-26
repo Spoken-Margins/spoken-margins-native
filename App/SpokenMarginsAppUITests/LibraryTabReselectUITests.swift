@@ -98,3 +98,41 @@ final class LibraryTabReselectUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 }
+
+/// TEMPORARY (#5360 diagnosis): a real swipe and tap, with the app recording its own list.
+final class QueueBlankDiagnosticUITests: XCTestCase {
+    func testBase() throws { try run("base") }
+    func testLate() throws { try run("late") }
+    func testNoAnimation() throws { try run("noanim") }
+
+    private func run(_ name: String) throws {
+        continueAfterFailure = false
+        for suffix in ["txt", "jpg"] { try? FileManager.default.removeItem(atPath: "/tmp/sm5360-\(name).\(suffix)") }
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing",
+            "-libraryViewMode", "items", "-libraryContentTypeFilter", "all", "-libraryListeningStateFilter", "unfinished",
+            "-libraryOfflineStateFilter", "all", "-librarySort", "recently_added", "-libraryUnfinishedDefaultApplied", "YES"]
+        app.launchEnvironment["SPOKEN_MARGINS_UI_TESTING"] = "1"
+        app.launchEnvironment["SPOKEN_MARGINS_UI_TEST_LIBRARY_FILLER"] = "3"
+        app.launchEnvironment["SM5360"] = name
+        app.launch()
+        let row = app.descendants(matching: .any).matching(identifier: "library.row.item-ui-filler-2").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        let from = row.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 150, dy: 0)))
+        let add = app.buttons["library.queueSwipe.item-ui-filler-2"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 5), app.debugDescription)
+        add.tap()
+        let log = "/tmp/sm5360-\(name).txt"
+        let written = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in FileManager.default.fileExists(atPath: log) }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [written], timeout: 20), .completed, "no recording was written")
+        for line in try String(contentsOfFile: log, encoding: .utf8).split(separator: "\n") { print("DIAG-LOG \(name) \(line)") }
+        var encoded = Substring(try Data(contentsOf: URL(fileURLWithPath: "/tmp/sm5360-\(name).jpg")).base64EncodedString())
+        while !encoded.isEmpty {
+            print("DIAG-JPG \(name) \(encoded.prefix(3000))")
+            encoded = encoded.dropFirst(3000)
+        }
+        app.terminate()
+    }
+}
