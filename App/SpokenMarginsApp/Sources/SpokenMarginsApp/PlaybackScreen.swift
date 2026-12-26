@@ -754,13 +754,29 @@ struct PlaybackScreen: View {
     }
 
     /// Where the floating card goes under the pinned slot: whether it is drawn, the tallest it may be, and the cap on its
-    /// words and buttons. At the accessibility sizes it gets only the room the slot leaves (#6917); below them, and
-    /// before the player is measured, the slot's cap as it is.
+    /// words and buttons. It gets only the room the slot leaves above the floating pill (#6962), and at the accessibility
+    /// sizes within the slot's cap (#6917). Before the player is measured, the slot's cap as it is.
     private var floatingCardRoom: (draws: Bool, maxHeight: CGFloat?, cardCap: CGFloat?) {
-        guard dynamicTypeSize.isAccessibilitySize, let slotCap = pinnedSlotCap else { return (true, pinnedSlotCap, pinnedCardCap) }
-        guard let room = PlayerSplitLayout.floatingCardMaxHeight(slotCap: Double(slotCap), slotHeight: Double(pinnedTopHeight))
-        else { return (false, nil, nil) }
-        return (true, CGFloat(room), CGFloat(room - PlayerSplitLayout.pinnedCardPadding))
+        guard let slotCap = pinnedSlotCap else { return (true, nil, pinnedCardCap) }
+        guard let room = PlayerSplitLayout.floatingCardMaxHeight(
+            slotCap: Double(slotCap), slotHeight: Double(pinnedTopHeight), roomAbovePill: floatingRoomAbovePill,
+            accessibilitySize: dynamicTypeSize.isAccessibilitySize) else { return (false, nil, nil) }
+        let padding = CGFloat(PlayerSplitLayout.pinnedCardPadding)
+        return (true, CGFloat(room), pinnedCardCap.map { min($0, CGFloat(room) - padding) })
+    }
+
+    /// From the pinned slot's top to the floating pill's top, shown or not, so the floating card's size never follows the
+    /// pill coming and going (#6478). Nil where no pill floats over the pane. On its side, under a friend's card, the pill
+    /// that card counts; else the tall pill where its measuring copy sits. Upright, the pill's room above the dock.
+    private var floatingRoomAbovePill: Double? {
+        guard pillFloatsOverPane else { return nil }
+        if activeSplit != nil {
+            if !model.marginCardHoldsSlot, let top = pillTops.tall { return Double(top - pinnedSlotTop) }
+            return splitRoomAbovePill
+        }
+        let dock = timelineDock.hidesDock ? 0 : dockHeight
+        let pill = dynamicTypeSize.isAccessibilitySize ? PlayerSplitLayout.pinnedCardPillRoom : PlayerSplitLayout.splitPillRoom
+        return Double(paneAreaHeight - dock) - pill
     }
 
     /// The Now, Timeline or Margins pane, with Next Margin over it and the cards pinned above it: the same in the stacked

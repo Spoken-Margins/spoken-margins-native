@@ -331,6 +331,23 @@ final class PlayerSplitLayoutTests: XCTestCase {
         XCTAssertEqual(PlayerSplitLayout.floatingCardMaxHeight(slotCap: 160, slotHeight: 0), 160, "the smallest slot, empty")
     }
 
+    /// #6962: the floating card ends above the floating pill at every text size; an iPhone SE on its side leaves about
+    /// 221 pt from the slot's top to Next Margin's.
+    func testTheFloatingCardNeverReachesThePill() {
+        func room(_ slot: Double, pill: Double?, cap: Double = 282, large: Bool) -> Double? {
+            PlayerSplitLayout.floatingCardMaxHeight(slotCap: cap, slotHeight: slot, roomAbovePill: pill, accessibilitySize: large)
+        }
+        for large in [false, true] {
+            XCTAssertNil(room(170, pill: 221, large: large), "a friend's card leaves 51 pt")
+            XCTAssertEqual(room(40, pill: 221, large: large), 181, "what is left above the pill")
+            XCTAssertEqual(room(0, pill: 400, large: large), 282, "the pill is out of reach: the slot's cap")
+        }
+        XCTAssertEqual(room(170, pill: nil, large: false), 282, "no pill, standard sizes: unchanged")
+        XCTAssertNil(room(170, pill: nil, large: true), "no pill, accessibility sizes: the slot's room (#6917)")
+        XCTAssertEqual(room(200, pill: 500, large: false), 282, "standard sizes may run past the slot's cap, up to the pill")
+        XCTAssertNil(room(200, pill: 500, large: true))
+    }
+
     /// #6917: a scroll of lines is a whole number of them, never less than one, and rests on a line.
     func testScrollLinesAreWhole() {
         XCTAssertEqual(ScrollLines.height(room: 190, line: 52.5), 157.5)
