@@ -66,6 +66,8 @@ install -d -m 755 -o root -g root /home/smci/.ssh
 } > "$stage/authorized_keys"
 install -d -m 755 -o root -g root /usr/local/lib/sm-deploy
 install -m 644 -o root -g root "$stage/edit-caddyfile.sh" /usr/local/lib/sm-deploy/edit-caddyfile.sh
+# The tool being replaced is kept beside the new one, to copy back if the new one misbehaves.
+if [ -f /usr/local/sbin/sm-deploy ]; then cp -p /usr/local/sbin/sm-deploy /usr/local/sbin/sm-deploy.previous; fi
 # The new tool, its wrapper and the two key lines go in back to back: the old key line has no class, and the new
 # wrapper refuses a line without one.
 install -d -m 755 -o root -g root /usr/local/sbin
