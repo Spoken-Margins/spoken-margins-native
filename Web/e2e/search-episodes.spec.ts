@@ -70,7 +70,7 @@ test('an episode found by name plays at once, its show stays unfollowed, and fol
   await nowPlaying.click();
 
   // Not followed: Following still lists only the one show.
-  await expect(page.getByRole('list', { name: 'Shows you follow, newest episode first' }).getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByRole('list', { name: 'Shows and friends you follow, newest first' }).getByRole('listitem')).toHaveCount(1);
   await tab(page, 'Library');
   await expect(page.getByRole('list', { name: 'Episodes, newest first' })).toContainText(TITLE);
 

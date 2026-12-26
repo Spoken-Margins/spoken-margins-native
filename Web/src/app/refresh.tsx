@@ -136,7 +136,8 @@ export function FeedRefreshProvider({ children }: { children: ReactNode }) {
   const followedList = followedShows(data.shows);
   const followed = new Set(followedList.map((s) => s.id));
   const needsRelay = relayAllowed ? 0 : [...skipped].filter((id) => followed.has(id)).length;
-  const lastCheckedAt = lastRefreshedAt(followedList);
+  // Friends' holders are never read, though following one stamps `refreshedAt` (#6546).
+  const lastCheckedAt = lastRefreshedAt(followedList.filter(refreshable));
   const api = useMemo<RefreshApi>(
     () => ({ checking, lastCheckedAt, needsRelay, relayAvailable: RELAY_ORIGIN !== '', refresh, allowRelay }),
     [checking, lastCheckedAt, needsRelay, refresh, allowRelay],

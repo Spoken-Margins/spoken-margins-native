@@ -58,6 +58,11 @@ export interface Episode {
    * the address the show gives now; a reply packet names it again. Absent on older records and on packets that name none.
    */
   sourceFeedUrl?: string;
+  /**
+   * When a friend's file or link last landed on this episode, filed under that sender's holder (#6546), as an ISO date.
+   * It orders the friend on Following. Kept in this browser only and never written to a packet; absent on older records.
+   */
+  arrivedAt?: string;
 }
 
 /** A Margin, anchored by time in its episode's audio. */

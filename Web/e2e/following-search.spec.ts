@@ -24,7 +24,7 @@ async function followFeed(page: Page): Promise<void> {
 
 test('Following search lists matching shows and episodes, and opening either returns to the same results', async ({ page }, info) => {
   await followFeed(page);
-  const search = page.getByRole('searchbox', { name: 'Search the shows you follow' });
+  const search = page.getByRole('searchbox', { name: 'Search Following' });
   await shot(page, info, 'following-search-1-empty');
 
   // A show's name lists the show, not its episodes.
@@ -59,14 +59,14 @@ test('Following search lists matching shows and episodes, and opening either ret
   await expect(page.getByRole('button', { name: new RegExp(`^Open ${SHOW}`) })).toBeFocused();
 
   await page.getByRole('button', { name: 'Clear search' }).click();
-  await expect(page.getByRole('list', { name: 'Shows you follow, newest episode first' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Shows and friends you follow, newest first' })).toBeVisible();
 });
 
 test('a Following search that finds nothing offers to look for the name in the Follow sheet', async ({ page }, info) => {
   await followFeed(page);
   await page.route('https://itunes.apple.com/search*', (route) => route.fulfill({ json: { resultCount: 0, results: [] } }));
-  await page.getByRole('searchbox', { name: 'Search the shows you follow' }).fill('zzzz');
-  await expect(page.getByRole('status').filter({ hasText: 'Nothing in the shows you follow matches' })).toHaveText('Nothing in the shows you follow matches “zzzz”.');
+  await page.getByRole('searchbox', { name: 'Search Following' }).fill('zzzz');
+  await expect(page.getByRole('status').filter({ hasText: 'Nothing on Following matches' })).toHaveText('Nothing on Following matches “zzzz”.');
   await shot(page, info, 'following-search-3-no-match');
 
   await page.getByRole('button', { name: 'Search all podcasts for “zzzz”' }).click();
@@ -82,7 +82,7 @@ test('a Following search that finds nothing offers to look for the name in the F
 
 test('a name that looks like an address is filled into the Follow sheet and not followed', async ({ page }) => {
   await followFeed(page);
-  await page.getByRole('searchbox', { name: 'Search the shows you follow' }).fill('nothing.example/feed');
+  await page.getByRole('searchbox', { name: 'Search Following' }).fill('nothing.example/feed');
   await page.getByRole('button', { name: 'Search all podcasts for “nothing.example/feed”' }).click();
   const sheet = page.getByRole('dialog', { name: 'Find a show or episode' });
   await expect(sheet.getByLabel('Name of a show or episode, or a feed link')).toHaveValue('nothing.example/feed');
@@ -90,9 +90,9 @@ test('a name that looks like an address is filled into the Follow sheet and not 
   await expect(sheet.getByText(/Nothing found for/)).toHaveCount(0);
 });
 
-test('opening a friend’s file clears the Following search, and their Shared by show is found', async ({ page }) => {
+test('opening a friend’s file clears the Following search, and its sender is found by name', async ({ page }) => {
   await followFeed(page);
-  const search = page.getByRole('searchbox', { name: 'Search the shows you follow' });
+  const search = page.getByRole('searchbox', { name: 'Search Following' });
   await search.fill('test show');
   await expect(search).toHaveValue('test show');
 
@@ -105,16 +105,18 @@ test('opening a friend’s file clears the Following search, and their Shared by
 
   await tab(page, 'Following').click();
   await expect(search).toHaveValue('');
-  await search.fill('shared by');
-  const shows = page.getByRole('list', { name: 'Shows that match' });
-  await expect(shows.getByRole('listitem')).toHaveCount(1);
-  await expect(shows).toContainText('Shared by');
+  await search.fill('web fixture');
+  await expect(page.getByRole('heading', { name: 'Shows and friends' })).toBeVisible();
+  const found = page.getByRole('list', { name: 'Shows and friends that match' });
+  await expect(found.getByRole('listitem')).toHaveCount(1);
+  await expect(found).toContainText('Web fixture');
+  await expect(page.getByRole('status').filter({ hasText: 'match' })).toHaveText('1 friend matches.');
 });
 
 test('Following search still filters offline', async ({ page, context }) => {
   await followFeed(page);
   await context.setOffline(true);
-  const search = page.getByRole('searchbox', { name: 'Search the shows you follow' });
+  const search = page.getByRole('searchbox', { name: 'Search Following' });
   await search.fill('episode 1');
   const episodes = page.getByRole('list', { name: 'Episodes that match, newest first' });
   await expect(episodes.getByRole('listitem')).toHaveCount(1);

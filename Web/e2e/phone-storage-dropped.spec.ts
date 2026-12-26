@@ -93,7 +93,7 @@ test('#5648: when storage stays gone, a friend sees one card that says to reload
   await arrival.getByRole('button', { name: 'Start from the beginning' }).click();
 
   const alert = page.getByRole('alert');
-  await expect(alert).toContainText('Following Shared by Web fixture wasn’t saved.');
+  await expect(alert).toContainText('Web fixture’s Margins weren’t saved.');
   // Your place and a setting fail after it: they join the same card, which keeps naming what the friend asked for.
   await expect(alert).toContainText(/other things? (wasn|weren)’t saved either/, { timeout: 10_000 });
   await expect(alert.locator('.toast-problem')).toHaveCount(1);

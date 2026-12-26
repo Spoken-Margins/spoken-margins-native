@@ -7,6 +7,7 @@ import { shortDate } from '../format.ts';
 import { useMarginFilePicker, type OpenMarginFile, type OpenShareLink } from '../import.tsx';
 import { parseShareLink } from '../logic/share-link.ts';
 import { marginGroups, marginMatches, newestMarginId, startsCollapsed } from '../logic/library.ts';
+import { personIds, showLine, showSearchTexts } from '../logic/person-show.ts';
 import { threadedRows } from '../logic/margin-threads.ts';
 import { plainError } from '../logic/messages.ts';
 import { AFTER_OTHERS_WORDS, copyLength, firesByItself, marginClock, playsAfterOthers } from '../logic/margin-autoplay.ts';
@@ -33,8 +34,17 @@ export function Margins({ onPlay, onOpenFile, onOpenLink }: { onPlay: () => void
   const { query, setQuery } = useTabSearch('margins');
   const searching = query.trim() !== '';
   const newestId = newestMarginId(data.margins);
-  const showTitle = (showId: string | undefined) => data.shows.find((s) => s.id === showId)?.title;
-  const found = useMemo(() => marginMatches(query, groups, (showId) => data.shows.find((s) => s.id === showId)?.title), [query, groups, data.shows]);
+  const persons = useMemo(() => personIds(data.shows, data.margins), [data.shows, data.margins]);
+  const showOf = (showId: string | undefined) => data.shows.find((s) => s.id === showId);
+  const found = useMemo(
+    () =>
+      marginMatches(query, groups, (showId, episode) => {
+        const show = data.shows.find((s) => s.id === showId);
+        // A show matches on its title only, as before; a friend on their name and the real show too (#6546).
+        return show && persons.has(show.id) ? showSearchTexts(show, episode, persons) : show?.title;
+      }),
+    [query, groups, data.shows, persons],
+  );
   // A query ends when the last Margin goes, so Margins that come back aren't hidden by an old one.
   useEffect(() => {
     if (data.ready && groups.length === 0 && query.trim() !== '') setQuery('');
@@ -118,7 +128,7 @@ export function Margins({ onPlay, onOpenFile, onOpenLink }: { onPlay: () => void
                   onClick={() => (searching ? setSearchToggled : setToggled)((current) => ({ ...current, [group.episodeId]: !collapsed }))}
                 >
                   <span className="margin-group-title">
-                    <span className="row-kicker">{showTitle(group.episode?.showId) ?? 'Unfollowed show'}</span>
+                    <span className="row-kicker">{showLine(showOf(group.episode?.showId), group.episode, persons) ?? 'Unfollowed show'}</span>
                     <span className="group-title">{group.episode?.title ?? 'An episode no longer in your Library'}</span>
                     <span className="row-meta">{count}</span>
                   </span>

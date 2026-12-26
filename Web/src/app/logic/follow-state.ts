@@ -9,10 +9,8 @@ import type { Episode, Show } from '../../shared/model.ts';
 import type { FeedRead } from '../ports.ts';
 import type { DismissedRow, Dismissals } from '../store/schema.ts';
 import { mergeRefresh } from './refresh.ts';
+import { isHolder, SHARED_SHOW_PREFIX } from './person-show.ts';
 import { sameFeed } from './suggestions.ts';
-
-/** Shows that hold a friend's item, not a followed feed, have ids that start with this. */
-const SHARED_SHOW_PREFIX = 'shared:';
 
 /** Whether the listener follows the show: the record carries no `unfollowedAt`. */
 export function isFollowed(show: Show): boolean {
@@ -24,9 +22,9 @@ export function followedShows(shows: readonly Show[]): Show[] {
   return shows.filter(isFollowed);
 }
 
-/** Whether refresh may read and write the show: only a followed one. */
+/** Whether refresh may read and write the show: only a followed feed. A friend's holder has no feed to read (#6546). */
 export function refreshable(show: Show): boolean {
-  return isFollowed(show);
+  return isFollowed(show) && !isHolder(show);
 }
 
 /** The record Unfollow writes: the same record, marked. */
@@ -96,7 +94,9 @@ export function onShowList(episode: Episode, dismissed: Dismissals, inLibrary: (
 
 export interface UnfollowToastInput {
   title: string;
-  /** A friend's "Shared by" holder. */
+  /** The friend's name for the middle of a line, when the show is a person (#6546). */
+  person?: string;
+  /** A friend's holder, person or not. */
   shared: boolean;
   /** The Library follows membership rows (#4425). */
   migrated: boolean;
@@ -110,13 +110,14 @@ export interface UnfollowToastInput {
 
 /** The Unfollow toast (Design, Screens › Show screen): the first line that applies. */
 export function unfollowToast(input: UnfollowToastInput): string {
-  const { title } = input;
-  const tail = 'Its Margins stay in the Margins tab.';
+  const title = input.person ?? input.title;
+  const tail = input.person ? 'Their Margins stay in the Margins tab.' : 'Its Margins stay in the Margins tab.';
   if (!input.migrated) {
     if (input.leaving <= 0) return `Unfollowed ${title}. ${tail}`;
     return `Unfollowed ${title}. ${input.leaving === 1 ? '1 episode leaves' : `${input.leaving} episodes leave`} your Library. ${tail}`;
   }
   if (input.inLibrary >= 1) {
+    if (input.person) return `Unfollowed ${title}. What they shared stays in your Library.`;
     return input.shared ? `Unfollowed ${title}. Its items stay in your Library.` : `Unfollowed ${title}. What you added to your Library stays there.`;
   }
   if (input.hasMargins) return `Unfollowed ${title}. ${tail}`;
