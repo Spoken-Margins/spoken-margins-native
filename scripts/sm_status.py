@@ -194,6 +194,43 @@ class GitHub:
         return self.request('DELETE', path)[0]
 
 
+# ---- Where GraphQL is refused ---------------------------------------------------------------------
+
+def graphql_refused(error: Exception) -> bool:
+    """Whether GraphQL itself is closed to this session, as it is to every Claude Code cloud session (HTTP 403,
+    "GitHub GraphQL is not available ..."). A rate limit or a bad query is not this: those stay failures."""
+    return 'GraphQL is not available' in str(error)
+
+
+def _graphql_author(item: dict) -> dict:
+    """A REST `user` as GraphQL names it: a bot has no `[bot]` suffix and is marked by `__typename`."""
+    user = item.get('user') or {}
+    login, kind = user.get('login') or '', user.get('type') or ''
+    return {'login': login.removesuffix('[bot]') if kind == 'Bot' else login, '__typename': kind}
+
+
+def rest_open_issues(api, comments: int, workers: int = 6) -> list[dict]:
+    """Every open issue (not PRs), oldest first, in the node shape of a GraphQL issue read, from REST: the listing,
+    then the newest `comments` comments of each issue that has any (one more call per issue, or one per 100
+    comments). `labels` and `comments` are plain lists. `reopened` is GitHub's `state_reason`, so a caller knows
+    which issues have a reopening worth reading from their events. Any failed read raises: no partial queue."""
+    listed = [i for i in api.pages('issues?state=open&sort=created&direction=asc') if 'pull_request' not in i]
+
+    def node(issue):
+        found = api.pages(f'issues/{issue["number"]}/comments') if issue.get('comments') else []
+        return {'number': issue['number'], 'title': issue.get('title') or '', 'url': issue.get('html_url') or '',
+                'body': issue.get('body') or '', 'createdAt': issue.get('created_at') or '',
+                'authorAssociation': issue.get('author_association'), 'author': _graphql_author(issue),
+                'milestone': issue.get('milestone'), 'reopened': issue.get('state_reason') == 'reopened',
+                'labels': [label['name'] for label in issue.get('labels') or []],
+                'comments': [{'body': c.get('body') or '', 'createdAt': c.get('created_at') or '',
+                              'url': c.get('html_url') or '', 'authorAssociation': c.get('author_association'),
+                              'author': _graphql_author(c)} for c in found[-comments:]]}
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        return list(pool.map(node, listed))
+
+
 # ---- Reading one PR's facts -------------------------------------------------------------------------
 
 def parse_time(text: str) -> dt.datetime:
