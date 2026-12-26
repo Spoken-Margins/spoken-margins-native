@@ -23,9 +23,10 @@ Safety rules (owner, 2026-10-01):
   claim and stop notes under the title `Codex worker N`; the gate counts those against Codex,
   never against the Threads box, and its fire payload states Claude's number and Claude's count.
 - Active threads (owner, 2026-10-01): a thread is active from its claim note until its stop
-  note, or until it shows nothing on GitHub for 2 hours (a crashed thread leaves no note).
-  If threads skip stop notes the gate under-fires; the 2-hour limit and the 3-hour fallback
-  wake-up bound that.
+  note, or until it shows nothing on GitHub for 2 hours (a crashed thread leaves no note), or
+  for 6 hours while its issue stays `in-progress` and isn't waiting on the owner: a thread
+  waiting on a hosted run says nothing for hours (#6999). If threads skip stop notes the gate
+  under-fires; those limits and the 3-hour fallback wake-up bound that.
 - Machines never edit the issue body. The gate keeps one status comment, edited in place.
 
 Stdlib only, Python 3.9+. `--dry-run` prints the decision and writes nothing.
@@ -72,6 +73,7 @@ USAGE_WINDOW = dt.timedelta(days=8)      # how far back #337 is read: a week, pl
 MIN_SPACING = dt.timedelta(minutes=15)   # between wake-ups
 FALLBACK = dt.timedelta(hours=3)         # wake-up even when every slot looks full
 THREAD_QUIET = dt.timedelta(hours=2)     # no stop note and nothing on GitHub: count it gone
+HELD_QUIET = dt.timedelta(hours=6)       # the same while its issue stays `in-progress`; sm_sweep releases at 6 h (#6999)
 THREAD_WINDOW = dt.timedelta(hours=24)   # how far back the gate reads claim and stop notes
 QUIET_SHOWN = dt.timedelta(hours=6)      # the status comment lists stopped/quiet threads this long
 ACK_TIMEOUT = dt.timedelta(hours=3)
@@ -106,6 +108,11 @@ ACK_MARK = '<!-- dial-coordinator -->'
 # sm_claude_worker.py and sm_project_sync.py read the same notes; test_dial_gate.py fails if the three drift.
 CLAIM_RE = re.compile(r'[*_\s]*Claimed by project thread "((?:(?<![^\s"(])"[^"\n]*[^"\s]"|[^"\n])+)"')
 STOP_RE = re.compile(r'[*_\s]*Thread "([^\n]+?)" stopping:\s*(.*)')
+# A cloud thread's claim note names its branch on a line of its own, so its commits count as signs of life (#6999).
+# No dots: the name goes into an API path.
+BRANCH_RE = re.compile(r'^[ \t*_]*Branch:[ \t*_]*`?(claude/[\w-]+(?:/[\w-]+)*)`?[ \t*_]*\r?$', re.MULTILINE)
+# The issues a PR body names: "Closes #1", "Part of #2, #3".
+PR_ISSUES_RE = re.compile(r'\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|part of):?\s+((?:#\d+(?:,\s*|\s+and\s+)?)+)', re.I)
 
 MODES = ('off', 'paced', 'cloud max')
 
@@ -275,14 +282,42 @@ def unescaped(c: dict) -> str:
     return (c.get('body') or '').replace('\\"', '"')
 
 
-def parse_threads(comments: list[dict], events: list[dict], now: dt.datetime) -> list[dict]:
+def held_issues(rows: list[dict]) -> set[int]:
+    """Issues whose silent thread is taken to be still working or waiting on a run, from the open `in-progress` and
+    `needs-owner-tap` rows of the issues list (which holds PRs too): `in-progress` issues, less those that wait on the
+    owner (`needs-owner`, or a PR naming them that waits for his merge tap)."""
+    held, tapping = set(), set()
+    for row in rows:
+        labels = {label['name'] for label in row.get('labels') or []}
+        if 'pull_request' in row:
+            if 'needs-owner-tap' in labels:
+                for named in PR_ISSUES_RE.findall(row.get('body') or ''):
+                    tapping.update(int(n) for n in re.findall(r'\d+', named))
+        elif 'in-progress' in labels and 'needs-owner' not in labels:
+            held.add(row['number'])
+    return held - tapping
+
+
+def branch_commit(get, branch: str) -> str | None:
+    """When the branch's head was committed, or None when there is no such branch. `get` reads a path under the
+    repository. matching-refs answers [] for a deleted branch, where the commit read would fail."""
+    for ref in get(f'git/matching-refs/heads/{branch}') or []:
+        if ref['ref'] == f'refs/heads/{branch}':
+            return get(f"commits/{ref['object']['sha']}")['commit']['committer']['date']
+    return None
+
+
+def parse_threads(comments: list[dict], events: list[dict], now: dt.datetime, held=frozenset(),
+                  branch_date=None) -> list[dict]:
     """Project threads from their claim and stop notes (repo-wide issue comments, oldest
     first) plus signs of life: a comment that names the thread in quotes, or a push to the
-    `ws/<issue>-` branch of the issue it claimed last. Other comments on its issues don't
+    `ws/<issue>-` branch of the issue it claimed last, or a commit at the head of the branch its
+    claim note names (`branch_date(branch)` returns that time). Other comments on its issues don't
     count (the owner's phone checks land on many at once), nor do pushes for its earlier
-    issues (their PRs are armed; the finisher may push there). Each thread: title, issues
-    (claimed since its last stop note), claims (all claim times), last_seen, stop_text,
-    state ('active', 'stopped' or 'quiet')."""
+    issues (their PRs are armed; the finisher may push there). The thread that claimed an issue
+    in `held` last, with no stop note, may be silent for HELD_QUIET, any other for THREAD_QUIET. Each thread: title,
+    issues (claimed since its last stop note), claims (all claim times), branch, last_seen,
+    stop_text, state ('active', 'stopped' or 'quiet')."""
     threads: dict[str, dict] = {}
     comments = [c for c in comments if trusted(c)]
     for c in comments:
@@ -292,13 +327,17 @@ def parse_threads(comments: list[dict], events: list[dict], now: dt.datetime) ->
         if m:
             t = threads.setdefault(m.group(1), {'title': m.group(1), 'provider': thread_provider(m.group(1)),
                                                 'issues': [], 'claims': [], 'runs': [], 'started': at,
-                                                'stopped_at': None, 'stop_text': None})
+                                                'stopped_at': None, 'stop_text': None,
+                                                'branch': None})
             if t['stopped_at']:   # a new run under the same title
                 t['runs'].append({'title': t['title'], 'started': t['started'], 'ended': t['stopped_at'],
                                   'how': 'stop note'})
-                t.update(issues=[], started=at, stopped_at=None, stop_text=None)
+                t.update(issues=[], started=at, stopped_at=None, stop_text=None, branch=None)
             t['claims'].append(at)
             t['last_claim'] = at
+            branch = BRANCH_RE.search(body)
+            if branch:
+                t['branch'] = branch.group(1)
             n = issue_number(c)
             if n is not None and n not in t['issues']:
                 t['issues'].append(n)
@@ -307,19 +346,31 @@ def parse_threads(comments: list[dict], events: list[dict], now: dt.datetime) ->
         if m and m.group(1) in threads:
             threads[m.group(1)].update(stopped_at=at, stop_text=m.group(2).strip().splitlines()[0][:80])
 
+    # Who holds each issue now: the last to claim it among those with no stop note.
+    holder = {t['issues'][-1]: t['title'] for t in sorted(threads.values(), key=lambda t: t['last_claim'])
+              if t['issues'] and not t['stopped_at']}
     for t in threads.values():
         named = f'"{t["title"]}"'
         seen = [t['last_claim']]
         seen += [parse_time(c['created_at']) for c in comments if named in unescaped(c)]
-        branch = f"refs/heads/ws/{t['issues'][-1]}-" if t['issues'] else None
+        issue = t['issues'][-1] if t['issues'] else None
+        workstream = f'refs/heads/ws/{issue}-' if issue is not None else None
+        own = f"refs/heads/{t['branch']}" if t['branch'] else None
         for e in events:
             ref = (e.get('payload') or {}).get('ref') or ''
-            if branch and e.get('type') == 'PushEvent' and ref.startswith(branch):
+            if e.get('type') == 'PushEvent' and (ref == own or (workstream and ref.startswith(workstream))):
                 seen.append(parse_time(e['created_at']))
+        # The events list is late and incomplete, so ask for the branch itself, only when the answer can matter.
+        if (branch_date and own and not t['stopped_at'] and now - max(seen) > THREAD_QUIET
+                and now - t['last_claim'] <= THREAD_WINDOW):
+            committed = branch_date(t['branch'])
+            if committed:
+                seen.append(min(parse_time(committed), now))
         t['last_seen'] = max(seen)
+        limit = HELD_QUIET if issue in held and holder.get(issue) == t['title'] else THREAD_QUIET
         if t['stopped_at']:
             t['state'] = 'stopped'
-        elif now - t['last_seen'] > THREAD_QUIET:
+        elif now - t['last_seen'] > limit:
             t['state'] = 'quiet'
         else:
             t['state'] = 'active'
@@ -568,7 +619,7 @@ def status_text(now, dial, usage_info, ready_count, ack, state, decision, thread
     recent = lambda th, at: now - at <= QUIET_SHOWN
     quiet = [th for th in threads if th['state'] == 'quiet' and recent(th, th['last_seen'])]
     if quiet:
-        lines.append('- Gone quiet with no stop note (nothing on GitHub for 2 hours): ' + '; '.join(
+        lines.append('- Gone quiet with no stop note (nothing on GitHub for 2 hours, 6 while its issue is in progress): ' + '; '.join(
             f"\"{th['title']}\" on {issues(th)}, last seen {t(th['last_seen'])}" for th in quiet) + '.')
     stopped = [th for th in threads if th['state'] == 'stopped' and recent(th, th['stopped_at'])]
     if stopped:
@@ -696,7 +747,17 @@ def main(argv=None, now: dt.datetime | None = None) -> int:
                             f'&direction=desc&per_page=100', token, max_pages=COMMENT_PAGES)[::-1]
     covered_from = covered_from_of(all_comments, window_start)
     events = gh_pages(f'repos/{REPO}/events?per_page=100', token, max_pages=3)
-    threads = parse_threads(all_comments, events, now)
+    claimed = gh_pages(f'repos/{REPO}/issues?state=open&labels=in-progress&per_page=100', token)
+    tapping = gh_pages(f'repos/{REPO}/issues?state=open&labels=needs-owner-tap&per_page=100', token)
+
+    def branch_date(branch):
+        try:
+            return branch_commit(lambda path: gh('GET', f'repos/{REPO}/{path}', token), branch)
+        except (OSError, ValueError, KeyError, TypeError) as e:   # no sign of life, as before #6999
+            print(f'dial_gate: could not read branch {branch} ({e})', file=sys.stderr)
+            return None
+
+    threads = parse_threads(all_comments, events, now, held_issues(claimed + tapping), branch_date)
     if usage_info['usage']:
         usage_info['activity'] = {
             'thread_hours': thread_hours(threads, usage_info['usage']['at'], now, now),

@@ -533,6 +533,90 @@ class ReadsTheNewestReport(unittest.TestCase):
         self.assertIn('no usage report', text)
 
 
+def row(number, *labels, body=None, pr=False):
+    out = {'number': number, 'labels': [{'name': n} for n in labels], 'body': body}
+    return dict(out, pull_request={}) if pr else out
+
+
+class WaitingOnARun(unittest.TestCase):
+    """#6999: a thread waiting on a hosted run says nothing on GitHub for hours."""
+
+    def at(self, clock):
+        return g.parse_time(f'2026-12-{clock}:00Z')
+
+    def state(self, comments, now, held=frozenset(), commits=None):
+        [t] = g.parse_threads(comments, [], now, held, (commits or {}).get)
+        return t['state']
+
+    def test_the_6910_thread_still_counts_at_00_47(self):
+        claimed = [claim('Fix player hang at largest text', 6910, self.at('24T21:04'))]
+        self.assertEqual(self.state(claimed, self.at('25T00:47'), {6910}), 'active')
+
+    def test_a_dead_thread_frees_its_slot_after_six_hours(self):
+        claimed = [claim('A', 6910, self.at('24T21:04'))]
+        self.assertEqual(self.state(claimed, self.at('25T03:05'), {6910}), 'quiet')
+
+    def test_commits_on_the_claimed_branch_count(self):
+        # #5360 on 2026-12-26: claimed 12:22, no comments, its last commit before the wait 18:27.
+        note = claim('Stop queue row going blank', 5360, self.at('26T12:22'))
+        note['body'] = 'Claimed by project thread "Stop queue row going blank"\nBranch: claude/project-thread-n4wbhz'
+        commits = {'claude/project-thread-n4wbhz': '2026-12-26T18:27:09Z'}
+        self.assertEqual(self.state([note], self.at('26T21:20'), {5360}, commits), 'active')
+        self.assertEqual(self.state([note], self.at('26T21:20'), {5360}), 'quiet')
+
+    def test_only_a_claude_branch_line_is_read(self):
+        for line, want in [('Branch: claude/project-thread-ab1', 'claude/project-thread-ab1'),
+                           ('Branch: `claude/topic-1`', 'claude/topic-1'), ('**Branch:** main', None),
+                           ('Branch: claude/../../x', None), ('The Branch: claude/x is mine', None),
+                           ('Branch: claude/x\r', 'claude/x'), ('**Branch:** `claude/x`', 'claude/x')]:
+            with self.subTest(line=line):
+                [t] = g.parse_threads([comment(1, ago(minutes=5), f'Claimed by project thread "A"\n{line}')], [], NOW)
+                self.assertEqual(t['branch'], want)
+
+    def test_an_earlier_claimer_of_the_issue_gets_no_longer_limit(self):
+        threads = g.parse_threads([claim('A', 1, ago(hours=4)), claim('B', 1, ago(hours=3))], [], NOW, {1})
+        self.assertEqual({t['title']: t['state'] for t in threads}, {'A': 'quiet', 'B': 'active'})
+
+    def test_a_later_claimer_that_stopped_hands_the_limit_back(self):
+        threads = g.parse_threads([claim('A', 1, ago(hours=3)), claim('B', 1, ago(hours=2, minutes=59)),
+                                   stop('B', 1, ago(hours=2, minutes=58))], [], NOW, {1})
+        self.assertEqual({t['title']: t['state'] for t in threads}, {'A': 'active', 'B': 'stopped'})
+
+    def test_what_is_held(self):
+        rows = [row(1, 'in-progress'), row(2, 'in-progress', 'needs-owner'), row(3, 'in-progress'),
+                row(4, 'in-progress'), row(5, 'ready'), row(6, 'in-progress', pr=True),
+                row(7, 'needs-owner-tap', body='Part of #3. Part of #9, #4.', pr=True)]
+        self.assertEqual(g.held_issues(rows), {1})
+
+    def test_the_gate_reads_the_labels_and_the_branch(self):
+        now = self.at('26T21:20')
+        note = claim('Stop queue row going blank', 5360, self.at('26T12:22'))
+        note['body'] += '\nBranch: claude/project-thread-n4wbhz'
+
+        def pages(path, token, max_pages=20):
+            if 'labels=in-progress' in path:
+                return [row(5360, 'in-progress')]
+            return [note] if '/issues/comments?' in path else []
+
+        def one(method, path, token, body=None):
+            if path.endswith('issues/589'):
+                return {'body': BODY}
+            if path.startswith('search/'):
+                return {'total_count': 10}
+            if 'matching-refs' in path:
+                return [{'ref': 'refs/heads/claude/project-thread-n4wbhz', 'object': {'sha': 'abc'}}]
+            if path.endswith('commits/abc'):
+                return {'commit': {'committer': {'date': '2026-12-26T18:27:09Z'}}}
+            return []
+
+        out = io.StringIO()
+        with mock.patch.object(g, 'gh', one), mock.patch.object(g, 'gh_pages', pages), \
+                mock.patch.object(g, 'load_state', lambda: {}), mock.patch.dict('os.environ', {'SM_DIAL_GITHUB_TOKEN': 'x'}), \
+                contextlib.redirect_stdout(out):
+            g.main(['--dry-run'], now=now)
+        self.assertIn('"Stop queue row going blank" on #5360', out.getvalue())
+
+
 class Strangers(unittest.TestCase):
     """#1822: anyone can comment once the repo is public, so only trusted authors move the gate."""
 

@@ -386,7 +386,9 @@ def gather_claim(api, number, now, ctx):
             commit = api.get(f'commits/{ref["object"]["sha"]}')
             date = ((commit.get('commit') or {}).get('committer') or {}).get('date')
             newest = max(newest, date) if newest and date else (date or newest)
-        evidence['branch_commit_at'] = newest
+        own = ctx.get('claim_branch', {}).get(number)    # a cloud thread's branch, named in its claim note (#6999)
+        date = dial_gate.branch_commit(api.get, own) if own else None
+        evidence['branch_commit_at'] = max([d for d in (newest, date) if d], default=None)
     except (sm_status.GitHubError, KeyError, TypeError) as error:
         evidence['unknown'].append(f'branches unreadable: {error}')
     return evidence
@@ -1289,7 +1291,19 @@ def collect(api, now, snapshot=None, ops_api=None):
         events = api.pages('events', limit=3, partial=True)
     except sm_status.GitHubError:
         events = []
-    threads = dial_gate.parse_threads(comments, events, now)
+    claimed = api.pages('issues?state=open&labels=in-progress')
+    try:
+        tapping = api.pages('issues?state=open&labels=needs-owner-tap')
+    except sm_status.GitHubError:
+        tapping = []
+
+    def branch_date(branch):
+        try:
+            return dial_gate.branch_commit(api.get, branch)
+        except (sm_status.GitHubError, KeyError, TypeError):
+            return None    # gather_claim reads it again and reports the claim unreadable
+
+    threads = dial_gate.parse_threads(comments, events, now, dial_gate.held_issues(claimed + tapping), branch_date)
 
     last_comment, desk_seen = {}, None
     for comment in comments:
@@ -1305,7 +1319,7 @@ def collect(api, now, snapshot=None, ops_api=None):
     def listing(label):
         found = api.pages(f'issues?state=open&labels={urllib.parse.quote(label)}')
         return [issue_row(i) for i in found if 'pull_request' not in i]
-    ready, in_progress = listing('ready'), listing('in-progress')
+    ready, in_progress = listing('ready'), [issue_row(i) for i in claimed if 'pull_request' not in i]
     try:    # every open issue, however old: the daily triage once looked only at new ones. REST, not the GraphQL scan
         # rules 9 to 13 use, because GraphQL is not available from a Claude Code cloud session and rule 7 must work there
         open_rows = [issue_row(i) for i in api.pages('issues?state=open') if 'pull_request' not in i]
@@ -1322,7 +1336,8 @@ def collect(api, now, snapshot=None, ops_api=None):
            'pr_for_issue': {n: row['number'] for row in snapshot['prs']
                             for n in (row.get('issues') or ([row['issue']] if row.get('issue') else []))},
            'prs_for_issue': prs_by_issue(snapshot['prs']),
-           'thread_for_issue': {n: t['title'] for t in active + codex_active for n in t['issues']}}
+           'thread_for_issue': {n: t['title'] for t in active + codex_active for n in t['issues']},
+           'claim_branch': {t['issues'][-1]: t['branch'] for t in threads if t['issues'] and t['branch']}}
     ctx['now'] = now
     ctx['proved'] = proof_reader(api)
     trunk_pulls, pulls = None, None

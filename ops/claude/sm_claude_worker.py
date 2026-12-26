@@ -908,6 +908,17 @@ class Ops:
     def events(self) -> list:
         return self.gh_lines([f'repos/{REPO}/events?per_page=100'])[:300]
 
+    def held_issues(self, gate) -> set:
+        """Claimed issues the Dial gate gives a silent thread longer on (dial_gate.held_issues)."""
+        return gate.held_issues([row for label in ('in-progress', 'needs-owner-tap') for row in
+                                 self.gh_lines([f'repos/{REPO}/issues?state=open&labels={label}&per_page=100'])])
+
+    def branch_date(self, gate, branch: str):
+        try:
+            return gate.branch_commit(lambda path: self.gh_json(['api', f'repos/{REPO}/{path}']), branch)
+        except (RuntimeError, ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+            return None
+
     def ready_issues(self) -> list:
         return self.gh_json(['issue', 'list', '-R', REPO, '--state', 'open', '--label', 'ready',
                              '--label', REQUIRED_LABEL, '--limit', '200',
@@ -1108,7 +1119,8 @@ def tick(ops: Ops, dry_run: bool = False, spawn: Optional[Callable] = None) -> d
     try:
         dial = gate.parse_dial(ops.dial_body())
         usage_info = gate.parse_usage(ops.status_comments(now))
-        threads = gate.parse_threads(ops.repo_comments(now), ops.events(), now)
+        threads = gate.parse_threads(ops.repo_comments(now), ops.events(), now, ops.held_issues(gate),
+                                     lambda branch: ops.branch_date(gate, branch))
     except Exception as exc:
         decision['why'] = f'reading the Dial, #{STATUS_ISSUE} or the thread notes failed ({exc})'
         say(f"{tag}idle: {decision['why']}")

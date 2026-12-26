@@ -218,6 +218,13 @@ class GatheringEvidence(unittest.TestCase):
         evidence = sweep.gather_claim(router, 7, NOW, self.ctx())
         self.assertEqual(sweep.claim_state(evidence, NOW)[0], 'active')
 
+    def test_a_commit_on_the_branch_the_claim_named_keeps_it(self):
+        # #6999: the sweep released "Stop queue row going blank" while its commits sat on a claude/ branch.
+        router = world(events={7: [label_event(at(days=2))]}, refs={'dates': {'abc123': at(hours=3)}})
+        router.on(r'^git/matching-refs/heads/claude/', [{'ref': 'refs/heads/claude/t-1', 'object': {'sha': 'abc123'}}])
+        evidence = sweep.gather_claim(router, 7, NOW, self.ctx(claim_branch={7: 'claude/t-1'}))
+        self.assertEqual(sweep.claim_state(evidence, NOW)[0], 'active')
+
     def test_an_old_label_and_an_old_branch_are_stale(self):
         router = world(events={7: [label_event(at(days=2))]},
                        refs={7: [{'ref': 'refs/heads/ws/7-x', 'object': {'sha': 'abc123'}}],

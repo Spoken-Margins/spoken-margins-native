@@ -395,6 +395,8 @@ class TickOps(w.Ops):
     def status_comments(self, now): return self.tick
     def repo_comments(self, now): return self.thread_comments
     def events(self): return []
+    def held_issues(self, gate): return set()
+    def branch_date(self, gate, branch): return None
     def ready_issues(self): return self.issue_list
     def design_issues(self): return self.design_list
     def issue(self, number): return next(i for i in self.issue_list if i['number'] == number)
