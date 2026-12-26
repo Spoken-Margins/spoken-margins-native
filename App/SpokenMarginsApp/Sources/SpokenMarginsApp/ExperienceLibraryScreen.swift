@@ -46,8 +46,6 @@ struct ExperienceLibraryScreen: View {
     @ObservedObject private var playQueue = PlayQueueState.shared
     /// Holds the queue entry back while a first add's swipe settles (#5360).
     @State private var queueReveal = QueueEntryReveal()
-    /// Whether a row of the list is still swiped open or closing (#5360).
-    @State private var listSwipe = ListSwipeState()
     /// Whether the list's top row is in view; a reference, so scrolling redraws nothing.
     @State private var listTop = LibraryListTop()
     @Environment(\.defaultMinListRowHeight) private var minListRowHeight
@@ -108,12 +106,6 @@ struct ExperienceLibraryScreen: View {
             queueReveal = next
             Task { @MainActor in
                 try? await Task.sleep(for: delay)
-                // UIKit still draws the swiped row its own way until it has closed: a row inserted before then left it
-                // blank while the list moved (#5360). The ceiling is for a row the listener holds open.
-                let ceiling = ContinuousClock.now + .seconds(3)
-                while diag?.hasPrefix("fix") != false, listSwipe.isAnyRowSwiped, ContinuousClock.now < ceiling {
-                    try? await Task.sleep(for: .milliseconds(50))
-                }
                 var settled = queueReveal
                 guard settled.settleFinished(generation: generation, topInView: listTop.isInView) else { return }
                 setQueueReveal(settled)
@@ -213,7 +205,6 @@ struct ExperienceLibraryScreen: View {
                 // Never animated: an animated height here drew the search box and chips lower and slid them back (#5360).
                 .motionAnimation(nil, value: queueReveal.showsEntry(isQueued: !queuedRows.isEmpty))
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listTop.rowHeight = $0 }
-                .background(ListSwipeProbe(state: listSwipe))
                 .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
                 .onChange(of: queuedRows.isEmpty, initial: true) { wasEmpty, isEmpty in
                     queueEmptinessChanged(isQueued: !isEmpty, onAppear: wasEmpty == isEmpty)
@@ -1589,11 +1580,10 @@ final class Diag5360 {
                     let shown = cell.layer.presentation() ?? cell.layer
                     let content = cell.contentView.layer.presentation() ?? cell.contentView.layer
                     let hosted = cell.contentView.subviews.first.map { $0.layer.presentation() ?? $0.layer }
-                    let swiped = cell.configurationState.isSwiped ? " SWIPED" : ""
                     let path = list.indexPath(for: cell).map { "\($0.item)" } ?? "-"
                     let others = cell.subviews.filter { $0 !== cell.contentView }
                         .map { "\(type(of: $0)):\(Int($0.frame.minX)),\(Int($0.frame.width)),a\($0.alpha)\($0.isHidden ? "H" : "")" }
-                    parts.append("\(names[id]!)@\(path) y=\(Int(shown.frame.minY)) h=\(Int(shown.frame.height)) o=\(shown.opacity) cx=\(Int(content.frame.minX)) co=\(content.opacity) ho=\(hosted?.opacity ?? -1) z=\(shown.zPosition)\(swiped)\(cell.isHidden ? " HIDDEN" : "")\(cell.contentView.isHidden ? " CVHIDDEN" : "") [\(others.joined(separator: ";"))]")
+                    parts.append("\(names[id]!)@\(path) y=\(Int(shown.frame.minY)) h=\(Int(shown.frame.height)) o=\(shown.opacity) cx=\(Int(content.frame.minX)) co=\(content.opacity) ho=\(hosted?.opacity ?? -1) z=\(shown.zPosition)\(cell.isHidden ? " HIDDEN" : "")\(cell.contentView.isHidden ? " CVHIDDEN" : "") [\(others.joined(separator: ";"))]")
                 }
                 let line = parts.sorted().joined(separator: " | ")
                 if log.last?.hasSuffix(line) != true { log.append("t=\(ms) \(line)") }
@@ -1625,32 +1615,4 @@ final class Diag5360 {
             try? log.joined(separator: "\n").write(toFile: "/tmp/sm5360-\(name).txt", atomically: true, encoding: .utf8)
         }
     }
-}
-
-/// Reads whether a row of the list this probe sits in is swiped, from UIKit's own cell state (#5360).
-@MainActor
-final class ListSwipeState {
-    fileprivate weak var probe: UIView?
-
-    var isAnyRowSwiped: Bool {
-        var view = probe?.superview
-        while let current = view, !(current is UICollectionView) { view = current.superview }
-        guard let list = view as? UICollectionView else { return false }
-        return list.visibleCells.contains { $0.configurationState.isSwiped }
-    }
-}
-
-/// An invisible view behind a list row, so `ListSwipeState` can find the list.
-private struct ListSwipeProbe: UIViewRepresentable {
-    let state: ListSwipeState
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.isUserInteractionEnabled = false
-        view.isAccessibilityElement = false
-        state.probe = view
-        return view
-    }
-
-    func updateUIView(_ view: UIView, context: Context) { state.probe = view }
 }

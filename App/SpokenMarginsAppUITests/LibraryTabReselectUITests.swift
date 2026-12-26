@@ -101,7 +101,7 @@ final class LibraryTabReselectUITests: XCTestCase {
 
 /// TEMPORARY (#5360 diagnosis): a real swipe and tap, with the app recording its own list.
 final class QueueBlankDiagnosticUITests: XCTestCase {
-    func testBase() throws { try run("base") }
+    func testFixAgain() throws { try run("again") }
     func testFix() throws { try run("fix") }
     func testFixNoAnimation() throws { try run("fixnoanim") }
     func testFixLargestText() throws {
@@ -120,11 +120,13 @@ final class QueueBlankDiagnosticUITests: XCTestCase {
         app.launchEnvironment["SPOKEN_MARGINS_UI_TEST_LIBRARY_FILLER"] = "3"
         app.launchEnvironment["SM5360"] = name
         app.launch()
-        let row = app.descendants(matching: .any).matching(identifier: "library.row.item-ui-filler-1").firstMatch
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "library.row."))
+            .element(boundBy: name == "fixax5" ? 0 : 1)
         XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        let itemID = String(row.identifier.dropFirst("library.row.".count))
         let from = row.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
         from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 150, dy: 0)))
-        let add = app.buttons["library.queueSwipe.item-ui-filler-1"].firstMatch
+        let add = app.buttons["library.queueSwipe.\(itemID)"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 5), app.debugDescription)
         add.tap()
         let log = "/tmp/sm5360-\(name).txt"
