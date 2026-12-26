@@ -381,6 +381,69 @@ final class PlayQueueLayoutTests: XCTestCase {
         return layer.convert(layer.bounds, to: window.layer.presentation() ?? window.layer).minY
     }
 
+    // MARK: - #5360 diagnostic (temporary)
+
+    func testDiagnosticRowBlank() async throws {
+        let model = try makeModel(itemCount: 2)
+        let mounted = try mount(libraryScreen(model), size: .large)
+        defer { mounted.close() }
+        let empty = try await settledList(in: mounted) { $0.totalItems >= 3 }
+        let window = mounted.window
+        let list = empty.view
+        var names: [ObjectIdentifier: String] = [:]
+        var log: [String] = []
+        var shots: [(Int, UIImage)] = []
+        let start = ContinuousClock.now
+        func sample() {
+            let ms = Int((ContinuousClock.now - start) / .milliseconds(1))
+            var parts: [String] = []
+            for cell in list.subviews.compactMap({ $0 as? UICollectionViewCell }) {
+                let id = ObjectIdentifier(cell)
+                if names[id] == nil { names[id] = "c\(names.count)" }
+                let shown = cell.layer.presentation() ?? cell.layer
+                let frame = shown.convert(shown.bounds, to: window.layer.presentation() ?? window.layer)
+                let hosted = cell.contentView.subviews.first
+                let h = hosted.map { $0.layer.presentation() ?? $0.layer }
+                let c = cell.contentView.layer.presentation() ?? cell.contentView.layer
+                let path = list.indexPath(for: cell).map { "\($0.section).\($0.item)" } ?? "-"
+                parts.append("\(names[id]!)@\(path) y=\(Int(frame.minY)) h=\(Int(frame.height)) o=\(shown.opacity)/\(c.opacity)/\(h?.opacity ?? -1) hid=\(cell.isHidden ? 1 : 0) z=\(shown.zPosition) x=\(Int(c.frame.minX)) mask=\(cell.layer.mask != nil ? 1 : 0)")
+            }
+            let line = parts.sorted().joined(separator: " | ")
+            if log.last?.hasSuffix(line) != true { log.append("t=\(ms) \(line)") }
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+            }
+            shots.append((ms, image))
+        }
+        sample()
+        model.queueAppend(itemId: Self.itemIds(1)[0])
+        while ContinuousClock.now - start < .milliseconds(1_800) {
+            try await Task.sleep(for: .milliseconds(16))
+            sample()
+        }
+        // One contact sheet, eight frames to a row.
+        let columns = 8
+        let cell = CGSize(width: window.bounds.width / 2, height: window.bounds.height / 2)
+        let rows = (shots.count + columns - 1) / columns
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let sheet = UIGraphicsImageRenderer(size: CGSize(width: cell.width * CGFloat(columns), height: cell.height * CGFloat(rows)), format: format).image { _ in
+            for (index, shot) in shots.enumerated() {
+                let origin = CGPoint(x: CGFloat(index % columns) * cell.width, y: CGFloat(index / columns) * cell.height)
+                shot.1.draw(in: CGRect(origin: origin, size: cell))
+                ("\(shot.0) ms" as NSString).draw(at: CGPoint(x: origin.x + 4, y: origin.y + cell.height - 18), withAttributes: [.foregroundColor: UIColor.red, .font: UIFont.boldSystemFont(ofSize: 14)])
+            }
+        }
+        let attachment = XCTAttachment(image: sheet)
+        attachment.name = "diag-row-blank"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        print("DIAG-SHEET " + (sheet.jpegData(compressionQuality: 0.35)?.base64EncodedString() ?? ""))
+        XCTFail("DIAG\n" + log.joined(separator: "\n"))
+    }
+
     // MARK: - Fixtures
 
     private static func itemIds(_ count: Int) -> [String] {
