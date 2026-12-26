@@ -19,10 +19,11 @@ import Foundation
 /// step, then calls `settleFinished(generation:)`; a change in between makes that call a no-op, so a queue that
 /// empties again inside the wait never shows the entry.
 public struct QueueEntryReveal: Equatable, Sendable {
-    /// Longer than UIKit takes to finish with a swiped row, not only to spring it back. A list row inserted before then
-    /// leaves the swiped row blank while the list moves (#5360). The row looks closed by about 0.5 s, but UIKit kept its
-    /// swipe backdrop on it until 0.85 to 0.95 s after the tap, measured on a hosted iOS 26 simulator; 0.45 and 0.65 s
-    /// inserts drew a blank or overlapping rows, and inserts after the backdrop had gone drew cleanly.
+    /// Longer than UIKit takes to finish with a swiped row, not only to spring it back: a list row inserted before then
+    /// leaves the swiped row blank, or draws rows over each other, while the list moves (#5360). The row looks closed by
+    /// about 0.5 s, but UIKit kept its swipe backdrop on it until about 0.9 to 1.1 s after the tap (measured on a hosted
+    /// iOS 26.5 simulator). Inserts at 0.45 to 0.65 s drew wrong; inserts after the backdrop had gone drew cleanly.
+    /// `UICellConfigurationState.isSwiped` is false from the tap on, so it can't be waited on instead.
     public static let settleDelay: Duration = .milliseconds(1_200)
 
     public enum Step: Equatable, Sendable {
