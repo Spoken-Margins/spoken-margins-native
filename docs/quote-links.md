@@ -23,6 +23,8 @@ A link longer than 2,000 characters as written on `spokenmargins.com` (`https://
 
 A quote link is a short spelling of a one-entry link list with stops (`docs/link-list-format.md`): `QuoteLink.linkListJSON()` writes the same thing as a link list, `entries[0].url` = `episode`, one stop per numbered stop with `quote`, `note` and `at`.
 
+Both addresses are plain files, so a quote link needs no web server rule (#7025). `spokenmargins.com/q` is `Site/q/`, whose script goes on to `https://app.spokenmargins.com/q/` with the `#` part. That address is `q/index.html`, the app's own page, which `research/B4/deploy/deploy-web.sh` writes into each web build.
+
 ## Finding the quote in audio
 
 Both the app and the server turn heard words into tokens the same way, then look for the quote in order.
