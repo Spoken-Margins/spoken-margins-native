@@ -1,9 +1,7 @@
 package com.spokenmargins.data.following
 
 import android.content.Context
-import android.content.Intent
 import android.content.pm.ApplicationInfo
-import android.net.Uri
 import android.os.PowerManager
 import com.spokenmargins.bridge.SwiftCore
 import com.spokenmargins.contracts.*
@@ -79,12 +77,8 @@ class SwiftFollowingRepository(private val context: Context, private val importe
 
     /** A book club invite opens its Join screen. Clubs are only in debug builds. */
     private fun openInvite(link: String) {
-        check(context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-            "That’s a book club invite. Book clubs aren’t in this version of the app yet."
-        }
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
+        check(context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) { CLUB_INVITE_NOT_HERE }
+        context.openClubInvite(link)
     }
 
     override suspend fun unfollow(sourceId: String): Undoable {

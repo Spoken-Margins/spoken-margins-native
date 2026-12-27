@@ -2,8 +2,9 @@
 """The book club part of the emulator journey (android_emulator_journey.py): two listeners share one club.
 
 Runs a club server on this computer, rebuilds the debug app so its clubs go there (never the live server), then on the
-one emulator: Ana starts a club, takes the invite link and posts a recorded Margin; the app's data is cleared; Ben
-joins from the link, gets and plays Ana's Margin, mutes, reports and leaves. Run from the root of the branch's
+one emulator: Ana starts a club, copies the invite message and posts a recorded Margin; the app's data is cleared; Ben
+opens the link's hand-off, pastes the message into Following, shares it in, pastes the link alone, joins from that paste, gets and
+plays Ana's Margin, mutes, reports and leaves. Run from the root of the branch's
 checkout, with the Android tools on PATH (Android/scripts/env.sh) and Go installed.
 """
 import os
@@ -25,9 +26,11 @@ INVITE = r"https://[\w.]+/c/[0-9a-f]{32}#[A-Za-z0-9_\-=.&]+"
 
 
 def supported():
-    """A branch from before book clubs could be pointed at a test server has nothing to run."""
-    script = Path("Android/scripts/build-core.sh")
-    return script.exists() and "SM_CLUB_TEST_SERVER" in script.read_text()
+    """A branch from before book clubs could be pointed at a test server, or before the Follow sheet said it takes an
+    invite (#7046), has nothing these steps can run."""
+    needed = {"Android/scripts/build-core.sh": "SM_CLUB_TEST_SERVER",
+              "Android/bridge/Sources/AndroidCore/Handlers/ClubHandlers.swift": "followFieldPlaceholder"}
+    return all(Path(path).exists() and word in Path(path).read_text() for path, word in needed.items())
 
 
 def run(command, **kwargs):
@@ -146,7 +149,11 @@ def ana(journey, person):
     link = found.group(0)
     journey.shot("club-invite")
     say("Ana has an invite link")
-    shell("input", "keyevent", "KEYCODE_BACK")
+    # The share sheet's own Copy puts the whole invite message on the clipboard, as for someone who was sent it.
+    journey.tap("Copy( text| to clipboard)?")
+    time.sleep(1)
+    if find(journey.screen(), INVITE, "Copy( text| to clipboard)?"):
+        shell("input", "keyevent", "KEYCODE_BACK")  # a share sheet that stays up after copying
 
     say("Club 3. Ana posts the Margin")
     journey.wait(re.escape(CLUB))
@@ -159,6 +166,31 @@ def ana(journey, person):
     return link
 
 
+def follow_sheet(journey):
+    journey.tap("Follow a show")
+    journey.wait("Paste a link to a show, a list or a club")
+
+
+def paste_alone(person, link):
+    """Types the link, cuts it and pastes it back with the phone's own keys, so the field takes a real paste."""
+    person.press("Paste a feed or invite link")
+    time.sleep(1)
+    # A long line typed in one go can lose its end on a slow emulator, so it goes in pieces, each seen in the field.
+    for end in range(16, len(link) + 16, 16):
+        shell("input", "text", link[end - 16:end])
+        person.journey.wait(re.escape(link[:end]), seconds=30)
+    shell("input", "keycombination", "113", "29")  # Ctrl+A
+    shell("input", "keyevent", "KEYCODE_CUT")
+    time.sleep(1)
+    if find(person.journey.screen(), re.escape(link)):
+        raise Failed("The field still holds the typed link after Cut, so Paste would prove nothing")
+    shell("input", "keyevent", "KEYCODE_PASTE")
+    time.sleep(1)
+    person.journey.wait(re.escape(link))
+    if "mInputShown=true" in shell("dumpsys", "input_method", check=False):
+        shell("input", "keyevent", "KEYCODE_BACK")
+
+
 def ben(journey, person, link, clubs):
     say = journey.say
     say("Club 4. Ben joins from the link")
@@ -167,6 +199,35 @@ def ben(journey, person, link, clubs):
     # What the invitation page's "Open in Spoken Margins" button opens.
     shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-c", "android.intent.category.BROWSABLE",
           "-d", handoff, PACKAGE)
+    journey.wait("Join a book club")
+    person.press("Not now")
+
+    say("Club 4a. Ben pastes the invite message into Following")
+    journey.open_app()
+    journey.tap("Skip the guide")
+    journey.tap("Following")
+    follow_sheet(journey)
+    journey.shot("club-follow-sheet")
+    # The clipboard outlives the cleared app data: it still holds what Ana copied.
+    journey.tap("Paste and follow")
+    journey.wait("Join a book club")
+    journey.shot("club-paste-message")
+    person.press("Not now")
+
+    say("Club 4b. The invite message shared into the app opens Join")
+    shell("am", "start", "-W", "-n", SHARE, "-a", "android.intent.action.SEND", "-t", "text/plain",
+          "--es", "android.intent.extra.TEXT", f"Join {CLUB} on Spoken Margins\n{link}")
+    journey.wait("Join a book club")
+    journey.shot("club-shared")
+    person.press("Not now")
+    journey.open_app()
+    journey.tap("Following")
+
+    say("Club 4c. Ben pastes the link alone and joins")
+    follow_sheet(journey)
+    paste_alone(person, link)
+    journey.shot("club-paste-link")
+    person.press("Follow")
     journey.wait("Join a book club")
     person.type("Your name", "Ben")
     journey.shot("club-join")
@@ -209,8 +270,6 @@ def ben(journey, person, link, clubs):
     journey.tap("Leave")
     time.sleep(3)
     journey.open_app()
-    # Ben has only ever been in the invite's own screen, so this is the app's first run.
-    journey.tap("Skip the guide")
     journey.tap("Following")
     journey.wait("Start a book club")
     if find(journey.screen(), rf"{CLUB}.*"):
@@ -220,7 +279,7 @@ def ben(journey, person, link, clubs):
 
 def club_journey(journey):
     if not supported():
-        journey.say("Book clubs: skipped, this branch cannot point them at a test server")
+        journey.say("Book clubs: skipped, this branch is older than these steps")
         return
     journey.say("Book clubs: building the app against a club server on this computer")
     build_app()

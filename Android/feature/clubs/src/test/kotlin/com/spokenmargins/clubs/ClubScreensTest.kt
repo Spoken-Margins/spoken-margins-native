@@ -29,6 +29,7 @@ private val sheetWords = ClubWords(
     keyLine = "Only people with the invite link can open it. We can't.", removeLine = "To remove someone, start a new club.",
     hearAllLine = "You'll hear everything posted so far.", postWarning = "Everyone in the club hears these. A post can't be taken back.",
     followRowTitle = "Start a book club", followRowNote = "Hear friends' Margins on what you're all reading",
+    followPasteLabel = "Paste a link to a show, a list or a club", followFieldPlaceholder = "Paste a feed or invite link",
     startTitle = "New book club", clubNameLabel = "Club name", clubNamePlaceholder = "Thursday Readers", yourNameLabel = "Your name",
     startButton = "Start club and invite", joinEyebrow = "You're invited", joinTitle = "Join a book club", joinButton = "Join",
     notNow = "Not now", agreeButton = "Continue", hideMarginMessage = "It will disappear from this phone.",
