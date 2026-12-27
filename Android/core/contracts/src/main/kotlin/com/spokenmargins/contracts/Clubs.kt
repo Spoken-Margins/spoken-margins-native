@@ -46,6 +46,7 @@ interface ClubsRepository {
 data class ClubWords(
     val consentTitle: String, val consent: String, val serverKeepsLink: String, val keyLine: String, val removeLine: String,
     val hearAllLine: String, val postWarning: String, val followRowTitle: String, val followRowNote: String,
+    val followPasteLabel: String, val followFieldPlaceholder: String,
     val startTitle: String, val clubNameLabel: String, val clubNamePlaceholder: String, val yourNameLabel: String,
     val startButton: String, val joinEyebrow: String, val joinTitle: String, val joinButton: String, val notNow: String,
     val agreeButton: String, val hideMarginMessage: String, val reportMarginTitle: String, val reportClubTitle: String,

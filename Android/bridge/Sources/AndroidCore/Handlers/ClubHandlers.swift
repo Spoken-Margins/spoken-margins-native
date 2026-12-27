@@ -54,6 +54,7 @@ enum ClubHandlers {
         let keyLine = ClubWords.keyLine, removeLine = ClubWords.removeLine, hearAllLine = ClubWords.hearAllLine
         let postWarning = ClubWords.postWarning, followRowTitle = ClubWords.followRowTitle
         let followRowNote = ClubWords.followRowFootnote
+        let followPasteLabel = ClubWords.followPasteLabel, followFieldPlaceholder = ClubWords.followFieldPlaceholder
         let startTitle = ClubWords.startTitle, clubNameLabel = ClubWords.clubNameLabel
         let clubNamePlaceholder = ClubWords.clubNamePlaceholder, yourNameLabel = ClubWords.yourNameLabel
         let startButton = ClubWords.startButton, joinEyebrow = ClubWords.joinEyebrow, joinTitle = ClubWords.joinTitle
