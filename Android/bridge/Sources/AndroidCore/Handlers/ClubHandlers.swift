@@ -109,7 +109,9 @@ final class ClubTransportConfiguration: @unchecked Sendable {
 
     /// The server's origin, or nil on a computer with no test server named: a test never reaches the live one.
     var origin: URL? {
-        #if os(Android)
+        #if os(Android) && SM_CLUB_TEST_SERVER
+        return URL(string: "http://10.0.2.2:8795") // the emulator's name for the computer it runs on
+        #elseif os(Android)
         return URL(string: "https://\(ProductServer.productionHost)")
         #else
         return testServer
