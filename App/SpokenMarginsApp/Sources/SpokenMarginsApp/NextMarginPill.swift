@@ -360,9 +360,8 @@ struct StruckMarginBubble: View {
     }
 }
 
-/// Stands in for a due link note's card where there is no room for it under the friend's card (#6962): a small button
-/// across the pane from the Next Margin pill that opens the note in Margins. The card isn't drawn there, so without this
-/// Now showed nothing when the note fell due. Its words give way to the diamond alone where the pill leaves no more.
+/// Stands in for a due link note's card where the card has no room to draw (#6962): a small button at the pane's bottom
+/// left that opens the note in Margins. It is drawn under the pill, so a wide pill stays whole.
 struct LinkNoteDueButton: View {
     static let leadingMargin: CGFloat = 12
     /// The diamond alone, 44 pt wide: at larger text sizes and in the split's column, where the words would reach under
@@ -379,7 +378,7 @@ struct LinkNoteDueButton: View {
                     // A quote link's note: the bar's and the rows' shape.
                     HStack(spacing: 6) {
                         Image(systemName: "diamond")
-                        Text("Link note").lineLimit(1)
+                        Text("Note").lineLimit(1) // "Link note" reaches under the countdown pill on a 375 pt iPhone
                     }
                     .padding(.horizontal, 14)
                 }

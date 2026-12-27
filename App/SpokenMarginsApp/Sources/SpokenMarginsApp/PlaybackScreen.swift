@@ -826,7 +826,7 @@ struct PlaybackScreen: View {
             AnyView(ZStack(alignment: .bottomTrailing) {
                 // The pills' measuring copies on its side: the slot's room (`splitRoomAbovePill`).
                 if activeSplit != nil { pillMeasures }
-                // Where a due link note's card has no room, a small "Link note" button says so at the bottom left and
+                // Where a due link note's card has no room, a small "Note" button says so at the bottom left and
                 // opens the note in Margins (#6962). It is over the pane, at a place the pill's shape never changes
                 // (#6478), and drawn under the pill, so a wide pill stays whole.
                 if let due = dueLinkNoteWithoutCard {

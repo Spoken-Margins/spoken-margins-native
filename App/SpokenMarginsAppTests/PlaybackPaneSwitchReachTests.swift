@@ -2165,6 +2165,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     reshaped += 1
                     XCTAssertEqual(still, button, "\(place): the Link note button moved when the pill changed shape")
                 }
+                // Margins back on: the friend's card returns, and the button with it.
+                model.endQuietListen(itemId: model.selectedItem.id, reason: .pill)
+                _ = try await tree.waitForNode("the button again in \(place)") { $0.identifier == "playback.linkNote.due" }
                 XCTAssertTrue(tree.activate { $0.identifier == "playback.linkNote.due" }, "\(place): the button takes no tap")
                 _ = try await tree.waitForNode("Margins after the Link note button in \(place)") { $0.identifier == "margins.screen" }
             }
