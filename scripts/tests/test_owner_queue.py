@@ -239,6 +239,67 @@ class TapList(unittest.TestCase):
         self.assertIn('label%3Aneeds-owner-tap', oq.TAP_LIST_URL)
 
 
+REFUSED = 'POST https://api.github.com/graphql: HTTP 403 {"message":"GitHub GraphQL is not available from Claude Code sessions"}'
+
+
+def rest_user(login, kind='User'):
+    return {'login': login, 'type': kind}
+
+
+class CloudApi:
+    """A cloud session's GitHub: GraphQL refused, REST answering (#7028)."""
+    repo = 'o/r'
+
+    def __init__(self, comments, graphql_error=REFUSED):
+        self.comments, self.error, self.reads = comments, graphql_error, []
+
+    def graphql(self, query, variables=None):
+        raise oq.sm_status.GitHubError(self.error)
+
+    def pages(self, path):
+        self.reads.append(path)
+        if path.startswith('issues?'):
+            row = lambda n, count, **extra: dict(
+                {'number': n, 'title': f'Issue {n}', 'html_url': f'u{n}', 'body': None, 'comments': count,
+                 'created_at': '2026-11-01T10:00:00Z', 'author_association': 'OWNER', 'user': rest_user('cole'),
+                 'labels': [{'name': 'needs-owner'}], 'milestone': None}, **extra)
+            return [row(1, len(self.comments)), row(2, 0), row(3, 1, pull_request={})]
+        return self.comments
+
+
+class NoGraphQL(unittest.TestCase):
+    def rest_comment(self, body, login='cole', kind='User', association='MEMBER', when='2026-11-08T10:00:00Z'):
+        return {'body': body, 'created_at': when, 'html_url': 'c', 'author_association': association,
+                'user': rest_user(login, kind)}
+
+    def test_the_queue_is_read_over_rest_when_graphql_is_refused(self):
+        api = CloudApi([self.rest_comment(CARD)])
+        q = oq.build_queue(oq.fetch_issues(api), [], NOW)
+        self.assertEqual(numbers(q['decisions']), [1])
+        self.assertEqual(numbers(q['needs_card']), [2])
+        self.assertNotIn('issues/2/comments', api.reads)   # no read for an issue with no comments
+        self.assertNotIn('issues/3/comments', api.reads)   # a pull request is not an issue
+
+    def test_trust_reads_the_same_over_rest(self):
+        for login, kind, association, counts in (
+                ('github-actions[bot]', 'Bot', 'NONE', True), ('spoken-margins-agent[bot]', 'Bot', 'NONE', True),
+                ('mallory', 'User', 'NONE', False), ('github-actions', 'User', 'NONE', False)):
+            with self.subTest(login=login):
+                api = CloudApi([self.rest_comment(CARD, login, kind, association)])
+                issues = oq.fetch_issues(api)
+                self.assertEqual(numbers(oq.build_queue(issues, [], NOW)['decisions']), [1] if counts else [])
+
+    def test_only_the_newest_fifty_comments_are_kept_as_graphql_does(self):
+        api = CloudApi([self.rest_comment(f'note {n}') for n in range(60)])
+        self.assertEqual(oq.fetch_issues(api)[0]['comments'][0]['body'], 'note 10')
+
+    def test_any_other_graphql_failure_is_still_unreadable(self):
+        api = CloudApi([], graphql_error='GraphQL: rate limited')
+        with self.assertRaises(oq.sm_status.GitHubError):
+            oq.fetch_issues(api)
+        self.assertEqual(api.reads, [])
+
+
 class FakeApi:
     def __init__(self, label_on=True):
         self.writes, self.label_on = [], label_on

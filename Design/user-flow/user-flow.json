@@ -1191,7 +1191,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Friend row on Following (flow-map s021, ExperienceSourcesScreen.swift:387 at map commit); pushed list only when the friend sent Margins on more than one item. J13 covers it.",
+   "notes": "Friend row on Following (flow-map s021, ExperienceSourcesScreen.swift:387 at map commit); pushed list only when the friend sent Margins on more than one item. J13 covers it. The web has the same row since #6546: a round initial, the last item sent, new Margins; their screen shows one Margin per item.",
    "role": "step",
    "distinct_because": "later and ongoing: a friend's new Margins, not the first arrival"
   },
@@ -5689,7 +5689,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Link opens app.spokenmargins.com (flow-map WebArrivalOpening Arrival.tsx:286); listen-here card for articles/PDFs (#5265, ArrivalListen.tsx:252); Report this link on every arrival (s039). On an audience link (#6012, server header X-SM-Link-Audience) every answer composer says the creator and Spoken Margins hear the answer before Send. #6417: a tapped start whose Margin placement finds behind the playhead plays it at once, never moving the playhead. Guess: issue that created the web listener predates the shallow git history.",
+   "notes": "Link opens app.spokenmargins.com (flow-map WebArrivalOpening Arrival.tsx:286); listen-here card for articles/PDFs (#5265, ArrivalListen.tsx:252); Report this link on every arrival (s039). On an audience link (#6012, server header X-SM-Link-Audience) every answer composer says the creator and Spoken Margins hear the answer before Send. #6417: a tapped start whose Margin placement finds behind the playhead plays it at once, never moving the playhead. After Play the sender is a person on the web Following tab, never a followed show (#6546). Guess: issue that created the web listener predates the shallow git history.",
    "role": "step",
    "distinct_because": "a friend with no app, in a browser"
   },

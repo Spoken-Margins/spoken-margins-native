@@ -267,6 +267,8 @@ final class PlayQueueLayoutTests: XCTestCase {
         var before = try await scrollPartWayDown(to: topIndex, in: mounted, from: list)
         attachScreenshot(of: mounted, name: "library-scrolled-before-queue")
         model.queueAppend(itemId: Self.itemIds(1)[0])
+        // The entry comes after its wait, off screen, where nothing shows it arrive; going back up sooner would find none.
+        try await Task.sleep(for: QueueEntryReveal.settleDelay) // fixed-sleep ok: the view's own wait, with no state to watch
         list = try await listAfterAChangeOffScreen(in: mounted)
         attachScreenshot(of: mounted, name: "library-scrolled-after-queue")
         let afterAdding = try offsetFromTop(of: topIndex, in: list)

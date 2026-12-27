@@ -28,6 +28,7 @@ import { ArrivedStatus, GuardedSwap, NowStatus, playingFacts } from './NowLane.t
 import { keepsLane, laneItem } from '../logic/now-status.ts';
 import { AnswerFailure, AnswerNameField, WhoHears, useSendAnswer, type SendTo } from './AnswerSend.tsx';
 import { browserStorage } from '../logic/position-mirror.ts';
+import { personIds, showLine } from '../logic/person-show.ts';
 import { SENDER_NAME_LIMIT, senderForPacket, senderNameHint, sendFile, sendRefusedNextStep } from '../logic/share-send.ts';
 import { NotSavedError } from '../logic/storage.ts';
 import { shareNativePacket } from '../logic/native-packets.ts';
@@ -280,6 +281,7 @@ export function NowPlaying({
 
   if (!episode) return null;
   const show = data.shows.find((s) => s.id === episode.showId);
+  const persons = personIds(show ? [show] : [], data.margins);
   const margins = data.margins.filter((m) => m.episodeId === episode.id).sort((a, b) => a.atSeconds - b.atSeconds);
   const rows = marginRows(margins, copyLength(player.measuredDuration, player.time));
   // Off for this listen, it opens on Now (#5689), and so it does after a start pressed on the arrival (#5801).
@@ -515,7 +517,7 @@ export function NowPlaying({
 
       {tab === 'margins' ? (
         <div className="np-body np-body-margins" id="np-panel" role="tabpanel" aria-labelledby="np-tab-margins">
-          <p className="row-kicker">{show?.title}</p>
+          <p className="row-kicker">{showLine(show, episode, persons)}</p>
           <h2 id="np-title" className="np-title np-title-compact">
             {episode.title}
           </h2>
@@ -548,7 +550,7 @@ export function NowPlaying({
         </div>
       ) : (
       <div className="np-body" id="np-panel" role="tabpanel" aria-labelledby="np-tab-now">
-        <p className="row-kicker">{show?.title}</p>
+        <p className="row-kicker">{showLine(show, episode, persons)}</p>
         <h2 id="np-title" className="np-title">
           {episode.title}
         </h2>

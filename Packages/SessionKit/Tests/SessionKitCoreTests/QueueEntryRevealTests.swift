@@ -10,10 +10,22 @@ final class QueueEntryRevealTests: XCTestCase {
             return XCTFail("the first add must wait, not show at once")
         }
         XCTAssertEqual(delay, QueueEntryReveal.settleDelay)
-        XCTAssertGreaterThanOrEqual(delay, .milliseconds(350), "shorter than a swipe's spring-back brings the jump back")
+        XCTAssertGreaterThanOrEqual(delay, .milliseconds(1_100),
+            "a row inserted while UIKit still holds the swiped row leaves it blank (measured up to 1.1 s after the tap)")
         XCTAssertFalse(reveal.showsEntry(isQueued: true), "nothing may grow the list while the swiped row slides back")
         XCTAssertTrue(reveal.settleFinished(generation: generation, topInView: true))
         XCTAssertTrue(reveal.showsEntry(isQueued: true))
+    }
+
+    func testASecondAddInsideTheWaitStartsItAgain() {
+        var reveal = QueueEntryReveal()
+        reveal.appeared(isQueued: false)
+        XCTAssertNil(reveal.queuedAnother(), "nothing waits, so nothing restarts")
+        guard case let .showAfter(_, first) = reveal.queueChanged(isQueued: true, topInView: true),
+              case let .showAfter(_, second)? = reveal.queuedAnother() else { return XCTFail("both adds wait") }
+        XCTAssertFalse(reveal.settleFinished(generation: first, topInView: true), "the second swiped row is still held")
+        XCTAssertTrue(reveal.settleFinished(generation: second, topInView: true))
+        XCTAssertNil(reveal.queuedAnother(), "a shown entry never goes back to waiting")
     }
 
     func testQueueThatEmptiesInsideTheWaitNeverShows() {

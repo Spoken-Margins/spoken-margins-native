@@ -67,6 +67,7 @@ const SAME_AS_APP: Record<string, string> = {
   tint: 'evergreen',
   'tint-soft': 'softGreen',
   'on-tint': 'onEvergreen',
+  plum: 'plum',
 };
 
 test('the web tokens are the iPhone app’s colours, light and dark', () => {
@@ -91,6 +92,8 @@ test('text and controls keep the contrast the app’s audit asks for', () => {
     ['tint', 'surface', 4.5],
     ['tint', 'tint-soft', 4.5],
     ['on-tint', 'tint', 4.5],
+    ['on-plum', 'plum', 4.5],
+    ['plum', 'surface', 3],
     ['ink', 'tint-soft', 4.5],
     ['status', 'status-soft', 4.5],
     ['orange-ink', 'orange-soft', 4.5],

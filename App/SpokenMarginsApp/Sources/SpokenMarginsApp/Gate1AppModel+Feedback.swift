@@ -16,9 +16,9 @@ extension Gate1AppModel {
     /// Records a successful outcome and presents it only when the result is not
     /// otherwise apparent from the current interface. `answersRetryTap` marks the outcome of a Retry the listener just
     /// tapped, which may cover an older Retry banner (#5418).
-    func reportConfirmation(_ message: String, action: UserFeedbackEvent.Action? = nil, savesMargin: Bool = false, answersRetryTap: Bool = false, fileID: String = #fileID, line: Int = #line) {
+    func reportConfirmation(_ message: String, action: UserFeedbackEvent.Action? = nil, savesMargin: Bool = false, answersRetryTap: Bool = false, wholeSentence: String? = nil, fileID: String = #fileID, line: Int = #line) {
         reportSuccess(message)
-        presentFeedback(UserFeedbackEvent(kind: .success, message: message, action: action, savesMargin: savesMargin, answersRetryTap: answersRetryTap), fileID: fileID, line: line)
+        presentFeedback(UserFeedbackEvent(kind: .success, message: message, action: action, savesMargin: savesMargin, answersRetryTap: answersRetryTap, wholeSentence: wholeSentence), fileID: fileID, line: line)
     }
 
     /// Presents degraded-but-successful behavior without styling it as either a

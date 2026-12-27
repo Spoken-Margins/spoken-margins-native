@@ -19,8 +19,12 @@ import Foundation
 /// step, then calls `settleFinished(generation:)`; a change in between makes that call a no-op, so a queue that
 /// empties again inside the wait never shows the entry.
 public struct QueueEntryReveal: Equatable, Sendable {
-    /// Long enough for a tapped swipe action's row to spring back, short enough to read as the tap's result.
-    public static let settleDelay: Duration = .milliseconds(450)
+    /// Longer than UIKit takes to finish with a swiped row, not only to spring it back: a list row inserted before then
+    /// leaves the swiped row blank, or draws rows over each other, while the list moves (#5360). The row looks closed by
+    /// about 0.5 s, but UIKit kept its swipe backdrop on it until about 0.9 to 1.1 s after the tap (measured on a hosted
+    /// iOS 26.5 simulator). Inserts at 0.45 to 0.65 s drew wrong; inserts after the backdrop had gone drew cleanly.
+    /// `UICellConfigurationState.isSwiped` is false from the tap on, so it can't be waited on instead.
+    public static let settleDelay: Duration = .milliseconds(1_200)
 
     public enum Step: Equatable, Sendable {
         case hideNow
@@ -65,6 +69,14 @@ public struct QueueEntryReveal: Equatable, Sendable {
         reported = isQueued
         isHeld = isQueued
         return isQueued ? .showAfter(Self.settleDelay, generation: generation) : .hideNow
+    }
+
+    /// Another item was queued while the first add's wait runs, maybe by a second swipe whose row UIKit still holds, so
+    /// the wait starts again. Nil when nothing is waiting.
+    public mutating func queuedAnother() -> Step? {
+        guard isHeld else { return nil }
+        generation += 1
+        return .showAfter(Self.settleDelay, generation: generation)
     }
 
     /// Ends a `.showAfter` wait. Returns whether the entry comes in now; false when the queue changed since.

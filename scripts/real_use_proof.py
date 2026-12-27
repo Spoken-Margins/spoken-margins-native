@@ -325,7 +325,27 @@ def _names_real_input(value: str, labels: frozenset = frozenset()) -> bool:
     return bool(_names_real_link(rest) or _names_real_file(rest) or _names_screen(rest))
 
 
-def _fixture_problem(value: str, labels: Optional[frozenset] = None) -> bool:
+# The app ships a sample paper and a sample page, and an issue can be about one of them (#6902, a fault in the sample
+# paper's Timeline): the sample is then the real thing to run. Two things must both hold (#6998):
+#   - the issue's title starts with that sample ("The sample paper's ...", "The sample page ..."). A title or body that
+#     only mentions it ("My PDF import is replaced by the sample paper") is about the listener's own input; and
+#   - the Real input says it is the app's: "the app's own sample paper" (or "built-in", "bundled" after "the app's").
+#     "The built-in sample paper" alone does not: another app has one too.
+# Only those words are taken out, so "a sample paper I wrote", another app's sample, the other kind of sample and any
+# other fixture word on the line still count.
+SHIPPED_SAMPLE_TITLE = re.compile(r'^\W*the (?:app[\'\u2019]s (?:own )?)?(?:(?:built-in|bundled) )?sample (paper|page)(?![\w-])', re.I)
+SHIPPED_SAMPLE = r"\bthe app['\u2019]s(?: own)?(?: built-in| bundled)? sample {kind}(?![\w-])"
+
+
+def _without_shipped_sample(value: str, title: str) -> str:
+    about = SHIPPED_SAMPLE_TITLE.match(title or '')
+    if not about:
+        return value
+    return re.sub(SHIPPED_SAMPLE.format(kind=about.group(1).lower()), _blank, value, flags=re.I)
+
+
+def _fixture_problem(value: str, labels: Optional[frozenset] = None, title: str = '') -> bool:
+    value = _without_shipped_sample(value, title)
     if FIXTURE.search(value):
         labels = app_labels() if labels is None else labels
         # Whether the line names a real link or file is read before the kit's own words come out (a kit packet is a
@@ -345,8 +365,8 @@ def commit_of(value: str) -> str:
     return match.group(1).lower() if match else ''
 
 
-def problems_of(fields: dict, repeated: Optional[list] = None) -> list[str]:
-    """Why a proof record does not count, or [] when it does."""
+def problems_of(fields: dict, repeated: Optional[list] = None, title: str = '') -> list[str]:
+    """Why a proof record does not count, or [] when it does. <title> is the title of the issue it speaks for."""
     found = [f'its `{_label(name)}:` line appears twice; keep one value, or start a new record' for name in repeated or []]
     for name in FIELDS:
         if name not in fields:
@@ -356,7 +376,7 @@ def problems_of(fields: dict, repeated: Optional[list] = None) -> list[str]:
         elif ANGLE.search(QUOTED.sub('', fields[name])):
             found.append(f'its `{_label(name)}:` line still has a template slot like `<...>` to fill in')
     real = fields.get('real input', '')
-    if real and _fixture_problem(real):
+    if real and _fixture_problem(real, title=title):
         found.append('its Real input is a fixture, a mock, a sample or made-up data; use the real link, file or screen')
     result = fields.get('result', '').strip().lstrip('`*_ ')
     if result and not _empty(result):
@@ -380,7 +400,7 @@ def waiver_problem(reason: str) -> Optional[str]:
     return None
 
 
-def judge(entries: list[Entry]) -> Verdict:
+def judge(entries: list[Entry], title: str = '') -> Verdict:
     """The newest record decides: a later FAIL undoes an earlier PASS, and a later waiver stands in for both. An
     `Owner PASS on phone pass` comment (the daily phone plan's close comment) is the owner's own run and proves it."""
     if not entries:
@@ -391,7 +411,7 @@ def judge(entries: list[Entry]) -> Verdict:
         return Verdict('invalid', [problem]) if problem else Verdict('waived')
     if last.kind == 'owner_pass':
         return Verdict('proved')
-    found = problems_of(last.fields, last.repeated)
+    found = problems_of(last.fields, last.repeated, title)
     if found:
         return Verdict('invalid', found)
     return Verdict('proved', commit=commit_of(last.fields['commit']))
@@ -503,19 +523,20 @@ def message(number: int, area: str, verdict: Verdict) -> str:
 
 
 def verdict_for(number: int, issue_comments: list, pr_sources: list, events: list, several: bool = False,
-                allow_owner_pass: bool = True) -> Verdict:
+                allow_owner_pass: bool = True, title: str = '') -> Verdict:
     """The one place that decides whether issue <number> has real-use proof; merge policy, the sweep and `--issue` all
     call it, so they cannot disagree. <issue_comments> are the issue's trusted comments; <pr_sources> are
     (pull, trusted comments, closes) for each PR that speaks for it; <events> is the issue's timeline, whose last
     `reopened` event ends every record written before it. A PR in merge policy can't be cleared by an Owner PASS
-    (<allow_owner_pass> False): it proves a build already on main, not the PR's commits."""
+    (<allow_owner_pass> False): it proves a build already on main, not the PR's commits. <title> is the issue's title,
+    which says whether the app's own sample is the thing it is about."""
     items = issue_items(issue_comments)
     for pull, comments, closes in pr_sources:
         items += timed_items(pull, comments, closes)
     entries = entries_for(items, number, several, not_before=last_reopened(events))
     if not allow_owner_pass:
         entries = [e for e in entries if e.kind != 'owner_pass']
-    return judge(entries)
+    return judge(entries, title)
 
 
 def pr_blockers(api, number: int, pull: dict, comments: list, own_commits: Callable[[], list],
@@ -531,7 +552,7 @@ def pr_blockers(api, number: int, pull: dict, comments: list, own_commits: Calla
     reasons = []
     for target, issue in targets:
         verdict = verdict_for(target, api.issue_comments(target), [(pull, comments, True)], api.issue_timeline(target),
-                              several=len(targets) > 1, allow_owner_pass=False)
+                              several=len(targets) > 1, allow_owner_pass=False, title=issue.get('title') or '')
         if verdict.status == 'proved' and verdict.commit:
             stale = stale_after(verdict.commit, own_commits(), paths_after)
             if stale:
@@ -683,9 +704,10 @@ def sweep(gh, since: dt.datetime, apply: bool = False, now: Optional[dt.datetime
         try:
             comments = gh.issue_comments(number)
             events = gh.api(f'issues/{number}/timeline?per_page=100', paginate=True)
-            verdict = verdict_for(number, comments, [], events)
+            title = issue.get('title') or ''
+            verdict = verdict_for(number, comments, [], events, title=title)
             if not verdict.ok:   # the proof may sit on the PR that closed it
-                verdict = verdict_for(number, comments, closing_sources(gh, number, events), events)
+                verdict = verdict_for(number, comments, closing_sources(gh, number, events), events, title=title)
             if verdict.status == 'proved':
                 report['proved'] += 1
             elif verdict.status == 'waived':
@@ -745,7 +767,8 @@ def main(argv=None) -> int:
             if args.pr:
                 source = pr_source(gh, gh.api(f'pulls/{args.pr}'), args.issue)
                 sources = [source] if source else []
-            verdict = verdict_for(args.issue, gh.issue_comments(args.issue), sources, gh.issue_timeline(args.issue))
+            verdict = verdict_for(args.issue, gh.issue_comments(args.issue), sources, gh.issue_timeline(args.issue),
+                                  title=issue.get('title') or '')
             print(f'#{args.issue}: {verdict.status}' + (': ' + '; '.join(verdict.problems) if verdict.problems else ''))
             return 0 if verdict.ok else 1
         if args.sweep:

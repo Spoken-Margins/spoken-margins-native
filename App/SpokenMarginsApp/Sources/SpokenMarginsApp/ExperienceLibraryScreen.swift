@@ -102,13 +102,25 @@ struct ExperienceLibraryScreen: View {
             setQueueReveal(next)
         case let .showAfter(delay, generation):
             queueReveal = next
-            Task { @MainActor in
-                try? await Task.sleep(for: delay)
-                var settled = queueReveal
-                guard settled.settleFinished(generation: generation, topInView: listTop.isInView) else { return }
-                setQueueReveal(settled)
-            }
+            showQueueEntry(after: delay, generation: generation)
         }
+    }
+
+    private func showQueueEntry(after delay: Duration, generation: Int) {
+        Task { @MainActor in
+            try? await Task.sleep(for: delay)
+            var settled = queueReveal
+            guard settled.settleFinished(generation: generation, topInView: listTop.isInView) else { return }
+            setQueueReveal(settled)
+        }
+    }
+
+    /// A second add inside the first one's wait swipes another row, which needs the same time (#5360).
+    private func queueGrew() {
+        var next = queueReveal
+        guard case let .showAfter(delay, generation)? = next.queuedAnother() else { return }
+        queueReveal = next
+        showQueueEntry(after: delay, generation: generation)
     }
 
     private func setQueueReveal(_ next: QueueEntryReveal) {
@@ -204,6 +216,9 @@ struct ExperienceLibraryScreen: View {
                 .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
                 .onChange(of: queuedRows.isEmpty, initial: true) { wasEmpty, isEmpty in
                     queueEmptinessChanged(isQueued: !isEmpty, onAppear: wasEmpty == isEmpty)
+                }
+                .onChange(of: queuedRows.count) { old, new in
+                    if old > 0, new > old { queueGrew() }
                 }
 
                 // The entry's own row, for one that arrives while the top is in view: the list inserts it under a top
