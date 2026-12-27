@@ -136,6 +136,10 @@
   ],
   "probation": [
     {
+      "test": "SpokenMarginsAppUITests/QueueBlankDiagnosticUITests",
+      "journey": "TEMP #5360"
+    },
+    {
       "test": "SpokenMarginsAppUITests/J1SafariShareJourneyUITests",
       "journey": "J1 step 1 by the Safari share sheet: example.com shared from Safari reaches the Library, not \"could not read this share ... com.apple.property-list\" (#5522, #5338)"
     },

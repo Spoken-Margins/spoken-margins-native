@@ -80,7 +80,7 @@ def parse_tests(text: str) -> list:
 
 
 def full_selector(selector: str) -> str:
-    return selector if selector.startswith(APP_TEST_TARGET + '/') else f'{APP_TEST_TARGET}/{selector}'
+    return selector if selector.startswith((APP_TEST_TARGET + '/', 'SpokenMarginsAppUITests/')) else f'{APP_TEST_TARGET}/{selector}'  # TEMP (#5360)
 
 
 def plan_for_tests(selectors: list, plans: dict) -> tuple:
