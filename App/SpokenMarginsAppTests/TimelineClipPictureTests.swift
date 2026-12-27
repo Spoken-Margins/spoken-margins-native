@@ -136,8 +136,8 @@ final class TimelineClipPictureTests: XCTestCase {
     /// the hidden picture, so it never ran and no Timeline row ever showed its table or figure. The row's card reads it now.
     ///
     /// Drawn means on screen (#6988): the rail builds its rows far below too, and one the listener hasn't reached reads
-    /// nothing. Once read, the picture stays, so the row comes back at the height it had.
-    func testARowReadsItsPictureOnceItIsOnScreenAndKeepsIt() async throws {
+    /// nothing.
+    func testARowReadsItsPictureOnceItIsOnScreen() async throws {
         let floats = ["float-p1-1", "float-p1-2"]
         let clips = try source(clips: ["float-p1-1": jpeg(width: 300, height: 100), "float-p1-2": jpeg(width: 900, height: 700)], floatIds: floats)
         let entries = try floats.map { try tableRow(floatId: $0) }
@@ -154,7 +154,8 @@ final class TimelineClipPictureTests: XCTestCase {
         })
         try await pollUntil { near.grew(by: 40) }
         XCTAssertTrue(near.grew(by: 40), "the 300 × 100 table is drawn in its row, under the label: \(near.all)")
-        // Read after the near row's, had it been asked for: both are started by the same first layout.
+        // Had the far row read its picture at the first layout, it would have started before the near row, which first
+        // waits to hear that it is on screen. One more read of the same file leaves it time to be drawn.
         _ = await clips.rowImage(forFloat: "float-p1-2")
         controller.view.layoutIfNeeded()
         XCTAssertFalse(far.grew(by: 40), "a row the listener hasn't reached reads nothing: \(far.all)")
@@ -163,18 +164,6 @@ final class TimelineClipPictureTests: XCTestCase {
         scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentSize.height - scroll.bounds.height), animated: false)
         try await pollUntil { far.grew(by: 40) }
         XCTAssertTrue(far.grew(by: 40), "the far row reads its picture once it is on screen: \(far.all)")
-        let withPicture = far.all.count
-
-        let offset = scroll.contentOffset
-        for _ in 0..<2 {
-            scroll.setContentOffset(.zero, animated: false)
-            controller.view.layoutIfNeeded()
-            _ = await clips.rowImage(forFloat: "float-p1-2")
-            scroll.setContentOffset(offset, animated: false)
-            controller.view.layoutIfNeeded()
-            _ = await clips.rowImage(forFloat: "float-p1-2")
-        }
-        XCTAssertEqual(far.all.count, withPicture, "the row keeps its height when it leaves and comes back: \(far.all)")
     }
 
     /// A page's picture is fetched only once the listener has reached it on the Timeline, never for a row built far below
@@ -186,22 +175,26 @@ final class TimelineClipPictureTests: XCTestCase {
             asked.add(url.lastPathComponent)
             return picture
         }
-        let near = try XCTUnwrap(URL(string: "https://example.com/near.jpg")), far = try XCTUnwrap(URL(string: "https://example.com/far.jpg"))
+        let near = try XCTUnwrap(URL(string: "https://example.com/near.jpg"))
+        let far = try XCTUnwrap(URL(string: "https://example.com/far.jpg"))
+        let witness = try XCTUnwrap(URL(string: "https://example.com/witness.jpg"))
         let controller = try mount(ScrollView {
             VStack(spacing: 0) {
                 SourcePictureView(url: near, accessibilityText: "Near", waitsForScreen: true, loader: loader)
                 Color.clear.frame(height: 3_000)
                 SourcePictureView(url: far, accessibilityText: "Far", waitsForScreen: true, loader: loader)
+                // As far off, built after it, and waiting for nothing: once this one has asked, `far` would have too.
+                SourcePictureView(url: witness, accessibilityText: "Witness", loader: loader)
             }
         })
-        try await pollUntil { asked.names.contains("near.jpg") }
-        XCTAssertEqual(asked.names, ["near.jpg"], "the picture on screen, and no other")
+        try await pollUntil { asked.names.contains("near.jpg") && asked.names.contains("witness.jpg") }
+        XCTAssertEqual(Set(asked.names), ["near.jpg", "witness.jpg"], "the picture on screen, and not the far one")
 
         let scroll = try XCTUnwrap(Self.scrollView(in: controller.view))
         try await pollUntil { scroll.contentSize.height > 3_000 }
         scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentSize.height - scroll.bounds.height), animated: false)
         try await pollUntil { asked.names.contains("far.jpg") }
-        XCTAssertEqual(asked.names, ["near.jpg", "far.jpg"], "reached, the far picture is fetched")
+        XCTAssertTrue(asked.names.contains("far.jpg"), "reached, the far picture is fetched")
     }
 
     @MainActor

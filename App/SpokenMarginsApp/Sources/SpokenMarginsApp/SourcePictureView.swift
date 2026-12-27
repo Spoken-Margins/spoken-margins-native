@@ -141,7 +141,7 @@ final class AnimatedPictureView: UIView {
     /// Bumped for each still asked for; the decode that comes back for an older one is dropped.
     private var stillGeneration = 0
     private var isAnimating = false
-    /// Off, an animation holds its last frame; on, it plays while the view is in a window.
+    /// Off, an animation stops on the frame it is on; on again, it plays from the start while the view is in a window.
     var plays = true {
         didSet {
             guard plays != oldValue else { return }

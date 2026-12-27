@@ -268,6 +268,9 @@ struct ExperienceTimelineRailScreen: View {
                                  expandedLinkRuns: expandedLinkRuns, toggleLinkRun: toggleLinkRun,
                                  perform: perform, openClip: openClip, details: details)
             .equatable()
+            // Two items' rows share ids (`source.element.e00003`). Without this a new item's far row counts as seen because
+            // the last item's was, and fetches its picture before the listener reaches it (#6988).
+            .id(model.selectedItem.id)
             .environment(\.timelineClips, clipSource)
             // Runs again after each step until every row is built, and when a longer list arrives.
             .task(id: builtRows < entries.count ? builtRows : nil) {

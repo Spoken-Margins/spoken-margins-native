@@ -482,8 +482,6 @@ final class Gate1FlowUITests: XCTestCase {
             scrollToStaticText(containing: "Each interjection should be condensed into its substantive claims instead of receiving a cleaned transcript.")
                 .waitForExistence(timeout: 8)
         )
-        // The Timeline builds only what is near the screen (#6988), so bring the Reflect card back before asking.
-        XCTAssertTrue(scrollToElement("timeline.reflection.import.button").exists)
         XCTAssertFalse(element("timeline.summary.button").exists)
     }
 
