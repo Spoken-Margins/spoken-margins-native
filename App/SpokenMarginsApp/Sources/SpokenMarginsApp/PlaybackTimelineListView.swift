@@ -166,6 +166,8 @@ struct TimelineRailRow: View, Equatable {
     /// The clip's picture once read. Read by the card, which is always there: a watcher on the hidden picture never ran
     /// (#6255). Not part of `==`: it is this row's own state.
     @State private var clipImage: UIImage?
+    /// Which picture `clipImage` is (`TimelineRowClip.key`), so a row that comes back on screen keeps it.
+    @State private var clipImageKey: String?
 
     /// Spelled out because the private environment property keeps the memberwise init private; the size test builds rows.
     init(entry: TimelineRailEntry, isCurrent: Bool, isFirst: Bool, isLast: Bool,
@@ -314,10 +316,27 @@ struct TimelineRailRow: View, Equatable {
         }
         // Keyed by item, folder version and float, so a row that now belongs to another item, or whose file was replaced
         // by a re-import, drops what it had and reads again; it never keeps another picture's pixels.
+        //
+        // The lazy list runs this again each time the row comes back on screen, and the row must not change height then
+        // (#6988). It used to drop its picture and read it again: at the top edge the shorter row left the screen, its
+        // picture arrived anyway and made it taller, it came back, and so on without end. So a picture already read stays,
+        // and one that arrives after the row has left is dropped; the row reads again when it is next on screen.
         .task(id: clip?.key) {
+            TimelineClipPicture.probeTasks += 1 // PROBE
+            if TimelineClipPicture.probeOldRead { // PROBE: main's reading
+                clipImage = nil
+                guard let clip else { return }
+                clipImage = await TimelineClipPicture.load(clip)
+                return
+            }
+            guard clipImageKey != clip?.key else { return }
             clipImage = nil
+            clipImageKey = nil
             guard let clip else { return }
-            clipImage = await TimelineClipPicture.load(clip)
+            let image = await TimelineClipPicture.load(clip)
+            guard !Task.isCancelled else { return }
+            clipImage = image
+            clipImageKey = image == nil ? nil : clip.key
         }
     }
 

@@ -120,6 +120,8 @@ struct TimelineClipPicture: View {
     let clip: TimelineRowClip
     let image: UIImage
     let open: () -> Void
+    @MainActor static var probeTasks = 0 // PROBE
+    @MainActor static var probeOldRead = false // PROBE
 
     /// The row's picture, read off the main thread by `TimelineClipSource`; nil when the file is gone.
     static func load(_ clip: TimelineRowClip) async -> UIImage? {
