@@ -13,6 +13,7 @@ import subprocess
 import time
 import urllib.parse
 import urllib.request
+import zipfile
 from pathlib import Path
 
 from android_emulator_journey import PACKAGE, SHARE, TEXT, TITLE, Failed, adb, find, shell
@@ -39,6 +40,9 @@ def build_app():
     env["ANDROID_NDK_ROOT"] = env["ANDROID_NDK"] = env["ANDROID_NDK_HOME"]
     run(["bash", "Android/scripts/build-core.sh", "x86_64"], env=env)
     run(["./gradlew", ":app:assembleDebug"], cwd="Android", env=env)
+    with zipfile.ZipFile(APK) as apk:
+        if b"10.0.2.2:8795" not in apk.read("lib/x86_64/libsmcore.so"):
+            raise Failed("The rebuilt app does not point its clubs at this computer, so no club is started")
 
 
 def start_server(out):
@@ -146,7 +150,8 @@ def ana(journey, person):
 
     say("Club 3. Ana posts the Margin")
     journey.wait(re.escape(CLUB))
-    person.press(r"Post \d+ new Margins?")
+    # The Margin is older than the club, so the pinned button offers it as one of yours rather than as new.
+    person.press("Post your Margins", r"Post \d+ new Margins?")
     journey.wait("Post Margins")
     person.press(r"Post \d+ Margins?")
     journey.wait(rf"Posted to {CLUB}")
@@ -170,13 +175,20 @@ def ben(journey, person, link, clubs):
     say("Club 5. Ben gets and plays Ana's Margin")
     journey.wait("Ana", seconds=180)
     journey.wait(r"Voice Margin.*", r".*Ana's Margin")
+    journey.wait("New")
     journey.shot("club-friend")
     person.press("Play Ana's Margin")
     journey.state("PLAYING", seconds=90)
-    time.sleep(2)
-    if find(journey.screen(), "That Margin couldn't be played."):
-        raise Failed("Ana's Margin would not play")
-    journey.shot("club-hearing")
+    # "New" goes only once the recording itself has played through: the article's narration alone leaves it.
+    end = time.monotonic() + 120
+    while True:
+        screen = journey.screen()
+        if find(screen, "Ana") and not find(screen, "New"):
+            break
+        if time.monotonic() > end:
+            raise Failed("Ana's Margin is still marked New, so it was never heard")
+        time.sleep(2)
+    journey.shot("club-heard")
     journey.pause()
 
     say("Club 6. Ben mutes, reports and leaves")
@@ -197,6 +209,8 @@ def ben(journey, person, link, clubs):
     journey.tap("Leave")
     time.sleep(3)
     journey.open_app()
+    # Ben has only ever been in the invite's own screen, so this is the app's first run.
+    journey.tap("Skip the guide")
     journey.tap("Following")
     person.find_scrolling("Start a book club")
     if find(journey.screen(), rf"{CLUB}.*"):
@@ -210,6 +224,8 @@ def club_journey(journey):
         return
     journey.say("Book clubs: building the app against a club server on this computer")
     build_app()
+    shell("input", "keyevent", "KEYCODE_WAKEUP")  # the emulator sat idle through the build
+    shell("wm", "dismiss-keyguard", check=False)
     server, clubs = start_server(journey.out)
     try:
         person = Listener(journey)
