@@ -25,44 +25,15 @@ final class TimelineScrollSettlesTests: XCTestCase {
         }
     }
 
-    func testProbeOldQuiet() async throws { try await storm(old: true, busy: 0) }
-    func testProbeOldBusy() async throws { try await storm(old: true, busy: 12) }
-    func testProbeNewQuiet() async throws { try await storm(old: false, busy: 0) }
-    func testProbeNewBusy() async throws { try await storm(old: false, busy: 12) }
+    func testProbeReturnOld() async throws { try await returns(old: true) }
+    func testProbeReturnNew() async throws { try await returns(old: false) }
 
-    private struct Dice: RandomNumberGenerator {
-        var state: UInt64
-        mutating func next() -> UInt64 {
-            state &+= 0x9E3779B97F4A7C15
-            var z = state
-            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
-            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
-            return z ^ (z >> 31)
-        }
-    }
-
-    private final class Load: @unchecked Sendable {
-        private let lock = NSLock()
-        private var stopped = false
-        init(_ threads: Int) {
-            for _ in 0..<threads {
-                let thread = Thread { [self] in
-                    var x = 1.0
-                    while !lock.withLock({ stopped }) { for _ in 0..<200_000 { x = (x * 1.0000001).truncatingRemainder(dividingBy: 97) } }
-                    if x == 0 { print("") }
-                }
-                thread.qualityOfService = .userInteractive
-                thread.start()
-            }
-        }
-        func stop() { lock.withLock { stopped = true } }
-    }
-
-    private func storm(old: Bool, busy: Int) async throws {
-        executionTimeAllowance = 600
+    /// Each picture row, left far behind and come back to with only its last `shown` points under the top edge, then left alone.
+    private func returns(old: Bool) async throws {
+        executionTimeAllowance = 180
         TimelineClipPicture.probeOldRead = old
         defer { TimelineClipPicture.probeOldRead = false }
-        let name = "\(old ? "old" : "new") busy \(busy)"
+        let name = old ? "return old" : "return new"
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
         model.resetAndSeed()
         let url = try XCTUnwrap(FirstRunSamplePaper.bundledURL)
@@ -80,47 +51,102 @@ final class TimelineScrollSettlesTests: XCTestCase {
         defer { watch.finish() }
         try await wait("timeline tab", 20) { root.tree.press { $0.identifier == "playback.timeline.button" } }
         try await wait("rail", 20) { root.tree.nodes().contains { $0.identifier?.hasPrefix("timeline.chapter.fold.") == true } }
-        try await Task.sleep(for: .seconds(1))
         let scroll = try XCTUnwrap(self.scrollView(in: root.tree.window))
         let sizes = SizeWatch(scroll)
-        let load = Load(busy)
-        defer { load.stop() }
-        var dice = Dice(state: 6988)
-        var unsettled = 0, folds = 0, jumps = 0
-        let end = ContinuousClock.now + .seconds(110)
-        var round = 0
-        while ContinuousClock.now < end {
-            round += 1
-            // A swipe: a finger's start speed, slowed frame by frame as a fling is.
-            var speed = CGFloat.random(in: 300...4500, using: &dice) * (Bool.random(using: &dice) ? 1 : -1)
-            let foldAt = Int.random(in: 0..<40, using: &dice)
-            var frame = 0
-            while abs(speed) > 15 {
-                let top = -scroll.adjustedContentInset.top
-                let bottom = max(top, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
-                let y = min(bottom, max(top, scroll.contentOffset.y + speed / 60))
+        func bottom() -> CGFloat { scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height }
+        // Open every chapter, then find the picture rows' places, going down.
+        var places: [String: CGRect] = [:]
+        for pass in 0..<2 {
+            var y = -scroll.adjustedContentInset.top
+            while true {
                 scroll.setContentOffset(CGPoint(x: 0, y: y), animated: false)
-                let set = scroll.contentOffset.y
-                if frame == foldAt, let node = root.tree.nodes().filter({ $0.identifier?.hasPrefix("timeline.chapter.fold.") == true })
-                    .randomElement(using: &dice), let id = node.identifier, node.label == "Expand" || round % 5 == 0 {
-                    if root.tree.press({ $0.identifier == id }) { folds += 1 }
+                try await Task.sleep(for: .milliseconds(350))
+                for node in root.tree.nodes() where node.label == "Expand" && node.identifier?.hasPrefix("timeline.chapter.fold.") == true && pass == 0 {
+                    _ = root.tree.press { $0.identifier == node.identifier }
+                    try await Task.sleep(for: .milliseconds(350))
                 }
-                try await Task.sleep(for: .milliseconds(16))
-                if abs(scroll.contentOffset.y - set) > 30 { jumps += 1 }
-                if y == top || y == bottom { break }
-                speed *= 0.95
-                frame += 1
-            }
-            try await Task.sleep(for: .milliseconds(500))
-            let from = sizes.count, tasks = TimelineClipPicture.probeTasks
-            try await Task.sleep(for: .milliseconds(250))
-            if sizes.count - from > 2 || TimelineClipPicture.probeTasks - tasks > 2 {
-                unsettled += 1
-                try await Task.sleep(for: .seconds(2))
-                say("\(name): UNSETTLED round \(round) at \(scroll.contentOffset.y): \(sizes.count - from) height changes, \(TimelineClipPicture.probeTasks - tasks) reads, last \(sizes.recent)")
+                if pass == 1 {
+                    for node in root.tree.nodes() where node.label?.contains("clip of") == true && node.frame.height > 180 {
+                        places[node.label ?? ""] = node.frame.offsetBy(dx: 0, dy: scroll.contentOffset.y)
+                    }
+                }
+                if y >= bottom() - 1 { break }
+                y = min(bottom(), y + 300)
             }
         }
-        say("\(name): rounds \(round), folds \(folds), unsettled \(unsettled), offset jumps \(jumps), height changes \(sizes.count), reads \(TimelineClipPicture.probeTasks), longest gap \(watch.longestGap), content \(scroll.contentSize)")
+        say("\(name): pictures \(places.map { "\($0.key.prefix(30)) \($0.value.minY)-\($0.value.maxY)" }), content \(scroll.contentSize)")
+        let started = ContinuousClock.now
+        for (label, place) in places.sorted(by: { $0.value.minY < $1.value.minY }) {
+            for shown in stride(from: CGFloat(5), through: place.height + 10, by: 18) where ContinuousClock.now - started < .seconds(110) {
+                scroll.setContentOffset(CGPoint(x: 0, y: bottom()), animated: false)
+                try await Task.sleep(for: .milliseconds(300))
+                let height = scroll.contentSize.height
+                let target = place.maxY - shown - scroll.adjustedContentInset.top
+                let tasks = TimelineClipPicture.probeTasks, from = sizes.count
+                scroll.setContentOffset(CGPoint(x: 0, y: target), animated: false)
+                try await Task.sleep(for: .milliseconds(900))
+                let middle = TimelineClipPicture.probeTasks
+                try await Task.sleep(for: .milliseconds(300))
+                say("\(name): \(label.prefix(12)) shown \(shown): reads \(TimelineClipPicture.probeTasks - tasks) (late \(TimelineClipPicture.probeTasks - middle)), heights \(Int(height)) \(sizes.count == from ? [] : sizes.recent.suffix(min(6, sizes.count - from))), offset moved \(Int(scroll.contentOffset.y - target))")
+            }
+        }
+        say("\(name): longest gap \(watch.longestGap)")
+    }
+
+    func testProbeRowHeightOld() async throws { try await rowHeights(old: true) }
+    func testProbeRowHeightNew() async throws { try await rowHeights(old: false) }
+
+    @MainActor private final class Heights { var seen: [CGFloat] = []; var appeared = 0 }
+
+    private func rowHeights(old: Bool) async throws {
+        TimelineClipPicture.probeOldRead = old
+        defer { TimelineClipPicture.probeOldRead = false }
+        let base = FileManager.default.temporaryDirectory.appending(path: "timeline-scroll-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let text = "Group | Mean"
+        let document = StructuredDocument(
+            extraction: .init(engine: "test", version: 2, sourceSHA256: nil, pageCount: 1, textSHA256: nil),
+            text: text, segments: [.init(id: "s1", role: .table, range: .init(start: 0, length: text.count), pageIndex: 0, floatId: "float-p1-1")],
+            markers: [],
+            floats: [.init(id: "float-p1-1", kind: .table, label: "Table 1", pageIndex: 0,
+                           bounds: PDFNormalizedRect(x: 0.1, y: 0.1, width: 0.5, height: 0.2), captionSegmentId: nil, textSegmentId: "s1")])
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let jpeg = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 700), format: format).jpegData(withCompressionQuality: 0.8) {
+            UIColor.orange.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 900, height: 700))
+        }
+        let store = PDFClipStore(directory: base.appending(path: "PDFClips", directoryHint: .isDirectory))
+        try store.replaceClips(["float-p1-1": jpeg], forItem: "item-1", document: document)
+        let source = TimelineClipSource(store: store, itemId: "item-1", available: store.available(forItem: "item-1"))
+        let table = try XCTUnwrap(TimelineSourceContent(text: text, document: document).entries.first)
+        let entry = TimelineRailEntry(id: table.id, position: 50, rank: 0, provenance: .source, title: "Table", detail: text, action: .sourceText(table))
+        let clip = try XCTUnwrap(TimelineRowClip(entry: entry, in: source))
+        let heights = Heights()
+        let view = ScrollView {
+            LazyVStack(spacing: 0) {
+                TimelineRailRow(entry: entry, isCurrent: false, isFirst: true, isLast: false, clip: clip, action: {})
+                    .onAppear { heights.appeared += 1 }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights.seen.append($0) }
+                ForEach(0..<40, id: \.self) { Text("Row \($0)").frame(height: 100) }
+            }
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 500)
+        window.rootViewController = UIHostingController(rootView: view)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        try await wait("the picture", 20) { (heights.seen.last ?? 0) > 250 }
+        let scroll = try XCTUnwrap(self.scrollView(in: window))
+        for _ in 0..<3 {
+            scroll.setContentOffset(CGPoint(x: 0, y: 3000), animated: false)
+            try await Task.sleep(for: .milliseconds(500))
+            let appeared = heights.appeared, before = heights.seen.count
+            scroll.setContentOffset(.zero, animated: false)
+            try await Task.sleep(for: .milliseconds(1000))
+            say("row \(old ? "old" : "new"): appeared again \(heights.appeared - appeared), heights since \(heights.seen.suffix(from: before)), all \(heights.seen)")
+        }
     }
 
     // MARK: Helpers
