@@ -360,11 +360,11 @@ jobs:
           python3 scripts/android_compile_scope.py "$list" | tee -a "$GITHUB_OUTPUT" || true
           # Docs-only: every changed path is one the old paths-ignore list skipped. No list says false. The Site/
           # folders that hold code with tests are not docs (Site/quiz/, #5048): a change there runs the portable plan,
-          # whose runner tests in the merge group include test_quiz_page.
+          # whose runner tests in the merge group include test_quiz_page. The Android core's tests read the catalog (#7049).
           if [ -s "$list" ] && python3 -c '
           import sys
           docs = ("docs/", "research/", "Design/", "references/", "Site/", "Contracts/docs/")
-          code = ("Site/quiz/",)
+          code = ("Site/quiz/", "Site/onboarding/catalog/")
           paths = [p.strip() for p in open(sys.argv[1]) if p.strip()]
           sys.exit(0 if paths and all(p.endswith(".md") or (p.startswith(docs) and not p.startswith(code)) for p in paths) else 1)
           ' "$list"; then
