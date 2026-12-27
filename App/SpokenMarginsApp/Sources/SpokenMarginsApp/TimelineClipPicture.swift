@@ -259,3 +259,11 @@ private final class ZoomScrollView: UIScrollView {
         contentSize = bounds.size
     }
 }
+
+/// PROBE (#6988): removed before the PR.
+enum TimelineProbe {
+    nonisolated(unsafe) static var nested = false
+    nonisolated(unsafe) static var animates = true
+    nonisolated(unsafe) static var reserves = false
+    nonisolated(unsafe) static var oldRead = false
+}

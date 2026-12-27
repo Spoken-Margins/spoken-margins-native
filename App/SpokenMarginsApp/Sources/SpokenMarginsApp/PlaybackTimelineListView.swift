@@ -43,6 +43,11 @@ struct PlaybackTimelineListView<Details: View>: View {
         let foldable = Set(TimelineChapterFolding.members(in: rows).keys)
         let visibleIDs = Set(folding.visibleRows(in: rows).map(\.id))
         let visible = entries.filter { visibleIDs.contains($0.id) }
+        if TimelineProbe.nested { LazyVStack(spacing: 0) { self.rows(visible, rows: rows, foldable: foldable) } }
+        else { self.rows(visible, rows: rows, foldable: foldable) }
+    }
+
+    private func rows(_ visible: [TimelineRailEntry], rows: [TimelineChapterFolding.Row], foldable: Set<String>) -> some View {
         ForEach(Array(visible.enumerated()), id: \.element.id) { index, entry in
             let summary = folding.summary(forChapter: entry.id, in: rows, currentIDs: currentIDs)
             let canFold = foldable.contains(entry.id)
@@ -301,6 +306,9 @@ struct TimelineRailRow: View, Equatable {
             }
             if let clip, let clipImage {
                 TimelineClipPicture(clip: clip, image: clipImage, open: openClip)
+                    .frame(height: TimelineProbe.reserves ? 224 : nil)
+            } else if clip != nil, TimelineProbe.reserves {
+                Color.clear.frame(height: 224)
             }
             if let photo {
                 LiveSessionPhotoThumbnail(source: .kept(photo), surface: .page)
@@ -321,12 +329,12 @@ struct TimelineRailRow: View, Equatable {
         // comes back at the height it had and nothing jumps (#6988); one that arrives after the row has left is dropped,
         // and the row reads again when it is next on screen.
         .task(id: clip?.key) {
-            guard clipImageKey != clip?.key else { return }
+            guard TimelineProbe.oldRead || clipImageKey != clip?.key else { return }
             clipImage = nil
             clipImageKey = nil
             guard let clip else { return }
             let image = await TimelineClipPicture.load(clip)
-            guard !Task.isCancelled else { return }
+            guard TimelineProbe.oldRead || !Task.isCancelled else { return }
             clipImage = image
             clipImageKey = image == nil ? nil : clip.key
         }

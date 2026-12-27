@@ -196,6 +196,12 @@ final class TimelineClipPictureTests: XCTestCase {
         (view as? UIScrollView) ?? view.subviews.lazy.compactMap { scrollView(in: $0) }.first
     }
 
+    func testProbeOldReadRowReturn() async throws {
+        TimelineProbe.oldRead = true
+        defer { TimelineProbe.oldRead = false }
+        try await testARowThatComesBackOnScreenKeepsItsPictureAndItsHeight()
+    }
+
     private func height(_ controller: UIViewController) -> CGFloat {
         controller.view.sizeThatFits(CGSize(width: 393, height: CGFloat.greatestFiniteMagnitude)).height
     }
