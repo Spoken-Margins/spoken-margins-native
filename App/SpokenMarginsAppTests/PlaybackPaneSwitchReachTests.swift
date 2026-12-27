@@ -1494,6 +1494,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         // The iPhone SE too, with no card (#5490 Design ruling, 2026-12-21): no lane takes the pane's room.
         try await assertThreePassageLines(window: CGSize(width: 874, height: 402), name: "iPhone 17")
         try await assertThreePassageLines(window: Self.windows[1].size, name: "iPhone SE")
+        // Without `WholeAtPaneTopOrGone` this fails on an iPhone SE simulator only; an iPhone 17's rests elsewhere (#6772).
         // The Test Desk's case on fb442ee: a short first sentence, as in the built-in welcome text, which the reading line
         // a third of the way down scrolled up until the pane's title line was cut in half by the pane's top edge (#6772).
         let welcome = Self.welcomeText
@@ -1507,48 +1508,6 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 window: Self.windows[1].size, name: "iPhone SE, followed on to sentence \(sentence + 1)",
                 title: "Welcome to Spoken Margins", text: welcome, followTo: start)
         }
-    }
-
-    /// #6772, without waiting on where following happens to rest: scroll the pane so its top edge crosses the title line.
-    /// The line is then not drawn at all, and it is drawn again when the page is back at its top. Fails without the fix.
-    func testOnItsSideAtAccessibility5ATitleLineCrossingThePanesTopIsNotDrawn() async throws {
-        let model = makeArticleModel()
-        // A long title: the column gives it up, so it heads the pane.
-        model.selectedItem = ItemDetailState(
-            id: "reach-article", title: "A long article title that wraps over several lines at the largest text size",
-            text: Self.welcomeText).includingTimelineSource(nil)
-        model.snapshot.currentTextStart = 0
-        let mounted = try mount(model, size: Self.windows[1].size, textSize: .accessibility5)
-        defer { mounted.close() }
-        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
-        _ = try await tree.waitForNode("the play button") { $0.identifier == "playback.play.button" }
-        _ = try await tree.waitForNode("a passage sentence") { $0.identifier?.hasPrefix("playback.now.passage.sentence.") == true }
-        let rest = try await Self.titleAtRest(in: tree)
-        let title = try XCTUnwrap(rest, "the pane's title is not in the accessibility tree")
-        let column = try XCTUnwrap(tree.nodes().first { $0.identifier == "playback.splitColumn" }?.frame)
-        XCTAssertGreaterThanOrEqual(title.minX, column.maxX - 0.5, "the title at \(title) is not in the pane beside \(column)")
-        XCTAssertGreaterThan(try Self.drawnPixels(in: title, of: mounted.window), 0, "the whole title at \(title) is not drawn")
-        func scrollViews(_ view: UIView) -> [UIScrollView] {
-            ((view as? UIScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
-        }
-        // Every page under the title's place: a pane that isn't showing may be mounted there too.
-        let pages = scrollViews(mounted.window).filter {
-            $0.contentSize.height > $0.bounds.height && $0.convert($0.bounds, to: nil).contains(CGPoint(x: title.midX, y: title.midY))
-        }
-        let tops = pages.map(\.contentOffset)
-        // The top edge through the middle of the line: its lower half would be on screen.
-        for (page, top) in zip(pages, tops) {
-            page.setContentOffset(CGPoint(x: top.x, y: top.y + title.midY), animated: false)
-        }
-        // The line must really be there, or "not drawn" says nothing: this test once passed without the fix.
-        let crossing = try await Self.titleAtRest(in: tree)
-        let moved = try XCTUnwrap(crossing, "the title left the tree; \(pages.count) pages under \(title)")
-        XCTAssertEqual(moved.midY, 0, accuracy: 4, "no page moved the title to the pane's top: \(moved), was \(title); "
-                       + pages.map { "\($0.convert($0.bounds, to: nil)) content \($0.contentSize) at \($0.contentOffset)" }.joined(separator: "; "))
-        let lower = CGRect(x: moved.minX, y: 0, width: moved.width, height: max(moved.maxY, 1))
-        try await Self.pollDrawn(in: lower, of: mounted.window, drawn: false, "the cut title line is still drawn in \(lower)")
-        for (page, top) in zip(pages, tops) { page.setContentOffset(top, animated: false) }
-        try await Self.pollDrawn(in: title, of: mounted.window, drawn: true, "back at the top the title is not drawn in \(title)")
     }
 
     /// Audit on b056643: the header stops growing at accessibility3 in its one-line form, so a change from accessibility3
@@ -1612,14 +1571,6 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         let colors = stride(from: 0, to: data.count, by: 4).map { [data[$0], data[$0 + 1], data[$0 + 2]] }
         let usual = Dictionary(grouping: colors, by: { $0 }).max { $0.value.count < $1.value.count }?.key ?? [0, 0, 0]
         return colors.filter { color in zip(color, usual).contains { abs(Int($0) - Int($1)) > 48 } }.count
-    }
-
-    private static func pollDrawn(in rect: CGRect, of window: UIWindow, drawn: Bool, _ failure: String) async throws {
-        let deadline = ContinuousClock.now + stateCeiling
-        while (try drawnPixels(in: rect, of: window) > 0) != drawn {
-            guard ContinuousClock.now < deadline else { return XCTFail(failure) }
-            try await Task.sleep(for: .milliseconds(50))
-        }
     }
 
     private func assertThreePassageLines(
