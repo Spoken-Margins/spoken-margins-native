@@ -398,6 +398,31 @@ final class PlayQueueLayoutTests: XCTestCase {
         _ = try await settledList(in: mounted) { $0.totalItems == empty.totalItems }
     }
 
+    /// Scrolled just past the search box and chips, the entry's own row is still on screen, so it keeps its room there too.
+    func testTheEntrysRoomStaysWhenOnlyTheTopRowHasScrolledAway() async throws {
+        let model = try makeModel(itemCount: 40)
+        let mounted = try mount(libraryScreen(model), size: .large)
+        defer { mounted.close() }
+        let empty = try await settledList(in: mounted) { $0.totalItems >= 40 && $0.view.contentSize.height > 2_000 }
+        model.queueAppend(itemId: Self.itemIds(1)[0])
+        var list = try await settledList(in: mounted) { $0.totalItems == empty.totalItems + 1 }
+        let own = try XCTUnwrap(list.view.layoutAttributesForItem(at: list.paths[1])?.frame)
+        list.view.setContentOffset(CGPoint(x: 0, y: own.minY + 4 - list.view.adjustedContentInset.top), animated: false)
+        list = try await settledList(in: mounted) { _ in true }
+
+        var swiped = true
+        ListSwipeState.isSwipedForTests = { swiped }
+        model.removeFromQueue(itemId: Self.itemIds(1)[0])
+        // fixed-sleep ok: what is asserted is that nothing leaves, well past when it would have
+        try await Task.sleep(for: QueueEntryReveal.settleDelay + .seconds(1))
+        list = try await settledList(in: mounted) { _ in true }
+        let held = try XCTUnwrap(list.view.layoutAttributesForItem(at: list.paths[1])?.frame)
+        XCTAssertEqual(held.height, own.height, accuracy: 1, "the entry's room went while a row was swiped")
+
+        swiped = false
+        _ = try await settledList(in: mounted) { $0.totalItems == empty.totalItems }
+    }
+
     /// An entry that has its own row, emptied while the listener is partway down, must not move the rows under them.
     func testEmptyingTheQueueAwayFromTheTopKeepsThePlaceWhenTheEntryHasItsOwnRow() async throws {
         let model = try makeModel(itemCount: 40)

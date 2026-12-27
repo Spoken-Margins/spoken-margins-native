@@ -23,9 +23,14 @@ private struct ShownCollectionIDs: Equatable {
 private final class LibraryListTop {
     var scrolled: CGFloat = 0
     var rowHeight: CGFloat = 0
+    var entryRowHeight: CGFloat = 0
 
     /// Some of the top row is still on screen, so a row inserted under it pushes nothing above the listener's place.
     var isInView: Bool { scrolled < rowHeight }
+
+    /// Some of the entry is still on screen: its own row, under the top row, shows after the top row has scrolled away,
+    /// and taking it then moves what the listener sees (#5360).
+    func isEntryInView(ownRow: Bool) -> Bool { scrolled < rowHeight + (ownRow ? entryRowHeight : 0) }
 }
 
 /// Whether a finger holds any Library row swiped (#5360). UIKit says so through the cells of the List's collection view,
@@ -135,7 +140,9 @@ struct ExperienceLibraryScreen: View {
             queueReveal = next
             return
         }
-        switch next.queueChanged(isQueued: isQueued, topInView: listTop.isInView) {
+        // Arriving, what matters is the row it goes under; leaving, the entry itself.
+        let inView = isQueued ? listTop.isInView : listTop.isEntryInView(ownRow: queueReveal.hasOwnRow)
+        switch next.queueChanged(isQueued: isQueued, topInView: inView) {
         case .hideNow, .showNow:
             setQueueReveal(next)
         case let .showAfter(delay, generation), let .hideAfter(delay, generation):
@@ -152,7 +159,8 @@ struct ExperienceLibraryScreen: View {
                 guard queueReveal.isWaiting(generation: generation) else { return }
             } while !wait.sampled(rowSwiped: listSwipe.isAnyRowSwiped)
             var settled = queueReveal
-            guard settled.settleFinished(generation: generation, topInView: listTop.isInView) else { return }
+            let inView = queuedRows.isEmpty ? listTop.isEntryInView(ownRow: settled.hasOwnRow) : listTop.isInView
+            guard settled.settleFinished(generation: generation, topInView: inView) else { return }
             setQueueReveal(settled)
         }
     }
@@ -167,11 +175,13 @@ struct ExperienceLibraryScreen: View {
 
     private func setQueueReveal(_ next: QueueEntryReveal) {
         let isQueued = !queuedRows.isEmpty
-        if next.hasOwnRow == queueReveal.hasOwnRow,
-           next.keepsRoom(isQueued: isQueued) == queueReveal.keepsRoom(isQueued: isQueued) {
-            queueReveal = next
-        } else {
+        let moves = next.hasOwnRow != queueReveal.hasOwnRow
+            || next.keepsRoom(isQueued: isQueued) != queueReveal.keepsRoom(isQueued: isQueued)
+        // Only the entry's own row animates: animating the top row's height moves the search box and chips.
+        if moves, next.hasOwnRow || queueReveal.hasOwnRow {
             withMotion(.smooth(duration: 0.24)) { queueReveal = next }
+        } else {
+            queueReveal = next
         }
     }
 
@@ -289,6 +299,7 @@ struct ExperienceLibraryScreen: View {
                             Color.clear.frame(height: 1)
                         }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listTop.entryRowHeight = $0 }
                     .experienceListBlock(horizontalSizeClass: horizontalSizeClass,
                                          verticalPadding: hasQueueEntryRoom ? 4 : 0)
                 }
