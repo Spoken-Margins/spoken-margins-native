@@ -474,7 +474,7 @@ class TickTests(unittest.TestCase):
 
     def test_paced_holds_on_a_usage_number_it_cannot_read(self):
         gate = w.load_dial_gate()
-        usage = gate.parse_usage([rest('x (Mac tick)\n- pace: Claude unknown', ago(minutes=5), 337)])
+        usage = gate.parse_usage([rest('**x (Mac tick)**\n- pace: Claude unknown', ago(minutes=5), 337)])
         dial = {'mode': 'paced', 'threads': 1, 'stop': 97}
         self.assertEqual(w.pacing_hold(gate, NOW, dial, usage, None, True), gate.UNREADABLE_WORDS)
 

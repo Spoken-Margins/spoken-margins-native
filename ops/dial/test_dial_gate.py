@@ -78,7 +78,7 @@ class UsageNumber(unittest.TestCase):
 
     def test_a_newer_tick_it_cannot_read_holds_paced_rather_than_reading_low(self):
         for odd in ('Claude **~93% used**', 'Claude 92.5% used', '**Claude** 93% used', 'Claude unknown'):
-            u = self.read(BOLD_TICK, f'x (Mac tick)\n- pace: {odd}, 9% of the week gone')
+            u = self.read(BOLD_TICK, f'**x (Mac tick)**\n- pace: {odd}, 9% of the week gone')
             self.assertEqual(u['usage']['percent'], 3, odd)
             self.assertIsNotNone(u['unreadable'], odd)
             d = g.decide(NOW, g.parse_dial(BODY), u, 5, None, {}, 0)
@@ -86,12 +86,21 @@ class UsageNumber(unittest.TestCase):
             self.assertIn("can't be read", d['why'])
             self.assertIn("can't be read", g.status_text(NOW, g.parse_dial(BODY), u, 5, None, {}, d, []))
 
+    def test_a_reworded_tick_or_one_under_a_banner_holds_too(self):
+        for body in ('**x (Mac tick)**\n- Pace: Claude **~93% used**', '**x (Mac tick)**\n- usage: Claude **~93% used**',
+                     '**x (Mac tick)**\n- pace: claude 93% used', '**x (Mac tick)**\n- pace:\n  - Claude **~93% used**',
+                     '**CoreSimulator is older than Xcode expects**\n\n**x (Mac tick)**\n- pace: Claude **~93% used**'):
+            self.assertIsNotNone(self.read(BOLD_TICK, body)['unreadable'], body)
+
+    def test_a_comment_that_only_mentions_a_tick_holds_nothing(self):
+        self.assertIsNone(self.read(BOLD_TICK, 'The newest (Mac tick) comment looks fine')['unreadable'])
+
     def test_the_next_readable_number_clears_it(self):
-        u = self.read('x (Mac tick)\n- pace: Claude unknown', BOLD_TICK)
+        u = self.read('**x (Mac tick)**\n- pace: Claude unknown', BOLD_TICK)
         self.assertEqual((u['usage']['percent'], u['unreadable']), (3, None))
 
     def test_cloud_max_still_ignores_usage(self):
-        u = self.read('x (Mac tick)\n- pace: Claude unknown')
+        u = self.read('**x (Mac tick)**\n- pace: Claude unknown')
         dial = dict(g.parse_dial(BODY), mode='cloud max')
         self.assertTrue(g.decide(NOW, dial, u, 5, None, {}, 0)['fire'])
 

@@ -11,7 +11,7 @@ The usage figure comes only from the Mac tick on #337, and threads run in the cl
 
 The Mac worker (`ops/claude/sm_claude_worker.py`) keeps the plain 3-hour hold: it runs on the Mac, so a stale report there means something is wrong.
 
-**Re-measure the rates** (`IDLE_BURN`, `THREAD_BURN` and the 2-point `STALE_BURN` they must add up to with three threads) when the thread count or the plan changes. Read every `Claude N% used` from #337 with its `created_at`, take the points gained over 6-hour and 12-hour spans inside one week, and look at the high end. The gaps where the Mac was off and the gate was holding read low (0.09 to 0.33 points an hour): that is the idle rate, and the top of it is `IDLE_BURN`. For `THREAD_BURN`, divide the busy-span gain, less the idle rate, by the thread-hours in that span.
+**Re-measure the rates** (`IDLE_BURN`, `THREAD_BURN` and the 2-point `STALE_BURN` they must add up to with three threads) when the thread count or the plan changes. Read every `Claude N% used` (bold or plain) from #337 with its `created_at`, take the points gained over 6-hour and 12-hour spans inside one week, and look at the high end. The gaps where the Mac was off and the gate was holding read low (0.09 to 0.33 points an hour): that is the idle rate, and the top of it is `IDLE_BURN`. For `THREAD_BURN`, divide the busy-span gain, less the idle rate, by the thread-hours in that span.
 
 **The sign it's wrong:** the first report after a long gap comes in above the estimate on the status comment's edit log for that time (GraphQL `userContentEdits` on the comment marked `dial-gate-status`).
 

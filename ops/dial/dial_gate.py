@@ -199,7 +199,9 @@ BREAKER_RE = re.compile(r'(HALT|RESUMED) \(usage breaker(?::\s*([A-Za-z, ]+?))?\
 PROVIDERS = ('claude', 'codex')
 # Claude's weekly number, plain or bold: the Mac tick has written `Claude **3% used**` since 2026-12-25 (#7053).
 USAGE_RE = re.compile(r'Claude \*{0,2}(\d+)%\*{0,2} used')
-PACE_RE = re.compile(r'^\W*pace\b.*\bClaude\b.*$', re.MULTILINE)   # a Mac tick's line that carries the number
+PACE_RE = re.compile(r'^\W*pace\b.*$', re.MULTILINE | re.IGNORECASE)   # a Mac tick's line that carries the number
+# A tick's header. It can sit under a warning banner, so it isn't always the comment's first line.
+TICK_RE = re.compile(r'^\*\*[^\n]*\(Mac tick', re.MULTILINE)
 
 
 def breaker_marks(text: str, scoped_only: bool = False) -> list[tuple[str, set[str]]]:
@@ -224,20 +226,21 @@ def parse_usage(comments: list[dict]) -> dict:
     unscoped marker keeps its old meaning of all providers. A Mac tick's `advice for dispatch`
     line is read only for the scoped form, so an old-style tick can't hold the gate.
 
-    `unreadable` is the time of a Mac tick whose pace line names Claude but gives no number this can read, with no
-    readable number since. Paced holds on it: an older number must not stand in for it, as it may be far lower."""
+    `unreadable` is the time of a Mac tick that gives no Claude number this can read, with no readable number
+    since. Paced holds on it: an older number must not stand in for it, as it may be far lower."""
     usage = unreadable = None
     halted: set[str] = set()
     for c in filter(trusted, comments):  # oldest first
         body = c.get('body') or ''
         first = body.splitlines()[0] if body else ''
         is_tick = '(Mac tick' in first
-        pace = PACE_RE.search(body) if is_tick else None
+        tick = TICK_RE.search(body)
+        pace = PACE_RE.search(body) if tick else None
         m = USAGE_RE.search(pace.group(0) if pace else body)
         if m:
             usage = {'percent': int(m.group(1)), 'at': parse_time(c['created_at'])}
             unreadable = None
-        elif pace:
+        elif tick and not body.lstrip('*_ ').startswith(('HALT', 'RESUMED')):
             unreadable = parse_time(c['created_at'])
         marks = []
         if is_tick or first.lstrip('*_ ').startswith(('HALT', 'RESUMED')):
