@@ -15,6 +15,10 @@ struct TimelineCurrentPosition: Equatable {
 
 /// The canonical row list for standalone Timeline and its playback window (#448).
 /// A chapter row folds and unfolds the rows under it (#3895); `folding` says which are folded.
+///
+/// The rows only, with no stack of their own: the caller puts them straight into the `LazyVStack` its scroll view holds.
+/// Inside a lazy stack of their own, in the screen's plain `VStack`, the app froze (#6988): each layout pass asked that
+/// inner stack for its height, which it can only guess for rows off screen, and the guess went back and forth for ever.
 struct PlaybackTimelineListView<Details: View>: View {
     let entries: [TimelineRailEntry]
     let currentIDs: Set<String>
@@ -39,65 +43,53 @@ struct PlaybackTimelineListView<Details: View>: View {
         let foldable = Set(TimelineChapterFolding.members(in: rows).keys)
         let visibleIDs = Set(folding.visibleRows(in: rows).map(\.id))
         let visible = entries.filter { visibleIDs.contains($0.id) }
-        if TimelineProbe.flat {
-            self.rows(visible, rows: rows, foldable: foldable)
-        } else if TimelineProbe.plainStack {
-            VStack(spacing: 0) { self.rows(visible, rows: rows, foldable: foldable) }
-        } else {
-            TimelineProbeLayout(name: "LIST") { LazyVStack(spacing: 0) { self.rows(visible, rows: rows, foldable: foldable) } }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("timeline.rail")
+        ForEach(Array(visible.enumerated()), id: \.element.id) { index, entry in
+            let summary = folding.summary(forChapter: entry.id, in: rows, currentIDs: currentIDs)
+            let canFold = foldable.contains(entry.id)
+            // 8 pt between a chapter card and its fold control, so a near miss on the control doesn't jump playback (#4778).
+            HStack(alignment: .top, spacing: 8) {
+                if case .linkRun(let run) = entry.action {
+                    // A run is one card with its own controls (#5537): each row opens its link and carries that link's
+                    // long-press menu and VoiceOver actions, so the card itself has none.
+                    TimelineLinkRunRow(entry: entry, run: run, isFirst: index == 0, isLast: index == visible.count - 1,
+                                       isExpanded: expandedLinkRuns.contains(run.id),
+                                       open: { perform(.sourceElement($0)) },
+                                       toggleExpanded: { toggleLinkRun(run.id) },
+                                       menu: { details(.sourceElement($0)) })
+                        .equatable()
+                } else {
+                    TimelineRailRow(entry: entry, isCurrent: currentIDs.contains(entry.id),
+                                    isFirst: index == 0, isLast: index == visible.count - 1,
+                                    hidden: summary,
+                                    clip: TimelineRowClip(entry: entry, in: clips),
+                                    photo: ownMarginPhoto(entry),
+                                    // Only the current card carries the position, so a playback tick redraws one row.
+                                    currentLine: currentIDs.contains(entry.id) ? currentPosition?.line(for: entry.currentLabel) : nil,
+                                    action: { perform(entry.action) },
+                                    openClip: {
+                                        if case .sourceText(let source) = entry.action { openClip(source) }
+                                    })
+                        .equatable()
+                        .contextMenu { details(entry.action) }
+                        // The same actions for VoiceOver and Switch Control, which can't long-press (#1917), and on a chapter
+                        // that can fold, folding it without finding the control (#4778). One modifier, the chain the long-press
+                        // menu had when it last dismissed normally (#4778).
+                        .accessibilityActions {
+                            details(entry.action)
+                            if canFold {
+                                Button(TimelineRowLines.rowFoldActionName(isFolded: summary != nil)) { toggleChapter(entry.id) }
+                            }
+                        }
+                        .accessibilityIdentifier(entry.accessibilityIdentifier)
+                }
+                if canFold {
+                    ChapterFoldButton(title: entry.title, summary: summary) { toggleChapter(entry.id) }
+                        .accessibilityIdentifier("timeline.chapter.fold.\(entry.id)")
+                }
+            }
+            .id(entry.id)
         }
     }
-
-    private func rows(_ visible: [TimelineRailEntry], rows: [TimelineChapterFolding.Row], foldable: Set<String>) -> some View {
-            ForEach(Array(visible.enumerated()), id: \.element.id) { index, entry in
-                let summary = folding.summary(forChapter: entry.id, in: rows, currentIDs: currentIDs)
-                let canFold = foldable.contains(entry.id)
-                // 8 pt between a chapter card and its fold control, so a near miss on the control doesn't jump playback (#4778).
-                TimelineProbeLayout(name: String(entry.id.suffix(18))) { HStack(alignment: .top, spacing: 8) {
-                    if case .linkRun(let run) = entry.action {
-                        // A run is one card with its own controls (#5537): each row opens its link and carries that link's
-                        // long-press menu and VoiceOver actions, so the card itself has none.
-                        TimelineLinkRunRow(entry: entry, run: run, isFirst: index == 0, isLast: index == visible.count - 1,
-                                           isExpanded: expandedLinkRuns.contains(run.id),
-                                           open: { perform(.sourceElement($0)) },
-                                           toggleExpanded: { toggleLinkRun(run.id) },
-                                           menu: { details(.sourceElement($0)) })
-                            .equatable()
-                    } else {
-                        TimelineRailRow(entry: entry, isCurrent: currentIDs.contains(entry.id),
-                                        isFirst: index == 0, isLast: index == visible.count - 1,
-                                        hidden: summary,
-                                        clip: TimelineProbe.pictures ? TimelineRowClip(entry: entry, in: clips) : nil,
-                                        photo: ownMarginPhoto(entry),
-                                        // Only the current card carries the position, so a playback tick redraws one row.
-                                        currentLine: currentIDs.contains(entry.id) ? currentPosition?.line(for: entry.currentLabel) : nil,
-                                        action: { perform(entry.action) },
-                                        openClip: {
-                                            if case .sourceText(let source) = entry.action { openClip(source) }
-                                        })
-                            .equatable()
-                            .contextMenu { details(entry.action) }
-                            // The same actions for VoiceOver and Switch Control, which can't long-press (#1917), and on a chapter
-                            // that can fold, folding it without finding the control (#4778). One modifier, the chain the long-press
-                            // menu had when it last dismissed normally (#4778).
-                            .accessibilityActions {
-                                details(entry.action)
-                                if canFold {
-                                    Button(TimelineRowLines.rowFoldActionName(isFolded: summary != nil)) { toggleChapter(entry.id) }
-                                }
-                            }
-                            .accessibilityIdentifier(entry.accessibilityIdentifier)
-                    }
-                    if canFold {
-                        ChapterFoldButton(title: entry.title, summary: summary) { toggleChapter(entry.id) }
-                            .accessibilityIdentifier("timeline.chapter.fold.\(entry.id)")
-                    }
-                } }
-                .id(entry.id)
-            }
-            }
 }
 
 /// The control that folds a chapter (#4778): a down chevron when open, and the hidden count with a right chevron when
@@ -309,9 +301,6 @@ struct TimelineRailRow: View, Equatable {
             }
             if let clip, let clipImage {
                 TimelineClipPicture(clip: clip, image: clipImage, open: openClip)
-                    .frame(height: TimelineProbe.reserves ? 224 : nil)
-            } else if clip != nil, TimelineProbe.reserves {
-                Color.clear.frame(height: 224)
             }
             if let photo {
                 LiveSessionPhotoThumbnail(source: .kept(photo), surface: .page)
@@ -328,12 +317,10 @@ struct TimelineRailRow: View, Equatable {
         // Keyed by item, folder version and float, so a row that now belongs to another item, or whose file was replaced
         // by a re-import, drops what it had and reads again; it never keeps another picture's pixels.
         //
-        // The lazy list runs this again each time the row comes back on screen, and the row must not change height then
-        // (#6988). It used to drop its picture and read it again: at the top edge the shorter row left the screen, its
-        // picture arrived anyway and made it taller, it came back, and so on without end. So a picture already read stays,
-        // and one that arrives after the row has left is dropped; the row reads again when it is next on screen.
+        // The lazy list runs this again each time the row comes back on screen. A picture already read stays, so the row
+        // comes back at the height it had and nothing jumps (#6988); one that arrives after the row has left is dropped,
+        // and the row reads again when it is next on screen.
         .task(id: clip?.key) {
-            TimelineClipPicture.probeTasks += 1 // PROBE
             guard clipImageKey != clip?.key else { return }
             clipImage = nil
             clipImageKey = nil

@@ -145,11 +145,62 @@ final class TimelineClipPictureTests: XCTestCase {
         XCTAssertGreaterThan(height(pictured), height(plain) + 40, "the 300 × 100 table is drawn in its row, under the label")
     }
 
+    /// A row that comes back on screen keeps the picture it read, at the height it had (#6988). It used to drop the
+    /// picture and read it again on every return: the row lost its picture's height, then gained it back, and the rows
+    /// below it jumped twice while the listener scrolled.
+    func testARowThatComesBackOnScreenKeepsItsPictureAndItsHeight() async throws {
+        let clips = try source(clips: ["float-p1-1": jpeg(width: 900, height: 700)], floatIds: ["float-p1-1"])
+        let entry = try tableRow(floatId: "float-p1-1")
+        let clip = try XCTUnwrap(TimelineRowClip(entry: entry, in: clips))
+        let seen = RowRecord()
+        let controller = try mount(ScrollView {
+            LazyVStack(spacing: 0) {
+                TimelineRailRow(entry: entry, isCurrent: false, isFirst: true, isLast: false, clip: clip, action: {})
+                    .onAppear { seen.appearances += 1 }
+                    .onDisappear { seen.departures += 1 }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { seen.heights.append($0) }
+                ForEach(0..<40, id: \.self) { Text("Row \($0)").frame(height: 100) }
+            }
+        })
+        try await pollUntil { (seen.heights.last ?? 0) > CGFloat(TimelineClipPresentation.rowMaximumHeight) }
+        let withPicture = try XCTUnwrap(seen.heights.last)
+        XCTAssertGreaterThan(withPicture, CGFloat(TimelineClipPresentation.rowMaximumHeight), "the picture was read")
+        let scroll = try XCTUnwrap(Self.scrollView(in: controller.view))
+
+        for visit in 1...3 {
+            let departures = seen.departures, appearances = seen.appearances
+            scroll.setContentOffset(CGPoint(x: 0, y: 3_000), animated: false)
+            try await pollUntil { seen.departures > departures }
+            XCTAssertGreaterThan(seen.departures, departures, "visit \(visit): the row left the screen")
+            seen.heights = []
+            scroll.setContentOffset(.zero, animated: false)
+            try await pollUntil { seen.appearances > appearances }
+            XCTAssertGreaterThan(seen.appearances, appearances, "visit \(visit): the row came back")
+            // The row's own read, had it started one, was asked for before these two, so its short height has been laid out.
+            for _ in 0..<2 {
+                _ = await clips.rowImage(forFloat: "float-p1-1")
+                controller.view.layoutIfNeeded()
+            }
+            XCTAssertEqual(seen.heights.filter { $0 < withPicture - 1 }, [], "visit \(visit): the row lost its picture's height")
+        }
+    }
+
+    @MainActor
+    private final class RowRecord {
+        var heights: [CGFloat] = []
+        var appearances = 0
+        var departures = 0
+    }
+
+    private static func scrollView(in view: UIView) -> UIScrollView? {
+        (view as? UIScrollView) ?? view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+    }
+
     private func height(_ controller: UIViewController) -> CGFloat {
         controller.view.sizeThatFits(CGSize(width: 393, height: CGFloat.greatestFiniteMagnitude)).height
     }
 
-    private func mount(_ row: TimelineRailRow) throws -> UIViewController {
+    private func mount<Content: View>(_ row: Content) throws -> UIViewController {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)

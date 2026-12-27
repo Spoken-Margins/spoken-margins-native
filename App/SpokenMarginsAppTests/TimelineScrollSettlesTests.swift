@@ -1,11 +1,15 @@
 @testable import SessionKit
-import SessionKitPersistence
 import SwiftUI
 import UIKit
 import XCTest
 @testable import SpokenMarginsApp
 
-/// #6988: the sample paper's Timeline stopped answering while it was scrolled. TEMPORARY probe run: measures, asserts little.
+/// The sample paper's Timeline, in the real player, keeps answering while its chapters are opened and it is scrolled
+/// (#6988). The app froze there for good: the rows were a lazy stack inside the screen's plain stack, and one layout pass
+/// after another changed its mind about how tall the rows off screen are.
+///
+/// The freeze needed the sample's own rows, with the pictures of its two tables arriving as a chapter opened, so this runs
+/// the real paper through the real import. Each round is a new screen: once its chapters are open a Timeline has settled.
 @MainActor
 final class TimelineScrollSettlesTests: XCTestCase {
     private var automationWas: Int32?
@@ -25,163 +29,76 @@ final class TimelineScrollSettlesTests: XCTestCase {
         }
     }
 
-    func testProbeBase1() async throws {
-        
-        try await freezeRounds("Base")
-    }
-    func testProbeBase2() async throws {
-        
-        try await freezeRounds("Base")
-    }
-    func testProbeNoAnimation1() async throws {
-        TimelineProbe.animates = false
-        try await freezeRounds("NoAnimation")
-    }
-    func testProbeNoAnimation2() async throws {
-        TimelineProbe.animates = false
-        try await freezeRounds("NoAnimation")
-    }
-    func testProbeNoPictures1() async throws {
-        TimelineProbe.pictures = false
-        try await freezeRounds("NoPictures")
-    }
-    func testProbeNoPictures2() async throws {
-        TimelineProbe.pictures = false
-        try await freezeRounds("NoPictures")
-    }
-    func testProbeReserved1() async throws {
-        TimelineProbe.reserves = true
-        try await freezeRounds("Reserved")
-    }
-    func testProbeReserved2() async throws {
-        TimelineProbe.reserves = true
-        try await freezeRounds("Reserved")
-    }
-    func testProbeFlat1() async throws {
-        TimelineProbe.flat = true
-        try await freezeRounds("Flat")
-    }
-    func testProbeFlat2() async throws {
-        TimelineProbe.flat = true
-        try await freezeRounds("Flat")
-    }
-    func testProbePlainStack() async throws {
-        TimelineProbe.plainStack = true
-        try await freezeRounds("PlainStack")
+    func testOpeningChaptersAndScrollingTheSamplePaperKeepsTheAppAnswering() async throws {
+        try await openAndScroll(rounds: 8)
     }
 
-    private func freezeRounds(_ name: String) async throws {
+    private func openAndScroll(rounds: Int) async throws {
         executionTimeAllowance = 180
-        defer {
-            TimelineProbe.animates = true; TimelineProbe.pictures = true; TimelineProbe.reserves = false
-            TimelineProbe.flat = false; TimelineProbe.plainStack = false
-        }
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
         model.resetAndSeed()
         let url = try XCTUnwrap(FirstRunSamplePaper.bundledURL)
         model.beginObsidianMarkdownImport(urls: [url], securityScopedURLs: [], openImportedItemWhenFinished: true)
-        try await wait("import", 60) { model.selectedItem.title.lowercased().contains("ten simple rules") && !model.isImportingSources }
-        let root = try RootMount(model: model)
-        defer { root.close() }
-        try await wait("item page", 20) { model.screen == .item }
+        try await wait("the sample was imported", 60) {
+            model.selectedItem.title.lowercased().contains("ten simple rules") && !model.isImportingSources
+        }
         _ = model.startItem(id: model.selectedItem.id)
         model.openPlayback()
-        try await wait("player", 20) { model.screen == .playback }
-        try await Task.sleep(for: .seconds(1))
+        try await wait("the player opened", 20) { model.screen == .playback }
         model.pause()
-        let watch = MainThreadResponsivenessWatch(label: "FREEZE \(name)", hangLimit: 9)
+
+        // A freeze never ends, so the watch prints where the main thread is stuck and stops the process.
+        let watch = MainThreadResponsivenessWatch(label: "the Timeline while it is scrolled", hangLimit: 12)
         defer { watch.finish() }
-        // What the layout was asked while frozen, before the watch stops the process.
-        let pulse = Pulse()
-        let stop = Pulse()
-        Thread.detachNewThread {
-            var dumped = false
-            while !stop.beaten {
-                DispatchQueue.main.async { pulse.beat() }
-                Thread.sleep(forTimeInterval: 0.2)
-                if pulse.age > 5, !dumped {
-                    dumped = true
-                    print("TLPROBE RING \(name)\n" + TimelineProbe.shared.dump() + "\nTLPROBE RING END")
-                    fflush(stdout)
-                }
-            }
-        }
-        defer { stop.end() }
-        var dice = SystemRandomNumberGenerator()
-        let started = ContinuousClock.now
-        var round = 0
-        while ContinuousClock.now - started < .seconds(105) {
-            round += 1
-            try await wait("now tab", 20) { root.tree.press { $0.identifier == "playback.now.button" } }
-            try await Task.sleep(for: .milliseconds(300))
-            try await wait("timeline tab", 20) { root.tree.press { $0.identifier == "playback.timeline.button" } }
-            try await wait("rail", 20) { root.tree.nodes().contains { $0.identifier?.hasPrefix("timeline.chapter.fold.") == true } }
-            try await Task.sleep(for: .milliseconds(300))
-            let scroll = try XCTUnwrap(self.scrollView(in: root.tree.window))
-            let pause = Int.random(in: 150...450, using: &dice)
-            for y in [-scroll.adjustedContentInset.top, 184, 484, 784, 1084] {
+        for round in 1...rounds {
+            let root = try RootMount(model: model)
+            defer { root.close() }
+            try await wait("round \(round): the Timeline tab", 20) { root.tree.press { $0.identifier == "playback.timeline.button" } }
+            try await wait("round \(round): the rail", 20) { !self.closedChapters(in: root.tree).isEmpty }
+            let scroll = try XCTUnwrap(Self.tallestScrollView(in: root.tree.window))
+            var opened = 0
+            for y in [-scroll.adjustedContentInset.top, 184, 484, 784, 1_084] {
                 scroll.setContentOffset(CGPoint(x: 0, y: y), animated: false)
-                try await Task.sleep(for: .milliseconds(pause))
-                if y < 400 {
-                    for node in root.tree.nodes() where node.label == "Expand" && node.identifier?.hasPrefix("timeline.chapter.fold.") == true {
-                        _ = root.tree.press { $0.identifier == node.identifier }
-                        try await Task.sleep(for: .milliseconds(pause))
-                    }
+                try await Task.sleep(for: Self.stop)
+                guard y < 400 else { continue }
+                for chapter in closedChapters(in: root.tree) {
+                    XCTAssertTrue(root.tree.press { $0.identifier == chapter }, "round \(round): \(chapter) opens")
+                    opened += 1
+                    try await Task.sleep(for: Self.stop)
                 }
-                say("\(name) round \(round) pause \(pause): at \(y), content \(scroll.contentSize.height)")
             }
+            XCTAssertGreaterThan(opened, 0, "round \(round): a chapter was opened")
+            XCTAssertGreaterThan(scroll.contentSize.height, scroll.bounds.height * 2, "round \(round): the rail is there to scroll")
+
+            // Follow playback finds the playing row though it is far off screen, where a lazy stack has not built it.
+            let away = scroll.contentOffset.y
+            XCTAssertTrue(root.tree.press { $0.identifier == "timeline.followPlayback.button" }, "round \(round): Follow playback")
+            try await wait("round \(round): Follow playback went back to the playing row", 10) { scroll.contentOffset.y < away - 300 }
         }
-        say("\(name): \(round) ROUNDS WITHOUT A FREEZE, longest gap \(watch.longestGap)")
     }
 
-    private final class Pulse: @unchecked Sendable {
-        private let lock = NSLock()
-        private var last = Date()
-        private var over = false
-        func beat() { lock.withLock { last = Date() } }
-        func end() { lock.withLock { over = true } }
-        var beaten: Bool { lock.withLock { over } }
-        var age: TimeInterval { lock.withLock { Date().timeIntervalSince(last) } }
+    /// The pace of the run that froze: long enough for a chapter to be opening and a picture arriving at the next stop.
+    /// It decides nothing by itself; every check waits for its own condition.
+    private static let stop = Duration.milliseconds(350)
+
+    private func closedChapters(in tree: MountedTree) -> [String] {
+        tree.nodes().filter { $0.label == "Expand" }.compactMap(\.identifier).filter { $0.hasPrefix("timeline.chapter.fold.") }
     }
 
-    // MARK: Helpers
-
-    private func scrollView(in root: UIView) -> UIScrollView? {
+    private static func tallestScrollView(in root: UIView) -> UIScrollView? {
         var found: [UIScrollView] = []
         func visit(_ view: UIView) {
-            if let scroll = view as? UIScrollView, !(view is UITextView), scroll.window != nil, scroll.bounds.height > 150 { found.append(scroll) }
+            if let scroll = view as? UIScrollView, !(view is UITextView), scroll.bounds.height > 150 { found.append(scroll) }
             view.subviews.forEach(visit)
         }
         visit(root)
         return found.max { $0.contentSize.height < $1.contentSize.height }
     }
 
-    private func wait(_ what: String, _ seconds: Double, _ done: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(seconds)
-        while ContinuousClock.now < deadline {
-            if done() { return }
-            try await Task.sleep(for: .milliseconds(50))
-        }
+    private func wait(_ what: String, _ seconds: Double, _ done: @MainActor () -> Bool) async throws {
+        try await pollUntil(timeout: .seconds(seconds), pollEvery: .milliseconds(50), done)
+        if done() { return }
         XCTFail("never: \(what)")
         throw CancellationError()
-    }
-
-    private func say(_ line: String) { print("TLPROBE \(Int(Date().timeIntervalSince1970) % 10000) \(line)"); fflush(stdout) }
-
-    @MainActor
-    private final class SizeWatch {
-        private(set) var count = 0
-        private(set) var recent: [Int] = []
-        private var observation: NSKeyValueObservation?
-        init(_ scroll: UIScrollView) {
-            observation = scroll.observe(\.contentSize, options: [.old, .new]) { [weak self] _, change in
-                guard let height = change.newValue?.height, change.oldValue?.height != height else { return }
-                MainActor.assumeIsolated { self?.note(height) }
-            }
-        }
-        private func note(_ height: CGFloat) {
-            count += 1
-            recent = Array((recent + [Int(height)]).suffix(6))
-        }
     }
 }
