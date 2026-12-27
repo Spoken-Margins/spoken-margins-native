@@ -2156,6 +2156,70 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         return model
     }
 
+    // MARK: - Changing the text size on a mounted player
+
+    /// #6910: with a friend's card up, changing the text size to the largest hung the player on an iPhone 17. The card and
+    /// the dock together asked for more than the window, the pane grew to hold them, and their caps were counted again from
+    /// the grown pane, round and round. The room Next Margin is given (#6490) has since kept that from going round for ever
+    /// in the cases tried, but the pane still grew past the window at these heights, and that growth is the fault: held to
+    /// its room, the pane can't feed the caps. The other tests here mount at a fixed size; this one changes the size on a
+    /// mounted player, as iOS does.
+    func testChangingTheTextSizeWithALongFriendsCardUpNeverMakesThePlayerTallerThanTheWindow() async throws {
+        _ = try XCTUnwrap(IPhoneStackLimit.installedMainThreadGuard, "the iPhone stack limit is not installed in the test host (#5995)")
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        // 680, 824 and 840 are where the pane grew without the fix; 874 is the iPhone 17 the hang was seen on.
+        for height in [680, 824, 840, 874] as [CGFloat] {
+            let model = makePodcastModelWithAFriendsCard(saying: String(repeating: "A friend's long words about this part. ", count: 7))
+            let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+            let host = UIHostingController(rootView: AnyView(
+                PlaybackScreen().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))))
+            host.traitOverrides.preferredContentSizeCategory = .large
+            host.traitOverrides.verticalSizeClass = .regular
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 402, height: height)
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            let tree = MountedTree(window: window, previousKeyWindow: previousKeyWindow)
+            defer { tree.close() }
+            _ = try await waitForSteadyFrames(tree, "\(height) pt, opened") { $0["marginCard"] != nil && $0["playback.now.button"] != nil }
+            for size in [.accessibilityExtraExtraExtraLarge, .accessibilityLarge, .large, .accessibilityExtraExtraExtraLarge] as [UIContentSizeCategory] {
+                let place = "\(height) pt, changed to \(size.rawValue)"
+                let before = frames(tree)
+                PlayerSplitRoomProbe.tallestScreen = 0
+                // A main thread that never comes back prints where it is stuck.
+                let stall = MainThreadStallWatch(label: place, after: 15)
+                defer { stall.finish() }
+                host.traitOverrides.preferredContentSizeCategory = size
+                let after = try await waitForSteadyFrames(tree, place) { $0["playback.play.button"] != nil && $0 != before }
+                XCTAssertLessThanOrEqual(PlayerSplitRoomProbe.tallestScreen, height + 0.5,
+                    "\(place): the player grew taller than its window, so the caps are counted from the wrong height")
+                let play = try XCTUnwrap(after["playback.play.button"])
+                XCTAssertLessThanOrEqual(play.maxY, height, "\(place): play/pause is below the window")
+                XCTAssertGreaterThanOrEqual(try XCTUnwrap(after["marginCard"]).minY, 0, "\(place): the card is above the window")
+            }
+        }
+    }
+
+    private func frames(_ tree: MountedTree) -> [String: CGRect] {
+        Dictionary(tree.nodes().compactMap { node in node.identifier.map { ($0, node.frame.integral) } }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// The screen's frames once `ready` holds and they are the same five looks running.
+    private func waitForSteadyFrames(_ tree: MountedTree, _ place: String,
+                                     until ready: ([String: CGRect]) -> Bool) async throws -> [String: CGRect] {
+        let deadline = ContinuousClock.now + Self.stateCeiling
+        var last: [String: CGRect] = [:]
+        var same = 0
+        while ContinuousClock.now < deadline {
+            let now = frames(tree)
+            same = ready(now) && now == last ? same + 1 : 0
+            if same >= 4 { return now }
+            last = now
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return try XCTUnwrap(nil, "\(place): the screen never came to rest")
+    }
+
     // MARK: - Mounting
 
     private func mount(_ model: Gate1AppModel, size: CGSize, textSize: DynamicTypeSize) throws -> Mounted {

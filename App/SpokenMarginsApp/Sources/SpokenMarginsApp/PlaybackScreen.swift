@@ -80,6 +80,13 @@ struct PlaybackScreen: View {
     @State private var splitWindow = PlaybackSplitWindow.unknown
     /// The window the split is decided from: the host's, known in the first frame (#6098), else the measured one.
     private var layoutWindow: PlaybackSplitWindow { openingWindow.isMeasured ? openingWindow : splitWindow }
+
+    private func windowMeasured(_ window: PlaybackSplitWindow) {
+        splitWindow = window
+        #if DEBUG
+        PlayerSplitRoomProbe.tallestScreen = max(PlayerSplitRoomProbe.tallestScreen, window.height)
+        #endif
+    }
     /// The split's controls column as drawn, the height of its rows, and of the guided-start line at its top: the room the
     /// title has above the rows (#5490).
     @State private var splitColumnHeight: CGFloat = 0
@@ -998,7 +1005,7 @@ struct PlaybackScreen: View {
                 // fallback where the player is mounted without the host.
                 .onGeometryChange(for: PlaybackSplitWindow.self) { geometry in
                     PlaybackSplitWindow(size: geometry.size, safeArea: geometry.safeAreaInsets)
-                } action: { splitWindow = $0 }
+                } action: { windowMeasured($0) }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("playback.screen")
                 .announcesScreenChange()
@@ -3830,6 +3837,9 @@ enum PlayerSplitRoomProbe {
     static var slotInsets = ""
     static var card = ""
     static var cardDrawn: CGRect = .null
+    /// The tallest the player's own content has measured since a test set this to 0. Taller than the window means the pane
+    /// grew past its room (#6910).
+    static var tallestScreen: CGFloat = 0
     static var line: String { [room, offered, slot, slotInsets, card].joined(separator: "; ") }
 }
 #endif
