@@ -39,6 +39,9 @@ struct ExperienceTimelineRailScreen: View {
     /// The link runs whose "N more links" row was opened (#5537), by run id. Kept here, beside `folding`, so an open run
     /// survives chapter folding and row refreshes; cleared when the item changes.
     @State private var expandedLinkRuns: Set<String> = []
+    /// Whether the imported Margins at the end are open. Kept here because the lazy stack may drop a view's own state once
+    /// it is far off screen (#6988).
+    @State private var importedLayersOpen = false
     @State private var playbackTick = 0 // bumped by each progress tick: the current row follows the playhead (#2074)
     @FocusState private var responseEditorFocused: Bool
     @State private var composerAnchor = TimelineComposerAnchor()
@@ -94,7 +97,7 @@ struct ExperienceTimelineRailScreen: View {
                     }
 
                     if !sharingCoordinator.importedLayers.isEmpty {
-                        DisclosureGroup(importedLayersTitle(sharingCoordinator.importedLayers)) {
+                        DisclosureGroup(importedLayersTitle(sharingCoordinator.importedLayers), isExpanded: $importedLayersOpen) {
                             Build23ImportedMarginPresentation(coordinator: sharingCoordinator, showsMargins: false)
                         }
                         .padding(.top, 16)
@@ -165,6 +168,7 @@ struct ExperienceTimelineRailScreen: View {
                 // A new item starts again: only its playing chapter open, no hand toggles carried over (#4586).
                 folding = TimelineChapterFolding()
                 expandedLinkRuns = []
+                importedLayersOpen = false
                 refreshEntries(from: model.selectedItem)
                 followsPlayback = true
                 focusTimeline(using: proxy)

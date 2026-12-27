@@ -96,8 +96,13 @@ final class TimelineScrollSettlesTests: XCTestCase {
     }
 
     private func wait(_ what: String, _ seconds: Double, _ done: @MainActor () -> Bool) async throws {
-        try await pollUntil(timeout: .seconds(seconds), pollEvery: .milliseconds(50), done)
-        if done() { return }
+        // Asked once each time: some of these press a control.
+        var met = false
+        try await pollUntil(timeout: .seconds(seconds), pollEvery: .milliseconds(50)) {
+            met = done()
+            return met
+        }
+        if met { return }
         XCTFail("never: \(what)")
         throw CancellationError()
     }
