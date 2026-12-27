@@ -291,6 +291,8 @@ class Journey:
         self.shot("widget-preview")
         shell("input", "draganddrop", str(size[2]), str(size[3] - 160), "540", "900", "2000")
         time.sleep(3)
+        shell("input", "tap", "540", "1800")  # out of the resize frame, which hides the widget from a screen dump
+        time.sleep(2)
 
     def widget(self):
         self.say("6. Add the home screen widget while listening")
