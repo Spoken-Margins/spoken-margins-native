@@ -1,5 +1,7 @@
 package com.spokenmargins.following
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -45,6 +47,22 @@ class FollowingScreenTest {
         compose.onNodeWithText("Your clubs").assertIsDisplayed()
         following.sources.value = emptyList()
         compose.onNodeWithText("You’re not following anything yet").assertExists()
+        compose.onNodeWithText("Your clubs").assertIsDisplayed()
+    }
+
+    /** Clubs are read after the tab is drawn, so their row arrives late. It has to arrive in sight. */
+    @Test fun aHeaderThatArrivesLaterIsInSight() = lateHeader(nothingFollowed = true)
+
+    @Test fun aHeaderThatArrivesLaterIsInSightAboveTheShows() = lateHeader(nothingFollowed = false)
+
+    private fun lateHeader(nothingFollowed: Boolean) {
+        var arrived by androidx.compose.runtime.mutableStateOf(false)
+        if (nothingFollowed) following.sources.value = emptyList()
+        compose.setContent {
+            FollowingScreen(services, navigator) { if (arrived) androidx.compose.material3.Text("Your clubs") }
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { arrived = true }
         compose.onNodeWithText("Your clubs").assertIsDisplayed()
     }
 

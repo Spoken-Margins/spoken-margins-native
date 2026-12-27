@@ -128,7 +128,7 @@ def ana(journey, person):
     shell("am", "force-stop", PACKAGE)
     journey.open_app()
     journey.tap("Following")
-    person.press("Start a book club")
+    journey.tap("Start a book club")
     person.type("Club name", CLUB)
     person.type("Your name", "Ana")
     journey.shot("club-start")
@@ -212,7 +212,7 @@ def ben(journey, person, link, clubs):
     # Ben has only ever been in the invite's own screen, so this is the app's first run.
     journey.tap("Skip the guide")
     journey.tap("Following")
-    person.find_scrolling("Start a book club")
+    journey.wait("Start a book club")
     if find(journey.screen(), rf"{CLUB}.*"):
         raise Failed("The club Ben left is still under Following")
     journey.shot("club-left")
