@@ -156,7 +156,7 @@ extension Gate1AppModel {
         if change.isFull { return ListeningRuleScreens.fullRefusal }
         if let refusal = change.refusal { return refusal }
         if change.problem != nil { reportFailure(HearLessWords.failed); return nil }
-        presentHearLessBanner(banner, identifier: "hearLess.skip.undo", undo: undo)
+        presentHearLessBanner(banner, identifier: "hearLess.skip.undo", naming: choices.showTitle, undo: undo)
         return nil
     }
 
@@ -275,6 +275,6 @@ extension Gate1AppModel {
                             await self?.reloadHearLessLedger()
                         }
                     })
-            }))
+            }).naming(title))
     }
 }

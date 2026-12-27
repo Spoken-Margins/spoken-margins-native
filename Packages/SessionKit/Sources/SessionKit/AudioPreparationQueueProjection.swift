@@ -175,6 +175,8 @@ public enum AudioPreparationQueueProjection {
         public let message: String
         /// The newest completion named; the app stores it as the new notice boundary.
         public let newestCompletedAt: Date
+        /// The newest item's title, which `message` names: the banner cuts a long one inside the sentence (#7061).
+        public let title: String
     }
 
     /// Names one title, or the newest plus a count. `lastNoticeTimestamp` is the stored notice date
@@ -195,6 +197,6 @@ public enum AudioPreparationQueueProjection {
         } else {
             message = "Ready offline: \(newest.title) and \(newlyCompleted.count - 1) more."
         }
-        return PreparedAudioNotice(message: message, newestCompletedAt: newest.completedAt)
+        return PreparedAudioNotice(message: message, newestCompletedAt: newest.completedAt, title: newest.title)
     }
 }

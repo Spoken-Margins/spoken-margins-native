@@ -324,7 +324,7 @@ extension Gate1AppModel {
             now: now
         ) else { return }
         defaults.set(notice.newestCompletedAt.timeIntervalSince1970, forKey: Self.lastPreparedAudioNoticeDateKey)
-        reportConfirmation(notice.message)
+        reportConfirmation(notice.message, naming: notice.title)
     }
 
     /// The queue edits below each take their place in the queue's line before they return (#3335): `readInOrder` is

@@ -1134,7 +1134,7 @@ final class ShareLinkPlayChecker: ObservableObject {
     /// The outcome for each link made this session, by `ShareLinkPlayCheck.linkID(for:)`.
     @Published private(set) var outcomes: [String: ShareLinkPlayCheck.Outcome] = [:]
     /// Where a problem found with no sender screen showing goes: the app's warning banner. The sharing coordinator sets it.
-    var showWarning: @MainActor (String) -> Void = { _ in }
+    var showWarning: @MainActor (_ text: String, _ title: String) -> Void = { _, _ in }
     /// Where the Diagnostics line goes. Codes and counts only, never a URL, id or title.
     var recordDiagnostic: @MainActor (String, [String: String]) -> Void = { _, _ in }
 
@@ -1282,7 +1282,7 @@ final class ShareLinkPlayChecker: ObservableObject {
         recordDiagnostic("share.playcheck", ShareLinkPlayCheck.diagnosticFields(for: outcome, milliseconds: milliseconds, packetBytes: job.packetBytes))
         if !isLineDrawn(for: id), let text = ShareLinkPlayCheck.bannerText(for: outcome, title: job.title) {
             bannered.insert(id)
-            showWarning(text)
+            showWarning(text, job.title)
         }
     }
 }
@@ -1292,8 +1292,8 @@ extension ShareLinkPlayChecker {
     /// finished check leaves one Diagnostics line. The model is held weakly.
     func connect(to model: Gate1AppModel) {
         connectivity = model.connectivity
-        showWarning = { [weak model] text in
-            model?.presentFeedback(UserFeedbackEvent(kind: .warning, message: text))
+        showWarning = { [weak model] text, title in
+            model?.presentFeedback(UserFeedbackEvent(kind: .warning, message: text).naming(title))
         }
         recordDiagnostic = { [weak model] kind, fields in
             model?.recordDeveloperDiagnostic(kind, fields)

@@ -65,7 +65,7 @@ extension Gate1AppModel {
             let stops = await attachCollectionListStops(list)
             let follows = stops == nil || list.entries.contains(where: \.follow) ? followsOnlySummary(list, suggested: suggested) : nil
             guard let summary = LinkListArrivalPlan.withStops(follows, stops: stops) else { return nil }
-            reportPastImportCapture { present(summary) }
+            reportPastImportCapture { present(summary, named: list.followList) }
             return summary
         }
         // The banner is presented here, once, never by the import as well (a list with no stops showed it twice).
