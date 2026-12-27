@@ -65,6 +65,12 @@ final class NowSceneController: ObservableObject {
     fileprivate var pageIsMoving = false
     private var landingCheck: Task<Void, Never>?
 
+    /// The page left the screen: there is nothing to check, and a page taken away mid-scroll never says it stopped.
+    fileprivate func pageWentAway() {
+        landingCheck?.cancel()
+        pageIsMoving = false
+    }
+
     /// A row's place on the page: its own while it is the lit one, nil when it no longer is.
     fileprivate func rowPlace(_ place: NowSceneLanding.Row?, sentence id: Int) {
         if let place {
@@ -95,12 +101,8 @@ final class NowSceneController: ObservableObject {
                 switch landing.next(.init(isMoving: self.pageIsMoving, onScreen: self.visibleSentenceIDs, row: row,
                                           pageHeight: self.pageHeight > 0 ? self.pageHeight : self.visibleHeight)) {
                 case .lookAgain: continue
-                case .scrollAgain:
-                    print("NOWLAND again \(landing.tries) lit \(lit) row \(String(describing: self.litRow)) visible \(self.visibleSentenceIDs.sorted()) page \(self.pageHeight) area \(self.visibleHeight)")
-                    scrollAgain()
-                case .done:
-                    print("NOWLAND done \(landing.tries) lit \(lit) row \(String(describing: self.litRow)) seen \(self.visibleSentenceIDs.contains(lit)) page \(self.pageHeight) area \(self.visibleHeight)")
-                    return
+                case .scrollAgain: scrollAgain()
+                case .done: return
                 }
             }
         }
@@ -781,8 +783,7 @@ extension View {
                 scene.pageHeight = height
             }
             .onScrollPhaseChange { _, phase in scene.pageIsMoving = phase != .idle }
-            // A page taken away in the middle of a scroll never says it stopped.
-            .onDisappear { scene.pageIsMoving = false }
+            .onDisappear { scene.pageWentAway() }
     }
 }
 
