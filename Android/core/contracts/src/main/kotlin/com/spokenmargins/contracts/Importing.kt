@@ -49,6 +49,8 @@ sealed interface Pasted {
     data class Link(val url: String) : Pasted
     data class Text(val title: String, val body: String) : Pasted
     data class Unusable(val message: String) : Pasted
+    /** A book club invite: it opens Join and is never imported. */
+    data class ClubInvite(val link: String) : Pasted
 }
 
 /** A file that lists links to add, in order. [problem] is set when it says it is one but can't be read. */

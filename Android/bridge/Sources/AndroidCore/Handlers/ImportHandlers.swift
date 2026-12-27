@@ -166,7 +166,19 @@ enum ImportHandlers {
     // MARK: - Paste
 
     static func classify(_ content: String) -> Classified {
-        switch PasteIntake.classify(content) {
+        let found = PasteIntake.classify(content)
+        // A club invite opens Join, as on iPhone (`ClipboardLinkOffer`): its page is never imported, which would also
+        // keep the club's key in the Library. Asked first, because `/c/` sits on the share hosts too.
+        switch found {
+        case .shareLink(let url), .intake(.link(let url)):
+            switch ClubIncomingLink.parse(url) {
+            case .notAClubLink: break
+            case .incompleteOrDamaged: return Classified(kind: "unusable", message: ClubWords.damagedLink)
+            case .invite(let invite): return Classified(kind: "clubInvite", url: invite.url().absoluteString)
+            }
+        default: break
+        }
+        switch found {
         case .shareLink(let url): return Classified(kind: "shareLink", url: url.absoluteString)
         // Android has no quote link screen yet, so a quote link (#6922) is a web link here.
         case .quoteLink(let url), .intake(.link(let url)): return Classified(kind: "link", url: url.absoluteString)

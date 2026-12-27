@@ -30,7 +30,7 @@ internal fun SheetRow(title: String, detail: String? = null, icon: @Composable (
     )
 }
 
-/** Follow a show: paste a link, or go and find one. */
+/** Follow a show: paste a link (a book club invite too, where clubs are built), or go and find one. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FollowSheet(services: Services, work: FollowingWork, close: () -> Unit, browse: () -> Unit, import: () -> Unit) {
@@ -46,6 +46,8 @@ internal fun FollowForm(services: Services, work: FollowingWork, close: () -> Un
     var problem by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
     val clipboard = LocalContext.current.getSystemService(android.content.ClipboardManager::class.java)
+    // Where clubs are built, the form also says it takes an invite, in the iPhone's words.
+    val club = services.clubs?.words
 
     fun follow(address: String) {
         if (address.isBlank() || working) return
@@ -72,10 +74,10 @@ internal fun FollowForm(services: Services, work: FollowingWork, close: () -> Un
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         SectionTitle("Follow a show")
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Paste a link to a show or a collection")
+            Text(club?.followPasteLabel ?: "Paste a link to a show or a collection")
             OutlinedTextField(
                 link, { link = it; choices = emptyList() }, Modifier.fillMaxWidth(),
-                label = { Text("Paste an RSS feed link") }, singleLine = true,
+                label = { Text(club?.followFieldPlaceholder ?: "Paste an RSS feed link") }, singleLine = true,
                 trailingIcon = {
                     IconButton({
                         val text = clipboard?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()

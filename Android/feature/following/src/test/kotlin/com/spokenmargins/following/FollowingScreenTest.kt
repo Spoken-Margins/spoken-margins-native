@@ -10,6 +10,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import com.spokenmargins.contracts.ClubWords
+import com.spokenmargins.contracts.ClubsRepository
+import com.spokenmargins.contracts.Services
 import com.spokenmargins.contracts.fakes.FakeFollowing
 import com.spokenmargins.contracts.fakes.FakeNavigator
 import com.spokenmargins.contracts.fakes.FakeServices
@@ -20,6 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.lang.reflect.Proxy
 import java.time.Instant
 import java.time.ZoneId
 
@@ -70,6 +74,23 @@ class FollowingScreenTest {
         tab()
         compose.onNodeWithText("Long Now Radio").performClick()
         assertEquals(listOf("source:source-1"), navigator.calls)
+    }
+
+    /** A listener holding a club invite has to be told this is where it goes. */
+    @Test fun whereClubsAreBuiltTheFollowFormAsksForAnInviteLinkToo() {
+        val words = ClubWords(
+            "", "", "", "", "", "", "", "", "",
+            followPasteLabel = "Paste a link to a show, a list or a club", followFieldPlaceholder = "Paste a feed or invite link",
+            "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", emptyList(),
+        )
+        val clubs = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(ClubsRepository::class.java)) { _, method, _ ->
+            check(method.name == "getWords") { method.name }
+            words
+        } as ClubsRepository
+        val withClubs = object : Services by services { override val clubs = clubs }
+        compose.setContent { FollowForm(withClubs, FollowingWork.of(following), {}, {}, {}) }
+        compose.onNodeWithText("Paste a link to a show, a list or a club").assertIsDisplayed()
+        compose.onNodeWithText("Paste a feed or invite link").assertIsDisplayed()
     }
 
     @Test fun aPastedLinkIsFollowedAndCanBeUndone() {

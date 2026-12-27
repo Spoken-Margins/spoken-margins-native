@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.spokenmargins.contracts.ImportHost
+import com.spokenmargins.contracts.openClubInvite
 import com.spokenmargins.design.SpokenMarginsTheme
 
 /** The share sheet and Open With: a card over the other app that adds what it was handed, as iPhone's extension does. */
@@ -52,6 +53,13 @@ class ShareActivity : ComponentActivity() {
                     state.packet?.let {
                         model.packetOpened()
                         openApp(EXTRA_OPEN_PACKET, it)
+                    }
+                }
+                LaunchedEffect(state.invite) {
+                    state.invite?.let {
+                        model.inviteOpened()
+                        openClubInvite(it)
+                        finish()
                     }
                 }
                 ShareSheet(state, onClose = ::finish) {
