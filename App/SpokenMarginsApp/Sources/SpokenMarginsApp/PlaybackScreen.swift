@@ -2300,6 +2300,7 @@ struct PlaybackScreen: View {
         .accessibilityIdentifier("playback.title")
         // The page's stack spaces its rows 20 pt; the passage starts 8 pt under the pane line's header.
         .padding(.bottom, paneLine ? CGFloat(PlayerSplitLayout.nowHeaderToPassage) - Self.nowStackSpacing : 0)
+        .modifier(WholeAtPaneTopOrGone(applies: paneLine))
     }
 
     /// The spacing of the Now page's stack (`nowScrollView`).

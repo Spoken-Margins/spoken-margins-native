@@ -130,3 +130,16 @@ struct PlaybackHeaderTitle: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 }
+
+/// The header that leads the pane on its side is drawn whole or not at all (#6772): once following the voice, or the
+/// listener's own scroll, takes its top past the pane's top edge, it isn't drawn, so the title is never read cut in half.
+/// Drawing only: nothing moves, no scroll is changed, and VoiceOver still finds the title and scrolls back to it.
+struct WholeAtPaneTopOrGone: ViewModifier {
+    let applies: Bool
+
+    func body(content: Content) -> some View {
+        content.visualEffect { [applies] effect, proxy in
+            effect.opacity(applies && proxy.frame(in: .scrollView(axis: .vertical)).minY < -0.5 ? 0 : 1)
+        }
+    }
+}
