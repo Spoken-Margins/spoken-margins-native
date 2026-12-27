@@ -55,7 +55,7 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View, Footer: View>: 
     @State private var preferredTop: CGFloat?
     @State private var neededBottom: CGFloat?
 
-    /// The floor from the row the dock would rather keep in view (`dockPrefersInView`), where it fits; nil otherwise.
+    /// The floor from the row the dock would rather keep in view (`dockKeepsInView(preferred:)`), where it fits; nil otherwise.
     private var preferredFloor: Double? {
         guard !yieldsToCard else { return nil }
         return BoundedDockHeight.preferredFloor(

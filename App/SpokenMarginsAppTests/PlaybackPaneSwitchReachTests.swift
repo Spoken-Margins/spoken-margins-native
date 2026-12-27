@@ -1096,7 +1096,11 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 let skip = nodes.first { $0.label == "Skip this Margin" }?.frame
                 let dock = nodes.first { $0.identifier == "playback.controls" }?.frame
                 if let switchTop, let timesBottom, let play, let record, let skip, let dock {
-                    for (name, frame) in [("play/pause", play), ("Record", record)]
+                    // On the whole screen's height everything from play/pause down fits; shorter, Return to Source
+                    // may be a scroll down.
+                    let back = size.height > 800
+                        ? nodes.first { $0.identifier == "importedCommentary.returnToSource" }?.frame : nil
+                    for (name, frame) in [("play/pause", play), ("Record", record)] + (back.map { [("Return to Source", $0)] } ?? [])
                     where frame.minY < timesBottom - 0.5 || frame.maxY > switchTop + 0.5 {
                         problems.append("\(name) at \(frame) is not whole between the times' bottom at y \(timesBottom) "
                             + "and the switch's top at y \(switchTop)")
