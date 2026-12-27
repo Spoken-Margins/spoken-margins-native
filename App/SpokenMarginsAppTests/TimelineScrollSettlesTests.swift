@@ -33,28 +33,8 @@ final class TimelineScrollSettlesTests: XCTestCase {
         try await openAndScroll(rounds: 8)
     }
 
-    func testProbeNested1() async throws { TimelineProbe.nested = true; try await probe("Nested") }
-    func testProbeNested2() async throws { TimelineProbe.nested = true; try await probe("Nested") }
-    func testProbeNested3() async throws { TimelineProbe.nested = true; try await probe("Nested") }
-    func testProbeNested4() async throws { TimelineProbe.nested = true; try await probe("Nested") }
-    func testProbeNestedOldRead1() async throws { TimelineProbe.nested = true; TimelineProbe.oldRead = true; try await probe("NestedOldRead") }
-    func testProbeNestedOldRead2() async throws { TimelineProbe.nested = true; TimelineProbe.oldRead = true; try await probe("NestedOldRead") }
-    func testProbeFixed1() async throws { TimelineProbe.nested = false; try await probe("Fixed") }
-    func testProbeFixed2() async throws { TimelineProbe.nested = false; try await probe("Fixed") }
-    func testProbeFixed3() async throws { TimelineProbe.nested = false; try await probe("Fixed") }
-    func testProbeFixed4() async throws { TimelineProbe.nested = false; try await probe("Fixed") }
-    func testProbeNestedStill1() async throws { TimelineProbe.nested = true; TimelineProbe.animates = false; try await probe("NestedStill") }
-    func testProbeNestedStill2() async throws { TimelineProbe.nested = true; TimelineProbe.animates = false; try await probe("NestedStill") }
-    func testProbeNestedReserved1() async throws { TimelineProbe.nested = true; TimelineProbe.reserves = true; try await probe("NestedReserved") }
-    func testProbeNestedReserved2() async throws { TimelineProbe.nested = true; TimelineProbe.reserves = true; try await probe("NestedReserved") }
-    private func probe(_ name: String) async throws {
-        defer { TimelineProbe.nested = false; TimelineProbe.oldRead = false; TimelineProbe.animates = true; TimelineProbe.reserves = false }
-        try await openAndScroll(rounds: 100, name: name)
-    }
-
-    private func openAndScroll(rounds: Int, name: String = "Final") async throws {
+    private func openAndScroll(rounds: Int) async throws {
         executionTimeAllowance = 180
-        let started = ContinuousClock.now
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
         model.resetAndSeed()
         let url = try XCTUnwrap(FirstRunSamplePaper.bundledURL)
@@ -71,7 +51,6 @@ final class TimelineScrollSettlesTests: XCTestCase {
         let watch = MainThreadResponsivenessWatch(label: "the Timeline while it is scrolled", hangLimit: 12)
         defer { watch.finish() }
         for round in 1...rounds {
-            if ContinuousClock.now - started > .seconds(110) { break }
             let root = try RootMount(model: model)
             defer { root.close() }
             try await wait("round \(round): the Timeline tab", 20) { root.tree.press { $0.identifier == "playback.timeline.button" } }
@@ -91,7 +70,6 @@ final class TimelineScrollSettlesTests: XCTestCase {
             XCTAssertGreaterThan(opened, 0, "round \(round): a chapter was opened")
             XCTAssertGreaterThan(scroll.contentSize.height, scroll.bounds.height * 2, "round \(round): the rail is there to scroll")
 
-            print("TLPROBE \(name) ROUND \(round) opened \(opened) content \(scroll.contentSize.height) at \(scroll.contentOffset.y) gap \(watch.longestGap)"); fflush(stdout)
             // Follow playback finds the playing row though it is far off screen, where a lazy stack has not built it.
             let away = scroll.contentOffset.y
             XCTAssertTrue(root.tree.press { $0.identifier == "timeline.followPlayback.button" }, "round \(round): Follow playback")
