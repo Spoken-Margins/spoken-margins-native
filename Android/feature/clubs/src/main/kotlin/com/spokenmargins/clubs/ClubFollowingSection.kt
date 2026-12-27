@@ -35,7 +35,7 @@ fun ClubFollowingSection(clubs: ClubsRepository, onOpen: (String) -> Unit, modif
         onPauseOrDispose { job.cancel() }
     }
     val state = overview ?: return
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (row in state.clubs) Row(row) { onOpen(row.clubId) }
         if (state.offered) Card(onClick = { starting = true }, Modifier.fillMaxWidth(), colors = panelCard()) {
             ListItem(
