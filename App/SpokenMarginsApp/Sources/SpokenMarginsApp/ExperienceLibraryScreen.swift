@@ -41,6 +41,7 @@ final class ListSwipeState {
 
     var isAnyRowSwiped: Bool {
         if let test = Self.isSwipedForTests { return test() }
+        if ProcessInfo.processInfo.environment["SM5360_NOGATE"] != nil { return false }
         var view = probe?.superview
         while let current = view, !(current is UICollectionView) { view = current.superview }
         if let found = view as? UICollectionView { list = found }
@@ -135,6 +136,10 @@ struct ExperienceLibraryScreen: View {
             queueReveal = next
             return
         }
+        if ProcessInfo.processInfo.environment["SM5360_ON"] == (isQueued ? "add" : "remove"),
+           let name = ProcessInfo.processInfo.environment["SM5360"] {
+            Diag5360.shared.start(name)
+        }
         switch next.queueChanged(isQueued: isQueued, topInView: listTop.isInView) {
         case .hideNow, .showNow:
             setQueueReveal(next)
@@ -146,7 +151,7 @@ struct ExperienceLibraryScreen: View {
 
     private func moveQueueEntry(after delay: Duration, generation: Int) {
         Task { @MainActor in
-            var wait = QueueEntryReveal.SwipeWait(quietFor: delay)
+            var wait = QueueEntryReveal.SwipeWait(quietFor: ProcessInfo.processInfo.environment["SM5360_DELAY"].flatMap(Int.init).map { .seconds($0) } ?? delay)
             repeat {
                 try? await Task.sleep(for: QueueEntryReveal.SwipeWait.interval)
                 guard queueReveal.isWaiting(generation: generation) else { return }
@@ -1617,5 +1622,71 @@ struct LibraryChipRowLayout: Layout {
 
     private func gaps(_ count: Int) -> CGFloat {
         spacing * CGFloat(max(count - 1, 0))
+    }
+}
+
+/// TEMPORARY (#5360 diagnosis).
+@MainActor
+final class Diag5360 {
+    static let shared = Diag5360()
+
+    func start(_ name: String) {
+        guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+            .flatMap(\.windows).first(where: \.isKeyWindow) else { return }
+        func find(_ view: UIView) -> UICollectionView? {
+            if let list = view as? UICollectionView { return list }
+            return view.subviews.lazy.compactMap { find($0) }.first
+        }
+        guard let list = find(window) else { return }
+        Task { @MainActor in
+            var names: [ObjectIdentifier: String] = [:]
+            var log: [String] = []
+            var shots: [(Int, UIImage)] = []
+            let start = ContinuousClock.now
+            let length: Duration = .milliseconds(22_000)
+            var nextShot = 0
+            while ContinuousClock.now - start < length {
+                let ms = Int((ContinuousClock.now - start) / .milliseconds(1))
+                var parts: [String] = []
+                for cell in list.subviews.compactMap({ $0 as? UICollectionViewCell }) {
+                    let id = ObjectIdentifier(cell)
+                    if names[id] == nil { names[id] = "c\(names.count)" }
+                    let shown = cell.layer.presentation() ?? cell.layer
+                    let content = cell.contentView.layer.presentation() ?? cell.contentView.layer
+                    let hosted = cell.contentView.subviews.first.map { $0.layer.presentation() ?? $0.layer }
+                    let path = list.indexPath(for: cell).map { "\($0.item)" } ?? "-"
+                    let others = cell.subviews.filter { $0 !== cell.contentView }
+                        .map { "\(type(of: $0)):\(Int($0.frame.minX)),\(Int($0.frame.width)),a\($0.alpha)\($0.isHidden ? "H" : "")" }
+                    parts.append("\(names[id]!)@\(path) y=\(Int(shown.frame.minY)) h=\(Int(shown.frame.height)) o=\(shown.opacity) cx=\(Int(content.frame.minX)) co=\(content.opacity) ho=\(hosted?.opacity ?? -1) z=\(shown.zPosition)\(cell.isHidden ? " HIDDEN" : "")\(cell.contentView.isHidden ? " CVHIDDEN" : "") sw=\((cell as? UICollectionViewCell)?.configurationState.isSwiped == true) [\(others.joined(separator: ";"))]")
+                }
+                let line = parts.sorted().joined(separator: " | ")
+                if log.last?.hasSuffix(line) != true { log.append("t=\(ms) \(line)") }
+                if ms >= nextShot, shots.count < 56 {
+                    let format = UIGraphicsImageRendererFormat()
+                    format.scale = 1
+                    let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+                        window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+                    }
+                    shots.append((ms, image))
+                    nextShot = ms + 400
+                }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            let columns = 8
+            let cell = CGSize(width: window.bounds.width / 2, height: window.bounds.height / 2)
+            let rows = (shots.count + columns - 1) / columns
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let sheet = UIGraphicsImageRenderer(size: CGSize(width: cell.width * CGFloat(columns), height: cell.height * CGFloat(rows)), format: format).image { _ in
+                for (index, shot) in shots.enumerated() {
+                    let origin = CGPoint(x: CGFloat(index % columns) * cell.width, y: CGFloat(index / columns) * cell.height)
+                    shot.1.draw(in: CGRect(origin: origin, size: cell))
+                    ("\(shot.0) ms" as NSString).draw(at: CGPoint(x: origin.x + 4, y: origin.y + cell.height - 40),
+                        withAttributes: [.foregroundColor: UIColor.red, .font: UIFont.boldSystemFont(ofSize: 14)])
+                }
+            }
+            try? sheet.jpegData(compressionQuality: 0.35)?.write(to: URL(fileURLWithPath: "/tmp/sm5360-\(name).jpg"))
+            try? log.joined(separator: "\n").write(toFile: "/tmp/sm5360-\(name).txt", atomically: true, encoding: .utf8)
+        }
     }
 }

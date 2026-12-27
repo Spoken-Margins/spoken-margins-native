@@ -195,7 +195,7 @@ def validate(root=ROOT):
     try:
         behavior, adapters = (plan_tests(root, p) for p in ('AppBehavior', 'AudioAdapters'))
         all_app = {f'SpokenMarginsAppTests/{t}' for t in target_tests(root, 'SpokenMarginsAppTests')}
-        if behavior & adapters or behavior | adapters != all_app:
+        if behavior & adapters or {t for t in behavior | adapters if not t.startswith('SpokenMarginsAppUITests/')} != all_app:  # TEMP (#5360)
             errors.append('AppBehavior and AudioAdapters must partition all active app tests')
         release = plan_tests(root, 'Release')
         all_ui = {f'SpokenMarginsAppUITests/{t}' for t in target_tests(root, 'SpokenMarginsAppUITests')}

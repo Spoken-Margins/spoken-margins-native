@@ -98,3 +98,80 @@ final class LibraryTabReselectUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 }
+
+final class QueueBlankDiagnosticUITests: XCTestCase {
+    func testHeldNoGate() throws { try held("heldnogate", environment: ["SM5360_NOGATE": "1", "SM5360_DELAY": "6"]) }
+    func testHeld() throws { try held("held", environment: ["SM5360_DELAY": "6"]) }
+    func testRemove() throws {
+        let app = launch("remove", environment: ["SM5360_ON": "remove"])
+        let (row, id) = try libraryRow(app, 0)
+        swipe(row)
+        app.buttons["library.queueSwipe.\(id)"].firstMatch.tap()
+        Thread.sleep(forTimeInterval: 5)
+        swipe(row)
+        let remove = app.buttons["library.queueSwipe.\(id)"].firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 5), app.debugDescription)
+        remove.tap()
+        try report("remove")
+        app.terminate()
+    }
+
+    /// Swipes a second row open and leaves it there past the card's (lengthened) wait, then closes it.
+    private func held(_ name: String, environment: [String: String]) throws {
+        let app = launch(name, environment: environment.merging(["SM5360_ON": "add"]) { a, _ in a })
+        let (row, id) = try libraryRow(app, 0)
+        let filler = app.staticTexts["Filler article 2"].firstMatch
+        XCTAssertTrue(filler.waitForExistence(timeout: 10), app.debugDescription)
+        let frame = filler.frame
+        let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: frame.midY))
+        let to = from.withOffset(CGVector(dx: 150, dy: 0))
+        swipe(row)
+        let add = app.buttons["library.queueSwipe.\(id)"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 5), app.debugDescription)
+        add.tap()
+        from.press(forDuration: 0.05, thenDragTo: to)
+        Thread.sleep(forTimeInterval: 8)
+        to.press(forDuration: 0.05, thenDragTo: from)
+        try report(name)
+        app.terminate()
+    }
+
+    private func launch(_ name: String, environment: [String: String]) -> XCUIApplication {
+        continueAfterFailure = false
+        for suffix in ["txt", "jpg"] { try? FileManager.default.removeItem(atPath: "/tmp/sm5360-\(name).\(suffix)") }
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing",
+            "-libraryViewMode", "items", "-libraryContentTypeFilter", "all", "-libraryListeningStateFilter", "unfinished",
+            "-libraryOfflineStateFilter", "all", "-librarySort", "recently_added", "-libraryUnfinishedDefaultApplied", "YES"]
+        app.launchEnvironment = environment
+        app.launchEnvironment["SPOKEN_MARGINS_UI_TESTING"] = "1"
+        app.launchEnvironment["SPOKEN_MARGINS_UI_TEST_LIBRARY_FILLER"] = "3"
+        app.launchEnvironment["SM5360"] = name
+        app.launch()
+        return app
+    }
+
+    private func libraryRow(_ app: XCUIApplication, _ index: Int) throws -> (XCUIElement, String) {
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "library.row.")).element(boundBy: index)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        return (row, String(row.identifier.dropFirst("library.row.".count)))
+    }
+
+    private func swipe(_ row: XCUIElement) {
+        let from = row.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 150, dy: 0)))
+    }
+
+    private func report(_ name: String) throws {
+        let log = "/tmp/sm5360-\(name).txt"
+        let written = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in FileManager.default.fileExists(atPath: log) }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [written], timeout: 60), .completed, "no recording was written")
+        for line in try String(contentsOfFile: log, encoding: .utf8).split(separator: "\n") { print("DIAG-LOG \(name) \(line)") }
+        var encoded = Substring(try Data(contentsOf: URL(fileURLWithPath: "/tmp/sm5360-\(name).jpg")).base64EncodedString())
+        while !encoded.isEmpty {
+            print("DIAG-JPG \(name) \(encoded.prefix(3000))")
+            encoded = encoded.dropFirst(3000)
+        }
+    }
+}
