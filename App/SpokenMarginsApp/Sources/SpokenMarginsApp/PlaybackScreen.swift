@@ -980,11 +980,10 @@ struct PlaybackScreen: View {
                                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
                                 }
                             }
-                            // On its side the pane is exactly as tall as its room beside the column (#6352): content
-                            // that asked for more made the whole row taller than the window, and Back, the switch and
-                            // Record went off the screen. Upright the pane keeps its own sizing.
+                            // The pane is exactly as tall as its room, on its side (#6352) and upright (#6910): the
+                            // card's and the dock's caps are counted from this height, so it never follows them.
                             .coordinateSpace(.named(Self.paneStackSpace))
-                            .modifier(SplitPaneHeightBound(bounded: activeSplit != nil))
+                            .modifier(PaneHeightBound())
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paneAreaHeight = $0 }
                             .frame(width: activeSplit.map { CGFloat($0.paneWidth) })
                             // VoiceOver reads the pane and the switch under it before the column (#5490 Design, #5803).
