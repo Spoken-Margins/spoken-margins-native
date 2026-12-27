@@ -52,6 +52,17 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View, Footer: View>: 
     @State private var pinnedUnderHeaderHeight: CGFloat = 0
     @State private var keepInViewTop: CGFloat?
     @State private var visibleHeight: CGFloat = 0
+    @State private var preferredTop: CGFloat?
+    @State private var neededBottom: CGFloat?
+
+    /// The floor from the row the dock would rather keep in view (`dockPrefersInView`), where it fits; nil otherwise.
+    private var preferredFloor: Double? {
+        guard !yieldsToCard else { return nil }
+        return BoundedDockHeight.preferredFloor(
+            content: Double(rowsHeight), preferredTop: preferredTop.map { Double($0) },
+            neededBottom: neededBottom.map { Double($0) }, available: Double(availableHeight),
+            pinned: Double(pinnedHeight + spacing + outsideHeight + footerHeight))
+    }
 
     /// While a card is pinned over the panes in a window too short for the rows from the transport down, the dock gives
     /// way to the card (#5483): the switch scrolls with the rows and the dock is only play/pause's floor high, so the
@@ -70,6 +81,7 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View, Footer: View>: 
 
     /// Where the transport's top sits in the scroll's content: under the switch too while the switch scrolls.
     private var keepFromInContent: CGFloat? {
+        if preferredFloor != nil { return preferredTop }
         guard let keepInViewTop else { return nil }
         return yieldsToCard ? pinnedHeight + spacing + keepInViewTop : keepInViewTop
     }
@@ -83,7 +95,7 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View, Footer: View>: 
         let y = BoundedDockHeight.scrollAnchorY(
             content: Double(rowsContent), visible: Double(visibleHeight), keepFrom: keepFromInContent.map { Double($0) })
         if y < 1 {
-            scroller.scrollTo(DockKeepInView.keepID, anchor: .top)
+            scroller.scrollTo(preferredFloor != nil ? DockKeepInView.preferredID : DockKeepInView.keepID, anchor: .top)
         } else {
             scroller.scrollTo(DockKeepInView.bottomID, anchor: .bottom)
         }
@@ -166,7 +178,7 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View, Footer: View>: 
                                 // reserve, and then those rows scroll with play/pause at the top (`rest()`). Any part
                                 // of the container taller than the room measured under the navigation bar is kept
                                 // clear too (branch-t3 on fba408a: the dock left 53 to 69 pt under a 116 pt bar).
-                                let floor = BoundedDockHeight.keepInViewFloor(
+                                let floor = preferredFloor ?? BoundedDockHeight.keepInViewFloor(
                                     content: Double(rowsHeight), keepFrom: keepInViewTop.map { Double($0) })
                                 return CGFloat(BoundedDockHeight.scrollingHeight(
                                     content: Double(rowsHeight), container: Double(container),
@@ -181,6 +193,8 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View, Footer: View>: 
             }
             .onPreferenceChange(PlaybackDockHeightPreferenceKey.self) { rowsHeight = $0 }
             .onPreferenceChange(DockKeepInViewTopPreferenceKey.self) { keepInViewTop = $0 }
+            .onPreferenceChange(DockPreferredTopPreferenceKey.self) { preferredTop = $0 }
+            .onPreferenceChange(DockNeededBottomPreferenceKey.self) { neededBottom = $0 }
             .onPreferenceChange(PinnedDockHeaderHeightPreferenceKey.self) { pinnedHeight = $0 }
             .onPreferenceChange(DockPinnedUnderHeaderHeightPreferenceKey.self) { pinnedUnderHeaderHeight = $0 }
         } else {
@@ -262,12 +276,25 @@ extension View {
     /// Marks the row of a pinned-header bounded dock that must stay in view, with every row under it, however short
     /// the window (#5458 follow-up): the transport in the stacked dock, the progress bar in the landscape split's column
     /// (#5968). Exactly one row is marked at a time; `active` false leaves a row unmarked. Outside such a dock it does
-    /// nothing.
-    func dockKeepsInView(_ active: Bool = true) -> some View {
-        id(active ? DockKeepInView.keepID : DockKeepInView.unkeptID).background(
+    /// nothing. `preferred` marks a row above that one which the dock keeps in view instead where it fits (#7062,
+    /// `BoundedDockHeight.preferredFloor`), with the row marked `dockNeedsInView()` under it.
+    func dockKeepsInView(_ active: Bool = true, preferred: Bool = false) -> some View {
+        id(active ? DockKeepInView.keepID : preferred ? DockKeepInView.preferredID : DockKeepInView.unkeptID).background(
             GeometryReader { proxy in
-                Color.clear.preference(key: DockKeepInViewTopPreferenceKey.self,
-                                       value: active ? proxy.frame(in: .named(DockKeepInView.space)).minY : nil)
+                let top = proxy.frame(in: .named(DockKeepInView.space)).minY
+                Color.clear
+                    .preference(key: DockKeepInViewTopPreferenceKey.self, value: active ? top : nil)
+                    .preference(key: DockPreferredTopPreferenceKey.self, value: preferred && !active ? top : nil)
+            }
+        )
+    }
+
+    /// Marks the lowest row that must show whole with the preferred one for the dock to keep that one in view (#7062).
+    func dockNeedsInView() -> some View {
+        background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: DockNeededBottomPreferenceKey.self,
+                                       value: proxy.frame(in: .named(DockKeepInView.space)).maxY)
             }
         )
     }
@@ -300,6 +327,7 @@ private enum DockKeepInView {
     static let keepID = "boundedDock.keep"
     /// A row that could be the kept one but isn't in this layout, so no two rows share `keepID`.
     static let unkeptID = "boundedDock.unkept"
+    static let preferredID = "boundedDock.preferred"
     static let bottomID = "boundedDock.bottom"
 }
 
@@ -309,6 +337,22 @@ private struct DockKeepInViewTopPreferenceKey: PreferenceKey {
     static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
         guard let next = nextValue() else { return }
         value = value.map { min($0, next) } ?? next
+    }
+}
+
+private struct DockPreferredTopPreferenceKey: PreferenceKey {
+    static let defaultValue: CGFloat? = nil
+
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
+        value = value ?? nextValue()
+    }
+}
+
+private struct DockNeededBottomPreferenceKey: PreferenceKey {
+    static let defaultValue: CGFloat? = nil
+
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
+        value = value ?? nextValue()
     }
 }
 
