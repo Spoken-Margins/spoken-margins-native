@@ -82,7 +82,7 @@ extension Gate1AppModel {
         let present = Set(libraryItems.map(\.id))
         for release in QueueWishController.settle(key, outcome, itemExists: { present.contains($0) }) {
             PlayQueueController.update(self) { $0.append(release.itemId) }
-            reportConfirmation(QueueRowAction.savedAndQueuedBanner(title: queuedTitle(release.itemId)))
+            reportConfirmation(QueueRowAction.savedAndQueuedBanner(title: queuedTitle(release.itemId)), naming: queuedTitle(release.itemId))
         }
     }
 }

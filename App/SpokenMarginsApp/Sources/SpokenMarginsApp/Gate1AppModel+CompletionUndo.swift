@@ -14,6 +14,6 @@ extension Gate1AppModel {
             perform: { [weak self] in self?.undoMarkedCompletion(itemId: itemId, markedAt: markedAt) }
         )
         // Marking complete never wrote a status or cleared the recent-failure diagnostic, and still doesn't.
-        presentFeedback(UserFeedbackEvent(kind: .success, message: ManualCompletionMessages.completed(title: title), action: undo))
+        presentFeedback(UserFeedbackEvent(kind: .success, message: ManualCompletionMessages.completed(title: title), action: undo).naming(title))
     }
 }

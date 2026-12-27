@@ -204,6 +204,6 @@ extension Gate1AppModel {
             kind: .success,
             message: message ?? FollowListWords.unfollowedBanner(showTitle: title, wasInAList: !listIDs.isEmpty),
             action: action
-        ))
+        ).naming(title))
     }
 }

@@ -114,7 +114,7 @@ extension Gate1AppModel {
             diagnostics["notForMeMark"] = Self.notForMeFailure(error)
             return reportFailure(HearLessWords.failed)
         }
-        presentHearLessBanner(HearLessWords.notThisEpisodeBanner(title: title), identifier: "hearLess.episode.undo", undo: undo)
+        presentHearLessBanner(HearLessWords.notThisEpisodeBanner(title: title), identifier: "hearLess.episode.undo", naming: title, undo: undo)
         await reloadRuleSuggestions()
         await reloadHearLessLedger()
     }
@@ -190,7 +190,7 @@ extension Gate1AppModel {
         await reloadHearLessLedger()
         guard withBanner else { return }
         let message = quiet ? HearLessWords.quietBanner(show: showTitle) : HearLessWords.unquietBanner(show: showTitle)
-        presentHearLessBanner(message, identifier: "hearLess.quiet.undo") { [weak self] in
+        presentHearLessBanner(message, identifier: "hearLess.quiet.undo", naming: showTitle) { [weak self] in
             await self?.hearLessSetQuiet(subscriptionId: subscriptionId, quiet: !quiet, showTitle: showTitle, withBanner: false)
         }
     }
@@ -260,7 +260,7 @@ extension Gate1AppModel {
     // MARK: Banner
 
     /// The one top banner, naming what the tap did, with **Undo**.
-    func presentHearLessBanner(_ message: String, identifier: String, undo: (@MainActor () async -> Void)?) {
+    func presentHearLessBanner(_ message: String, identifier: String, naming title: String? = nil, undo: (@MainActor () async -> Void)?) {
         presentFeedback(UserFeedbackEvent(
             kind: .success,
             message: message,

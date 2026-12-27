@@ -515,7 +515,8 @@ struct ExperienceItemDetailScreen: View {
                         action: UserFeedbackEvent.Action(
                             title: "Undo", accessibilityLabel: "Undo Line Up", identifier: "item.lineUp.undo.banner",
                             perform: { undoLineUp(itemId: offer.itemId) }
-                        )
+                        ),
+                        naming: name
                     )
                 }
                 .environmentObject(model)
@@ -685,7 +686,7 @@ struct ExperienceItemDetailScreen: View {
                 await refreshEpisodeLinkStatus()
                 model.hangTelemetry.labels.scoped("episodeLinked") {
                     model.refreshSpokenMarginsPackageImportAfterAddingSource()
-                    model.reportConfirmation("Linked to \u{201C}\(title)\u{201D}. Margins a friend shares by link for it will land on this file.")
+                    model.reportConfirmation("Linked to \u{201C}\(title)\u{201D}. Margins a friend shares by link for it will land on this file.", naming: title)
                 }
             } catch {
                 model.reportFailure(error, itemId: itemId)

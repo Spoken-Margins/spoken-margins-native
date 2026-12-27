@@ -12,6 +12,8 @@ public struct ReplyArrivalBanner: Equatable, Sendable {
     public let text: String
     public let openTitle: String
     public let destination: Destination
+    /// The item title `text` names, if it names one: the banner cuts a long one inside the sentence (#7061).
+    public var title: String? = nil
 }
 
 /// The words of the reply-box screens on the phone (#4675): banner C, the friend card's About part (D) and the Report
@@ -41,7 +43,8 @@ public enum ReplyArrivalWords {
         }
         let title = first.itemTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let text = title.isEmpty ? "\(name) answered you" : "\(name) answered you on \(title)"
-        return ReplyArrivalBanner(text: text, openTitle: openTitle, destination: .item(id: first.itemId))
+        return ReplyArrivalBanner(
+            text: text, openTitle: openTitle, destination: .item(id: first.itemId), title: title.isEmpty ? nil : title)
     }
 
     /// The name the friend typed, or "A friend".

@@ -98,7 +98,7 @@ extension Gate1AppModel {
                 identifier: "ruleSuggestion.undo.button",
                 perform: { [weak self] in
                     Task { await self?.deleteListeningRule(id: id) }
-                })))
+                })).naming(suggestion.showTitle))
         return change
     }
 

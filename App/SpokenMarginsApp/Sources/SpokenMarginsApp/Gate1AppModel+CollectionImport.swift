@@ -78,7 +78,7 @@ extension Gate1AppModel {
         // says both. Only stops that went on are named: a re-pick attaches nothing new and stays "up to date".
         var summary = result.summary
         if let stops = await attachCollectionListStops(list), stops.kind == .success { summary.message += " " + stops.message }
-        reportPastImportCapture { present(summary) }
+        reportPastImportCapture { present(summary, named: title) }
         return summary
     }
 
@@ -171,7 +171,7 @@ extension Gate1AppModel {
         guard LibraryCollectionImport.savesCollection(start) else {
             let summary = LibraryCollectionImport.summary(
                 name: start.collection.name, isNew: true, added: 0, failed: 0, notAdded: start.record.notAdded.count)
-            if reportsBanner { reportPastImportCapture { present(summary) } }
+            if reportsBanner { reportPastImportCapture { present(summary, named: start.collection.name) } }
             return CollectionImportResult(summary: summary, collectionID: start.collection.id, isNew: true, addedItemIDs: [], failed: 0)
         }
         let id = start.collection.id
@@ -229,7 +229,7 @@ extension Gate1AppModel {
         let summary = LibraryCollectionImport.summary(
             name: name, isNew: start.isNew, added: added, failed: failed, notAdded: settling.record.notAdded.count,
             held: held)
-        if reportsBanner { reportPastImportCapture { present(summary) } }
+        if reportsBanner { reportPastImportCapture { present(summary, named: name) } }
         return CollectionImportResult(
             summary: summary, collectionID: id, isNew: start.isNew, addedItemIDs: addedItemIDs, failed: failed)
     }
@@ -245,10 +245,10 @@ extension Gate1AppModel {
         report()
     }
 
-    private func present(_ summary: LibraryCollectionImport.Summary) {
+    private func present(_ summary: LibraryCollectionImport.Summary, named name: String? = nil) {
         switch summary.kind {
-        case .success: reportConfirmation(summary.message)
-        case .warning: reportWarning(summary.message)
+        case .success: reportConfirmation(summary.message, naming: name)
+        case .warning: reportWarning(summary.message, naming: name)
         case .failure: reportFailure(summary.message)
         }
     }

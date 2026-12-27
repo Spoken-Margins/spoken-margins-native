@@ -134,6 +134,8 @@ public struct LinkListArrivalPlan: Equatable, Sendable {
         public var offersUndo: Bool
         /// The waiting collection a Review button opens (#5474), when the banner carries one instead of Undo.
         public var reviewKey: String? = nil
+        /// The waiting collection `message` names, when it names one: the banner cuts a long name inside the sentence (#7061).
+        public var title: String? = nil
     }
 
     /// The banner for one arrival.
@@ -207,9 +209,10 @@ public struct LinkListArrivalPlan: Equatable, Sendable {
     /// Review button.
     public static func banner(waiting list: AIFollowLists.WaitingList, itemsBanner: Banner?) -> Banner {
         guard var banner = itemsBanner else {
-            return Banner(message: waitingCollectionMessage(list), kind: .success, offersUndo: false, reviewKey: list.key)
+            return Banner(message: waitingCollectionMessage(list), kind: .success, offersUndo: false, reviewKey: list.key, title: list.name)
         }
         banner.message += " \u{201C}\(list.name)\u{201D} is waiting in Following."
+        banner.title = list.name
         return banner
     }
 

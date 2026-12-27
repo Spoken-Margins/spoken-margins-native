@@ -101,7 +101,8 @@ extension Gate1AppModel {
             action: UserFeedbackEvent.Action(
                 title: "Open", accessibilityLabel: "Open \(saved.title)", identifier: "liveSession.saved.open",
                 perform: { [weak self] in self?.openSavedLiveSession(saved) }
-            )
+            ),
+            naming: saved.title
         )
     }
 

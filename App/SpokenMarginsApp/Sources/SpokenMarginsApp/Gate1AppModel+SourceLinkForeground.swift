@@ -184,7 +184,7 @@ extension Gate1AppModel {
                         itemId: itemId
                     )
                 }
-                reportConfirmation(shouldStartSession ? "Imported and started \(title)." : "Imported \(title).")
+                reportConfirmation(shouldStartSession ? "Imported and started \(title)." : "Imported \(title).", naming: title)
                 return true
             }
             screen = .home
@@ -256,7 +256,7 @@ extension Gate1AppModel {
                         itemId: itemId
                     )
                 }
-                reportConfirmation(startSession ? "Imported and started \(title)." : "Imported \(title).")
+                reportConfirmation(startSession ? "Imported and started \(title)." : "Imported \(title).", naming: title)
                 return true
             }
             screen = .home
