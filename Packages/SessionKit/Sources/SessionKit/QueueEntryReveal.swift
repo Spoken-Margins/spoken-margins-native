@@ -15,8 +15,7 @@ import Foundation
 /// top row, which is out of view, and nothing is animated.
 ///
 /// The view calls `appeared(isQueued:)` when the Library appears and `queueChanged(isQueued:)` when the queue goes
-/// between empty and not, waits out a `.showAfter`
-/// step, then calls `settleFinished(generation:)`; a change in between makes that call a no-op, so a queue that
+/// between empty and not, waits out a `.showAfter` step with a `SwipeWait`, then calls `settleFinished(generation:)`; a change in between makes that call a no-op, so a queue that
 /// empties again inside the wait never shows the entry.
 public struct QueueEntryReveal: Equatable, Sendable {
     /// Longer than UIKit takes to finish with a swiped row, not only to spring it back: a list row inserted before then
@@ -25,6 +24,24 @@ public struct QueueEntryReveal: Equatable, Sendable {
     /// iOS 26.5 simulator). Inserts at 0.45 to 0.65 s drew wrong; inserts after the backdrop had gone drew cleanly.
     /// `UICellConfigurationState.isSwiped` is false from the tap on, so it can't be waited on instead.
     public static let settleDelay: Duration = .milliseconds(1_200)
+
+    /// A row swiped open when the entry arrives breaks apart too, even one nothing was tapped on: its title moved onto
+    /// the row above while its buttons slid on their own (#5360). So the wait is for the list to have had no swiped row
+    /// for the whole delay: a row held open holds the entry back, and closing it starts the delay again, since UIKit
+    /// takes as long to finish with that row. The view samples every `interval`.
+    public struct SwipeWait: Sendable {
+        public static let interval: Duration = .milliseconds(100)
+        private let needed: Duration
+        private var quiet: Duration = .zero
+
+        public init(quietFor needed: Duration) { self.needed = needed }
+
+        /// Takes the sample one `interval` after the last. True once the entry may move the rows.
+        public mutating func sampled(rowSwiped: Bool) -> Bool {
+            quiet = rowSwiped ? .zero : quiet + Self.interval
+            return quiet >= needed
+        }
+    }
 
     public enum Step: Equatable, Sendable {
         case hideNow
@@ -77,6 +94,11 @@ public struct QueueEntryReveal: Equatable, Sendable {
         guard isHeld else { return nil }
         generation += 1
         return .showAfter(Self.settleDelay, generation: generation)
+    }
+
+    /// Whether the wait that `generation` names still runs, so a view can stop sampling once it doesn't.
+    public func isWaiting(generation asked: Int) -> Bool {
+        isHeld && asked == generation
     }
 
     /// Ends a `.showAfter` wait. Returns whether the entry comes in now; false when the queue changed since.

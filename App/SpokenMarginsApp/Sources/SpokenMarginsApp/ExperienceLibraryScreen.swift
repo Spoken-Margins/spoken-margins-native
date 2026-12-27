@@ -28,6 +28,40 @@ private final class LibraryListTop {
     var isInView: Bool { scrolled < rowHeight }
 }
 
+/// Whether a finger holds any Library row swiped (#5360). UIKit says so through the cells of the List's collection view,
+/// which SwiftUI doesn't expose, so an invisible view in the top row finds it.
+@MainActor
+final class ListSwipeState {
+    fileprivate weak var probe: UIView?
+    /// Kept once found: the top row, and the probe with it, leaves the hierarchy when scrolled away.
+    private weak var list: UICollectionView?
+
+    /// Set by app-hosted tests, which can't swipe a row.
+    static var isSwipedForTests: (() -> Bool)?
+
+    var isAnyRowSwiped: Bool {
+        if let test = Self.isSwipedForTests { return test() }
+        var view = probe?.superview
+        while let current = view, !(current is UICollectionView) { view = current.superview }
+        if let found = view as? UICollectionView { list = found }
+        return list?.visibleCells.contains { $0.configurationState.isSwiped } == true
+    }
+}
+
+private struct ListSwipeProbe: UIViewRepresentable {
+    let state: ListSwipeState
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.isAccessibilityElement = false
+        state.probe = view
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) { state.probe = view }
+}
+
 struct ExperienceLibraryScreen: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -48,6 +82,8 @@ struct ExperienceLibraryScreen: View {
     @State private var queueReveal = QueueEntryReveal()
     /// Whether the list's top row is in view; a reference, so scrolling redraws nothing.
     @State private var listTop = LibraryListTop()
+    /// Whether a row is swiped, which holds the queue entry back; a reference, so reading it redraws nothing.
+    @State private var listSwipe = ListSwipeState()
     @Environment(\.defaultMinListRowHeight) private var minListRowHeight
     /// The thumbnail each row shows in place of its icon, when the item's feed or page gave one (#3864).
     @ObservedObject private var itemArtwork = ItemArtworkModel.shared
@@ -86,7 +122,7 @@ struct ExperienceLibraryScreen: View {
         LibraryPresentation.continueItem(in: model.libraryItems, activeItemId: model.activePlaybackItemId)
     }
 
-    /// Holds the queue entry back until a first add's swipe has settled, then brings it in; it goes at once when the
+    /// Holds the queue entry back until a first add's swipe has settled and no other row is swiped, then brings it in; it goes at once when the
     /// queue empties, and a queue holding items when the Library appears shows with no wait (#5360). Only a row of its
     /// own is animated: animating the height of the top row made the search box and chips drop and come back. Reduce
     /// Motion keeps the wait and drops the animation.
@@ -108,7 +144,11 @@ struct ExperienceLibraryScreen: View {
 
     private func showQueueEntry(after delay: Duration, generation: Int) {
         Task { @MainActor in
-            try? await Task.sleep(for: delay)
+            var wait = QueueEntryReveal.SwipeWait(quietFor: delay)
+            repeat {
+                try? await Task.sleep(for: QueueEntryReveal.SwipeWait.interval)
+                guard queueReveal.isWaiting(generation: generation) else { return }
+            } while !wait.sampled(rowSwiped: listSwipe.isAnyRowSwiped)
             var settled = queueReveal
             guard settled.settleFinished(generation: generation, topInView: listTop.isInView) else { return }
             setQueueReveal(settled)
@@ -213,6 +253,7 @@ struct ExperienceLibraryScreen: View {
                 // Never animated: an animated height here drew the search box and chips lower and slid them back (#5360).
                 .motionAnimation(nil, value: queueReveal.showsEntry(isQueued: !queuedRows.isEmpty))
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listTop.rowHeight = $0 }
+                .background(ListSwipeProbe(state: listSwipe))
                 .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
                 .onChange(of: queuedRows.isEmpty, initial: true) { wasEmpty, isEmpty in
                     queueEmptinessChanged(isQueued: !isEmpty, onAppear: wasEmpty == isEmpty)

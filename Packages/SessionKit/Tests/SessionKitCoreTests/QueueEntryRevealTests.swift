@@ -112,4 +112,24 @@ final class QueueEntryRevealTests: XCTestCase {
         reveal.reachedTop(isQueued: false)
         XCTAssertFalse(reveal.hasOwnRow, "back at the top the empty row goes, or the next add grows it in place")
     }
+
+    func testARowHeldSwipedHoldsTheEntryAndClosingItStartsTheDelayAgain() {
+        var wait = QueueEntryReveal.SwipeWait(quietFor: QueueEntryReveal.settleDelay)
+        let samples = Int(QueueEntryReveal.settleDelay / QueueEntryReveal.SwipeWait.interval)
+        for _ in 0..<samples - 1 { XCTAssertFalse(wait.sampled(rowSwiped: false)) }
+        for _ in 0..<samples * 3 { XCTAssertFalse(wait.sampled(rowSwiped: true), "a row is held open") }
+        for _ in 0..<samples - 1 {
+            XCTAssertFalse(wait.sampled(rowSwiped: false), "UIKit still holds the row that just closed")
+        }
+        XCTAssertTrue(wait.sampled(rowSwiped: false))
+    }
+
+    func testAViewStopsSamplingOnceItsWaitIsOver() {
+        var reveal = QueueEntryReveal()
+        reveal.appeared(isQueued: false)
+        guard case let .showAfter(_, generation) = reveal.queueChanged(isQueued: true, topInView: true) else { return XCTFail() }
+        XCTAssertTrue(reveal.isWaiting(generation: generation))
+        _ = reveal.queueChanged(isQueued: false, topInView: true)
+        XCTAssertFalse(reveal.isWaiting(generation: generation))
+    }
 }

@@ -33,6 +33,7 @@ final class PlayQueueLayoutTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        ListSwipeState.isSwipedForTests = nil
         PlayQueueController.update(Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())) { $0.clear() }
         try await super.tearDown()
     }
@@ -348,6 +349,29 @@ final class PlayQueueLayoutTests: XCTestCase {
             model.clearPlayQueue()
             _ = try await settledList(in: mounted) { $0.totalItems == empty.totalItems }
         }
+    }
+
+    /// A second row swiped open when the entry arrived broke apart: its title moved onto the row above while its
+    /// buttons slid on their own. No row may arrive while one is swiped, nor until UIKit is done with it after.
+    func testNoEntryArrivesWhileARowIsSwiped() async throws {
+        var swiped = true
+        ListSwipeState.isSwipedForTests = { swiped }
+        let model = try makeModel(itemCount: 6)
+        let mounted = try mount(libraryScreen(model), size: .large)
+        defer { mounted.close() }
+        let empty = try await settledList(in: mounted) { $0.totalItems >= 6 }
+
+        model.queueAppend(itemId: Self.itemIds(1)[0])
+        // fixed-sleep ok: what is asserted is that nothing arrives, well past when it would have
+        try await Task.sleep(for: QueueEntryReveal.settleDelay + .seconds(1))
+        let held = try await settledList(in: mounted) { _ in true }
+        XCTAssertEqual(held.totalItems, empty.totalItems, "the entry's row arrived while a row was swiped")
+
+        swiped = false
+        let closed = ContinuousClock.now
+        _ = try await settledList(in: mounted) { $0.totalItems == empty.totalItems + 1 }
+        XCTAssertGreaterThanOrEqual(ContinuousClock.now - closed, QueueEntryReveal.settleDelay,
+                                    "UIKit is not done with a row the moment it closes")
     }
 
     /// An entry that has its own row, emptied while the listener is partway down, must not move the rows under them.
