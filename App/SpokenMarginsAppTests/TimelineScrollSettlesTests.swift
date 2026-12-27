@@ -9,7 +9,8 @@ import XCTest
 /// changed with every layout pass.
 ///
 /// The freeze needed the sample's own rows, so this runs the real paper through the real import. Each round is a new
-/// screen: once its chapters are open a Timeline has settled. With the lazy stack it froze within three rounds, most times.
+/// screen: once its chapters are open a Timeline has settled. With the rows in a lazy stack it froze in the first round, three
+/// runs of three.
 @MainActor
 final class TimelineScrollSettlesTests: XCTestCase {
     private var automationWas: Int32?
@@ -30,7 +31,7 @@ final class TimelineScrollSettlesTests: XCTestCase {
     }
 
     func testOpeningChaptersAndScrollingTheSamplePaperKeepsTheAppAnswering() async throws {
-        try await openAndScroll(rounds: 8)
+        try await openAndScroll(rounds: 4)
     }
 
     private func openAndScroll(rounds: Int) async throws {
