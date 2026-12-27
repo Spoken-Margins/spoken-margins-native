@@ -104,6 +104,7 @@ struct PodcastTranscriptTopRow: View {
     let fix: (PodcastTranscriptFollow.Fix) -> Void
     let done: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    @AccessibilityFocusState private var statusHasFocus: Bool
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
@@ -112,6 +113,7 @@ struct PodcastTranscriptTopRow: View {
             // words in the transcript's scroll view (PodcastTranscriptScrollingStatus), in full.
             if !typeSize.isAccessibilitySize {
                 PodcastTranscriptStatusLine(state: state, lineLimit: 2)
+                    .accessibilityFocused($statusHasFocus)
             }
             Spacer(minLength: 8)
             if !typeSize.isAccessibilitySize, let action = state.fix {
@@ -127,6 +129,17 @@ struct PodcastTranscriptTopRow: View {
             .accessibilityIdentifier("playback.now.transcriptDone")
         }
         .frame(minHeight: 44)
+        // The line-up landing while the transcript is open (#6826): VoiceOver goes to the words that say so.
+        .onChange(of: state) { old, new in
+            guard let words = PodcastTranscriptFollow.landedWords(from: old, to: new) else { return }
+            // At accessibility sizes the status is not pinned: it leads the words in the scroll view, which has just gone
+            // to the lit sentence. Moving focus up there would scroll it back to the top, so the words are only said.
+            if typeSize.isAccessibilitySize {
+                AccessibilityNotification.Announcement(words).post()
+            } else {
+                statusHasFocus = true
+            }
+        }
     }
 }
 

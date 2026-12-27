@@ -6377,6 +6377,49 @@
    "notes": "https://spokenmargins.com/t/#pack=<pack id> (SessionKit TasterLink). The link names a catalog pack, never an address. First PR: the app route (Gate1AppModel+Tasters.swift openTasterLink) and the no-app page Site/t/; nothing points at /t/ yet. Second PR switches #6490's web 'Read from that part' href to it and adds /t/* to the association file, once testers' oldest build carries the route.",
    "role": "step",
    "distinct_because": "the friend at the end of a send on the web, who has the app; the drawer is a newcomer browsing in the app"
+  },
+  {
+   "id": "podcast-transcript",
+   "name": "A podcast's transcript on Now (card and follow-along words)",
+   "job": "read along with a podcast",
+   "use_cases": [
+    "podcasts"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "pod.listening"
+   ],
+   "before": "pod.listening",
+   "after": "pod.listening",
+   "entry": {
+    "screen": "PlaybackScreen",
+    "taps_from_launch": 2,
+    "cite": "PlaybackScreen.swift:204"
+   },
+   "output": {
+    "kind": "none",
+    "what": "the episode's words on Now, lit and followed once they have times",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "now-playing-player"
+   ],
+   "fed_by": [
+    "now-playing-player"
+   ],
+   "siblings": [],
+   "origin": {
+    "issue": "#6800",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#6800 Design 2026-12-22"
+   },
+   "status": "merged-unproven",
+   "notes": "Guess: taps_from_launch. Every episode's Now has the card (PodcastTranscriptCard); Done or the Now segment closes it (#6826). The #6800 Design said stage familiar; the card is on every podcast episode from the first, so the map says new (flow_audit F2). A control: it is used while listening and moves nobody on.",
+   "role": "control",
+   "distinct_because": "the only place a podcast's words are shown with the audio"
   }
  ],
  "new_listener_path": {

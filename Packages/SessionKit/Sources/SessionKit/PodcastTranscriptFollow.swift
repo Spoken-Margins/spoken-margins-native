@@ -147,6 +147,14 @@ public enum PodcastTranscriptFollow {
         return .noMatch
     }
 
+    /// The words VoiceOver goes to when an open transcript starts following (#6826): only on the change into following, so
+    /// a later report of a state that already follows never takes focus again. Nil with real times, whose top row draws no
+    /// status words.
+    public static func landedWords(from old: State, to new: State) -> String? {
+        guard !old.showsSentence, new.showsSentence else { return nil }
+        return new.words
+    }
+
     /// The chapters an opened transcript is split into (#6800 desk). A podcast's Listening Map chapters are placeholders
     /// on its text (a publisher's chapters are saved as characters 0-1, 1-2, …: they are found by time, not by text), so
     /// the transcript split by them put every later sentence in the last chapter's one-character scene, and the view drew
