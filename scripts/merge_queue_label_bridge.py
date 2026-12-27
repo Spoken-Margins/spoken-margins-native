@@ -333,15 +333,21 @@ def rearmed_since_fix(pr):
     return bool(added and fixed and added > fixed)
 
 
-def with_older_events(github, pr):
-    """The PR with older timeline pages added until its latest `needs-fix` label event is in it (review of #6485: a PR
-    with more than 50 events since `needs-fix` could never be seen as re-armed). At most dequeued.TIMELINE_PAGES pages,
-    and never back past dequeued.HANDLED_BEFORE. A failed read keeps what it has: not re-armed, the safe side."""
+def has_needs_fix_event(pr):
+    return bool(dequeued.latest_label_event(pr, 'LabeledEvent', (FIX_LABEL,)))
+
+
+def with_older_events(github, pr, enough=has_needs_fix_event):
+    """The PR with older timeline pages added until `enough` of it says they hold what the caller compares: by default
+    the latest `needs-fix` label event (review of #6485: a PR with more than 50 events since `needs-fix` could never be
+    seen as re-armed), and for an unarmed PR set to merge what `membership` reads (`holds_membership_events`, #7031).
+    At most dequeued.TIMELINE_PAGES pages, and never back past dequeued.HANDLED_BEFORE. A failed read keeps what it
+    has: an event not read counts as unknown, the safe side."""
     items = dict(pr.get('timelineItems') or {})
     nodes = list(items.get('nodes') or [])
     info = items.get('pageInfo') or {}
     for _ in range(dequeued.TIMELINE_PAGES):
-        if dequeued.latest_label_event({'timelineItems': {'nodes': nodes}}, 'LabeledEvent', (FIX_LABEL,)) \
+        if enough({**pr, 'timelineItems': {'nodes': nodes}}) \
                 or not info.get('hasPreviousPage') or not hasattr(github, 'timeline_page') \
                 or min((n.get('createdAt') or '' for n in nodes), default='') < dequeued.HANDLED_BEFORE:
             break
@@ -352,6 +358,25 @@ def with_older_events(github, pr):
         nodes = list(page.get('nodes') or []) + nodes
         info = page.get('pageInfo') or {}
     return {**pr, 'timelineItems': {'nodes': nodes, 'pageInfo': info}}
+
+
+def holds_membership_events(pr):
+    """Whether the timeline read reaches back far enough for `membership_facts` (#7031, where a Merge tap on a PR
+    handed off more than 50 events earlier was taken out every sweep). That needs: the hand-off label's event, if the
+    PR carries one; for a queued PR, an auto-merge event no later than the queueing, which may be when it was set to
+    merge; and either an arming label coming off or an event older than the merge set, so none since then is missed."""
+    facts = membership_facts(pr)
+    if facts['armed'] or not facts['set_at']:
+        return True
+    if facts['handed'] and not facts['handed_at']:
+        return False
+    enqueued = (pr.get('mergeQueueEntry') or {}).get('enqueuedAt') or ''
+    if enqueued and not (pr.get('autoMergeRequest') or {}).get('enabledAt') and not any(
+            item.get('__typename') == 'AutoMergeEnabledEvent' and (item.get('createdAt') or '') <= enqueued
+            for item in dequeued.timeline(pr)):
+        return False
+    return bool(facts['unarmed_at']) or any((item.get('createdAt') or '9999') < facts['set_at']
+                                            for item in dequeued.timeline(pr))
 
 
 def set_to_merge_at(pr):
@@ -378,7 +403,8 @@ def set_to_merge_at(pr):
 
 def membership_facts(pr):
     """The facts `membership` decides on, read from the PR: arming now, when it was last set to merge, when an arming
-    label last came off, and the hand-off label with when it was added ('' when older than the timeline read)."""
+    label last came off, and the hand-off label with when it was added. A time is '' when the timeline read does not
+    reach it; queue() reads older pages first (`holds_membership_events`)."""
     handed = next((name for name in HANDOFF_LABELS if name in labels(pr)), '')
     return {'armed': armed(pr), 'set_at': set_to_merge_at(pr),
             'unarmed_at': dequeued.latest_label_event(pr, 'UnlabeledEvent', (LABEL, OWNER_TAP)),
@@ -393,8 +419,8 @@ def membership(facts):
       2. Not set to merge (no auto-merge, not in the queue): 'none'.
       3. Otherwise a person's newest act wins, both ways. The stop acts are an arming label coming off and a hand-off
          label going on; the go act is the merge being set. If the newest stop is at least as new as the merge set (a
-         tie is a stop), 'take-out', with why and that act's time. A hand-off whose time is unknown (older than the
-         timeline read) is a stop that wins. If the merge set is newer than every stop, or there is no stop, 'keep':
+         tie is a stop), 'take-out', with why and that act's time. A hand-off whose time is unknown (older than every
+         page read) is a stop that wins. If the merge set is newer than every stop, or there is no stop, 'keep':
          someone's own Merge tap.
     """
     if facts['armed']:
@@ -516,7 +542,7 @@ def queue(github, pr, out=sys.stdout, rearmed=False):
     if (armed(pr) or pr.get('mergeQueueEntry') or pr.get('autoMergeRequest')) and audit_blocks(github, pr):
         print(f'#{number}: the audit of its head has blocking findings, not queued', file=out)
         return take_out(github, pr, out)
-    verdict, why, act_at = membership(membership_facts(pr))
+    verdict, why, act_at = membership(membership_facts(with_older_events(github, pr, holds_membership_events)))
     if verdict == 'take-out':
         print(f'#{number}: taking it out: {why}', file=out)
         ok = take_out(github, pr, out)
