@@ -359,3 +359,67 @@ struct StruckMarginBubble: View {
             .accessibilityHidden(true)
     }
 }
+
+/// Stands in for a due link note's card where there is no room for it under the friend's card (#6962): a small button
+/// beside the Next Margin pill, on the other side, that opens the note in Margins. The card isn't drawn there, so
+/// without this Now showed nothing when the note fell due. It sits above the pill when the two don't fit in one row.
+struct LinkNoteDueButton: View {
+    /// The floating pill as drawn, its own side padding included; zero when none floats over the pane.
+    let pill: CGSize
+    let open: () -> Void
+
+    /// The smallest button and its two side gaps.
+    private static let leastRoom = NextMarginPillFrame.edgeMargin + 44
+
+    /// How far up the button was put when it arrived, so a pill that changes shape later never moves it (#6478).
+    @State private var lift: CGFloat?
+
+    var body: some View {
+        GeometryReader { pane in
+            let beside = pane.size.width - pill.width
+            let liftNow = beside >= Self.leastRoom ? 0 : pill.height
+            let raised = lift ?? liftNow
+            button
+                .frame(maxWidth: max((raised == 0 ? beside : pane.size.width) - NextMarginPillFrame.edgeMargin, 44),
+                       alignment: .leading)
+                .dynamicTypeSize(...NextMarginPillFrame.textCap)
+                .padding(.leading, NextMarginPillFrame.edgeMargin)
+                .padding(.bottom, 6 + raised)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .onAppear { lift = liftNow }
+                // Turning the phone lays the pane out anew.
+                .onChange(of: pane.size.width) { lift = liftNow }
+        }
+    }
+
+    private var button: some View {
+        Button(action: open) {
+            ViewThatFits(in: .horizontal) {
+                label("Link note")
+                label("Note")
+                Image(systemName: "diamond").frame(width: 44)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(minHeight: 36)
+            .background(AppColors.watchControl.opacity(0.8), in: Capsule())
+            .overlay(Capsule().strokeBorder(AppColors.watchSecondary.opacity(0.24)))
+            .shadow(radius: 7, y: 4)
+            .frame(minHeight: 44) // a 44 pt target around the 36 pt button
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityShowsLargeContentViewer { Label(QuoteLinkNotes.name, systemImage: "diamond") }
+        .accessibilityLabel("Link note due")
+        .accessibilityHint("Opens it in Margins")
+        .accessibilityIdentifier("playback.linkNote.due")
+    }
+
+    private func label(_ title: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "diamond") // a quote link's note: the bar's and the rows' shape
+            Text(title).lineLimit(1)
+        }
+        .padding(.horizontal, 14)
+    }
+}

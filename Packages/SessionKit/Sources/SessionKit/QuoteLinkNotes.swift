@@ -57,9 +57,9 @@ public enum QuoteLinkNotes {
     /// The note a "Link note" button asks the Margins tab for (#6962): its id and time.
     public struct Requested: Equatable, Sendable {
         public let id: String
-        public let atMs: Int
+        public let atMs: Int?
 
-        public init(id: String, atMs: Int) {
+        public init(id: String, atMs: Int?) {
             self.id = id
             self.atMs = atMs
         }
@@ -76,7 +76,8 @@ public enum QuoteLinkNotes {
                 return own.id
             }
             func distance(_ thread: MarginsTabList.Thread) -> Int {
-                thread.root.row.timeMs.map { abs($0 - requested.atMs) } ?? .max
+                guard let at = requested.atMs, let time = thread.root.row.timeMs else { return .max }
+                return abs(time - at)
             }
             if let nearest = threads.filter({ $0.root.row.isLinkNote }).min(by: { distance($0) < distance($1) }) {
                 return nearest.id
