@@ -25,12 +25,26 @@ final class TimelineScrollSettlesTests: XCTestCase {
         }
     }
 
-    func testProbeReturnOld() async throws { try await returns(old: true) }
-    func testProbeReturnNew() async throws { try await returns(old: false) }
+    func testProbeOld1() async throws { try await rounds(old: true) }
+    func testProbeOld2() async throws { try await rounds(old: true) }
+    func testProbeOld3() async throws { try await rounds(old: true) }
+    func testProbeOld4() async throws { try await rounds(old: true) }
+    func testProbeOld5() async throws { try await rounds(old: true) }
+    func testProbeNew1() async throws { try await rounds(old: false) }
+    func testProbeNew2() async throws { try await rounds(old: false) }
+    func testProbeNew3() async throws { try await rounds(old: false) }
+    func testProbeNew4() async throws { try await rounds(old: false) }
+    func testProbeNew5() async throws { try await rounds(old: false) }
+
+    private func rounds(old: Bool) async throws {
+        executionTimeAllowance = 180
+        let started = ContinuousClock.now
+        var done = 0
+        while ContinuousClock.now - started < .seconds(100) { try await returns(old: old); done += 1; say("\(old ? "old" : "new"): \(done) rounds without a freeze") }
+    }
 
     /// Each picture row, left far behind and come back to with only its last `shown` points under the top edge, then left alone.
     private func returns(old: Bool) async throws {
-        executionTimeAllowance = 180
         TimelineClipPicture.probeOldRead = old
         defer { TimelineClipPicture.probeOldRead = false }
         let name = old ? "return old" : "return new"
@@ -47,7 +61,7 @@ final class TimelineScrollSettlesTests: XCTestCase {
         try await wait("player", 20) { model.screen == .playback }
         try await Task.sleep(for: .seconds(1))
         model.pause()
-        let watch = MainThreadResponsivenessWatch(label: "storm \(name)", hangLimit: 25)
+        let watch = MainThreadResponsivenessWatch(label: "storm \(name)", hangLimit: 12)
         defer { watch.finish() }
         try await wait("timeline tab", 20) { root.tree.press { $0.identifier == "playback.timeline.button" } }
         try await wait("rail", 20) { root.tree.nodes().contains { $0.identifier?.hasPrefix("timeline.chapter.fold.") == true } }
@@ -59,9 +73,11 @@ final class TimelineScrollSettlesTests: XCTestCase {
         for pass in 0..<2 {
             var y = -scroll.adjustedContentInset.top
             while true {
+                say("\(name): pass \(pass) to \(y), content \(scroll.contentSize.height), reads \(TimelineClipPicture.probeTasks)")
                 scroll.setContentOffset(CGPoint(x: 0, y: y), animated: false)
                 try await Task.sleep(for: .milliseconds(350))
                 for node in root.tree.nodes() where node.label == "Expand" && node.identifier?.hasPrefix("timeline.chapter.fold.") == true && pass == 0 {
+                    say("\(name): opening \(node.identifier?.suffix(24) ?? "") at \(scroll.contentOffset.y)")
                     _ = root.tree.press { $0.identifier == node.identifier }
                     try await Task.sleep(for: .milliseconds(350))
                 }
@@ -75,78 +91,7 @@ final class TimelineScrollSettlesTests: XCTestCase {
             }
         }
         say("\(name): pictures \(places.map { "\($0.key.prefix(30)) \($0.value.minY)-\($0.value.maxY)" }), content \(scroll.contentSize)")
-        let started = ContinuousClock.now
-        for (label, place) in places.sorted(by: { $0.value.minY < $1.value.minY }) {
-            for shown in stride(from: CGFloat(5), through: place.height + 10, by: 18) where ContinuousClock.now - started < .seconds(110) {
-                scroll.setContentOffset(CGPoint(x: 0, y: bottom()), animated: false)
-                try await Task.sleep(for: .milliseconds(300))
-                let height = scroll.contentSize.height
-                let target = place.maxY - shown - scroll.adjustedContentInset.top
-                let tasks = TimelineClipPicture.probeTasks, from = sizes.count
-                scroll.setContentOffset(CGPoint(x: 0, y: target), animated: false)
-                try await Task.sleep(for: .milliseconds(900))
-                let middle = TimelineClipPicture.probeTasks
-                try await Task.sleep(for: .milliseconds(300))
-                say("\(name): \(label.prefix(12)) shown \(shown): reads \(TimelineClipPicture.probeTasks - tasks) (late \(TimelineClipPicture.probeTasks - middle)), heights \(Int(height)) \(sizes.count == from ? [] : sizes.recent.suffix(min(6, sizes.count - from))), offset moved \(Int(scroll.contentOffset.y - target))")
-            }
-        }
         say("\(name): longest gap \(watch.longestGap)")
-    }
-
-    func testProbeRowHeightOld() async throws { try await rowHeights(old: true) }
-    func testProbeRowHeightNew() async throws { try await rowHeights(old: false) }
-
-    @MainActor private final class Heights { var seen: [CGFloat] = []; var appeared = 0 }
-
-    private func rowHeights(old: Bool) async throws {
-        TimelineClipPicture.probeOldRead = old
-        defer { TimelineClipPicture.probeOldRead = false }
-        let base = FileManager.default.temporaryDirectory.appending(path: "timeline-scroll-\(UUID().uuidString)", directoryHint: .isDirectory)
-        defer { try? FileManager.default.removeItem(at: base) }
-        let text = "Group | Mean"
-        let document = StructuredDocument(
-            extraction: .init(engine: "test", version: 2, sourceSHA256: nil, pageCount: 1, textSHA256: nil),
-            text: text, segments: [.init(id: "s1", role: .table, range: .init(start: 0, length: text.count), pageIndex: 0, floatId: "float-p1-1")],
-            markers: [],
-            floats: [.init(id: "float-p1-1", kind: .table, label: "Table 1", pageIndex: 0,
-                           bounds: PDFNormalizedRect(x: 0.1, y: 0.1, width: 0.5, height: 0.2), captionSegmentId: nil, textSegmentId: "s1")])
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let jpeg = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 700), format: format).jpegData(withCompressionQuality: 0.8) {
-            UIColor.orange.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 900, height: 700))
-        }
-        let store = PDFClipStore(directory: base.appending(path: "PDFClips", directoryHint: .isDirectory))
-        try store.replaceClips(["float-p1-1": jpeg], forItem: "item-1", document: document)
-        let source = TimelineClipSource(store: store, itemId: "item-1", available: store.available(forItem: "item-1"))
-        let table = try XCTUnwrap(TimelineSourceContent(text: text, document: document).entries.first)
-        let entry = TimelineRailEntry(id: table.id, position: 50, rank: 0, provenance: .source, title: "Table", detail: text, action: .sourceText(table))
-        let clip = try XCTUnwrap(TimelineRowClip(entry: entry, in: source))
-        let heights = Heights()
-        let view = ScrollView {
-            LazyVStack(spacing: 0) {
-                TimelineRailRow(entry: entry, isCurrent: false, isFirst: true, isLast: false, clip: clip, action: {})
-                    .onAppear { heights.appeared += 1 }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights.seen.append($0) }
-                ForEach(0..<40, id: \.self) { Text("Row \($0)").frame(height: 100) }
-            }
-        }
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let previous = scene.windows.first { $0.isKeyWindow }
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 393, height: 500)
-        window.rootViewController = UIHostingController(rootView: view)
-        window.makeKeyAndVisible()
-        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
-        try await wait("the picture", 20) { (heights.seen.last ?? 0) > 250 }
-        let scroll = try XCTUnwrap(self.scrollView(in: window))
-        for _ in 0..<3 {
-            scroll.setContentOffset(CGPoint(x: 0, y: 3000), animated: false)
-            try await Task.sleep(for: .milliseconds(500))
-            let appeared = heights.appeared, before = heights.seen.count
-            scroll.setContentOffset(.zero, animated: false)
-            try await Task.sleep(for: .milliseconds(1000))
-            say("row \(old ? "old" : "new"): appeared again \(heights.appeared - appeared), heights since \(heights.seen.suffix(from: before)), all \(heights.seen)")
-        }
     }
 
     // MARK: Helpers
@@ -172,7 +117,7 @@ final class TimelineScrollSettlesTests: XCTestCase {
         throw CancellationError()
     }
 
-    private func say(_ line: String) { print("TLPROBE \(line)") }
+    private func say(_ line: String) { print("TLPROBE \(Int(Date().timeIntervalSince1970) % 10000) \(line)"); fflush(stdout) }
 
     @MainActor
     private final class SizeWatch {
