@@ -761,13 +761,38 @@ struct PlaybackScreen: View {
     }
 
     /// Where the floating card goes under the pinned slot: whether it is drawn, the tallest it may be, and the cap on its
-    /// words and buttons. At the accessibility sizes it gets only the room the slot leaves (#6917); below them, and
-    /// before the player is measured, the slot's cap as it is.
+    /// words and buttons. It gets only the room the slot leaves above the floating pill (#6962), and at the accessibility
+    /// sizes within the slot's cap (#6917). Before the player is measured, the slot's cap as it is.
     private var floatingCardRoom: (draws: Bool, maxHeight: CGFloat?, cardCap: CGFloat?) {
-        guard dynamicTypeSize.isAccessibilitySize, let slotCap = pinnedSlotCap else { return (true, pinnedSlotCap, pinnedCardCap) }
-        guard let room = PlayerSplitLayout.floatingCardMaxHeight(slotCap: Double(slotCap), slotHeight: Double(pinnedTopHeight))
-        else { return (false, nil, nil) }
-        return (true, CGFloat(room), CGFloat(room - PlayerSplitLayout.pinnedCardPadding))
+        guard let slotCap = pinnedSlotCap else { return (true, nil, pinnedCardCap) }
+        guard let room = PlayerSplitLayout.floatingCardMaxHeight(
+            slotCap: Double(slotCap), slotHeight: Double(pinnedTopHeight), roomAbovePill: floatingRoomAbovePill,
+            accessibilitySize: dynamicTypeSize.isAccessibilitySize) else { return (false, nil, nil) }
+        let padding = CGFloat(PlayerSplitLayout.pinnedCardPadding)
+        return (true, CGFloat(room), pinnedCardCap.map { min($0, CGFloat(room) - padding) })
+    }
+
+    /// The link note that is due on Now while its card has no room to draw (#6962); nil otherwise, and while Back to
+    /// playing holds the bottom band, where the pill steps aside too.
+    private var dueLinkNoteWithoutCard: QuoteLinkNotes.Requested? {
+        guard selectedPane == .now, !nowBandShowsBackToPlaying, !floatingCardRoom.draws,
+              case .linkNote(let atMs) = model.floatingMarginCard?.subject,
+              let id = model.shownSilentMarginLanding?.marginId else { return nil }
+        return QuoteLinkNotes.Requested(id: id, atMs: atMs)
+    }
+
+    /// From the pinned slot's top to the floating pill's top, shown or not, so the floating card's size never follows the
+    /// pill coming and going (#6478). Nil where no pill floats over the pane. On its side, under a friend's card, the pill
+    /// that card counts; else the tall pill where its measuring copy sits. Upright, the pill's room above the dock.
+    private var floatingRoomAbovePill: Double? {
+        guard pillFloatsOverPane else { return nil }
+        if activeSplit != nil {
+            if !model.marginCardHoldsSlot, let top = pillTops.tall { return Double(top - pinnedSlotTop) }
+            return splitRoomAbovePill
+        }
+        let dock = timelineDock.hidesDock ? 0 : dockHeight
+        let pill = dynamicTypeSize.isAccessibilitySize ? PlayerSplitLayout.pinnedCardPillRoom : PlayerSplitLayout.splitPillRoom
+        return Double(paneAreaHeight - dock) - pill
     }
 
     /// The Now, Timeline or Margins pane, with Next Margin over it and the cards pinned above it: the same in the stacked
@@ -808,6 +833,16 @@ struct PlaybackScreen: View {
             AnyView(ZStack(alignment: .bottomTrailing) {
                 // The pills' measuring copies on its side: the slot's room (`splitRoomAbovePill`).
                 if activeSplit != nil { pillMeasures }
+                // Where a due link note's card has no room, a small "Note" button says so at the bottom left and
+                // opens the note in Margins (#6962). It is over the pane, at a place the pill's shape never changes
+                // (#6478), and drawn under the pill, so a wide pill stays whole.
+                if let due = dueLinkNoteWithoutCard {
+                    LinkNoteDueButton(compact: activeSplit != nil || dynamicTypeSize > .large) {
+                        model.quoteLink.showLinkNotes(due)
+                    }
+                    .hiddenUnderMarkStrip(model.markCenter)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 if pillDrawnOverPane {
                     NextMarginPill(offersEndTaster: true) // "A good part next" at a friend's item's end (#6490)
                         .hiddenUnderMarkStrip(model.markCenter)

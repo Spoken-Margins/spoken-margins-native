@@ -42,8 +42,14 @@ final class QuoteLinkArrival: ObservableObject {
             link: card.link, finding: card.state.finding, estimateMs: card.estimateMs, isKept: card.state.isKept)
     }
 
-    /// The card's "More" line: the Margins tab opens at the first link note.
-    func showLinkNotes() { linkNotesRequests &+= 1 }
+    /// The note the last request asked for (the due one, #6962); nil for the card's "More" line.
+    private(set) var requested: QuoteLinkNotes.Requested?
+
+    /// The Margins tab opens at `note`, or without one at the first link note (the card's "More" line).
+    func showLinkNotes(_ note: QuoteLinkNotes.Requested? = nil) {
+        requested = note
+        linkNotesRequests &+= 1
+    }
 
     /// Whether the Margins tab still owes a scroll to the link notes; true once per request.
     func takeLinkNotesRequest() -> Bool {

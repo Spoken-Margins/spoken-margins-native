@@ -359,3 +359,46 @@ struct StruckMarginBubble: View {
             .accessibilityHidden(true)
     }
 }
+
+/// Stands in for a due link note's card where the card has no room to draw (#6962): a small button at the pane's bottom
+/// left that opens the note in Margins. It is drawn under the pill, so a wide pill stays whole.
+struct LinkNoteDueButton: View {
+    static let leadingMargin: CGFloat = 12
+    /// The diamond alone, 44 pt wide: at larger text sizes and in the split's column, where the words would reach under
+    /// the countdown pill. Decided by nothing the pill does, so the button never changes while it shows (#6478).
+    let compact: Bool
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            Group {
+                if compact {
+                    Image(systemName: "diamond").frame(width: 44)
+                } else {
+                    // A quote link's note: the bar's and the rows' shape.
+                    HStack(spacing: 6) {
+                        Image(systemName: "diamond")
+                        Text("Note").lineLimit(1) // "Link note" reaches under the countdown pill on a 375 pt iPhone
+                    }
+                    .padding(.horizontal, 14)
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(minHeight: 36)
+            .background(AppColors.watchControl.opacity(0.8), in: Capsule())
+            .overlay(Capsule().strokeBorder(AppColors.watchSecondary.opacity(0.24)))
+            .shadow(radius: 7, y: 4)
+            .frame(minHeight: 44) // a 44 pt target around the 36 pt button
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .dynamicTypeSize(...NextMarginPillFrame.textCap)
+        .padding(.leading, Self.leadingMargin)
+        .padding(.bottom, 6)
+        .accessibilityShowsLargeContentViewer { Label(QuoteLinkNotes.name, systemImage: "diamond") }
+        .accessibilityLabel("Link note due")
+        .accessibilityHint("Opens it in Margins")
+        .accessibilityIdentifier("playback.linkNote.due")
+    }
+}
