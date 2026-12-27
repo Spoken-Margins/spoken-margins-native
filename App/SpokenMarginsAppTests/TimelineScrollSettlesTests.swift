@@ -33,15 +33,8 @@ final class TimelineScrollSettlesTests: XCTestCase {
         try await openAndScroll(rounds: 8)
     }
 
-    func testProbeFixed1() async throws { try await openAndScroll(rounds: 100) }
-    func testProbeFixed2() async throws { try await openAndScroll(rounds: 100) }
-    func testZLazy1() async throws { TimelineProbe.lazy = true; defer { TimelineProbe.lazy = false }; try await openAndScroll(rounds: 8) }
-    func testZLazy2() async throws { TimelineProbe.lazy = true; defer { TimelineProbe.lazy = false }; try await openAndScroll(rounds: 8) }
-    func testZLazy3() async throws { TimelineProbe.lazy = true; defer { TimelineProbe.lazy = false }; try await openAndScroll(rounds: 8) }
-
     private func openAndScroll(rounds: Int) async throws {
         executionTimeAllowance = 180
-        let started = ContinuousClock.now
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
         model.resetAndSeed()
         let url = try XCTUnwrap(FirstRunSamplePaper.bundledURL)
@@ -58,8 +51,6 @@ final class TimelineScrollSettlesTests: XCTestCase {
         let watch = MainThreadResponsivenessWatch(label: "the Timeline while it is scrolled", hangLimit: 12)
         defer { watch.finish() }
         for round in 1...rounds {
-            if ContinuousClock.now - started > .seconds(110) { break }
-            print("TLPROBE lazy \(TimelineProbe.lazy) round \(round) of \(rounds) gap \(watch.longestGap)"); fflush(stdout)
             let root = try RootMount(model: model)
             defer { root.close() }
             try await wait("round \(round): the Timeline tab", 20) { root.tree.press { $0.identifier == "playback.timeline.button" } }

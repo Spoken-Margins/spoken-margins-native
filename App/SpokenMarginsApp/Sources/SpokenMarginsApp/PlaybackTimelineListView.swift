@@ -45,14 +45,7 @@ struct PlaybackTimelineListView<Details: View>: View, Equatable {
         let foldable = Set(TimelineChapterFolding.members(in: rows).keys)
         let visibleIDs = Set(folding.visibleRows(in: rows).map(\.id))
         let visible = entries.filter { visibleIDs.contains($0.id) }
-        Group {
-            if TimelineProbe.lazy { LazyVStack(spacing: 0) { probeRows(visible, rows, foldable) } } else { VStack(spacing: 0) { probeRows(visible, rows, foldable) } }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("timeline.rail")
-    }
-
-    private func probeRows(_ visible: [TimelineRailEntry], _ rows: [TimelineChapterFolding.Row], _ foldable: Set<String>) -> some View {
+        VStack(spacing: 0) {
             ForEach(Array(visible.prefix(rowLimit).enumerated()), id: \.element.id) { index, entry in
                 let summary = folding.summary(forChapter: entry.id, in: rows, currentIDs: currentIDs)
                 let canFold = foldable.contains(entry.id)
@@ -99,6 +92,9 @@ struct PlaybackTimelineListView<Details: View>: View, Equatable {
                 }
                 .id(entry.id)
             }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("timeline.rail")
     }
 
     /// The closures are left out: they act on the screen's live state. The position counts only as the words it prints.
@@ -590,6 +586,3 @@ private struct TimelineSourceElementPreview: View {
         }
     }
 }
-
-/// PROBE (#6988): removed before the PR.
-enum TimelineProbe { nonisolated(unsafe) static var lazy = false }
