@@ -92,8 +92,12 @@ final class NowSceneController: ObservableObject {
                 switch landing.next(.init(isMoving: self.pageIsMoving, onScreen: self.visibleSentenceIDs, row: row,
                                           pageHeight: self.pageHeight > 0 ? self.pageHeight : self.visibleHeight)) {
                 case .lookAgain: continue
-                case .scrollAgain: scrollAgain()
-                case .done: return
+                case .scrollAgain:
+                    print("NOWLAND again \(landing.tries) lit \(lit) row \(String(describing: self.litRow)) visible \(self.visibleSentenceIDs.sorted()) page \(self.pageHeight) area \(self.visibleHeight)")
+                    scrollAgain()
+                case .done:
+                    print("NOWLAND done \(landing.tries) lit \(lit) row \(String(describing: self.litRow)) seen \(self.visibleSentenceIDs.contains(lit)) page \(self.pageHeight) area \(self.visibleHeight)")
+                    return
                 }
             }
         }
