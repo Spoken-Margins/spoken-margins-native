@@ -34,6 +34,13 @@ final class TimelineScrollSettlesTests: XCTestCase {
         try await openAndScroll(rounds: 4)
     }
 
+    /// PROBE (#7044): the control. The Timeline with its old lazy stack must still freeze on this Mac.
+    func testZControlLazyTimelineFreezes() async throws {
+        TimelineProbe.lazy = true
+        defer { TimelineProbe.lazy = false }
+        try await openAndScroll(rounds: 8)
+    }
+
     private func openAndScroll(rounds: Int) async throws {
         executionTimeAllowance = 180
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
