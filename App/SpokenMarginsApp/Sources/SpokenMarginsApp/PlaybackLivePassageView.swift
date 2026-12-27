@@ -58,6 +58,47 @@ final class NowSceneController: ObservableObject {
     /// one correction, not one for every sentence after (`ClipHold.stillDropped`).
     private var droppedHolds: Set<Int> = []
 
+    /// The playing sentence's row on the page and the page's height and movement, for checking that a scroll to it got
+    /// there (#7055). Not published: a scroll changes them constantly and nothing drawn depends on them.
+    private var litRow: (id: Int, place: NowSceneLanding.Row)?
+    fileprivate var pageHeight: Double = 0
+    fileprivate var pageIsMoving = false
+    private var landingCheck: Task<Void, Never>?
+
+    /// A row's place on the page: its own while it is the lit one, nil when it no longer is.
+    fileprivate func rowPlace(_ place: NowSceneLanding.Row?, sentence id: Int) {
+        if let place {
+            litRow = (id, place)
+        } else if litRow?.id == id {
+            litRow = nil
+        }
+    }
+
+    /// After the view scrolled to the lit sentence: looks at where the page came to rest and scrolls again, up to a few
+    /// times, when the sentence isn't in view (`NowSceneLanding`). A later scroll replaces the check, and a listener who
+    /// scrolls away or a new sentence ends it.
+    func checkLanding(scrollAgain: @escaping @MainActor () -> Void) {
+        landingCheck?.cancel()
+        guard let lit = state?.litSentenceID else { return }
+        landingCheck = Task { @MainActor [weak self] in
+            var landing = NowSceneLanding()
+            // A ceiling for a page that never rests; a scroll of the view's own takes well under a second.
+            for _ in 0..<60 {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard !Task.isCancelled, let self, let state = self.state, state.follow.isFollowing,
+                      state.litSentenceID == lit else { return }
+                // A row scrolled far away is dropped without a last report, so it counts only while it is on screen.
+                let row = self.litRow.flatMap { $0.id == lit && self.visibleSentenceIDs.contains(lit) ? $0.place : nil }
+                switch landing.next(.init(isMoving: self.pageIsMoving, onScreen: self.visibleSentenceIDs, row: row,
+                                          pageHeight: self.pageHeight > 0 ? self.pageHeight : self.visibleHeight)) {
+                case .lookAgain: continue
+                case .scrollAgain: scrollAgain()
+                case .done: return
+                }
+            }
+        }
+    }
+
     func reset(text: String, chapters: [Chapter], sentenceStarts: [Int]? = nil, isNote: Bool = false) {
         state = PlaybackNowSceneState(text: text, chapters: chapters, sentenceStarts: sentenceStarts, isNote: isNote)
         showsLit = true
@@ -375,7 +416,8 @@ struct PlaybackLivePassageView: View {
                         focus: $focusedSentence, openReader: openCurrentSentence,
                         openClip: { selectedClip = $0 },
                         jumpPivot: jumpPivot, jump: jump(toSentence:), replaysFriends: podcastKind != nil,
-                        note: note, noteDrawKey: note?.drawKey
+                        note: note, noteDrawKey: note?.drawKey,
+                        rowPlace: { [scene] place, id in scene.rowPlace(place, sentence: id) }
                     )
                     .equatable()
                     .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { scene.setListWidth($0) }
@@ -688,6 +730,8 @@ struct PlaybackLivePassageView: View {
         } else {
             proxy.scrollTo(scrollID, anchor: anchor)
         }
+        // The rows are lazy, so a long scroll can stop short of its row (#7055).
+        scene.checkLanding { proxy.scrollTo(scrollID, anchor: anchor) }
     }
 
     /// Finds which of a PDF's tables and figures have a picture on this phone and where each stands in the text. The work
@@ -720,6 +764,19 @@ struct PlaybackLivePassageView: View {
     }
 }
 
+extension View {
+    /// Tells the scene what its page's scroll view shows: the sentences on screen, the height they show in and whether
+    /// the page is moving (#4453, #7055). For the scroll view that holds the scene.
+    func reportsPage(to scene: NowSceneController) -> some View {
+        onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.1) { scene.sentencesOnScreen($0) }
+            // The container is the part inside the insets, which is where the rows' places are measured from.
+            .onScrollGeometryChange(for: Double.self) { Double($0.containerSize.height) } action: { _, height in
+                scene.pageHeight = height
+            }
+            .onScrollPhaseChange { _, phase in scene.pageIsMoving = phase != .idle }
+    }
+}
+
 /// The scene's rows. Equatable on what changes what is drawn (the scene's revision, the lit sentence, the source's
 /// fragments), so a playback tick that changes none of them draws nothing, however long the scene is.
 private struct NowSceneList: View, Equatable {
@@ -747,6 +804,8 @@ private struct NowSceneList: View, Equatable {
     let note: Note?
     /// `note`'s drawing key, kept apart so `==` reads only Sendable values.
     let noteDrawKey: Note.DrawKey?
+    /// Hears where the lit sentence's row is on the page, and nil from a row that is no longer lit (#7055).
+    let rowPlace: (NowSceneLanding.Row?, Int) -> Void
 
     /// What a note's scene adds: whether the playing row is lit, what a tap on a row does, and its Margin rows.
     struct Note {
@@ -795,25 +854,33 @@ private struct NowSceneList: View, Equatable {
                 ForEach(items) { item in
                     switch item {
                     case .sentence(let sentence):
-                        if let note {
-                            let tappable = note.tapState == .seeks && note.tappableIds.contains(sentence.id)
-                            NowSceneRow(
-                                sentence: sentence, fragments: sourceIndex.fragments(for: sentence),
-                                isLit: note.showsLit && sentence.id == litID, focus: focus,
-                                isTappable: tappable, hint: tappable || note.tapState == .inertFinished ? hint : "",
-                                onTap: { id in if tappable { note.playFrom(id) } }
-                            )
-                        } else {
-                            NowSceneRow(
-                                sentence: sentence, fragments: sourceIndex.fragments(for: sentence), isLit: sentence.id == litID,
-                                focus: focus, isTappable: true, hint: hint, onTap: { _ in openReader() },
-                                jump: sentence.id != litID
-                                    ? NowSceneJump.direction(rowStart: sentence.start, playingSentenceStart: jumpPivot)
-                                    : replaysFriends && jumpPivot != nil && sentence.diamonds.contains { $0.origin == .shared }
-                                        ? .behind : nil,
-                                onJump: jump
-                            )
+                        Group {
+                            if let note {
+                                let tappable = note.tapState == .seeks && note.tappableIds.contains(sentence.id)
+                                NowSceneRow(
+                                    sentence: sentence, fragments: sourceIndex.fragments(for: sentence),
+                                    isLit: note.showsLit && sentence.id == litID, focus: focus,
+                                    isTappable: tappable, hint: tappable || note.tapState == .inertFinished ? hint : "",
+                                    onTap: { id in if tappable { note.playFrom(id) } }
+                                )
+                            } else {
+                                NowSceneRow(
+                                    sentence: sentence, fragments: sourceIndex.fragments(for: sentence), isLit: sentence.id == litID,
+                                    focus: focus, isTappable: true, hint: hint, onTap: { _ in openReader() },
+                                    jump: sentence.id != litID
+                                        ? NowSceneJump.direction(rowStart: sentence.start, playingSentenceStart: jumpPivot)
+                                        : replaysFriends && jumpPivot != nil && sentence.diamonds.contains { $0.origin == .shared }
+                                            ? .behind : nil,
+                                    onJump: jump
+                                )
+                            }
                         }
+                        // Only the lit row reads its place, so the others report nothing as the page scrolls.
+                        .onGeometryChange(for: NowSceneLanding.Row?.self) { [isLit = sentence.id == litID] proxy in
+                            guard isLit else { return nil }
+                            let frame = proxy.frame(in: .scrollView(axis: .vertical))
+                            return NowSceneLanding.Row(top: Double(frame.minY.rounded()), bottom: Double(frame.maxY.rounded()))
+                        } action: { rowPlace($0, sentence.id) }
                     case .clip(_, let id):
                         if let anchor = cards.anchor(forCard: id) {
                             NowClipCard(anchor: anchor, cards: cards, open: openClip)

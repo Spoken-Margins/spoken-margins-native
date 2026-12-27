@@ -427,7 +427,7 @@ struct PlaybackScreen: View {
         }
         // The sentences on screen, and the listener's own scrolling (a drag or a fling; a scroll the
         // view makes itself reports `.animating`), which stops the scene following playback (#4453).
-        .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.1) { nowScene.sentencesOnScreen($0) }
+        .reportsPage(to: nowScene)
         .onScrollPhaseChange { _, phase in
             // Only a finger still on the screen can pull past the bottom into Timeline (#4816).
             timelinePull.tracker.dragChanged(isDragging: phase == .interacting)
