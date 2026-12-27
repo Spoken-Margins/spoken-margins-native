@@ -15,9 +15,15 @@ struct TimelineCurrentPosition: Equatable {
 
 /// The canonical row list for standalone Timeline and its playback window (#448).
 /// A chapter row folds and unfolds the rows under it (#3895); `folding` says which are folded.
-struct PlaybackTimelineListView<Details: View>: View {
+///
+/// A plain stack, never a lazy one (#6988; the screen that holds it says why), so every row up to `rowLimit` is built. What
+/// a row must not do before the listener reaches it, such as fetching its picture, waits for the row to be on screen.
+/// Equatable on what is drawn, so a playback tick that changes no words redraws nothing however long the rail is.
+struct PlaybackTimelineListView<Details: View>: View, Equatable {
     let entries: [TimelineRailEntry]
     let currentIDs: Set<String>
+    /// How many of the rows that aren't folded away to build, from the top.
+    var rowLimit = Int.max
     var folding = TimelineChapterFolding()
     var toggleChapter: (String) -> Void = { _ in }
     /// Added to the current card's line, so the listener can compare their place with the cards' (#3862).
@@ -39,8 +45,8 @@ struct PlaybackTimelineListView<Details: View>: View {
         let foldable = Set(TimelineChapterFolding.members(in: rows).keys)
         let visibleIDs = Set(folding.visibleRows(in: rows).map(\.id))
         let visible = entries.filter { visibleIDs.contains($0.id) }
-        LazyVStack(spacing: 0) {
-            ForEach(Array(visible.enumerated()), id: \.element.id) { index, entry in
+        VStack(spacing: 0) {
+            ForEach(Array(visible.prefix(rowLimit).enumerated()), id: \.element.id) { index, entry in
                 let summary = folding.summary(forChapter: entry.id, in: rows, currentIDs: currentIDs)
                 let canFold = foldable.contains(entry.id)
                 // 8 pt between a chapter card and its fold control, so a near miss on the control doesn't jump playback (#4778).
@@ -89,6 +95,16 @@ struct PlaybackTimelineListView<Details: View>: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("timeline.rail")
+    }
+
+    /// The closures are left out: they act on the screen's live state. The position counts only as the words it prints.
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.rowLimit == rhs.rowLimit && lhs.currentIDs == rhs.currentIDs && lhs.folding == rhs.folding
+            && lhs.expandedLinkRuns == rhs.expandedLinkRuns && lhs.entries == rhs.entries && lhs.currentLines == rhs.currentLines
+    }
+
+    nonisolated private var currentLines: [String?] {
+        entries.filter { currentIDs.contains($0.id) }.map { currentPosition?.line(for: $0.currentLabel) }
     }
 }
 
@@ -166,6 +182,10 @@ struct TimelineRailRow: View, Equatable {
     /// The clip's picture once read. Read by the card, which is always there: a watcher on the hidden picture never ran
     /// (#6255). Not part of `==`: it is this row's own state.
     @State private var clipImage: UIImage?
+    /// Which picture `clipImage` is (`TimelineRowClip.key`), so a row that comes back on screen keeps it.
+    @State private var clipImageKey: String?
+    /// The row has been on screen, so its picture may be read (#6988): the rail builds every row, seen or not.
+    @State private var wasSeen = false
 
     /// Spelled out because the private environment property keeps the memberwise init private; the size test builds rows.
     init(entry: TimelineRailEntry, isCurrent: Bool, isFirst: Bool, isLast: Bool,
@@ -314,10 +334,18 @@ struct TimelineRailRow: View, Equatable {
         }
         // Keyed by item, folder version and float, so a row that now belongs to another item, or whose file was replaced
         // by a re-import, drops what it had and reads again; it never keeps another picture's pixels.
-        .task(id: clip?.key) {
+        //
+        // Read once the row is on screen, and kept: the row comes back at the height it had and nothing jumps (#6988).
+        .onScrollVisibilityChange(threshold: 0.01) { if $0 { wasSeen = true } }
+        .task(id: wasSeen ? clip?.key : nil) {
+            guard wasSeen, clipImageKey != clip?.key else { return }
             clipImage = nil
+            clipImageKey = nil
             guard let clip else { return }
-            clipImage = await TimelineClipPicture.load(clip)
+            let image = await TimelineClipPicture.load(clip)
+            guard !Task.isCancelled else { return }
+            clipImage = image
+            clipImageKey = image == nil ? nil : clip.key
         }
     }
 
@@ -549,7 +577,7 @@ private struct TimelineSourceElementPreview: View {
 
     var body: some View {
         if let url = element.previewImageURL {
-            SourcePictureView(url: url, accessibilityText: element.altText ?? element.label, maxPixelSize: 900)
+            SourcePictureView(url: url, accessibilityText: element.altText ?? element.label, maxPixelSize: 900, waitsForScreen: true)
                 .frame(maxHeight: 260)
                 .padding(.top, 4)
         } else if element.kind == .table, let rows = element.rows {
