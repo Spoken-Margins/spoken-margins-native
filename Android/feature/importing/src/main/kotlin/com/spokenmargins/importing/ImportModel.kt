@@ -34,6 +34,8 @@ data class ImportState(
     val review: EpisodeReview? = null,
     /** A friend's packet or link to open on the arrival screen; cleared once it has been. */
     val packet: String? = null,
+    /** A book club invite to open Join for; cleared once it has been. */
+    val invite: String? = null,
     /** Shows a link list suggests following. */
     val follows: List<Show> = emptyList(),
     /** Something worth saying that isn't a problem, such as entries a link list skipped. */
@@ -64,6 +66,7 @@ class ImportModel(
                 is Pasted.Link -> run(listOf(Incoming(ImportRequest.Link(found.url))))
                 is Pasted.Text -> run(listOf(Incoming(ImportRequest.PlainText(null, content))))
                 is Pasted.Unusable -> mutable.update { it.copy(working = null, problems = listOf(found.message)) }
+                is Pasted.ClubInvite -> invited(found.link)
             }
         }
     }
@@ -96,10 +99,15 @@ class ImportModel(
         begin("Adding…")
         scope.launch {
             val found = importer.classify(text)
+            if (found is Pasted.ClubInvite) return@launch invited(found.link)
             val request = if (found is Pasted.Link) ImportRequest.Link(found.url) else ImportRequest.PlainText(subject, text)
             run(listOf(Incoming(request)))
         }
     }
+
+    private fun invited(link: String) = mutable.update { it.copy(working = null, invite = link) }
+
+    fun inviteOpened() = mutable.update { it.copy(invite = null) }
 
     fun choose(episode: EpisodeChoice) {
         val review = mutable.value.review ?: return

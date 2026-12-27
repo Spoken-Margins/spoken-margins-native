@@ -3,7 +3,7 @@
 
 Runs a club server on this computer, rebuilds the debug app so its clubs go there (never the live server), then on the
 one emulator: Ana starts a club, copies the invite message and posts a recorded Margin; the app's data is cleared; Ben
-opens the link's hand-off, pastes the link and then the whole message into Following, joins from that paste, gets and
+opens the link's hand-off, pastes the message into Following, shares it in, pastes the link alone, joins from that paste, gets and
 plays Ana's Margin, mutes, reports and leaves. Run from the root of the branch's
 checkout, with the Android tools on PATH (Android/scripts/env.sh) and Go installed.
 """
@@ -26,9 +26,11 @@ INVITE = r"https://[\w.]+/c/[0-9a-f]{32}#[A-Za-z0-9_\-=.&]+"
 
 
 def supported():
-    """A branch from before book clubs could be pointed at a test server has nothing to run."""
-    script = Path("Android/scripts/build-core.sh")
-    return script.exists() and "SM_CLUB_TEST_SERVER" in script.read_text()
+    """A branch from before book clubs could be pointed at a test server, or before the Follow sheet said it takes an
+    invite (#7046), has nothing these steps can run."""
+    needed = {"Android/scripts/build-core.sh": "SM_CLUB_TEST_SERVER",
+              "Android/bridge/Sources/AndroidCore/Handlers/ClubHandlers.swift": "followFieldPlaceholder"}
+    return all(Path(path).exists() and word in Path(path).read_text() for path, word in needed.items())
 
 
 def run(command, **kwargs):
@@ -210,7 +212,16 @@ def ben(journey, person, link, clubs):
     journey.shot("club-paste-message")
     person.press("Not now")
 
-    say("Club 4b. Ben pastes the link alone and joins")
+    say("Club 4b. The invite message shared into the app opens Join")
+    shell("am", "start", "-W", "-n", SHARE, "-a", "android.intent.action.SEND", "-t", "text/plain",
+          "--es", "android.intent.extra.TEXT", f"Join {CLUB} on Spoken Margins\n{link}")
+    journey.wait("Join a book club")
+    journey.shot("club-shared")
+    person.press("Not now")
+    journey.open_app()
+    journey.tap("Following")
+
+    say("Club 4c. Ben pastes the link alone and joins")
     follow_sheet(journey)
     paste_alone(person, link)
     journey.shot("club-paste-link")
@@ -266,7 +277,7 @@ def ben(journey, person, link, clubs):
 
 def club_journey(journey):
     if not supported():
-        journey.say("Book clubs: skipped, this branch cannot point them at a test server")
+        journey.say("Book clubs: skipped, this branch is older than these steps")
         return
     journey.say("Book clubs: building the app against a club server on this computer")
     build_app()

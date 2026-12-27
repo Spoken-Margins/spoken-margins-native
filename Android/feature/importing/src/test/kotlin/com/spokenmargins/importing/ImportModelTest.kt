@@ -4,6 +4,7 @@ import com.spokenmargins.contracts.EpisodeChoice
 import com.spokenmargins.contracts.ImportRequest
 import com.spokenmargins.contracts.ImportResult
 import com.spokenmargins.contracts.Importer
+import com.spokenmargins.contracts.Pasted
 import com.spokenmargins.contracts.ItemCollection
 import com.spokenmargins.contracts.LibraryRepository
 import com.spokenmargins.contracts.LinkList
@@ -50,6 +51,22 @@ class ImportModelTest {
         assertEquals(listOf("bad.pdf\nThis PDF can't be read."), model.state.value.problems)
         assertNull(model.state.value.working)
         assertTrue("private copies are cleared", files.none { File(it.path).exists() })
+    }
+
+    @Test fun aClubInviteIsHandedToJoinAndNotImported() = runTest {
+        var imports = 0
+        val importer = object : Importer {
+            override suspend fun import(request: ImportRequest): ImportResult = ImportResult.Added("id").also { imports++ }
+            override suspend fun classify(content: String) = Pasted.ClubInvite("https://example.com/c/1#key")
+        }
+        for (handIn in listOf<ImportModel.() -> Unit>({ paste("invite") }, { addShared("invite", null) })) {
+            val model = ImportModel(importer, this)
+            model.handIn()
+            advanceUntilIdle()
+            assertEquals("https://example.com/c/1#key", model.state.value.invite)
+            assertEquals(null, model.state.value.working)
+        }
+        assertEquals(0, imports)
     }
 
     @Test fun aPacketsCopyIsKeptForTheArrivalScreen() = runTest {

@@ -1,6 +1,7 @@
 package com.spokenmargins.data.importing
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import org.robolectric.RuntimeEnvironment
@@ -11,6 +12,7 @@ import com.spokenmargins.contracts.ImportResult
 import com.spokenmargins.contracts.ItemKind
 import com.spokenmargins.contracts.ItemText
 import com.spokenmargins.contracts.LibraryItem
+import com.spokenmargins.contracts.CLUB_INVITE_NOT_HERE
 import com.spokenmargins.contracts.Pasted
 import com.spokenmargins.contracts.StoreChanges
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -77,6 +79,22 @@ class SwiftImporterTest {
         assertEquals(Pasted.Link("https://example.com/essay"), importer.classify("  https://example.com/essay \n"))
         assertTrue(importer.classify("Two sentences. Neither is a link.") is Pasted.Text)
         assertTrue(importer.classify("   ") is Pasted.Unusable)
+    }
+
+    /** An invite that reaches Add or the share sheet opens Join; importing its page would keep the club's key. */
+    @Test fun aPastedOrSharedClubInviteIsNeverImported() = runTest {
+        // A made-up club: the id is the key's own, or the link reads as damaged.
+        val id = "bf2465cad01515ce02beff6821f868f1"
+        val link = "https://spokenmargins.proximitytoprogress.com/c/$id#PUa4qyBTd9qg6p_DJ6g00TMJ4qNRhIf5Se4FUdWMymQ"
+        val message = "Join Thursday Readers on Spoken Margins\n$link"
+        context.applicationInfo.flags = context.applicationInfo.flags or ApplicationInfo.FLAG_DEBUGGABLE
+        for (text in listOf(link, message)) {
+            val found = importer.classify(text)
+            assertTrue("$found for $text", found is Pasted.ClubInvite && found.link.contains("/c/$id#"))
+        }
+        assertTrue(importer.classify(link.substringBefore('#')) is Pasted.Unusable)
+        context.applicationInfo.flags = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE.inv()
+        assertEquals(Pasted.Unusable(CLUB_INVITE_NOT_HERE), importer.classify(message))
     }
 
     @Test fun aMarkdownFileIsTitledByItsHeadingAndReimportingItReopensIt() = runTest {
