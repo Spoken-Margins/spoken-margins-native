@@ -743,8 +743,8 @@ class MergedFixStillReady(unittest.TestCase):
     MERGED = '2026-10-14T12:00:00Z'
 
     def build(self, labels=('ready', 'found-on-phone', 'area: groundwork'), pulls=(), open_pr=None, comments=(),
-              issue_comments=(), pr_comments=()):
-        router = world(ready=[issue(70, labels, title='Phone bug')], comments=list(comments))
+              issue_comments=(), pr_comments=(), title='Phone bug'):
+        router = world(ready=[issue(70, labels, title=title)], comments=list(comments))
         router.on(r'^pulls\?state=closed', list(pulls))
         router.on(r'^issues/70/comments$', list(issue_comments))     # the proof reader's full read
         router.on(r'^issues/70/timeline$', [])
@@ -862,6 +862,17 @@ class MergedFixStillReady(unittest.TestCase):
         router, rows = self.build(labels=listener, pulls=[waived])
         self.apply(router, rows)
         self.assertIn(('PATCH', 'issues/70', {'state': 'closed', 'state_reason': 'completed'}), router.writes)
+
+    def test_a_proof_on_the_app_sample_closes_only_the_samples_own_issue(self):
+        record = PROOF_RECORD.replace('the real share link copied from the Podcasts app', "the app's own sample paper")
+        for title, closes in (("The sample paper's Timeline is wrong", True), ('My PDF loses its figures', False)):
+            with self.subTest(title=title):
+                router, rows = self.build(labels=('ready', 'bug', 'area: get it in'), title=title,
+                                          pulls=[merged_pull(800, 'Closes #70', self.MERGED)],
+                                          issue_comments=[note(70, record, '2026-10-14T13:00:00Z')])
+                self.apply(router, rows)
+                patch = ('PATCH', 'issues/70', {'state': 'closed', 'state_reason': 'completed'})
+                self.assertEqual(patch in router.writes, closes)
 
     def test_an_unreadable_proof_record_never_closes(self):
         router, rows = self.build(labels=('ready', 'bug', 'area: pass it on'),
