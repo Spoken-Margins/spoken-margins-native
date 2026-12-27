@@ -56,21 +56,27 @@ struct SourcePictureView: View {
     /// What VoiceOver reads for the picture.
     let accessibilityText: String
     var maxPixelSize = 1_200
-    private let loader = SourcePictureLoader.shared
+    /// In a list that builds rows the listener hasn't reached (the Timeline, #6988): nothing is fetched until the picture
+    /// has been on screen, and a GIF plays only while it is.
+    var waitsForScreen = false
+    var loader = SourcePictureLoader.shared
 
     private enum Phase: Equatable { case loading, loaded(Data, CGSize), failed }
     @State private var phase: Phase = .loading
+    @State private var isOnScreen = false
+    @State private var wasSeen = false
+    private var mayLoad: Bool { wasSeen || !waitsForScreen }
 
     var body: some View {
         Group {
             switch phase {
             case .loaded(let data, let size):
-                AnimatedPictureRepresentable(data: data, maxPixelSize: maxPixelSize)
+                AnimatedPictureRepresentable(data: data, maxPixelSize: maxPixelSize, plays: isOnScreen || !waitsForScreen)
                     .aspectRatio(size.width / size.height, contentMode: .fit)
                     .accessibilityLabel(accessibilityText)
                     .accessibilityAddTraits(.isImage)
             case .loading:
-                placeholder { ProgressView() }
+                placeholder { if mayLoad { ProgressView() } }
                     .accessibilityLabel("Loading picture")
             case .failed:
                 placeholder {
@@ -82,7 +88,12 @@ struct SourcePictureView: View {
         }
         .frame(maxWidth: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .task(id: url) {
+        .onScrollVisibilityChange(threshold: 0.01) { visible in
+            isOnScreen = visible
+            if visible { wasSeen = true }
+        }
+        .task(id: mayLoad ? url : nil) {
+            guard mayLoad else { return }
             if let data = loader.cachedData(for: url), let size = SourcePicture.size(of: data) {
                 phase = .loaded(data, size)
                 return
@@ -106,14 +117,17 @@ struct SourcePictureView: View {
 private struct AnimatedPictureRepresentable: UIViewRepresentable {
     let data: Data
     let maxPixelSize: Int
+    let plays: Bool
 
     func makeUIView(context: Context) -> AnimatedPictureView {
         let view = AnimatedPictureView()
+        view.plays = plays
         view.show(data, maxPixelSize: maxPixelSize)
         return view
     }
 
     func updateUIView(_ view: AnimatedPictureView, context: Context) {
+        view.plays = plays
         view.show(data, maxPixelSize: maxPixelSize)
     }
 }
@@ -127,6 +141,13 @@ final class AnimatedPictureView: UIView {
     /// Bumped for each still asked for; the decode that comes back for an older one is dropped.
     private var stillGeneration = 0
     private var isAnimating = false
+    /// Off, an animation holds its last frame; on, it plays while the view is in a window.
+    var plays = true {
+        didSet {
+            guard plays != oldValue else { return }
+            if plays { startIfVisible() } else { stop() }
+        }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -188,7 +209,7 @@ final class AnimatedPictureView: UIView {
     }
 
     private func startIfVisible() {
-        guard window != nil, !isAnimating, !UIAccessibility.isReduceMotionEnabled,
+        guard plays, window != nil, !isAnimating, !UIAccessibility.isReduceMotionEnabled,
               let data, SourcePicture.canAnimate(data) else { return }
         isAnimating = true
         generation += 1

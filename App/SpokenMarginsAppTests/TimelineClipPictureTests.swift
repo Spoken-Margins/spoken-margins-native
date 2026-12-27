@@ -134,70 +134,91 @@ final class TimelineClipPictureTests: XCTestCase {
 
     /// The row's picture comes once the row is drawn (#6255). Its `.task` used to hang on a `Group` whose only child was
     /// the hidden picture, so it never ran and no Timeline row ever showed its table or figure. The row's card reads it now.
-    func testADrawnRowShowsItsSavedPicture() async throws {
-        let clips = try source(clips: ["float-p1-1": jpeg(width: 300, height: 100)], floatIds: ["float-p1-1"])
-        let entry = try tableRow(floatId: "float-p1-1")
-        let clip = try XCTUnwrap(TimelineRowClip(entry: entry, in: clips))
-        let plain = try mount(TimelineRailRow(entry: entry, isCurrent: false, isFirst: true, isLast: true, action: {}))
-        let pictured = try mount(TimelineRailRow(entry: entry, isCurrent: false, isFirst: true, isLast: true, clip: clip, action: {}))
-
-        try await pollUntil { self.height(pictured) > self.height(plain) + 40 }
-        XCTAssertGreaterThan(height(pictured), height(plain) + 40, "the 300 × 100 table is drawn in its row, under the label")
-    }
-
-    /// A row that comes back on screen keeps the picture it read, at the height it had (#6988). It used to drop the
-    /// picture and read it again on every return: the row lost its picture's height, then gained it back, and the rows
-    /// below it jumped twice while the listener scrolled.
-    func testARowThatComesBackOnScreenKeepsItsPictureAndItsHeight() async throws {
-        let clips = try source(clips: ["float-p1-1": jpeg(width: 900, height: 700)], floatIds: ["float-p1-1"])
-        let entry = try tableRow(floatId: "float-p1-1")
-        let clip = try XCTUnwrap(TimelineRowClip(entry: entry, in: clips))
-        let seen = RowRecord()
+    ///
+    /// Drawn means on screen (#6988): the rail builds its rows far below too, and one the listener hasn't reached reads
+    /// nothing. Once read, the picture stays, so the row comes back at the height it had.
+    func testARowReadsItsPictureOnceItIsOnScreenAndKeepsIt() async throws {
+        let floats = ["float-p1-1", "float-p1-2"]
+        let clips = try source(clips: ["float-p1-1": jpeg(width: 300, height: 100), "float-p1-2": jpeg(width: 900, height: 700)], floatIds: floats)
+        let entries = try floats.map { try tableRow(floatId: $0) }
+        let rowClips = try entries.map { try XCTUnwrap(TimelineRowClip(entry: $0, in: clips)) }
+        let near = Heights(), far = Heights()
         let controller = try mount(ScrollView {
-            LazyVStack(spacing: 0) {
-                TimelineRailRow(entry: entry, isCurrent: false, isFirst: true, isLast: false, clip: clip, action: {})
-                    .onAppear { seen.appearances += 1 }
-                    .onDisappear { seen.departures += 1 }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { seen.heights.append($0) }
-                ForEach(0..<40, id: \.self) { Text("Row \($0)").frame(height: 100) }
+            VStack(spacing: 0) {
+                TimelineRailRow(entry: entries[0], isCurrent: false, isFirst: true, isLast: false, clip: rowClips[0], action: {})
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { near.all.append($0) }
+                Color.clear.frame(height: 3_000)
+                TimelineRailRow(entry: entries[1], isCurrent: false, isFirst: false, isLast: true, clip: rowClips[1], action: {})
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { far.all.append($0) }
             }
         })
-        try await pollUntil { (seen.heights.last ?? 0) > CGFloat(TimelineClipPresentation.rowMaximumHeight) }
-        let withPicture = try XCTUnwrap(seen.heights.last)
-        XCTAssertGreaterThan(withPicture, CGFloat(TimelineClipPresentation.rowMaximumHeight), "the picture was read")
-        let scroll = try XCTUnwrap(Self.scrollView(in: controller.view))
+        try await pollUntil { near.grew(by: 40) }
+        XCTAssertTrue(near.grew(by: 40), "the 300 × 100 table is drawn in its row, under the label: \(near.all)")
+        // Read after the near row's, had it been asked for: both are started by the same first layout.
+        _ = await clips.rowImage(forFloat: "float-p1-2")
+        controller.view.layoutIfNeeded()
+        XCTAssertFalse(far.grew(by: 40), "a row the listener hasn't reached reads nothing: \(far.all)")
 
-        for visit in 1...3 {
-            let departures = seen.departures, appearances = seen.appearances
-            scroll.setContentOffset(CGPoint(x: 0, y: 3_000), animated: false)
-            try await pollUntil { seen.departures > departures }
-            XCTAssertGreaterThan(seen.departures, departures, "visit \(visit): the row left the screen")
-            seen.heights = []
+        let scroll = try XCTUnwrap(Self.scrollView(in: controller.view))
+        scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentSize.height - scroll.bounds.height), animated: false)
+        try await pollUntil { far.grew(by: 40) }
+        XCTAssertTrue(far.grew(by: 40), "the far row reads its picture once it is on screen: \(far.all)")
+        let withPicture = far.all.count
+
+        let offset = scroll.contentOffset
+        for _ in 0..<2 {
             scroll.setContentOffset(.zero, animated: false)
-            try await pollUntil { seen.appearances > appearances }
-            XCTAssertGreaterThan(seen.appearances, appearances, "visit \(visit): the row came back")
-            // The row's own read, had it started one, was asked for before these two, so its short height has been laid out.
-            for _ in 0..<2 {
-                _ = await clips.rowImage(forFloat: "float-p1-1")
-                controller.view.layoutIfNeeded()
-            }
-            XCTAssertEqual(seen.heights.filter { $0 < withPicture - 1 }, [], "visit \(visit): the row lost its picture's height")
+            controller.view.layoutIfNeeded()
+            _ = await clips.rowImage(forFloat: "float-p1-2")
+            scroll.setContentOffset(offset, animated: false)
+            controller.view.layoutIfNeeded()
+            _ = await clips.rowImage(forFloat: "float-p1-2")
         }
+        XCTAssertEqual(far.all.count, withPicture, "the row keeps its height when it leaves and comes back: \(far.all)")
+    }
+
+    /// A page's picture is fetched only once the listener has reached it on the Timeline, never for a row built far below
+    /// (the maintainer's call, 2026-11-17, #4411; the rail builds every row since #6988).
+    func testAPagesPictureIsFetchedOnlyOnceItIsOnScreen() async throws {
+        let picture = jpeg(width: 300, height: 100)
+        let asked = Asked()
+        let loader = SourcePictureLoader(diskDirectory: base.appending(path: "Pictures", directoryHint: .isDirectory)) { url in
+            asked.add(url.lastPathComponent)
+            return picture
+        }
+        let near = try XCTUnwrap(URL(string: "https://example.com/near.jpg")), far = try XCTUnwrap(URL(string: "https://example.com/far.jpg"))
+        let controller = try mount(ScrollView {
+            VStack(spacing: 0) {
+                SourcePictureView(url: near, accessibilityText: "Near", waitsForScreen: true, loader: loader)
+                Color.clear.frame(height: 3_000)
+                SourcePictureView(url: far, accessibilityText: "Far", waitsForScreen: true, loader: loader)
+            }
+        })
+        try await pollUntil { asked.names.contains("near.jpg") }
+        XCTAssertEqual(asked.names, ["near.jpg"], "the picture on screen, and no other")
+
+        let scroll = try XCTUnwrap(Self.scrollView(in: controller.view))
+        try await pollUntil { scroll.contentSize.height > 3_000 }
+        scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentSize.height - scroll.bounds.height), animated: false)
+        try await pollUntil { asked.names.contains("far.jpg") }
+        XCTAssertEqual(asked.names, ["near.jpg", "far.jpg"], "reached, the far picture is fetched")
     }
 
     @MainActor
-    private final class RowRecord {
-        var heights: [CGFloat] = []
-        var appearances = 0
-        var departures = 0
+    private final class Heights {
+        var all: [CGFloat] = []
+        func grew(by points: CGFloat) -> Bool { (all.last ?? 0) > (all.first ?? 0) + points }
+    }
+
+    private final class Asked: @unchecked Sendable {
+        private let lock = NSLock()
+        private var asked: [String] = []
+        func add(_ name: String) { lock.withLock { asked.append(name) } }
+        var names: [String] { lock.withLock { asked } }
     }
 
     private static func scrollView(in view: UIView) -> UIScrollView? {
         (view as? UIScrollView) ?? view.subviews.lazy.compactMap { scrollView(in: $0) }.first
-    }
-
-    private func height(_ controller: UIViewController) -> CGFloat {
-        controller.view.sizeThatFits(CGSize(width: 393, height: CGFloat.greatestFiniteMagnitude)).height
     }
 
     private func mount<Content: View>(_ row: Content) throws -> UIViewController {

@@ -39,9 +39,11 @@ struct ExperienceTimelineRailScreen: View {
     /// The link runs whose "N more links" row was opened (#5537), by run id. Kept here, beside `folding`, so an open run
     /// survives chapter folding and row refreshes; cleared when the item changes.
     @State private var expandedLinkRuns: Set<String> = []
-    /// Whether the imported Margins at the end are open. Kept here because the lazy stack may drop a view's own state once
-    /// it is far off screen (#6988).
-    @State private var importedLayersOpen = false
+    /// How many of the rail's rows are built so far (#6988): the first screens at once, the rest a few at a time below
+    /// them, so a long Timeline opens without waiting for its last row.
+    @State private var builtRows = Self.firstRows
+    private static let firstRows = 60
+    private static let nextRows = 40
     @State private var playbackTick = 0 // bumped by each progress tick: the current row follows the playhead (#2074)
     @FocusState private var responseEditorFocused: Bool
     @State private var composerAnchor = TimelineComposerAnchor()
@@ -73,9 +75,10 @@ struct ExperienceTimelineRailScreen: View {
     private var content: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                // The one lazy stack, straight inside the scroll view, with the rail's rows among its own: a lazy stack
-                // inside a plain one froze the app while the listener scrolled (#6988).
-                LazyVStack(alignment: .leading, spacing: 0) {
+                // Never a lazy stack (#6988). One can only guess the height of the rows it hasn't built, and here the guess
+                // changed with the rows it then built, which changed the guess: one layout pass asked for the next without
+                // end, and the app froze for good. A plain stack knows every height. `builtRows` spreads its cost.
+                VStack(alignment: .leading, spacing: 0) {
                     Text(model.selectedItem.title)
                         .font(.subheadline)
                         .foregroundStyle(AppColors.secondaryText)
@@ -97,7 +100,7 @@ struct ExperienceTimelineRailScreen: View {
                     }
 
                     if !sharingCoordinator.importedLayers.isEmpty {
-                        DisclosureGroup(importedLayersTitle(sharingCoordinator.importedLayers), isExpanded: $importedLayersOpen) {
+                        DisclosureGroup(importedLayersTitle(sharingCoordinator.importedLayers)) {
                             Build23ImportedMarginPresentation(coordinator: sharingCoordinator, showsMargins: false)
                         }
                         .padding(.top, 16)
@@ -107,8 +110,6 @@ struct ExperienceTimelineRailScreen: View {
                         .padding(.top, 24)
                         .id("timeline.reflection.composer")
                 }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("timeline.rail")
                 .padding(.horizontal, 18)
                 .padding(.top, 12)
                 .padding(.bottom, 28)
@@ -168,7 +169,7 @@ struct ExperienceTimelineRailScreen: View {
                 // A new item starts again: only its playing chapter open, no hand toggles carried over (#4586).
                 folding = TimelineChapterFolding()
                 expandedLinkRuns = []
-                importedLayersOpen = false
+                builtRows = Self.firstRows
                 refreshEntries(from: model.selectedItem)
                 followsPlayback = true
                 focusTimeline(using: proxy)
@@ -261,12 +262,20 @@ struct ExperienceTimelineRailScreen: View {
     }
 
     private var timelineRail: some View {
-        PlaybackTimelineListView(entries: entries, currentIDs: currentEntryIDs,
+        PlaybackTimelineListView(entries: entries, currentIDs: currentEntryIDs, rowLimit: builtRows,
                                  folding: folding, toggleChapter: toggleChapter,
                                  currentPosition: currentPosition,
                                  expandedLinkRuns: expandedLinkRuns, toggleLinkRun: toggleLinkRun,
                                  perform: perform, openClip: openClip, details: details)
+            .equatable()
             .environment(\.timelineClips, clipSource)
+            // Runs again after each step until every row is built, and when a longer list arrives.
+            .task(id: builtRows < entries.count ? builtRows : nil) {
+                guard builtRows < entries.count else { return }
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled else { return }
+                builtRows += Self.nextRows
+            }
     }
 
     /// The friends' title, or for an item whose only layers are stop sets (#5475) the set's own title: never a friend's.
@@ -1001,6 +1010,8 @@ struct ExperienceTimelineRailScreen: View {
             // A Margin the listener was taken to must be on screen, not folded away.
             if let requested { folding.reveal(requested, in: foldingRows) }
         }
+        // The row, and a screen below it, must be built before it can be scrolled to (#6988).
+        if let index = entries.firstIndex(where: { $0.id == id }) { builtRows = max(builtRows, index + 20) }
         Task { @MainActor in
             await Task.yield()
             await Task.yield() // a row just unfolded needs a layout pass before it can be scrolled to

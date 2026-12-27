@@ -5,11 +5,11 @@ import XCTest
 @testable import SpokenMarginsApp
 
 /// The sample paper's Timeline, in the real player, keeps answering while its chapters are opened and it is scrolled
-/// (#6988). The app froze there for good: the rows were a lazy stack inside the screen's plain stack, and one layout pass
-/// after another changed its mind about how tall the rows off screen are.
+/// (#6988). The app froze there for good: the rows were in a lazy stack, whose guess at the height of the rows off screen
+/// changed with every layout pass.
 ///
-/// The freeze needed the sample's own rows, with the pictures of its two tables arriving as a chapter opened, so this runs
-/// the real paper through the real import. Each round is a new screen: once its chapters are open a Timeline has settled.
+/// The freeze needed the sample's own rows, so this runs the real paper through the real import. Each round is a new
+/// screen: once its chapters are open a Timeline has settled. With the lazy stack it froze within three rounds, most times.
 @MainActor
 final class TimelineScrollSettlesTests: XCTestCase {
     private var automationWas: Int32?
@@ -62,7 +62,8 @@ final class TimelineScrollSettlesTests: XCTestCase {
                 try await Task.sleep(for: Self.stop)
                 guard y < 400 else { continue }
                 for chapter in closedChapters(in: root.tree) {
-                    XCTAssertTrue(root.tree.press { $0.identifier == chapter }, "round \(round): \(chapter) opens")
+                    // One opened above can move the next one, and with a lazy stack take it off the screen.
+                    guard root.tree.press({ $0.identifier == chapter }) else { continue }
                     opened += 1
                     try await Task.sleep(for: Self.stop)
                 }
@@ -70,10 +71,35 @@ final class TimelineScrollSettlesTests: XCTestCase {
             XCTAssertGreaterThan(opened, 0, "round \(round): a chapter was opened")
             XCTAssertGreaterThan(scroll.contentSize.height, scroll.bounds.height * 2, "round \(round): the rail is there to scroll")
 
-            // Follow playback finds the playing row though it is far off screen, where a lazy stack has not built it.
+            // Follow playback finds the playing row though it is far off screen.
             let away = scroll.contentOffset.y
             XCTAssertTrue(root.tree.press { $0.identifier == "timeline.followPlayback.button" }, "round \(round): Follow playback")
             try await wait("round \(round): Follow playback went back to the playing row", 10) { scroll.contentOffset.y < away - 300 }
+        }
+    }
+
+    /// A Timeline longer than what is built at once (`ExperienceTimelineRailScreen.firstRows`) gets all its rows, unasked.
+    func testALongTimelineBuildsEveryRow() async throws {
+        let sections = 150
+        let folder = FileManager.default.temporaryDirectory.appending(path: "long-timeline-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "Many sections.md")
+        try (1...sections).map { "## Section number \($0)\n\nA sentence or two about part \($0) of it. And one more." }
+            .joined(separator: "\n\n").write(to: file, atomically: true, encoding: .utf8)
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+        model.resetAndSeed()
+        model.beginObsidianMarkdownImport(urls: [file], securityScopedURLs: [], openImportedItemWhenFinished: true)
+        try await wait("the file was imported", 60) { model.selectedItem.title == "Many sections" && !model.isImportingSources }
+        _ = model.startItem(id: model.selectedItem.id)
+        model.openPlayback()
+        try await wait("the player opened", 20) { model.screen == .playback }
+        model.pause()
+        let root = try RootMount(model: model)
+        defer { root.close() }
+        try await wait("the Timeline tab", 20) { root.tree.press { $0.identifier == "playback.timeline.button" } }
+        try await wait("the last section's row", 30) {
+            root.tree.nodes().contains { $0.label?.contains("Section number \(sections)") == true }
         }
     }
 
