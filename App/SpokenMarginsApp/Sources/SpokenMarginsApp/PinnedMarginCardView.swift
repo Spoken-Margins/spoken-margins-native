@@ -808,16 +808,24 @@ struct LinkNoteDueButton: View {
     /// The smallest button and its two side gaps.
     private static let leastRoom = NextMarginPillFrame.edgeMargin + 44
 
+    /// How far up the button was put when it arrived, so a pill that changes shape later never moves it (#6478).
+    @State private var lift: CGFloat?
+
     var body: some View {
         GeometryReader { pane in
             let beside = pane.size.width - pill.width
-            let sharesRow = beside >= Self.leastRoom
+            let liftNow = beside >= Self.leastRoom ? 0 : pill.height
+            let raised = lift ?? liftNow
             button
-                .frame(maxWidth: (sharesRow ? beside : pane.size.width) - NextMarginPillFrame.edgeMargin, alignment: .leading)
+                .frame(maxWidth: max((raised == 0 ? beside : pane.size.width) - NextMarginPillFrame.edgeMargin, 44),
+                       alignment: .leading)
                 .dynamicTypeSize(...NextMarginPillFrame.textCap)
                 .padding(.leading, NextMarginPillFrame.edgeMargin)
-                .padding(.bottom, 6 + (sharesRow ? 0 : pill.height))
+                .padding(.bottom, 6 + raised)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .onAppear { lift = liftNow }
+                // Turning the phone lays the pane out anew.
+                .onChange(of: pane.size.width) { lift = liftNow }
         }
     }
 

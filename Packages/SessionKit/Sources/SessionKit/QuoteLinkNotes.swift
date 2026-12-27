@@ -54,6 +54,38 @@ public enum QuoteLinkNotes {
         public var rowWords: String { note ?? quoteOpening ?? QuoteLinkNotes.name }
     }
 
+    /// The note a "Link note" button asks the Margins tab for (#6962): its id and time.
+    public struct Requested: Equatable, Sendable {
+        public let id: String
+        public let atMs: Int
+
+        public init(id: String, atMs: Int) {
+            self.id = id
+            self.atMs = atMs
+        }
+    }
+
+    /// Where the Margins tab scrolls for a link-note request. A requested note: itself while it is still arriving, else
+    /// its kept row's thread, else (Keep gave it a new id) the link note nearest its time. Without one, for the card's
+    /// "More" line (#6505): the first of the card's notes after the cue, else its first note, else the first kept link
+    /// note's thread.
+    public static func scrollTarget(arriving: [Note], threads: [MarginsTabList.Thread], requested: Requested? = nil) -> String? {
+        if let requested {
+            if arriving.contains(where: { $0.id == requested.id }) { return requested.id }
+            if let own = threads.first(where: { $0.entries.contains { $0.row.id == "imported-\(requested.id)" } }) {
+                return own.id
+            }
+            func distance(_ thread: MarginsTabList.Thread) -> Int {
+                thread.root.row.timeMs.map { abs($0 - requested.atMs) } ?? .max
+            }
+            if let nearest = threads.filter({ $0.root.row.isLinkNote }).min(by: { distance($0) < distance($1) }) {
+                return nearest.id
+            }
+        }
+        if let note = arriving.first(where: { !$0.isCue }) ?? arriving.first { return note.id }
+        return threads.first { $0.root.row.isLinkNote }?.id
+    }
+
     /// The id a note of the card's link carries before Keep. Never a stored Margin's id.
     public static func arrivingId(_ number: Int) -> String { "\(arrivingIdPrefix)\(number)" }
     static let arrivingIdPrefix = "quote-link-note-"

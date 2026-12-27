@@ -767,10 +767,13 @@ struct PlaybackScreen: View {
         return (true, CGFloat(room), pinnedCardCap.map { min($0, CGFloat(room) - padding) })
     }
 
-    /// The link note that is due on Now while its card has no room to draw (#6962); nil otherwise.
-    private var dueLinkNoteWithoutCard: String? {
-        guard selectedPane == .now, !floatingCardRoom.draws, model.floatingMarginCard != nil else { return nil }
-        return model.shownSilentMarginLanding?.marginId
+    /// The link note that is due on Now while its card has no room to draw (#6962); nil otherwise, and while Back to
+    /// playing holds the bottom band, where the pill steps aside too.
+    private var dueLinkNoteWithoutCard: QuoteLinkNotes.Requested? {
+        guard selectedPane == .now, !nowBandShowsBackToPlaying, !floatingCardRoom.draws,
+              case .linkNote(let atMs) = model.floatingMarginCard?.subject,
+              let id = model.shownSilentMarginLanding?.marginId else { return nil }
+        return QuoteLinkNotes.Requested(id: id, atMs: atMs)
     }
 
     /// From the pinned slot's top to the floating pill's top, shown or not, so the floating card's size never follows the
@@ -819,6 +822,17 @@ struct PlaybackScreen: View {
         // instead, so it floats only where the full dock is, and in the landscape split (#5803).
         .contentMargins(.bottom, pillFloatsOverPane ? CGFloat(NextMarginPillClearance.bottom(
             dockHidden: timelineDock.hidesDock, onNow: selectedPane == .now)) : 0, for: .scrollContent)
+        // Where a due link note's card has no room, a small "Link note" button says so beside the pill and opens the note
+        // in Margins (#6962). Over the pane like the pill, so it moves nothing,
+        // and under it, so a pill that grows later stays whole.
+        .overlay(alignment: .bottomLeading) {
+            if let due = dueLinkNoteWithoutCard {
+                AnyView(LinkNoteDueButton(pill: pillDrawnOverPane && NextMarginPill.isShowing(model: model) ? pillSize : .zero) {
+                    model.quoteLink.showLinkNotes(due)
+                }
+                .hiddenUnderMarkStrip(model.markCenter))
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             // Behind its own `AnyView`, like the pane's other deep subtrees (#5993): with the pills' measuring copies the
             // player went over its stack budget on an iPhone SE (Test Desk on 43ffc4ae4, ScreenStackBudgetTests, +55 KB).
@@ -845,17 +859,6 @@ struct PlaybackScreen: View {
                 PinnedMarginCardView(placement: .floating)
                     // The card caps its own words from this, so ✕ stays whole in a shorter room.
                     .environment(\.pinnedCardCap, floatingCardRoom.cardCap)
-            }
-        }
-        // Where a due link note's card has no room, a small "Link note" button says so beside the pill and opens the note
-        // in Margins (#6962). Over the pane like the pill, so it moves nothing.
-        .overlay(alignment: .bottomLeading) {
-            if let noteId = dueLinkNoteWithoutCard {
-                AnyView(LinkNoteDueButton(pill: pillDrawnOverPane ? pillSize : .zero) {
-                    model.quoteLink.showLinkNotes(noteId: noteId)
-                }
-                .padding(.bottom, nowBandShowsBackToPlaying ? 56 : 0)
-                .hiddenUnderMarkStrip(model.markCenter))
             }
         }
         // One other way to make a Margin, after a save (#6809). Over the pane like the pill, so it moves nothing. It

@@ -43,11 +43,11 @@ final class QuoteLinkArrival: ObservableObject {
     }
 
     /// The note the last request asked for (the due one, #6962); nil for the card's "More" line.
-    private(set) var requestedNoteId: String?
+    private(set) var requested: QuoteLinkNotes.Requested?
 
-    /// The Margins tab opens at `noteId`, or without one at the first link note (the card's "More" line).
-    func showLinkNotes(noteId: String? = nil) {
-        requestedNoteId = noteId
+    /// The Margins tab opens at `note`, or without one at the first link note (the card's "More" line).
+    func showLinkNotes(_ note: QuoteLinkNotes.Requested? = nil) {
+        requested = note
         linkNotesRequests &+= 1
     }
 
