@@ -52,6 +52,8 @@ struct PlaybackScreen: View {
     @State private var selectedPane: PlaybackPane = .now
     /// A quote link's card and the stretch it is listening to (#6505), read for the bar's link notes and band.
     @State private var quoteLinkCard: QuoteLinkArrival.Card?
+    /// The drawn floating pill's size, so the "Link note" button sits beside it or above it, never on it (#6962).
+    @State private var pillSize: CGSize = .zero
     @State private var quoteLinkHearing: QuoteLinkArrival.Hearing?
     @State private var timelineDock = TimelineEditingDock()
     /// The height of the cards pinned over the panes (a friend's Margin, a footnote, the speech ask, the failure tag). The
@@ -765,6 +767,12 @@ struct PlaybackScreen: View {
         return (true, CGFloat(room), pinnedCardCap.map { min($0, CGFloat(room) - padding) })
     }
 
+    /// The link note that is due on Now while its card has no room to draw (#6962); nil otherwise.
+    private var dueLinkNoteWithoutCard: String? {
+        guard selectedPane == .now, !floatingCardRoom.draws, model.floatingMarginCard != nil else { return nil }
+        return model.shownSilentMarginLanding?.marginId
+    }
+
     /// From the pinned slot's top to the floating pill's top, shown or not, so the floating card's size never follows the
     /// pill coming and going (#6478). Nil where no pill floats over the pane. On its side, under a friend's card, the pill
     /// that card counts; else the tall pill where its measuring copy sits. Upright, the pill's room above the dock.
@@ -820,6 +828,7 @@ struct PlaybackScreen: View {
                 if pillDrawnOverPane {
                     NextMarginPill(offersEndTaster: true) // "A good part next" at a friend's item's end (#6490)
                         .hiddenUnderMarkStrip(model.markCenter)
+                        .onGeometryChange(for: CGSize.self) { $0.size } action: { pillSize = $0 }
                 }
             })
         }
@@ -836,6 +845,17 @@ struct PlaybackScreen: View {
                 PinnedMarginCardView(placement: .floating)
                     // The card caps its own words from this, so ✕ stays whole in a shorter room.
                     .environment(\.pinnedCardCap, floatingCardRoom.cardCap)
+            }
+        }
+        // Where a due link note's card has no room, a small "Link note" button says so beside the pill and opens the note
+        // in Margins (#6962). Over the pane like the pill, so it moves nothing.
+        .overlay(alignment: .bottomLeading) {
+            if let noteId = dueLinkNoteWithoutCard {
+                AnyView(LinkNoteDueButton(pill: pillDrawnOverPane ? pillSize : .zero) {
+                    model.quoteLink.showLinkNotes(noteId: noteId)
+                }
+                .padding(.bottom, nowBandShowsBackToPlaying ? 56 : 0)
+                .hiddenUnderMarkStrip(model.markCenter))
             }
         }
         // One other way to make a Margin, after a save (#6809). Over the pane like the pill, so it moves nothing. It

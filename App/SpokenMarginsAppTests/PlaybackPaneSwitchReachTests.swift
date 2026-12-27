@@ -2093,11 +2093,13 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     ]
 
     /// #6962: under a friend's card, a quote link's floating note card never covers Next Margin, at the default size and
-    /// accessibility5, and its arriving moves no pill. Where the room above the pill is too small it isn't drawn.
+    /// accessibility5, and its arriving moves no pill. Where the room above the pill is too small for the card, a
+    /// "Link note" button stands in for it and opens Margins.
     func testALinkNotesCardNeverCoversNextMarginUnderAFriendsCard() async throws {
         let note = QuoteLinkNotes.Note(
             id: QuoteLinkNotes.arrivingId(2), number: 2, note: "The counterpoint", quote: nil, timeMs: 1_200_000, heard: false)
         var drawn = 0
+        var stoodIn = 0
         for window in Self.linkNoteWindows {
             // Frames are compared with pixels, so a landscape phone window runs only on the phone it stands for.
             guard Self.standsForThisSimulator(window.size) else { continue }
@@ -2130,20 +2132,31 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 XCTAssertNotNil(model.floatingMarginCard, "\(place): no link note card to float")
                 XCTAssertEqual(model.pinnedMarginCard?.subject.floatsOverPane, false, "\(place): the friend's card holds the slot")
 
+                // Either the card draws, or the "Link note" button that stands in for it: one of them must.
+                let shown = try await tree.waitForNode("the link note's card or button in \(place)") {
+                    $0.identifier == "marginCard.silent.dismiss" || $0.identifier == "playback.linkNote.due"
+                }
                 let after = try await settledPill()
                 XCTAssertEqual(after, before, "\(place): Next Margin moved")
-                let nodes = tree.nodes()
-                let dismiss = nodes.first { $0.identifier == "marginCard.silent.dismiss" }?.frame
-                if dismiss != nil { drawn += 1 }
-                // Which windows still draw the card, for the run's log: hiding it everywhere on phones would be too much.
-                let cards = nodes.filter { $0.identifier == "marginCard" }.map(\.frame)
-                print("#6962 \(place): pill \(before), cards \(cards), link note Dismiss \(dismiss.map { "\($0)" } ?? "not drawn")")
                 let pixelsAfter = try Self.pixels(of: mounted.window)
                 XCTAssertFalse(Self.differs(pixelsBefore, pixelsAfter, in: before.insetBy(dx: 4, dy: 8)),
-                               "\(place): the link note's card covers Next Margin at \(before)")
+                               "\(place): the link note covers Next Margin at \(before)")
+                if shown.identifier == "marginCard.silent.dismiss" {
+                    drawn += 1
+                    continue
+                }
+                stoodIn += 1
+                let button = shown.frame
+                XCTAssertTrue(CGRect(origin: .zero, size: window.size).insetBy(dx: -0.5, dy: -0.5).contains(button),
+                              "\(place): the Link note button at \(button) is off the screen")
+                XCTAssertGreaterThanOrEqual(button.height, 43.5, "\(place): the Link note button at \(button)")
+                XCTAssertFalse(button.intersects(before), "\(place): the Link note button at \(button) is on Next Margin")
+                XCTAssertTrue(tree.activate { $0.identifier == "playback.linkNote.due" }, "\(place): the button takes no tap")
+                _ = try await tree.waitForNode("Margins after the Link note button in \(place)") { $0.identifier == "margins.screen" }
             }
         }
         XCTAssertGreaterThan(drawn, 0, "the link note's card never drew, so nothing was compared with it")
+        XCTAssertGreaterThan(stoodIn, 0, "the button never stood in for the card, so it was never checked")
     }
 
     /// The podcast with a friend's Margin waiting for a tap, so its card (with Listen and Dismiss) is pinned on Now.

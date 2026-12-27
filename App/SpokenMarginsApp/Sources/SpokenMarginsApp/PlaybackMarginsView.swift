@@ -35,7 +35,8 @@ struct PlaybackMarginsView: View {
         // A quote link's notes before Keep (#6505), for the open item only: kept ones are rows among the threads.
         let arrivingNotes = weekRow == nil
             ? QuoteLinkArrival.notes(quoteLinkCard, itemId: model.selectedItem.id).filter(\.isListed) : []
-        let linkNotesTarget = QuoteLinkNotesScroll.target(arriving: arrivingNotes, threads: shown)
+        let linkNotesTarget = QuoteLinkNotesScroll.target(
+            arriving: arrivingNotes, threads: shown, requested: model.quoteLink.requestedNoteId)
         ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: large ? 4 : 8) {
@@ -139,7 +140,15 @@ extension PlaybackMarginsView {
 /// Where the Margins tab scrolls for the card's "More" line (#6505): the first of the card's notes after the cue (the
 /// "2 more link notes"), else its first note, else the first kept link note's thread.
 enum QuoteLinkNotesScroll {
-    static func target(arriving: [QuoteLinkNotes.Note], threads: [MarginsTabList.Thread]) -> String? {
+    static func target(arriving: [QuoteLinkNotes.Note], threads: [MarginsTabList.Thread],
+                       requested: String? = nil) -> String? {
+        // The due note's own button asked for one note (#6962): an arriving note, or its kept row's thread.
+        if let requested {
+            if arriving.contains(where: { $0.id == requested }) { return requested }
+            if let thread = threads.first(where: { $0.entries.contains { $0.row.id == "imported-\(requested)" } }) {
+                return thread.id
+            }
+        }
         if let note = arriving.first(where: { !$0.isCue }) ?? arriving.first { return note.id }
         return threads.first { $0.root.row.isLinkNote }?.id
     }
