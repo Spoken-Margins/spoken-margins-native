@@ -23,6 +23,12 @@ object Widgets {
         }
     }
 
+    /** Call as the app's process starts: a widget still saying "Playing" was left by one that ended. */
+    fun startedAfresh(context: Context) {
+        val saved = Snapshot.load(context)
+        if (saved.playing) publish(context, saved.copy(playing = false))
+    }
+
     internal fun publish(context: Context, snapshot: Snapshot) {
         snapshot.save(context)
         ListeningWidget.updateAll(context, snapshot) // tiles on screen watch the saved snapshot themselves

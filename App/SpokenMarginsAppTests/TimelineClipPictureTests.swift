@@ -134,22 +134,87 @@ final class TimelineClipPictureTests: XCTestCase {
 
     /// The row's picture comes once the row is drawn (#6255). Its `.task` used to hang on a `Group` whose only child was
     /// the hidden picture, so it never ran and no Timeline row ever showed its table or figure. The row's card reads it now.
-    func testADrawnRowShowsItsSavedPicture() async throws {
-        let clips = try source(clips: ["float-p1-1": jpeg(width: 300, height: 100)], floatIds: ["float-p1-1"])
-        let entry = try tableRow(floatId: "float-p1-1")
-        let clip = try XCTUnwrap(TimelineRowClip(entry: entry, in: clips))
-        let plain = try mount(TimelineRailRow(entry: entry, isCurrent: false, isFirst: true, isLast: true, action: {}))
-        let pictured = try mount(TimelineRailRow(entry: entry, isCurrent: false, isFirst: true, isLast: true, clip: clip, action: {}))
+    ///
+    /// Drawn means on screen (#6988): the rail builds its rows far below too, and one the listener hasn't reached reads
+    /// nothing.
+    func testARowReadsItsPictureOnceItIsOnScreen() async throws {
+        let floats = ["float-p1-1", "float-p1-2"]
+        let clips = try source(clips: ["float-p1-1": jpeg(width: 300, height: 100), "float-p1-2": jpeg(width: 900, height: 700)], floatIds: floats)
+        let entries = try floats.map { try tableRow(floatId: $0) }
+        let rowClips = try entries.map { try XCTUnwrap(TimelineRowClip(entry: $0, in: clips)) }
+        let near = Heights(), far = Heights()
+        let controller = try mount(ScrollView {
+            VStack(spacing: 0) {
+                TimelineRailRow(entry: entries[0], isCurrent: false, isFirst: true, isLast: false, clip: rowClips[0], action: {})
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { near.all.append($0) }
+                Color.clear.frame(height: 3_000)
+                TimelineRailRow(entry: entries[1], isCurrent: false, isFirst: false, isLast: true, clip: rowClips[1], action: {})
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { far.all.append($0) }
+            }
+        })
+        try await pollUntil { near.grew(by: 40) }
+        XCTAssertTrue(near.grew(by: 40), "the 300 × 100 table is drawn in its row, under the label: \(near.all)")
+        // Had the far row read its picture at the first layout, it would have started before the near row, which first
+        // waits to hear that it is on screen. One more read of the same file leaves it time to be drawn.
+        _ = await clips.rowImage(forFloat: "float-p1-2")
+        controller.view.layoutIfNeeded()
+        XCTAssertFalse(far.grew(by: 40), "a row the listener hasn't reached reads nothing: \(far.all)")
 
-        try await pollUntil { self.height(pictured) > self.height(plain) + 40 }
-        XCTAssertGreaterThan(height(pictured), height(plain) + 40, "the 300 × 100 table is drawn in its row, under the label")
+        let scroll = try XCTUnwrap(Self.scrollView(in: controller.view))
+        scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentSize.height - scroll.bounds.height), animated: false)
+        try await pollUntil { far.grew(by: 40) }
+        XCTAssertTrue(far.grew(by: 40), "the far row reads its picture once it is on screen: \(far.all)")
     }
 
-    private func height(_ controller: UIViewController) -> CGFloat {
-        controller.view.sizeThatFits(CGSize(width: 393, height: CGFloat.greatestFiniteMagnitude)).height
+    /// A page's picture is fetched only once the listener has reached it on the Timeline, never for a row built far below
+    /// (the maintainer's call, 2026-11-17, #4411; the rail builds every row since #6988).
+    func testAPagesPictureIsFetchedOnlyOnceItIsOnScreen() async throws {
+        let picture = jpeg(width: 300, height: 100)
+        let asked = Asked()
+        let loader = SourcePictureLoader(diskDirectory: base.appending(path: "Pictures", directoryHint: .isDirectory)) { url in
+            asked.add(url.lastPathComponent)
+            return picture
+        }
+        let near = try XCTUnwrap(URL(string: "https://example.com/near.jpg"))
+        let far = try XCTUnwrap(URL(string: "https://example.com/far.jpg"))
+        let witness = try XCTUnwrap(URL(string: "https://example.com/witness.jpg"))
+        let controller = try mount(ScrollView {
+            VStack(spacing: 0) {
+                SourcePictureView(url: near, accessibilityText: "Near", waitsForScreen: true, loader: loader)
+                Color.clear.frame(height: 3_000)
+                SourcePictureView(url: far, accessibilityText: "Far", waitsForScreen: true, loader: loader)
+                // As far off, built after it, and waiting for nothing: once this one has asked, `far` would have too.
+                SourcePictureView(url: witness, accessibilityText: "Witness", loader: loader)
+            }
+        })
+        try await pollUntil { asked.names.contains("near.jpg") && asked.names.contains("witness.jpg") }
+        XCTAssertEqual(Set(asked.names), ["near.jpg", "witness.jpg"], "the picture on screen, and not the far one")
+
+        let scroll = try XCTUnwrap(Self.scrollView(in: controller.view))
+        try await pollUntil { scroll.contentSize.height > 3_000 }
+        scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentSize.height - scroll.bounds.height), animated: false)
+        try await pollUntil { asked.names.contains("far.jpg") }
+        XCTAssertTrue(asked.names.contains("far.jpg"), "reached, the far picture is fetched")
     }
 
-    private func mount(_ row: TimelineRailRow) throws -> UIViewController {
+    @MainActor
+    private final class Heights {
+        var all: [CGFloat] = []
+        func grew(by points: CGFloat) -> Bool { (all.last ?? 0) > (all.first ?? 0) + points }
+    }
+
+    private final class Asked: @unchecked Sendable {
+        private let lock = NSLock()
+        private var asked: [String] = []
+        func add(_ name: String) { lock.withLock { asked.append(name) } }
+        var names: [String] { lock.withLock { asked } }
+    }
+
+    private static func scrollView(in view: UIView) -> UIScrollView? {
+        (view as? UIScrollView) ?? view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+    }
+
+    private func mount<Content: View>(_ row: Content) throws -> UIViewController {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)

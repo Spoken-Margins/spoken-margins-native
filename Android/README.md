@@ -17,6 +17,10 @@ swift test --package-path bridge                      # the Swift side of the br
 scripts/build-core.sh arm64-v8a && ./gradlew :app:assembleDebug   # an APK a phone can run
 ```
 
+Book clubs have their own server. To test them for real, run `research/B4/server` locally with `clubs on` and set
+`SM_CLUB_SERVER=http://127.0.0.1:8795` for `swift test --package-path bridge --filter ClubTests`. The emulator journey
+does the same with two listeners in the app itself.
+
 Run one of these at a time on a small machine: the release Swift build and Gradle each use about 4 GB. Run only your module's tasks while you work, and `:app:testDebugUnitTest` before you push.
 
 ## A release build

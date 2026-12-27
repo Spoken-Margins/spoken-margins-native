@@ -11,8 +11,16 @@ import { services } from '../services.ts';
 import { useClearSearches } from '../search.tsx';
 import { useRelay, useUi } from '../ui.tsx';
 
-export function Artwork({ show }: { show: Pick<Show, 'title' | 'artworkUrl'> }) {
+export function Artwork({ show, friend }: { show: Pick<Show, 'title' | 'artworkUrl'>; friend?: string }) {
   const [broken, setBroken] = useState(false);
+  // A friend (#6546): their initial in a round plum picture. Shows stay square and green, so shape tells them apart too.
+  if (friend) {
+    return (
+      <span className="artwork artwork-letter person-face" aria-hidden="true">
+        {friend}
+      </span>
+    );
+  }
   if (!show.artworkUrl || broken) {
     return (
       <span className="artwork artwork-letter" aria-hidden="true">

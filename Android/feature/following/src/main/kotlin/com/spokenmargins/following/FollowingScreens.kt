@@ -1,5 +1,6 @@
 package com.spokenmargins.following
 
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -67,7 +68,7 @@ fun FollowingScreen(services: Services, navigator: Navigator, header: @Composabl
                     failure != null -> EmptyState("Following couldn't be read", failure.orEmpty())
                     all == null -> Unit
                     all.isEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
-                        item("header") { header() }
+                        headerItem(header)
                         item("nothing") {
                             Box(Modifier.fillParentMaxHeight()) {
                                 EmptyState(
@@ -84,7 +85,7 @@ fun FollowingScreen(services: Services, navigator: Navigator, header: @Composabl
                         val shown = all.filter { collection == null || it.id in collection.sourceIds }
                         val quiet = shown.filter { it.quiet }
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
-                            item("header") { header() }
+                            headerItem(header)
                             if (collections.isNotEmpty()) item("chips") {
                                 Chips(collections, collection?.id, { chosen = it }, { editing = it })
                             }
@@ -221,3 +222,10 @@ private fun SourceRow(
     }
     HorizontalDivider()
 }
+
+/**
+ * The header's own row, never less than a dp high. What it holds is often read after the tab is drawn, and a row with no
+ * height is not the list's first visible one: the list would stay where it was and the header would arrive above it.
+ */
+private fun LazyListScope.headerItem(header: @Composable () -> Unit) =
+    item("header") { Box(Modifier.heightIn(min = 1.dp)) { header() } }

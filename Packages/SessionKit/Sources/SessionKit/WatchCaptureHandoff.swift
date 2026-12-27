@@ -1,3 +1,7 @@
+// PARTLY SHIPPED: no app runs the handoff. `WatchCaptureAnchorOutcome` and the types inside it are part
+// of the stored shape of the phone's Watch inbox entry (WatchMarginOutbox.swift).
+// The handoff is kept for untethered Watch playback (#75, deferred). Decided as a default on #6528.
+
 import Foundation
 
 /// The item the phone is playing, as both devices name it (#788).

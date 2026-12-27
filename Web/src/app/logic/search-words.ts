@@ -8,19 +8,19 @@ export type SearchTab = 'library' | 'following' | 'margins';
 /** The visible label above each tab's box. Library's is kept: `e2e/library-search.spec.ts` finds the box by it. */
 export const SEARCH_LABELS: Record<SearchTab, string> = {
   library: 'Search the Library',
-  following: 'Search the shows you follow',
+  following: 'Search Following',
   margins: 'Search your Margins',
 };
 
 const NO_MATCH_PLACE: Record<SearchTab, string> = {
   library: 'the Library',
-  following: 'the shows you follow',
+  following: 'Following',
   margins: 'your Margins',
 };
 
 /** "Nothing in the Library matches “{q}”.", shown at once when a search finds nothing. */
 export function noMatchLine(tab: SearchTab, query: string): string {
-  return `Nothing in ${NO_MATCH_PLACE[tab]} matches “${query.trim()}”.`;
+  return `Nothing ${tab === 'following' ? 'on' : 'in'} ${NO_MATCH_PLACE[tab]} matches “${query.trim()}”.`;
 }
 
 /** "1 episode matches." / "{n} episodes match." */
@@ -32,11 +32,16 @@ function counted(n: number, one: string, many: string): string {
   return n === 1 ? `1 ${one}` : `${n} ${many}`;
 }
 
-/** The Following count, by shows and episodes. A noun is singular at 1. Never called with both zero. */
-export function followingMatchLine(shows: number, episodes: number): string {
-  if (episodes === 0) return shows === 1 ? '1 show matches.' : `${shows} shows match.`;
-  if (shows === 0) return episodes === 1 ? '1 episode matches.' : `${episodes} episodes match.`;
-  return `${counted(shows, 'show', 'shows')} and ${counted(episodes, 'episode', 'episodes')} match.`;
+/** The Following count, by friends, shows and episodes. A noun is singular at 1. Never called with all three zero. */
+export function followingMatchLine(shows: number, episodes: number, friends = 0): string {
+  const parts = [
+    friends > 0 ? counted(friends, 'friend', 'friends') : '',
+    shows > 0 ? counted(shows, 'show', 'shows') : '',
+    episodes > 0 ? counted(episodes, 'episode', 'episodes') : '',
+  ].filter(Boolean);
+  const last = parts.pop();
+  const verb = friends + shows + episodes === 1 ? 'matches' : 'match';
+  return `${parts.length ? `${parts.join(', ')} and ${last}` : last} ${verb}.`;
 }
 
 /** The Margins count: `margins` shown (replies included) across `episodes` groups shown. */

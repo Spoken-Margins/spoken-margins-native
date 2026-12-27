@@ -16,6 +16,7 @@ import { crossing as crossingOutcome, end as endQuiet, isQuiet, start as startQu
 import { MESSAGES, plainError } from './logic/messages.ts';
 import { attemptToast, attemptWithoutAudio } from './logic/episode-voice-words.ts';
 import { episodeVoice } from './logic/playability.ts';
+import { personIds, personInLine } from './logic/person-show.ts';
 import { newestPlayableMessage, playCandidates, playNewestAvailable, type PlayAttempt } from './logic/newest-playable.ts';
 import { browserStorage, MIRROR_EVERY_MS, mirrorPosition } from './logic/position-mirror.ts';
 import { NotSavedError } from './logic/storage.ts';
@@ -1431,10 +1432,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!('mediaSession' in navigator) || !episode) return;
     const show = data.shows.find((s) => s.id === episode.showId);
+    // A friend's holder is not the episode's show (#6546): the lock screen says who sent it and the show, when known.
+    const friend = show && personIds([show], data.margins).has(show.id) ? `From ${personInLine(show)}` : undefined;
     navigator.mediaSession.metadata = new MediaMetadata({
       title: episode.title,
-      artist: show?.author ?? show?.title ?? '',
-      album: show?.title ?? '',
+      artist: friend ?? show?.author ?? show?.title ?? '',
+      album: friend ? (episode.showTitle ?? '') : (show?.title ?? ''),
       artwork: show?.artworkUrl ? [{ src: show.artworkUrl, sizes: '600x600' }] : [navigator.onLine ? { src: './icons/icon-512.png', sizes: '512x512', type: 'image/png' } : { src: './icons/icon-192.png', sizes: '192x192', type: 'image/png' }], // the shell keeps only the small one (#6873)
     });
     const handlers: Array<[MediaSessionAction, MediaSessionActionHandler]> = [
@@ -1453,7 +1456,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // Not every browser supports every action.
       }
     }
-  }, [episode, data.shows, skip, seek, resumeSound, pauseSound]);
+  }, [episode, data.shows, data.margins, skip, seek, resumeSound, pauseSound]);
 
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;

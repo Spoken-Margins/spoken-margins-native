@@ -15,14 +15,14 @@ import {
 test('each tab has its own label, and Library keeps the one its e2e spec finds', () => {
   assert.deepEqual(SEARCH_LABELS, {
     library: 'Search the Library',
-    following: 'Search the shows you follow',
+    following: 'Search Following',
     margins: 'Search your Margins',
   });
 });
 
 test('the no-match line names the tab and quotes the trimmed query', () => {
   assert.equal(noMatchLine('library', '  lemonade  '), 'Nothing in the Library matches “lemonade”.');
-  assert.equal(noMatchLine('following', 'zzzz'), 'Nothing in the shows you follow matches “zzzz”.');
+  assert.equal(noMatchLine('following', 'zzzz'), 'Nothing on Following matches “zzzz”.');
   assert.equal(noMatchLine('margins', '\tturnip soup\n'), 'Nothing in your Margins matches “turnip soup”.');
 });
 

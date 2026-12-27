@@ -118,6 +118,41 @@ final class ClubTests: XCTestCase {
         (screen["threads"] as? [[String: Any]] ?? []).flatMap { $0["entries"] as? [[String: Any]] ?? [] }
     }
 
+    /// A recording goes with the post and lands as a file on the friend's phone, which is what they hear.
+    func testAFriendGetsTheRecordingAndCanMuteTheClub() async throws {
+        try await phone("ana")
+        let club = try await startClub()
+        let item = try addArticle()
+        let files = try CoreContext.current().files
+        try FileManager.default.createDirectory(at: files.appendingPathComponent("SpokenMargins/interjections"), withIntermediateDirectories: true)
+        // Not really audio: a Linux host checks only the header, and the bytes must arrive as they left.
+        let recording = Data("\u{0}\u{0}\u{0}\u{18}ftypM4A carried byte for byte".utf8)
+        try recording.write(to: files.appendingPathComponent("SpokenMargins/interjections/tide.m4a"))
+        try CoreContext.current().store.saveInterjection(Interjection(
+            id: "voice", itemId: item.id, sessionId: "s", targetType: .item, targetId: item.id, createdAt: Date(),
+            roughPercent: 0, anchor: Anchor(anchorType: .text, startChar: 0, endChar: 8,
+                                            anchorBefore: "", anchorAfter: "", mediaTimeMs: nil),
+            audioPath: "interjections/tide.m4a", audioStatus: "saved", transcriptionStatus: "completed", transcript: "Listen.",
+            cleanedTranscript: nil, displayText: "Listen.", status: "active"))
+        _ = try await ok("clubs.post", ["appBuild": 1, "clubId": club.id, "durations": ["voice": 1_500],
+                                        "items": [["itemId": item.id, "marginIds": ["voice"]]]])
+
+        try await phone("ben")
+        _ = try await ok("clubs.join", ["appBuild": 1, "link": club.link])
+        _ = try addArticle()
+        _ = try await ok("clubs.check", ["appBuild": 1, "clubId": club.id, "pull": true])
+        let screen = try await ok("clubs.screen", ["appBuild": 1, "clubId": club.id])
+        let entry = try XCTUnwrap(names(screen).first)
+        XCTAssertEqual(entry["isSpoken"] as? Bool, true, "\(entry)")
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: try XCTUnwrap(entry["audioPath"] as? String))), recording)
+
+        for muted in [true, false] {
+            _ = try await ok("clubs.mute", ["clubId": club.id, "muted": muted])
+            let after = try await ok("clubs.screen", ["appBuild": 1, "clubId": club.id])
+            XCTAssertEqual(after["muted"] as? Bool, muted)
+        }
+    }
+
     func testAFriendHearsWhatWasPostedAndReportingHidesIt() async throws {
         try await phone("ana")
         let started = try await ok("clubs.start", ["appBuild": 1, "name": "Thursday Readers", "yourName": "Ana"])

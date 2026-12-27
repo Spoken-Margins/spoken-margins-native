@@ -49,19 +49,22 @@ struct PinnedSlotHeightCap: Layout {
     }
 }
 
-/// As tall as it is offered, whatever its content asks for, while `bounded` (#6352); otherwise its content's own size. In
-/// the landscape split the pane sits beside the controls column in one row, so anything in the pane that asked for more
-/// height than the window made the whole row taller than the window, and the column's Back, Library, Share and ⋯ went
-/// above the top edge with the pane's switch below the bottom. Bounded, the pane never moves the column; what doesn't fit
-/// stays inside the pane. The layout is there upright too, unbounded, so turning the phone never rebuilds the pane and
-/// its scroll position and state carry over.
+/// As tall as it is offered, whatever its content asks for (#6352, #6910): the player's pane, whose height the caps on the
+/// friend's card and the dock are counted from. What doesn't fit stays inside the pane.
+///
+/// - On its side the pane sits beside the controls column in one row, so a pane that asked for more height than the window
+///   made the whole row taller than the window, and the column's Back, Library, Share and ⋯ went above the top edge with
+///   the pane's switch below the bottom (#6352).
+/// - Upright the pane used to take its content's height. When a friend's card and the dock together needed more than the
+///   window, the pane grew to hold both, the caps were counted again from that larger height, and card, dock and pane went
+///   round without end: the main thread never came back when the text size changed to the largest (#6910).
+///
+/// One layout for both shapes, so turning the phone never rebuilds the pane and its scroll position and state carry over.
 struct ProposedHeightBound: Layout {
-    let bounded: Bool
-
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let content = subviews.first else { return .zero }
         let size = content.sizeThatFits(proposal)
-        guard bounded, let height = proposal.height, height.isFinite else { return size }
+        guard let height = proposal.height, height.isFinite else { return size }
         return CGSize(width: size.width, height: height)
     }
 
@@ -70,11 +73,9 @@ struct ProposedHeightBound: Layout {
     }
 }
 
-/// `ProposedHeightBound` as a modifier: bounded around the landscape split's pane, unbounded upright.
-struct SplitPaneHeightBound: ViewModifier {
-    let bounded: Bool
-
+/// `ProposedHeightBound` as a modifier, around the player's pane.
+struct PaneHeightBound: ViewModifier {
     func body(content: Content) -> some View {
-        ProposedHeightBound(bounded: bounded) { content }
+        ProposedHeightBound { content }
     }
 }

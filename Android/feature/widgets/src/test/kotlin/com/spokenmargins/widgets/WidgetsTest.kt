@@ -185,6 +185,21 @@ class WidgetsTest {
         assertFalse(Snapshot.load(app).playing)
     }
 
+    @Test fun aWidgetLeftPlayingByAnEndedProcessOffersPlay() {
+        Snapshot("Salt", playing = true).save(app)
+        Widgets.startedAfresh(app)
+        assertEquals(Snapshot("Salt", playing = false), Snapshot.load(app))
+        assertEquals("Continue listening", widget().findViewById<View>(R.id.widget_play).contentDescription)
+    }
+
+    @Test fun playDuringARecordingShowsItAtOnce() {
+        player.state.value = PlayerState(itemId = "a", title = "Salt")
+        kotlinx.coroutines.runBlocking { app.widgetServices.recorder.start() }
+        tap(WidgetActionActivity.PLAY)
+        assertFalse(player.state.value.playing)
+        assertEquals("com.spokenmargins.app.MainActivity", started())
+    }
+
     @Test fun noOtherAppCanStartARecording() {
         val packages = app.packageManager
         fun name(cls: Class<*>) = ComponentName(app, cls)

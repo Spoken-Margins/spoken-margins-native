@@ -59,7 +59,7 @@ test('an episode not in the Library is added under the sender, ready to play', (
   assert.deepEqual(placed.show, { id: 'shared:Ada', kind: 'podcast', title: 'Shared by Ada', feedUrl: '', followedAt: 'NOW' });
   assert.deepEqual(placed.episode, {
     id: 'shared:Ada#g-9', showId: 'shared:Ada', title: 'Their episode', guid: 'g-9', audioUrl: 'https://media.example.com/9.mp3', durationSeconds: 180,
-    showTitle: 'Their show',
+    showTitle: 'Their show', arrivedAt: 'NOW',
   });
   assert.ok(placed.margins.every((m) => m.episodeId === 'shared:Ada#g-9'));
 

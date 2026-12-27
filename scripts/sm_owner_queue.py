@@ -96,7 +96,17 @@ query($cursor: String, $owner: String!, $name: String!) {
 
 
 def fetch_issues(api: sm_status.GitHub) -> list[dict]:
-    """Every open issue (not PRs) with its labels and newest 50 comments, in the `gh --json` shape."""
+    """Every open issue (not PRs) with its labels and newest 50 comments, in the `gh --json` shape. Read with
+    GraphQL, or over REST where GraphQL is refused (a cloud session, #7028)."""
+    try:
+        return _graphql_issues(api)
+    except sm_status.GitHubError as error:
+        if not sm_status.graphql_refused(error):
+            raise
+        return sm_status.rest_open_issues(api, comments=50)
+
+
+def _graphql_issues(api: sm_status.GitHub) -> list[dict]:
     owner, name = api.repo.split('/')
     found, cursor = [], None
     while True:

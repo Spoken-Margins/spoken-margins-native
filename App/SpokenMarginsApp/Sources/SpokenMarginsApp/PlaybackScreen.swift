@@ -80,6 +80,13 @@ struct PlaybackScreen: View {
     @State private var splitWindow = PlaybackSplitWindow.unknown
     /// The window the split is decided from: the host's, known in the first frame (#6098), else the measured one.
     private var layoutWindow: PlaybackSplitWindow { openingWindow.isMeasured ? openingWindow : splitWindow }
+
+    private func windowMeasured(_ window: PlaybackSplitWindow) {
+        splitWindow = window
+        #if DEBUG
+        PlayerSplitRoomProbe.tallestScreen = max(PlayerSplitRoomProbe.tallestScreen, window.height)
+        #endif
+    }
     /// The split's controls column as drawn, the height of its rows, and of the guided-start line at its top: the room the
     /// title has above the rows (#5490).
     @State private var splitColumnHeight: CGFloat = 0
@@ -1008,11 +1015,10 @@ struct PlaybackScreen: View {
                                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
                                 }
                             }
-                            // On its side the pane is exactly as tall as its room beside the column (#6352): content
-                            // that asked for more made the whole row taller than the window, and Back, the switch and
-                            // Record went off the screen. Upright the pane keeps its own sizing.
+                            // The pane is exactly as tall as its room, on its side (#6352) and upright (#6910): the
+                            // card's and the dock's caps are counted from this height, so it never follows them.
                             .coordinateSpace(.named(Self.paneStackSpace))
-                            .modifier(SplitPaneHeightBound(bounded: activeSplit != nil))
+                            .modifier(PaneHeightBound())
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paneAreaHeight = $0 }
                             .frame(width: activeSplit.map { CGFloat($0.paneWidth) })
                             // VoiceOver reads the pane and the switch under it before the column (#5490 Design, #5803).
@@ -1033,7 +1039,7 @@ struct PlaybackScreen: View {
                 // fallback where the player is mounted without the host.
                 .onGeometryChange(for: PlaybackSplitWindow.self) { geometry in
                     PlaybackSplitWindow(size: geometry.size, safeArea: geometry.safeAreaInsets)
-                } action: { splitWindow = $0 }
+                } action: { windowMeasured($0) }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("playback.screen")
                 .announcesScreenChange()
@@ -3865,6 +3871,9 @@ enum PlayerSplitRoomProbe {
     static var slotInsets = ""
     static var card = ""
     static var cardDrawn: CGRect = .null
+    /// The tallest the player's own content has measured since a test set this to 0. Taller than the window means the pane
+    /// grew past its room (#6910).
+    static var tallestScreen: CGFloat = 0
     static var line: String { [room, offered, slot, slotInsets, card].joined(separator: "; ") }
 }
 #endif

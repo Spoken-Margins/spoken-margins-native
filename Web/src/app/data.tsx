@@ -13,6 +13,7 @@ import { storeMirrorFirst } from './logic/search-episode.ts';
 import { broughtBackRow, dismissedRow, findStoredShow, followedAgainRecord, refollowWrites, refreshable, restoredDismissal, unfollowedRecord } from './logic/follow-state.ts';
 import { addedRow, inLibrary, isMigrated, membershipRow, prepareLibrary, removedRow, restoredRow, stillMovedOut } from './logic/library-membership.ts';
 import { mergeRefresh } from './logic/refresh.ts';
+import { isHolder, personIds, personInLine } from './logic/person-show.ts';
 import { keepingSharedAs, withSharedAs, type WrittenFacts } from './logic/shared-as.ts';
 import { keepingSentThrough, withSentThrough } from './logic/reply-send.ts';
 import { keepingFromIntro, withFromIntro } from './logic/intro-link.ts';
@@ -137,6 +138,13 @@ function storageManager(): StorageManager | undefined {
   const manager = typeof navigator === 'undefined' ? undefined : navigator.storage;
   return manager && typeof manager.persist === 'function' && typeof manager.persisted === 'function' ? manager : undefined;
 }
+
+/** A show's title, or for a friend their name as the middle of a line says it (#6546). */
+function lineName(show: Show, margins: readonly Margin[]): string {
+  return personIds([show], margins).has(show.id) ? personInLine(show) : show.title;
+}
+
+const capitalised = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 /** The one card storage failures share (#5648). */
 const STORAGE_CARD = 'storage-not-saved';
@@ -281,7 +289,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
         record || storedEpisodes.length > 0
           ? refollowWrites(record ?? show, storedEpisodes, { show, episodes }, new Date().toISOString())
           : { show, episodes };
-      const failed = await run('follow', `Following ${show.title} wasn’t saved.`, async () => {
+      // A friend's holder is written when their Margins arrive, so that is what wasn't saved (#6546).
+      // An arrival time marks a friend's file or link, never the listener's own restored backup.
+      const lead = isHolder(show) && episodes.some((e) => e.arrivedAt) ? `${capitalised(personInLine(show))}’s Margins weren’t saved.` : `Following ${show.title} wasn’t saved.`;
+      const failed = await run('follow', lead, async () => {
         await putMany('shows', [writes.show]);
         await putMany('episodes', writes.episodes);
       });
@@ -309,7 +320,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     async (showId: string) => {
       const stored = dataRef.current.shows.find((s) => s.id === showId);
       if (!stored) return;
-      await writeShow('unfollow', `Unfollowing ${stored.title} wasn’t saved.`, unfollowedRecord(stored, new Date().toISOString()));
+      await writeShow('unfollow', `Unfollowing ${lineName(stored, dataRef.current.margins)} wasn’t saved.`, unfollowedRecord(stored, new Date().toISOString()));
     },
     [writeShow],
   );
@@ -318,7 +329,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     async (showId: string) => {
       const stored = dataRef.current.shows.find((s) => s.id === showId);
       if (!stored) return;
-      await writeShow('follow', `Following ${stored.title} again wasn’t saved.`, followedAgainRecord(stored));
+      await writeShow('follow', `Following ${lineName(stored, dataRef.current.margins)} again wasn’t saved.`, followedAgainRecord(stored));
     },
     [writeShow],
   );
