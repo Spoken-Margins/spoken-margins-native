@@ -131,9 +131,9 @@ struct PlaybackHeaderTitle: View {
     }
 }
 
-/// The header that leads the pane on its side is drawn whole or not at all (#6772): once following the voice, or the
-/// listener's own scroll, takes its top past the pane's top edge, it isn't drawn, so the title is never read cut in half.
-/// Drawing only: nothing moves, no scroll is changed, and VoiceOver still finds the title and scrolls back to it.
+/// The title line that leads the pane on its side is drawn whole or not at all (#6772): once following the voice, or the
+/// listener's own scroll, takes its top past the pane's top edge, it isn't drawn, so it is never read cut in half.
+/// Drawing only: nothing moves and no scroll is changed. The line stays in the accessibility tree.
 struct WholeAtPaneTopOrGone: ViewModifier {
     let applies: Bool
 
