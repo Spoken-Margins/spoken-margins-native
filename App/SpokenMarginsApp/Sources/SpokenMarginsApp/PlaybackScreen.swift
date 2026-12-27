@@ -826,21 +826,19 @@ struct PlaybackScreen: View {
             AnyView(ZStack(alignment: .bottomTrailing) {
                 // The pills' measuring copies on its side: the slot's room (`splitRoomAbovePill`).
                 if activeSplit != nil { pillMeasures }
-                // Where a due link note's card has no room, a small "Link note" button says so beside the pill and opens
-                // the note in Margins (#6962). Both are over the pane, so it moves nothing; the pill keeps its place.
-                BesidePillLayout {
-                    ZStack {
-                        if let due = dueLinkNoteWithoutCard {
-                            LinkNoteDueButton { model.quoteLink.showLinkNotes(due) }
-                                .hiddenUnderMarkStrip(model.markCenter)
-                        }
+                // Where a due link note's card has no room, a small "Link note" button says so at the bottom left and
+                // opens the note in Margins (#6962). It is over the pane, at a place the pill's shape never changes
+                // (#6478), and drawn under the pill, so a wide pill stays whole.
+                if let due = dueLinkNoteWithoutCard {
+                    LinkNoteDueButton(compact: activeSplit != nil || dynamicTypeSize > .large) {
+                        model.quoteLink.showLinkNotes(due)
                     }
-                    ZStack(alignment: .bottomTrailing) {
-                        if pillDrawnOverPane {
-                            NextMarginPill(offersEndTaster: true) // "A good part next" at a friend's item's end (#6490)
-                                .hiddenUnderMarkStrip(model.markCenter)
-                        }
-                    }
+                    .hiddenUnderMarkStrip(model.markCenter)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if pillDrawnOverPane {
+                    NextMarginPill(offersEndTaster: true) // "A good part next" at a friend's item's end (#6490)
+                        .hiddenUnderMarkStrip(model.markCenter)
                 }
             })
         }

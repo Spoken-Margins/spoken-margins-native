@@ -2100,6 +2100,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             id: QuoteLinkNotes.arrivingId(2), number: 2, note: "The counterpoint", quote: nil, timeMs: 1_200_000, heard: false)
         var drawn = 0
         var stoodIn = 0
+        var reshaped = 0
         for window in Self.linkNoteWindows {
             // Frames are compared with pixels, so a landscape phone window runs only on the phone it stands for.
             guard Self.standsForThisSimulator(window.size) else { continue }
@@ -2156,12 +2157,21 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     XCTAssertFalse(button.intersects(segment), "\(place): the Link note button at \(button) is on \(segment)")
                 }
                 print("#6962 \(place): Link note button \(button), pill \(before)")
+                // The pill changes shape with no tap on the button (here: to "Margins off"): the button stays (#6478).
+                model.startQuietListen(itemId: model.selectedItem.id)
+                _ = try await tree.waitForNode("the pill's other shape in \(place)") { $0.identifier == "playback.marginsOff.pill" }
+                try await Task.sleep(for: .milliseconds(600)) // the pill's 0.25 s morph, then any layout after it
+                if let still = tree.nodes().first(where: { $0.identifier == "playback.linkNote.due" })?.frame {
+                    reshaped += 1
+                    XCTAssertEqual(still, button, "\(place): the Link note button moved when the pill changed shape")
+                }
                 XCTAssertTrue(tree.activate { $0.identifier == "playback.linkNote.due" }, "\(place): the button takes no tap")
                 _ = try await tree.waitForNode("Margins after the Link note button in \(place)") { $0.identifier == "margins.screen" }
             }
         }
         XCTAssertGreaterThan(drawn, 0, "the link note's card never drew, so nothing was compared with it")
         XCTAssertGreaterThan(stoodIn, 0, "the button never stood in for the card, so it was never checked")
+        XCTAssertGreaterThan(reshaped, 0, "the button never outlived a change of the pill's shape, so staying put was never checked")
     }
 
     /// The podcast with a friend's Margin waiting for a tap, so its card (with Listen and Dismiss) is pinned on Now.
