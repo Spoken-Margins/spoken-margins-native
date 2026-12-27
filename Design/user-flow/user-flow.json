@@ -6385,7 +6385,7 @@
    "use_cases": [
     "podcasts"
    ],
-   "stage": "new",
+   "stage": "familiar",
    "shown_from": "new",
    "needs": [
     "pod.listening"
@@ -6417,7 +6417,7 @@
     "design_ref": "#6800 Design 2026-12-22"
    },
    "status": "merged-unproven",
-   "notes": "Guess: taps_from_launch. Every episode's Now has the card (PodcastTranscriptCard); Done or the Now segment closes it (#6826). The #6800 Design said stage familiar; the card is on every podcast episode from the first, so the map says new (flow_audit F2). A control: it is used while listening and moves nobody on.",
+   "notes": "Guess: taps_from_launch. Every episode's Now has the card (PodcastTranscriptCard); Done or the Now segment closes it (#6826). Stage as the #6800 Design says. The card is on every podcast episode from the first (shown_from new), so flow_audit F2 reports it for a design pass to rule on. A control: it is used while listening and moves nobody on.",
    "role": "control",
    "distinct_because": "the only place a podcast's words are shown with the audio"
   }
