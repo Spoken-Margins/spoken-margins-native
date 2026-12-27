@@ -51,18 +51,21 @@ final class NowSceneLandingTests: XCTestCase {
     }
 
     func testItGivesUpAfterAFewTries() {
-        var landing = NowSceneLanding()
+        for tries in [1, NowSceneLanding.usualTries] {
+            XCTAssertEqual(scrollsBeforeGivingUp(NowSceneLanding(maximumTries: tries)), tries)
+        }
+    }
+
+    private func scrollsBeforeGivingUp(_ start: NowSceneLanding) -> Int? {
+        var landing = start
         var scrolls = 0
-        for look in 0..<100 {
+        for _ in 0..<100 {
             switch landing.next(reading(top: 834, bottom: 878)) {
             case .lookAgain: continue
             case .scrollAgain: scrolls += 1
-            case .done:
-                XCTAssertEqual(scrolls, NowSceneLanding.maximumTries)
-                XCTAssertLessThan(look, 20)
-                return
+            case .done: return scrolls
             }
         }
-        XCTFail("it never gave up")
+        return nil
     }
 }

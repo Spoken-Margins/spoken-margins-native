@@ -49,12 +49,13 @@ public struct NowSceneLanding: Equatable, Sendable {
         case done
     }
 
-    public static let maximumTries = 5
+    public static let usualTries = 5
 
+    public let maximumTries: Int
     private var last: Reading?
     public private(set) var tries = 0
 
-    public init() {}
+    public init(maximumTries: Int = usualTries) { self.maximumTries = maximumTries }
 
     public mutating func next(_ reading: Reading) -> Step {
         guard !reading.isMoving else {
@@ -67,7 +68,7 @@ public struct NowSceneLanding: Equatable, Sendable {
             return .lookAgain
         }
         if reading.row?.isInView(pageHeight: reading.pageHeight) == true { return .done }
-        guard tries < Self.maximumTries else { return .done }
+        guard tries < maximumTries else { return .done }
         tries += 1
         last = nil
         return .scrollAgain

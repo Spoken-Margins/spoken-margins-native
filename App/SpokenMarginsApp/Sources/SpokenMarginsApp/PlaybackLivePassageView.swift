@@ -77,11 +77,14 @@ final class NowSceneController: ObservableObject {
     /// After the view scrolled to the lit sentence: looks at where the page came to rest and scrolls again, up to a few
     /// times, when the sentence isn't in view (`NowSceneLanding`). A later scroll replaces the check, and a listener who
     /// scrolls away or a new sentence ends it.
-    func checkLanding(scrollAgain: @escaping @MainActor () -> Void) {
+    ///
+    /// With VoiceOver running it scrolls again once at most: moving its focus is not a scroll the page reports, so more
+    /// could pull the page from under a listener who has moved on.
+    func checkLanding(voiceOver: Bool, scrollAgain: @escaping @MainActor () -> Void) {
         landingCheck?.cancel()
         guard let lit = state?.litSentenceID else { return }
         landingCheck = Task { @MainActor [weak self] in
-            var landing = NowSceneLanding()
+            var landing = NowSceneLanding(maximumTries: voiceOver ? 1 : NowSceneLanding.usualTries)
             // A ceiling for a page that never rests; a scroll of the view's own takes well under a second.
             for _ in 0..<60 {
                 try? await Task.sleep(for: .milliseconds(100))
@@ -735,7 +738,7 @@ struct PlaybackLivePassageView: View {
             proxy.scrollTo(scrollID, anchor: anchor)
         }
         // The rows are lazy, so a long scroll can stop short of its row (#7055).
-        scene.checkLanding { proxy.scrollTo(scrollID, anchor: anchor) }
+        scene.checkLanding(voiceOver: voiceOverEnabled) { proxy.scrollTo(scrollID, anchor: anchor) }
     }
 
     /// Finds which of a PDF's tables and figures have a picture on this phone and where each stands in the text. The work
@@ -778,6 +781,8 @@ extension View {
                 scene.pageHeight = height
             }
             .onScrollPhaseChange { _, phase in scene.pageIsMoving = phase != .idle }
+            // A page taken away in the middle of a scroll never says it stopped.
+            .onDisappear { scene.pageIsMoving = false }
     }
 }
 
