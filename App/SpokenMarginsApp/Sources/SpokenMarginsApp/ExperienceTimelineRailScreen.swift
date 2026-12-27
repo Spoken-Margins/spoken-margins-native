@@ -70,37 +70,12 @@ struct ExperienceTimelineRailScreen: View {
     private var content: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(model.selectedItem.title)
-                        .font(.subheadline)
-                        .foregroundStyle(AppColors.secondaryText)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
-                        .truncationMode(.tail)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.bottom, 12)
-
-                    if entries.isEmpty {
-                        SMExperienceEmptyState(
-                            systemImage: "list.bullet.rectangle",
-                            title: "This session is just beginning",
-                            detail: "Source positions, Margins, and reflections will appear here in listening order.",
-                            actionTitle: "Return to \(model.timelineExitTitle)",
-                            action: returnToPlayback
-                        )
+                Group {
+                    if TimelineProbe.flat {
+                        LazyVStack(alignment: .leading, spacing: 0) { probeColumn }
                     } else {
-                        timelineRail
+                        VStack(alignment: .leading, spacing: 0) { probeColumn }
                     }
-
-                    if !sharingCoordinator.importedLayers.isEmpty {
-                        DisclosureGroup(importedLayersTitle(sharingCoordinator.importedLayers)) {
-                            Build23ImportedMarginPresentation(coordinator: sharingCoordinator, showsMargins: false)
-                        }
-                        .padding(.top, 16)
-                    }
-
-                    reflectionComposer
-                        .padding(.top, 24)
-                        .id("timeline.reflection.composer")
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 12)
@@ -252,6 +227,39 @@ struct ExperienceTimelineRailScreen: View {
         }
     }
 
+    @ViewBuilder private var probeColumn: some View {
+                    Text(model.selectedItem.title)
+                        .font(.subheadline)
+                        .foregroundStyle(AppColors.secondaryText)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                        .truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 12)
+
+                    if entries.isEmpty {
+                        SMExperienceEmptyState(
+                            systemImage: "list.bullet.rectangle",
+                            title: "This session is just beginning",
+                            detail: "Source positions, Margins, and reflections will appear here in listening order.",
+                            actionTitle: "Return to \(model.timelineExitTitle)",
+                            action: returnToPlayback
+                        )
+                    } else {
+                        timelineRail
+                    }
+
+                    if !sharingCoordinator.importedLayers.isEmpty {
+                        DisclosureGroup(importedLayersTitle(sharingCoordinator.importedLayers)) {
+                            Build23ImportedMarginPresentation(coordinator: sharingCoordinator, showsMargins: false)
+                        }
+                        .padding(.top, 16)
+                    }
+
+                    reflectionComposer
+                        .padding(.top, 24)
+                        .id("timeline.reflection.composer")
+                    }
+
     private var timelineRail: some View {
         PlaybackTimelineListView(entries: entries, currentIDs: currentEntryIDs,
                                  folding: folding, toggleChapter: toggleChapter,
@@ -302,7 +310,7 @@ struct ExperienceTimelineRailScreen: View {
     private func toggleChapter(_ id: String) {
         // The listener is working the rail by hand: don't pull it back to the playing row under their finger.
         followsPlayback = false
-        withMotion(.snappy) { folding.toggle(id, in: foldingRows) }
+        if TimelineProbe.animates { withMotion(.snappy) { folding.toggle(id, in: foldingRows) } } else { folding.toggle(id, in: foldingRows) }
     }
 
     /// Opens or closes the rest of a long link run in place (#5537). No animation under Reduce Motion.

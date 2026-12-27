@@ -121,7 +121,6 @@ struct TimelineClipPicture: View {
     let image: UIImage
     let open: () -> Void
     @MainActor static var probeTasks = 0 // PROBE
-    @MainActor static var probeOldRead = false // PROBE
 
     /// The row's picture, read off the main thread by `TimelineClipSource`; nil when the file is gone.
     static func load(_ clip: TimelineRowClip) async -> UIImage? {
@@ -259,5 +258,33 @@ private final class ZoomScrollView: UIScrollView {
         guard zoomScale == 1, imageView.frame != bounds else { return }
         imageView.frame = bounds
         contentSize = bounds.size
+    }
+}
+
+/// PROBE: variants and a ring of what the list's layout asked and answered.
+final class TimelineProbe: @unchecked Sendable {
+    static let shared = TimelineProbe()
+    private let lock = NSLock()
+    private var ring: [String] = []
+    private var total = 0
+    nonisolated(unsafe) static var animates = true
+    nonisolated(unsafe) static var pictures = true
+    nonisolated(unsafe) static var reserves = false
+    nonisolated(unsafe) static var flat = false
+    nonisolated(unsafe) static var plainStack = false
+    func note(_ line: String) { lock.withLock { total += 1; ring.append(line); if ring.count > 400 { ring.removeFirst(200) } } }
+    func dump() -> String { lock.withLock { "ring total \(total)\n" + ring.suffix(160).joined(separator: "\n") } }
+}
+
+struct TimelineProbeLayout: Layout {
+    let name: String
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews.first?.sizeThatFits(proposal) ?? .zero
+        TimelineProbe.shared.note("size \(name) \(proposal.width.map { "\(Int($0))" } ?? "nil")x\(proposal.height.map { "\($0)" } ?? "nil") -> \(size.height)")
+        return size
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        TimelineProbe.shared.note("place \(name) y \(bounds.minY) h \(bounds.height)")
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }

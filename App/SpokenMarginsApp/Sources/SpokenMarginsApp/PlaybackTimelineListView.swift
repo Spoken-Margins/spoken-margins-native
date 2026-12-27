@@ -39,12 +39,23 @@ struct PlaybackTimelineListView<Details: View>: View {
         let foldable = Set(TimelineChapterFolding.members(in: rows).keys)
         let visibleIDs = Set(folding.visibleRows(in: rows).map(\.id))
         let visible = entries.filter { visibleIDs.contains($0.id) }
-        LazyVStack(spacing: 0) {
+        if TimelineProbe.flat {
+            self.rows(visible, rows: rows, foldable: foldable)
+        } else if TimelineProbe.plainStack {
+            VStack(spacing: 0) { self.rows(visible, rows: rows, foldable: foldable) }
+        } else {
+            TimelineProbeLayout(name: "LIST") { LazyVStack(spacing: 0) { self.rows(visible, rows: rows, foldable: foldable) } }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("timeline.rail")
+        }
+    }
+
+    private func rows(_ visible: [TimelineRailEntry], rows: [TimelineChapterFolding.Row], foldable: Set<String>) -> some View {
             ForEach(Array(visible.enumerated()), id: \.element.id) { index, entry in
                 let summary = folding.summary(forChapter: entry.id, in: rows, currentIDs: currentIDs)
                 let canFold = foldable.contains(entry.id)
                 // 8 pt between a chapter card and its fold control, so a near miss on the control doesn't jump playback (#4778).
-                HStack(alignment: .top, spacing: 8) {
+                TimelineProbeLayout(name: String(entry.id.suffix(18))) { HStack(alignment: .top, spacing: 8) {
                     if case .linkRun(let run) = entry.action {
                         // A run is one card with its own controls (#5537): each row opens its link and carries that link's
                         // long-press menu and VoiceOver actions, so the card itself has none.
@@ -58,7 +69,7 @@ struct PlaybackTimelineListView<Details: View>: View {
                         TimelineRailRow(entry: entry, isCurrent: currentIDs.contains(entry.id),
                                         isFirst: index == 0, isLast: index == visible.count - 1,
                                         hidden: summary,
-                                        clip: TimelineRowClip(entry: entry, in: clips),
+                                        clip: TimelineProbe.pictures ? TimelineRowClip(entry: entry, in: clips) : nil,
                                         photo: ownMarginPhoto(entry),
                                         // Only the current card carries the position, so a playback tick redraws one row.
                                         currentLine: currentIDs.contains(entry.id) ? currentPosition?.line(for: entry.currentLabel) : nil,
@@ -83,13 +94,10 @@ struct PlaybackTimelineListView<Details: View>: View {
                         ChapterFoldButton(title: entry.title, summary: summary) { toggleChapter(entry.id) }
                             .accessibilityIdentifier("timeline.chapter.fold.\(entry.id)")
                     }
-                }
+                } }
                 .id(entry.id)
             }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("timeline.rail")
-    }
+            }
 }
 
 /// The control that folds a chapter (#4778): a down chevron when open, and the hidden count with a right chevron when
@@ -301,6 +309,9 @@ struct TimelineRailRow: View, Equatable {
             }
             if let clip, let clipImage {
                 TimelineClipPicture(clip: clip, image: clipImage, open: openClip)
+                    .frame(height: TimelineProbe.reserves ? 224 : nil)
+            } else if clip != nil, TimelineProbe.reserves {
+                Color.clear.frame(height: 224)
             }
             if let photo {
                 LiveSessionPhotoThumbnail(source: .kept(photo), surface: .page)
@@ -323,12 +334,6 @@ struct TimelineRailRow: View, Equatable {
         // and one that arrives after the row has left is dropped; the row reads again when it is next on screen.
         .task(id: clip?.key) {
             TimelineClipPicture.probeTasks += 1 // PROBE
-            if TimelineClipPicture.probeOldRead { // PROBE: main's reading
-                clipImage = nil
-                guard let clip else { return }
-                clipImage = await TimelineClipPicture.load(clip)
-                return
-            }
             guard clipImageKey != clip?.key else { return }
             clipImage = nil
             clipImageKey = nil

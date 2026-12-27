@@ -25,29 +25,57 @@ final class TimelineScrollSettlesTests: XCTestCase {
         }
     }
 
-    func testProbeOld1() async throws { try await rounds(old: true) }
-    func testProbeOld2() async throws { try await rounds(old: true) }
-    func testProbeOld3() async throws { try await rounds(old: true) }
-    func testProbeOld4() async throws { try await rounds(old: true) }
-    func testProbeOld5() async throws { try await rounds(old: true) }
-    func testProbeNew1() async throws { try await rounds(old: false) }
-    func testProbeNew2() async throws { try await rounds(old: false) }
-    func testProbeNew3() async throws { try await rounds(old: false) }
-    func testProbeNew4() async throws { try await rounds(old: false) }
-    func testProbeNew5() async throws { try await rounds(old: false) }
-
-    private func rounds(old: Bool) async throws {
-        executionTimeAllowance = 180
-        let started = ContinuousClock.now
-        var done = 0
-        while ContinuousClock.now - started < .seconds(100) { try await returns(old: old); done += 1; say("\(old ? "old" : "new"): \(done) rounds without a freeze") }
+    func testProbeBase1() async throws {
+        
+        try await freezeRounds("Base")
+    }
+    func testProbeBase2() async throws {
+        
+        try await freezeRounds("Base")
+    }
+    func testProbeNoAnimation1() async throws {
+        TimelineProbe.animates = false
+        try await freezeRounds("NoAnimation")
+    }
+    func testProbeNoAnimation2() async throws {
+        TimelineProbe.animates = false
+        try await freezeRounds("NoAnimation")
+    }
+    func testProbeNoPictures1() async throws {
+        TimelineProbe.pictures = false
+        try await freezeRounds("NoPictures")
+    }
+    func testProbeNoPictures2() async throws {
+        TimelineProbe.pictures = false
+        try await freezeRounds("NoPictures")
+    }
+    func testProbeReserved1() async throws {
+        TimelineProbe.reserves = true
+        try await freezeRounds("Reserved")
+    }
+    func testProbeReserved2() async throws {
+        TimelineProbe.reserves = true
+        try await freezeRounds("Reserved")
+    }
+    func testProbeFlat1() async throws {
+        TimelineProbe.flat = true
+        try await freezeRounds("Flat")
+    }
+    func testProbeFlat2() async throws {
+        TimelineProbe.flat = true
+        try await freezeRounds("Flat")
+    }
+    func testProbePlainStack() async throws {
+        TimelineProbe.plainStack = true
+        try await freezeRounds("PlainStack")
     }
 
-    /// Each picture row, left far behind and come back to with only its last `shown` points under the top edge, then left alone.
-    private func returns(old: Bool) async throws {
-        TimelineClipPicture.probeOldRead = old
-        defer { TimelineClipPicture.probeOldRead = false }
-        let name = old ? "return old" : "return new"
+    private func freezeRounds(_ name: String) async throws {
+        executionTimeAllowance = 180
+        defer {
+            TimelineProbe.animates = true; TimelineProbe.pictures = true; TimelineProbe.reserves = false
+            TimelineProbe.flat = false; TimelineProbe.plainStack = false
+        }
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
         model.resetAndSeed()
         let url = try XCTUnwrap(FirstRunSamplePaper.bundledURL)
@@ -61,37 +89,59 @@ final class TimelineScrollSettlesTests: XCTestCase {
         try await wait("player", 20) { model.screen == .playback }
         try await Task.sleep(for: .seconds(1))
         model.pause()
-        let watch = MainThreadResponsivenessWatch(label: "storm \(name)", hangLimit: 12)
+        let watch = MainThreadResponsivenessWatch(label: "FREEZE \(name)", hangLimit: 9)
         defer { watch.finish() }
-        try await wait("timeline tab", 20) { root.tree.press { $0.identifier == "playback.timeline.button" } }
-        try await wait("rail", 20) { root.tree.nodes().contains { $0.identifier?.hasPrefix("timeline.chapter.fold.") == true } }
-        let scroll = try XCTUnwrap(self.scrollView(in: root.tree.window))
-        let sizes = SizeWatch(scroll)
-        func bottom() -> CGFloat { scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height }
-        // Open every chapter, then find the picture rows' places, going down.
-        var places: [String: CGRect] = [:]
-        for pass in 0..<2 {
-            var y = -scroll.adjustedContentInset.top
-            while true {
-                say("\(name): pass \(pass) to \(y), content \(scroll.contentSize.height), reads \(TimelineClipPicture.probeTasks)")
-                scroll.setContentOffset(CGPoint(x: 0, y: y), animated: false)
-                try await Task.sleep(for: .milliseconds(350))
-                for node in root.tree.nodes() where node.label == "Expand" && node.identifier?.hasPrefix("timeline.chapter.fold.") == true && pass == 0 {
-                    say("\(name): opening \(node.identifier?.suffix(24) ?? "") at \(scroll.contentOffset.y)")
-                    _ = root.tree.press { $0.identifier == node.identifier }
-                    try await Task.sleep(for: .milliseconds(350))
+        // What the layout was asked while frozen, before the watch stops the process.
+        let pulse = Pulse()
+        let stop = Pulse()
+        Thread.detachNewThread {
+            var dumped = false
+            while !stop.beaten {
+                DispatchQueue.main.async { pulse.beat() }
+                Thread.sleep(forTimeInterval: 0.2)
+                if pulse.age > 5, !dumped {
+                    dumped = true
+                    print("TLPROBE RING \(name)\n" + TimelineProbe.shared.dump() + "\nTLPROBE RING END")
+                    fflush(stdout)
                 }
-                if pass == 1 {
-                    for node in root.tree.nodes() where node.label?.contains("clip of") == true && node.frame.height > 180 {
-                        places[node.label ?? ""] = node.frame.offsetBy(dx: 0, dy: scroll.contentOffset.y)
-                    }
-                }
-                if y >= bottom() - 1 { break }
-                y = min(bottom(), y + 300)
             }
         }
-        say("\(name): pictures \(places.map { "\($0.key.prefix(30)) \($0.value.minY)-\($0.value.maxY)" }), content \(scroll.contentSize)")
-        say("\(name): longest gap \(watch.longestGap)")
+        defer { stop.end() }
+        var dice = SystemRandomNumberGenerator()
+        let started = ContinuousClock.now
+        var round = 0
+        while ContinuousClock.now - started < .seconds(105) {
+            round += 1
+            try await wait("now tab", 20) { root.tree.press { $0.identifier == "playback.now.button" } }
+            try await Task.sleep(for: .milliseconds(300))
+            try await wait("timeline tab", 20) { root.tree.press { $0.identifier == "playback.timeline.button" } }
+            try await wait("rail", 20) { root.tree.nodes().contains { $0.identifier?.hasPrefix("timeline.chapter.fold.") == true } }
+            try await Task.sleep(for: .milliseconds(300))
+            let scroll = try XCTUnwrap(self.scrollView(in: root.tree.window))
+            let pause = Int.random(in: 150...450, using: &dice)
+            for y in [-scroll.adjustedContentInset.top, 184, 484, 784, 1084] {
+                scroll.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+                try await Task.sleep(for: .milliseconds(pause))
+                if y < 400 {
+                    for node in root.tree.nodes() where node.label == "Expand" && node.identifier?.hasPrefix("timeline.chapter.fold.") == true {
+                        _ = root.tree.press { $0.identifier == node.identifier }
+                        try await Task.sleep(for: .milliseconds(pause))
+                    }
+                }
+                say("\(name) round \(round) pause \(pause): at \(y), content \(scroll.contentSize.height)")
+            }
+        }
+        say("\(name): \(round) ROUNDS WITHOUT A FREEZE, longest gap \(watch.longestGap)")
+    }
+
+    private final class Pulse: @unchecked Sendable {
+        private let lock = NSLock()
+        private var last = Date()
+        private var over = false
+        func beat() { lock.withLock { last = Date() } }
+        func end() { lock.withLock { over = true } }
+        var beaten: Bool { lock.withLock { over } }
+        var age: TimeInterval { lock.withLock { Date().timeIntervalSince(last) } }
     }
 
     // MARK: Helpers
@@ -103,7 +153,6 @@ final class TimelineScrollSettlesTests: XCTestCase {
             view.subviews.forEach(visit)
         }
         visit(root)
-        say("scroll views \(found.map { "\(type(of: $0)) \($0.frame) \($0.contentSize)" })")
         return found.max { $0.contentSize.height < $1.contentSize.height }
     }
 
