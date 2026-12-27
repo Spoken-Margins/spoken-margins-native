@@ -1,4 +1,6 @@
 import XCTest
+import SwiftUI
+import Vision
 @testable import SessionKit
 @testable import SpokenMarginsApp
 
@@ -414,6 +416,61 @@ final class FeedbackBannerTests: XCTestCase {
         XCTAssertEqual(slept, 5)
     }
 
+
+    /// #7026: the desk read "Desk share test is already in…rd for word." A cut sentence shows in the drawn pixels, not in
+    /// any frame, so this reads the banner the import posts, at the widths of an iPhone SE and an iPhone 17.
+    func testTheAlreadyHereSentenceIsDrawnWhole() async throws {
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+        model.resetAndSeed()
+        model.reportImportOutcome(.alreadyHere, title: "Desk share test", itemId: "item-pill")
+        let feedback = try XCTUnwrap(model.feedbackEvent)
+        for width: CGFloat in [375, 402] {
+            let read = try await textDrawn(feedback, model: model, width: width)
+            XCTAssertTrue(read.contains("desk share test is already in your library, word for word"),
+                          "at \(width) pt read as: \(read)")
+        }
+    }
+
+    private func textDrawn(_ feedback: UserFeedbackEvent, model: Gate1AppModel, width: CGFloat) async throws -> String {
+        let content = VStack {
+            UserFeedbackBanner(feedback: feedback).padding(.horizontal, 16)
+            Spacer()
+        }
+        .environmentObject(model)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: width, height: 400)
+        window.traitOverrides.preferredContentSizeCategory = .large
+        window.rootViewController = UIHostingController(rootView: content)
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKeyAndVisible()
+        }
+        // Read until the picture holds still for three passes; the deadline is only a ceiling.
+        var last: Data?
+        var steady = 0
+        var image = UIImage()
+        try await pollUntil(pollEvery: .milliseconds(50)) {
+            window.layoutIfNeeded()
+            image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            let now = image.pngData()
+            steady = now == last ? steady + 1 : 0
+            last = now
+            return steady >= 3
+        }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
+        return (request.results ?? [])
+            .compactMap { $0.topCandidates(1).first?.string.lowercased() }
+            .joined(separator: " ")
+    }
 }
 
 private actor PendingFailingSummaryClient: LocalFoundationModelClient {

@@ -39,7 +39,8 @@ extension Gate1AppModel {
         }
         reportSuccess(message)
         presentFeedback(UserFeedbackEvent(
-            kind: .success, message: message, action: action, symbol: AddedToLibraryConfirmation.symbol(for: outcome)))
+            kind: .success, message: message, action: action, symbol: AddedToLibraryConfirmation.symbol(for: outcome),
+            wholeSentence: AddedToLibraryConfirmation.bannerMessage(for: outcome, title: title)))
     }
 
     /// A pasted text is matched after it is saved (#6006), off the main thread. Only a link or a question is written: a
