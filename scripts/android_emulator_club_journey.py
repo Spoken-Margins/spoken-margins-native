@@ -175,8 +175,10 @@ def paste_alone(person, link):
     """Types the link, cuts it and pastes it back with the phone's own keys, so the field takes a real paste."""
     person.press("Paste a feed or invite link")
     time.sleep(1)
-    shell("input", "text", link)
-    time.sleep(2)
+    # A long line typed in one go can lose its end on a slow emulator, so it goes in pieces, each seen in the field.
+    for end in range(16, len(link) + 16, 16):
+        shell("input", "text", link[end - 16:end])
+        person.journey.wait(re.escape(link[:end]), seconds=30)
     shell("input", "keycombination", "113", "29")  # Ctrl+A
     shell("input", "keyevent", "KEYCODE_CUT")
     time.sleep(1)
