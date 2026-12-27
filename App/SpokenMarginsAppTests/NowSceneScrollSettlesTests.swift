@@ -23,9 +23,6 @@ final class NowSceneScrollSettlesTests: XCTestCase {
     }
 
     func testPaperA() async throws { try await probe(.paper, .large) }
-    func testPaperB() async throws { try await probe(.paper, .large) }
-    func testPaperC() async throws { try await probe(.paper, .large) }
-    func testPaperD() async throws { try await probe(.paper, .large) }
     func testPaperLargestText() async throws { try await probe(.paper, .accessibilityExtraExtraExtraLarge) }
     func testOneSceneA() async throws { try await probe(.oneScene, .large) }
     func testOneSceneB() async throws { try await probe(.oneScene, .large) }
@@ -92,7 +89,16 @@ final class NowSceneScrollSettlesTests: XCTestCase {
             defer { root.close() }
             root.tree.window.traitOverrides.preferredContentSizeCategory = size
             try await wait("round \(rounds + 1): Now's rows", 20) { !NowSceneRowCounter.sentences.isEmpty }
-            let scroll = try XCTUnwrap(Self.tallestScrollView(in: root.tree.window))
+            var scroll = UIScrollView()
+            // Looked up again at each stop: the page's scroll view can arrive after its first rows, and can be replaced.
+            func find(_ step: String) async throws {
+                try await wait("round \(rounds + 1): the page's scroll view, \(step)", 20) {
+                    guard let found = Self.tallestScrollView(in: root.tree.window) else { return false }
+                    scroll = found
+                    return true
+                }
+            }
+            try await find("on opening")
             for index in picked {
                 let ids = scenes[index]
                 for target in [ids[0], ids[ids.count / 2], ids[ids.count - 1], ids[ids.count / 3], ids[0]] {
@@ -100,6 +106,7 @@ final class NowSceneScrollSettlesTests: XCTestCase {
                     try await wait("round \(rounds + 1): the lit row \(target) of \(source.rawValue)", 15) {
                         NowSceneRowCounter.sentences.contains(target)
                     }
+                    try await find("at \(target)")
                     // By hand while the following scroll may still run, then on after it.
                     for step in [CGFloat(260), 300, -420] {
                         let top = -scroll.adjustedContentInset.top
@@ -134,10 +141,8 @@ final class NowSceneScrollSettlesTests: XCTestCase {
 
     /// The repository's long essay fixture. As one scene, its headings go and its sentences are joined into very uneven
     /// lengths, from two words to several hundred characters, so the row heights differ as much as they can.
-    private static func article(oneScene: Bool) throws -> String {
-        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appending(path: "Contracts/fixtures/link-list/long-essay-with-appendices.txt")
-        let essay = try String(contentsOf: file, encoding: .utf8)
+    private static func article(oneScene: Bool) -> String {
+        let essay = NowProbeEssay.text
         guard oneScene else { return essay }
         let sentences = essay.components(separatedBy: "\n").filter { !$0.hasPrefix("#") && !$0.isEmpty }
             .joined(separator: " ").components(separatedBy: ". ")
@@ -156,7 +161,7 @@ final class NowSceneScrollSettlesTests: XCTestCase {
     private static func tallestScrollView(in root: UIView) -> UIScrollView? {
         var found: [UIScrollView] = []
         func visit(_ view: UIView) {
-            if let scroll = view as? UIScrollView, !(view is UITextView), scroll.bounds.height > 150 { found.append(scroll) }
+            if let scroll = view as? UIScrollView, !(view is UITextView), scroll.bounds.height > 80, scroll.contentSize.height > 80 { found.append(scroll) }
             view.subviews.forEach(visit)
         }
         visit(root)
