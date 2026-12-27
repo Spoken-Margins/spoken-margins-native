@@ -1,4 +1,5 @@
 @testable import SessionKit
+@testable import SessionKitPersistence
 import SwiftUI
 import UIKit
 import XCTest
