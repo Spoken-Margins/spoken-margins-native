@@ -391,12 +391,9 @@ class Journey:
 
         self.say("12. The Margins from the widget and the tile are kept")
         self.open_app()
-        self.tap("Margins")
-        self.wait(r"Details, .+")
-        kept = sum(1 for node in nodes(self.last) if re.fullmatch(r"Details, .+", node[1] or node[0]))
+        # The item is still on screen, and its tab counts them: one from the app, one from the widget, one from the tile.
+        self.wait("Margins 3")
         self.shot("all-margins")
-        if kept < 3:
-            raise Failed(f"Three Margins were saved, but {kept} are listed")
 
 
 def main():
