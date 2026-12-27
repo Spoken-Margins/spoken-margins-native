@@ -1513,26 +1513,41 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// The line is then not drawn at all, and it is drawn again when the page is back at its top. Fails without the fix.
     func testOnItsSideAtAccessibility5ATitleLineCrossingThePanesTopIsNotDrawn() async throws {
         let model = makeArticleModel()
-        model.selectedItem = ItemDetailState(id: "reach-article", title: "Welcome to Spoken Margins", text: Self.welcomeText)
-            .includingTimelineSource(nil)
+        // A long title: the column gives it up, so it heads the pane.
+        model.selectedItem = ItemDetailState(
+            id: "reach-article", title: "A long article title that wraps over several lines at the largest text size",
+            text: Self.welcomeText).includingTimelineSource(nil)
         model.snapshot.currentTextStart = 0
         let mounted = try mount(model, size: Self.windows[1].size, textSize: .accessibility5)
         defer { mounted.close() }
         let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
-        let title = try await tree.waitForNode("the pane's title") { $0.identifier == "playback.itemTitle.button" }.frame
+        _ = try await tree.waitForNode("the play button") { $0.identifier == "playback.play.button" }
+        _ = try await tree.waitForNode("a passage sentence") { $0.identifier?.hasPrefix("playback.now.passage.sentence.") == true }
+        let rest = try await Self.titleAtRest(in: tree)
+        let title = try XCTUnwrap(rest, "the pane's title is not in the accessibility tree")
+        let column = try XCTUnwrap(tree.nodes().first { $0.identifier == "playback.splitColumn" }?.frame)
+        XCTAssertGreaterThanOrEqual(title.minX, column.maxX - 0.5, "the title at \(title) is not in the pane beside \(column)")
         XCTAssertGreaterThan(try Self.drawnPixels(in: title, of: mounted.window), 0, "the whole title at \(title) is not drawn")
         func scrollViews(_ view: UIView) -> [UIScrollView] {
             ((view as? UIScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
         }
-        let page = try XCTUnwrap(scrollViews(mounted.window).last { // the innermost
+        // Every page under the title's place: a pane that isn't showing may be mounted there too.
+        let pages = scrollViews(mounted.window).filter {
             $0.contentSize.height > $0.bounds.height && $0.convert($0.bounds, to: nil).contains(CGPoint(x: title.midX, y: title.midY))
-        }, "no scrolling page under the title at \(title)")
-        let top = page.contentOffset
+        }
+        let tops = pages.map(\.contentOffset)
         // The top edge through the middle of the line: its lower half would be on screen.
-        page.setContentOffset(CGPoint(x: top.x, y: top.y + title.midY), animated: false)
-        let lower = CGRect(x: title.minX, y: 0, width: title.width, height: title.height / 2)
+        for (page, top) in zip(pages, tops) {
+            page.setContentOffset(CGPoint(x: top.x, y: top.y + title.midY), animated: false)
+        }
+        // The line must really be there, or "not drawn" says nothing: this test once passed without the fix.
+        let crossing = try await Self.titleAtRest(in: tree)
+        let moved = try XCTUnwrap(crossing, "the title left the tree; \(pages.count) pages under \(title)")
+        XCTAssertEqual(moved.midY, 0, accuracy: 4, "no page moved the title to the pane's top: \(moved), was \(title); "
+                       + pages.map { "\($0.convert($0.bounds, to: nil)) content \($0.contentSize) at \($0.contentOffset)" }.joined(separator: "; "))
+        let lower = CGRect(x: moved.minX, y: 0, width: moved.width, height: max(moved.maxY, 1))
         try await Self.pollDrawn(in: lower, of: mounted.window, drawn: false, "the cut title line is still drawn in \(lower)")
-        page.setContentOffset(top, animated: false)
+        for (page, top) in zip(pages, tops) { page.setContentOffset(top, animated: false) }
         try await Self.pollDrawn(in: title, of: mounted.window, drawn: true, "back at the top the title is not drawn in \(title)")
     }
 
