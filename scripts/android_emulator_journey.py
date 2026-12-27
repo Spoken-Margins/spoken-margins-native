@@ -2,7 +2,8 @@
 """Drives the native Android app on a running emulator through one listening journey (android-emulator.yml).
 
 Share a short text in, press Play, see the player reach PLAYING and its position move, record and save a Margin,
-close the app, reopen it, and see that the place and the Margin are still there. Then two listeners share a book club
+close the app, reopen it, and see that the place and the Margin are still there. Then use the home screen widget and
+the two Quick Settings tiles, also with the app killed. Then two listeners share a book club
 (android_emulator_club_journey.py). Needs `adb` on PATH, one booted
 emulator and the debug APK installed with its permissions granted. Screenshots, screen dumps and the log go to --out,
 pass or fail. Usage: android_emulator_journey.py --out DIR
@@ -244,6 +245,156 @@ class Journey:
         self.shot("resumed")
         self.play()
         self.moves()
+        self.widget()
+        self.tiles()
+
+    # The home screen widget and the two Quick Settings tiles (#6949). "Killed" is the app's process ended from outside,
+    # as Android ends it for memory: a force stop would also cancel the widget's taps, which a phone does not do.
+
+    def kill(self):
+        pid = shell("pidof", PACKAGE, check=False).strip()
+        if not pid:
+            return
+        shell("run-as", PACKAGE, "kill", "-9", *pid.split())
+        time.sleep(2)
+        if set(pid.split()) & set(shell("pidof", PACKAGE, check=False).split()):
+            raise Failed("The app's process did not end")
+        self.say("The app's process is killed")
+
+    def home(self):
+        shell("input", "keyevent", "KEYCODE_HOME")
+        time.sleep(2)
+
+    def stayed_out(self):
+        """A tap that only starts listening must not open the app."""
+        time.sleep(3)
+        front = [line for line in shell("dumpsys", "activity", "activities").splitlines() if "topResumedActivity" in line]
+        if not front or any(PACKAGE in line for line in front):
+            raise Failed(f"The app did not stay behind the home screen: {front}")
+
+    def place_widget(self):
+        self.home()
+        shell("input", "swipe", "540", "1100", "540", "1100", "1500")  # hold an empty part of the home screen
+        self.tap("Widgets", seconds=30)
+        time.sleep(2)
+        for _ in range(12):
+            entry = find(self.screen(), "Spoken Margins")
+            if entry:
+                break
+            shell("input", "swipe", "540", "1800", "540", "900", "400")
+            time.sleep(1)
+        else:
+            raise Failed("Spoken Margins is not in the widget list")
+        self.shot("widget-list")
+        shell("input", "tap", str(entry[2]), str(entry[3]))
+        # The size under the preview ("4 × 1"); the preview itself is above it.
+        size = self.wait(r"4\s*[×x]\s*1", seconds=30)
+        self.shot("widget-preview")
+        shell("input", "draganddrop", str(size[2]), str(size[3] - 160), "540", "900", "2000")
+        time.sleep(3)
+        shell("input", "tap", "540", "1800")  # out of the resize frame, which hides the widget from a screen dump
+        time.sleep(2)
+
+    def widget(self):
+        self.say("6. Add the home screen widget while listening")
+        self.place_widget()
+        self.wait(re.escape(TITLE), seconds=30)
+        self.wait(r"Playing\b.*", seconds=30)
+        self.shot("widget-playing")
+
+        self.say("7. Pause from the widget")
+        self.tap("Pause listening")
+        self.state("PAUSED", seconds=30)
+        self.wait(r"Paused\b.*", seconds=30)
+        self.stayed_out()
+        self.shot("widget-paused")
+
+        self.say("8. Play from the widget with the app killed")
+        self.kill()
+        self.tap("Continue listening")
+        self.state("PLAYING")
+        self.stayed_out()
+        self.wait(r"Playing\b.*", seconds=30)
+        self.shot("widget-cold-play")
+        self.moves()
+
+        self.say("9. Record a Margin from the widget with the app killed")
+        self.tap("Pause listening")
+        self.state("PAUSED", seconds=30)
+        self.kill()
+        self.tap("Record a Margin")
+        self.record("widget")
+
+        self.say("10. The widget in dark and at 200% text")
+        self.home()
+        try:
+            shell("cmd", "uimode", "night", "yes")
+            time.sleep(5)
+            self.wait(re.escape(TITLE), seconds=30)
+            self.shot("widget-dark")
+            shell("cmd", "uimode", "night", "no")
+            shell("settings", "put", "system", "font_scale", "2.0")
+            time.sleep(5)
+            # The app redraws its widget when what is playing changes.
+            self.tap("Continue listening")
+            self.state("PLAYING")
+            self.tap("Pause listening")
+            self.state("PAUSED", seconds=30)
+            self.wait(r"Paused\b.*", seconds=30)
+            self.shot("widget-large-text")
+        finally:
+            shell("cmd", "uimode", "night", "no", check=False)
+            shell("settings", "put", "system", "font_scale", "1.0", check=False)
+            time.sleep(5)
+
+    def record(self, name):
+        """On the recording screen a tap outside the app has opened: talk for a few seconds and save."""
+        self.wait("Recording Margin")
+        self.wait(r"Recording duration 0:0[3-9]", r"Recording duration 0:[1-5]\d")
+        self.shot(f"{name}-recording")
+        self.tap("Save Margin", "Save & resume")
+        time.sleep(3)
+        if find(self.screen(), "Recording Margin", "No Margin was saved"):
+            raise Failed("The Margin was not saved")
+        self.shot(f"{name}-saved")
+
+    def tile(self, label):
+        shell("cmd", "statusbar", "expand-settings")
+        time.sleep(2)
+        # While something plays, the shade's own player moves, so screen() pauses to read it and this tile reads
+        # "Continue listening" for that moment. It stays in place: the tap, after playing again, is what is checked.
+        wanted = r"(Pause|Continue) listening\b.*" if label == "Pause listening" else label + r"\b.*"
+        node = self.wait(wanted, seconds=30)
+        time.sleep(2)
+        self.shot("tiles")
+        shell("input", "tap", str(node[2]), str(node[3]))
+        time.sleep(2)
+        shell("cmd", "statusbar", "collapse")
+
+    def tiles(self):
+        self.say("11. The two Quick Settings tiles")
+        self.home()
+        names = [f"custom({PACKAGE}/com.spokenmargins.widgets.{name})" for name in ("ContinueTileService", "MarginTileService")]
+        shell("settings", "put", "secure", "sysui_qs_tiles", ",".join(names))
+        time.sleep(5)
+        self.play()
+        self.tile("Pause listening")
+        self.state("PAUSED", seconds=30)
+        self.kill()
+        self.tile("Continue listening")
+        self.state("PLAYING")
+        self.stayed_out()
+        self.moves()
+        self.pause()
+        self.kill()
+        self.tile("Record a Margin")
+        self.record("tile")
+
+        self.say("12. The Margins from the widget and the tile are kept")
+        self.open_app()
+        # The item is still on screen, and its tab counts them: one from the app, one from the widget, one from the tile.
+        self.wait("Margins 3")
+        self.shot("all-margins")
 
 
 def main():
