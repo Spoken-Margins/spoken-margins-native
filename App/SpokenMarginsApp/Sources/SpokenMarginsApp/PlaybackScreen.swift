@@ -2322,7 +2322,6 @@ struct PlaybackScreen: View {
         )
         // The title line leads the pane there: cut by the pane's top edge, it isn't drawn (#6772). The rows under it
         // scroll as they always did.
-        .modifier(WholeAtPaneTopOrGone(applies: titleMode == .paneLine))
 
         // The compact title already is the show name, so the show appears once while a friend's card is up (#3598).
         if titleMode.showsSeparateShowLine, model.selectedItem.isNativeAudio,
