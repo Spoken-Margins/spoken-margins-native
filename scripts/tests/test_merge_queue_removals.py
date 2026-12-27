@@ -507,6 +507,13 @@ class OlderMembershipEventTests(unittest.TestCase):
         older = [self.ENABLED, labeled('automerge', '2026-12-18T09:30:00Z', 'UnlabeledEvent')]
         self.assertEqual(self.sweep(older, enqueued_at='2026-12-18T12:00:00Z'), (False, ['c1']))
 
+    def test_the_newer_of_two_hand_offs_counts(self):
+        # One before the merge was set, one after: whichever label it is, the later one stops it.
+        for first, second in (bridge.HANDOFF_LABELS, bridge.HANDOFF_LABELS[::-1]):
+            with self.subTest(second=second):
+                older = [labeled(first, '2026-12-18T08:00:00Z'), labeled(second, '2026-12-18T09:30:00Z')]
+                self.assertEqual(self.sweep(older, labels=bridge.HANDOFF_LABELS), (False, ['c1']))
+
     def test_no_older_page_is_read_when_the_latest_events_already_answer(self):
         newest = [labeled('docs', '2026-12-18T08:00:00Z'), labeled('needs-mac', '2026-12-18T08:30:00Z')]
         self.assertEqual(self.sweep([], labels=('needs-mac',), newest=newest), (True, []))

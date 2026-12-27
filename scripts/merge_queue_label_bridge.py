@@ -405,7 +405,9 @@ def membership_facts(pr):
     """The facts `membership` decides on, read from the PR: arming now, when it was last set to merge, when an arming
     label last came off, and the hand-off label with when it was added. A time is '' when the timeline read does not
     reach it; queue() reads older pages first (`holds_membership_events`)."""
-    handed = next((name for name in HANDOFF_LABELS if name in labels(pr)), '')
+    # Of two hand-off labels the newest is the act that counts, and one whose time is not read outranks it (#7031).
+    handed = max((name for name in HANDOFF_LABELS if name in labels(pr)), default='',
+                 key=lambda name: dequeued.latest_label_event(pr, 'LabeledEvent', (name,)) or '9999')
     return {'armed': armed(pr), 'set_at': set_to_merge_at(pr),
             'unarmed_at': dequeued.latest_label_event(pr, 'UnlabeledEvent', (LABEL, OWNER_TAP)),
             'handed': handed, 'handed_at': handed and dequeued.latest_label_event(pr, 'LabeledEvent', (handed,))}
