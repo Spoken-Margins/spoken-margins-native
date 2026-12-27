@@ -2151,6 +2151,11 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                               "\(place): the Link note button at \(button) is off the screen")
                 XCTAssertGreaterThanOrEqual(button.height, 43.5, "\(place): the Link note button at \(button)")
                 XCTAssertFalse(button.intersects(before), "\(place): the Link note button at \(button) is on Next Margin")
+                // The pill's other half, "Turn Margins off", stays clear too.
+                if let segment = tree.nodes().first(where: { $0.identifier == "playback.marginsOff.segment" })?.frame {
+                    XCTAssertFalse(button.intersects(segment), "\(place): the Link note button at \(button) is on \(segment)")
+                }
+                print("#6962 \(place): Link note button \(button), pill \(before)")
                 XCTAssertTrue(tree.activate { $0.identifier == "playback.linkNote.due" }, "\(place): the button takes no tap")
                 _ = try await tree.waitForNode("Margins after the Link note button in \(place)") { $0.identifier == "margins.screen" }
             }

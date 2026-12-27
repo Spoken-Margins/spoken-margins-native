@@ -52,8 +52,6 @@ struct PlaybackScreen: View {
     @State private var selectedPane: PlaybackPane = .now
     /// A quote link's card and the stretch it is listening to (#6505), read for the bar's link notes and band.
     @State private var quoteLinkCard: QuoteLinkArrival.Card?
-    /// The drawn floating pill's size, so the "Link note" button sits beside it or above it, never on it (#6962).
-    @State private var pillSize: CGSize = .zero
     @State private var quoteLinkHearing: QuoteLinkArrival.Hearing?
     @State private var timelineDock = TimelineEditingDock()
     /// The height of the cards pinned over the panes (a friend's Margin, a footnote, the speech ask, the failure tag). The
@@ -822,27 +820,27 @@ struct PlaybackScreen: View {
         // instead, so it floats only where the full dock is, and in the landscape split (#5803).
         .contentMargins(.bottom, pillFloatsOverPane ? CGFloat(NextMarginPillClearance.bottom(
             dockHidden: timelineDock.hidesDock, onNow: selectedPane == .now)) : 0, for: .scrollContent)
-        // Where a due link note's card has no room, a small "Link note" button says so beside the pill and opens the note
-        // in Margins (#6962). Over the pane like the pill, so it moves nothing,
-        // and under it, so a pill that grows later stays whole.
-        .overlay(alignment: .bottomLeading) {
-            if let due = dueLinkNoteWithoutCard {
-                AnyView(LinkNoteDueButton(pill: pillDrawnOverPane && NextMarginPill.isShowing(model: model) ? pillSize : .zero) {
-                    model.quoteLink.showLinkNotes(due)
-                }
-                .hiddenUnderMarkStrip(model.markCenter))
-            }
-        }
         .overlay(alignment: .bottomTrailing) {
             // Behind its own `AnyView`, like the pane's other deep subtrees (#5993): with the pills' measuring copies the
             // player went over its stack budget on an iPhone SE (Test Desk on 43ffc4ae4, ScreenStackBudgetTests, +55 KB).
             AnyView(ZStack(alignment: .bottomTrailing) {
                 // The pills' measuring copies on its side: the slot's room (`splitRoomAbovePill`).
                 if activeSplit != nil { pillMeasures }
-                if pillDrawnOverPane {
-                    NextMarginPill(offersEndTaster: true) // "A good part next" at a friend's item's end (#6490)
-                        .hiddenUnderMarkStrip(model.markCenter)
-                        .onGeometryChange(for: CGSize.self) { $0.size } action: { pillSize = $0 }
+                // Where a due link note's card has no room, a small "Link note" button says so beside the pill and opens
+                // the note in Margins (#6962). Both are over the pane, so it moves nothing; the pill keeps its place.
+                BesidePillLayout {
+                    ZStack {
+                        if let due = dueLinkNoteWithoutCard {
+                            LinkNoteDueButton { model.quoteLink.showLinkNotes(due) }
+                                .hiddenUnderMarkStrip(model.markCenter)
+                        }
+                    }
+                    ZStack(alignment: .bottomTrailing) {
+                        if pillDrawnOverPane {
+                            NextMarginPill(offersEndTaster: true) // "A good part next" at a friend's item's end (#6490)
+                                .hiddenUnderMarkStrip(model.markCenter)
+                        }
+                    }
                 }
             })
         }

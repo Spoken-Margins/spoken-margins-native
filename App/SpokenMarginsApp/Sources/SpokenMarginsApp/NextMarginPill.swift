@@ -361,38 +361,13 @@ struct StruckMarginBubble: View {
 }
 
 /// Stands in for a due link note's card where there is no room for it under the friend's card (#6962): a small button
-/// beside the Next Margin pill, on the other side, that opens the note in Margins. The card isn't drawn there, so
-/// without this Now showed nothing when the note fell due. It sits above the pill when the two don't fit in one row.
+/// across the pane from the Next Margin pill that opens the note in Margins. The card isn't drawn there, so without this
+/// Now showed nothing when the note fell due. Its words give way to the diamond alone where the pill leaves no more.
 struct LinkNoteDueButton: View {
-    /// The floating pill as drawn, its own side padding included; zero when none floats over the pane.
-    let pill: CGSize
+    static let leadingMargin: CGFloat = 12
     let open: () -> Void
 
-    /// The smallest button and its two side gaps.
-    private static let leastRoom = NextMarginPillFrame.edgeMargin + 44
-
-    /// How far up the button was put when it arrived, so a pill that changes shape later never moves it (#6478).
-    @State private var lift: CGFloat?
-
     var body: some View {
-        GeometryReader { pane in
-            let beside = pane.size.width - pill.width
-            let liftNow = beside >= Self.leastRoom ? 0 : pill.height
-            let raised = lift ?? liftNow
-            button
-                .frame(maxWidth: max((raised == 0 ? beside : pane.size.width) - NextMarginPillFrame.edgeMargin, 44),
-                       alignment: .leading)
-                .dynamicTypeSize(...NextMarginPillFrame.textCap)
-                .padding(.leading, NextMarginPillFrame.edgeMargin)
-                .padding(.bottom, 6 + raised)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                .onAppear { lift = liftNow }
-                // Turning the phone lays the pane out anew.
-                .onChange(of: pane.size.width) { lift = liftNow }
-        }
-    }
-
-    private var button: some View {
         Button(action: open) {
             ViewThatFits(in: .horizontal) {
                 label("Link note")
@@ -409,6 +384,9 @@ struct LinkNoteDueButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .dynamicTypeSize(...NextMarginPillFrame.textCap)
+        .padding(.leading, Self.leadingMargin)
+        .padding(.bottom, 6)
         .accessibilityShowsLargeContentViewer { Label(QuoteLinkNotes.name, systemImage: "diamond") }
         .accessibilityLabel("Link note due")
         .accessibilityHint("Opens it in Margins")
@@ -421,5 +399,35 @@ struct LinkNoteDueButton: View {
             Text(title).lineLimit(1)
         }
         .padding(.horizontal, 14)
+    }
+}
+
+/// The pane's bottom row: the pill at the right, offered the whole width as before so it never changes for its
+/// neighbour, and the "Link note" button (the first subview) in what is left of it. Both are measured here in one pass,
+/// so neither is placed from a size read a turn earlier. Where the pill leaves less than a 44 pt target (a wide
+/// second-listen or share pill), the button sits above it.
+struct BesidePillLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+        let places = places(proposal: proposal, subviews: subviews)
+        return CGSize(width: proposal.width ?? places.pill.width, height: max(places.pill.height, places.lift + places.button.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+        guard subviews.count == 2 else { return }
+        let places = places(proposal: proposal, subviews: subviews)
+        subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.maxY), anchor: .bottomTrailing, proposal: proposal)
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.maxY - places.lift), anchor: .bottomLeading,
+                          proposal: ProposedViewSize(width: places.room, height: proposal.height))
+    }
+
+    private func places(proposal: ProposedViewSize, subviews: Subviews) -> (pill: CGSize, button: CGSize, room: CGFloat?, lift: CGFloat) {
+        guard subviews.count == 2 else { return (.zero, .zero, nil, 0) }
+        let pill = subviews[1].sizeThatFits(proposal)
+        // The pill's own left margin is empty, so the button may reach into all but 4 pt of it.
+        let beside = proposal.width.map { pill.width > 0 ? $0 - pill.width + NextMarginPillFrame.edgeMargin - 4 : $0 }
+        let stacked = (beside ?? .infinity) < LinkNoteDueButton.leadingMargin + 44
+        let room = stacked ? proposal.width : beside
+        let button = subviews[0].sizeThatFits(ProposedViewSize(width: room, height: proposal.height))
+        return (pill, button, room, stacked ? pill.height : 0)
     }
 }
