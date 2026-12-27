@@ -35,7 +35,9 @@ Subcommands:
   that issue with a note. Tests that failed and passed on a retry are logged on the flake tally (#2176) as the lane
   does. Exits 0 only on `success`.
 - lost --sha SHA --run-url URL: the job died after `pending`; set `error` so the next tick retries.
-- retry --sha SHA --run-id ID [--force] [--ref REF]: main-t3.yml's `retry` job after a runner fault (#5671). Dispatch
+- retry --sha SHA --run-id ID --t3-result R [--force] [--ref REF]: main-t3.yml's `retry` job after a runner fault (#5671).
+  A `cancelled` result counts only when the job's annotation says no hosted runner took it (no_runner.py, #7042): a run
+  a person or a newer run cancelled says so instead, and is left alone, as is anything unreadable. Dispatch
   one more run of SHA, marked `retry_of`, unless another main-t3 run is already waiting in the concurrency group: GitHub
   keeps one pending run per group and a new one cancels it, so a dispatch would push out a waiting tick (the 13:30 and
   22:30 UTC runs before the owner's phone builds). The waiting run decides on main's head, and the one-`error` rule
@@ -689,8 +691,29 @@ def command_kick(args) -> int:
     return 0
 
 
+def suite_got_no_runner(run_id: str) -> bool:
+    """Whether GitHub dropped this run's suite job without ever giving it a hosted Mac (#7042). The job ran no step, so
+    there is no output to read: only its annotation tells this from a cancel. A read that fails says no."""
+    if str(ROOT / 'scripts') not in sys.path:
+        sys.path.insert(0, str(ROOT / 'scripts'))
+    import no_runner
+    try:
+        jobs = json.loads(gh('api', f'repos/{repo()}/actions/runs/{run_id}/jobs?per_page=100'))['jobs']
+        suite = [j for j in jobs if (j.get('name') or '').startswith(RUN_JOB_PREFIX)]
+        return bool(suite) and all(no_runner.not_acquired(json.loads(
+            gh('api', f'repos/{repo()}/check-runs/{j["id"]}/annotations?per_page=100'))) for j in suite)
+    except (RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        print(f'::warning::Could not read why the suite job of run {run_id} was cancelled: {error}', flush=True)
+        return False
+
+
 def command_retry(args) -> int:
     """One more run after a runner fault (#5671), unless a run is already waiting: never cancel a queued tick."""
+    if args.t3_result == 'cancelled' and not suite_got_no_runner(args.run_id):
+        why = f'the suite job on {args.sha[:7]} was cancelled, not dropped for want of a runner; no retry'
+        print(f'{CONTEXT}: {why}', flush=True)
+        write_summary(f'{CONTEXT}: {why} (#7042).')
+        return 0
     waiting = listed_waiting_runs(args.run_id)
     if waiting:
         why = (f'runner fault on {args.sha[:7]}; no retry dispatched, because run {waiting_note(waiting)} is already '
@@ -775,6 +798,7 @@ def main(argv=None) -> int:
     retry = sub.add_parser('retry')
     retry.add_argument('--sha', required=True)
     retry.add_argument('--run-id', required=True)
+    retry.add_argument('--t3-result', required=True, help='needs.t3.result in main-t3.yml')
     retry.add_argument('--force', action='store_true')
     retry.add_argument('--ref', default='main')
     args = parser.parse_args(argv)
