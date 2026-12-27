@@ -4,7 +4,8 @@ import Foundation
 ///
 /// Adding the first item to an empty queue from a row's swipe used to grow the top of the Library by the queue
 /// entry's height at the same moment the swiped row slid back, so the list jumped under the finger. The entry now
-/// waits for the swipe to settle, then comes in on its own. It goes as soon as the queue empties, and a queue already
+/// waits for the swipe to settle, then comes in on its own. It goes the same way: its words at once when the queue
+/// empties, and its room, which moves the rows, once no row is swiped. A queue already
 /// holding items when the Library appears shows its entry with no wait.
 ///
 /// Where it goes matters as much as when. Animating the height of the row that holds the search box and chips made
@@ -15,8 +16,9 @@ import Foundation
 /// top row, which is out of view, and nothing is animated.
 ///
 /// The view calls `appeared(isQueued:)` when the Library appears and `queueChanged(isQueued:)` when the queue goes
-/// between empty and not, waits out a `.showAfter` step with a `SwipeWait`, then calls `settleFinished(generation:)`; a change in between makes that call a no-op, so a queue that
-/// empties again inside the wait never shows the entry.
+/// between empty and not, waits out a `.showAfter` or `.hideAfter` step with a `SwipeWait`, then calls
+/// `settleFinished(generation:)`; a change in between makes that call a no-op, so a queue that empties again inside the
+/// wait never shows the entry.
 public struct QueueEntryReveal: Equatable, Sendable {
     /// Longer than UIKit takes to finish with a swiped row, not only to spring it back: a list row inserted before then
     /// leaves the swiped row blank, or draws rows over each other, while the list moves (#5360). The row looks closed by
@@ -45,11 +47,15 @@ public struct QueueEntryReveal: Equatable, Sendable {
 
     public enum Step: Equatable, Sendable {
         case hideNow
+        case showNow
+        case hideAfter(Duration, generation: Int)
         case showAfter(Duration, generation: Int)
     }
 
     /// True only while a first add's wait runs.
     private var isHeld = false
+    /// True while an emptied entry still has its room, until no row is swiped.
+    private var isLeaving = false
     private var generation = 0
     /// True while the entry has its own list row. It stays true after the queue empties away from the top, so the row
     /// is emptied rather than removed: a list keeps an off-screen row's height until it comes back into view (#1990).
@@ -66,26 +72,47 @@ public struct QueueEntryReveal: Equatable, Sendable {
         isQueued && reported == true && !isHeld
     }
 
+    /// Whether the emptied entry still takes its room, drawing nothing: the row swiped to take the last item out of the
+    /// queue drew blank when the entry's room went at once (#5360). True too on the draw before the view reports it.
+    public func keepsRoom(isQueued: Bool) -> Bool {
+        !isQueued && (isLeaving || (reported == true && !isHeld))
+    }
+
     /// The Library appeared: whatever the queue holds now shows with no wait, in the row it was already in.
     public mutating func appeared(isQueued: Bool) {
         generation += 1
         reported = isQueued
         isHeld = false
+        isLeaving = false
     }
 
     /// The list's top came back into view: an emptied row of the entry's own, a point tall by now, is dropped, so the
     /// next first add finds the list as it was.
     public mutating func reachedTop(isQueued: Bool) {
-        if !isQueued { hasOwnRow = false }
+        if !isQueued, !isLeaving { hasOwnRow = false }
     }
 
     /// The queue went from empty to holding items (`true`), or back (`false`).
     public mutating func queueChanged(isQueued: Bool, topInView: Bool) -> Step {
         generation += 1
-        if !isQueued, topInView { hasOwnRow = false }
+        let wasShown = reported == true && !isHeld
+        let wasLeaving = isLeaving
         reported = isQueued
-        isHeld = isQueued
-        return isQueued ? .showAfter(Self.settleDelay, generation: generation) : .hideNow
+        isHeld = false
+        isLeaving = false
+        if isQueued {
+            // Back before its room went: nothing moves, so there is nothing to wait for.
+            if wasLeaving { return .showNow }
+            isHeld = true
+            return .showAfter(Self.settleDelay, generation: generation)
+        }
+        // Off screen, its room moves nothing the listener sees.
+        guard wasShown, topInView else {
+            if topInView { hasOwnRow = false }
+            return .hideNow
+        }
+        isLeaving = true
+        return .hideAfter(Self.settleDelay, generation: generation)
     }
 
     /// Another item was queued while the first add's wait runs, maybe by a second swipe whose row UIKit still holds, so
@@ -98,14 +125,16 @@ public struct QueueEntryReveal: Equatable, Sendable {
 
     /// Whether the wait that `generation` names still runs, so a view can stop sampling once it doesn't.
     public func isWaiting(generation asked: Int) -> Bool {
-        isHeld && asked == generation
+        (isHeld || isLeaving) && asked == generation
     }
 
-    /// Ends a `.showAfter` wait. Returns whether the entry comes in now; false when the queue changed since.
+    /// Ends a `.showAfter` or `.hideAfter` wait. Returns whether the entry moves now; false when the queue changed since.
     public mutating func settleFinished(generation finished: Int, topInView: Bool) -> Bool {
-        guard finished == generation, isHeld else { return false }
+        guard finished == generation, isHeld || isLeaving else { return false }
+        // Scrolled away since it emptied, its own row is left in place, empty.
+        if topInView { hasOwnRow = isHeld }
         isHeld = false
-        if topInView { hasOwnRow = true }
+        isLeaving = false
         return true
     }
 }

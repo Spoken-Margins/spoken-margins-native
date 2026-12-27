@@ -78,6 +78,8 @@ struct ExperienceLibraryScreen: View {
     @State private var isAudioPreparationQueuePresented = false
     @State private var isPlayQueuePresented = false
     @ObservedObject private var playQueue = PlayQueueState.shared
+    /// The rows the queue entry last held, which size its room while it leaves (#5360).
+    @State private var lastQueuedRows: [PlayQueueRow] = []
     /// Holds the queue entry back while a first add's swipe settles (#5360).
     @State private var queueReveal = QueueEntryReveal()
     /// Whether the list's top row is in view; a reference, so scrolling redraws nothing.
@@ -122,8 +124,8 @@ struct ExperienceLibraryScreen: View {
         LibraryPresentation.continueItem(in: model.libraryItems, activeItemId: model.activePlaybackItemId)
     }
 
-    /// Holds the queue entry back until a first add's swipe has settled and no other row is swiped, then brings it in; it goes at once when the
-    /// queue empties, and a queue holding items when the Library appears shows with no wait (#5360). Only a row of its
+    /// Holds the queue entry back until a first add's swipe has settled and no other row is swiped, then brings it in;
+    /// when the queue empties its words go at once and its room goes the same way, and a queue holding items when the Library appears shows with no wait (#5360). Only a row of its
     /// own is animated: animating the height of the top row made the search box and chips drop and come back. Reduce
     /// Motion keeps the wait and drops the animation.
     private func queueEmptinessChanged(isQueued: Bool, onAppear: Bool) {
@@ -134,15 +136,15 @@ struct ExperienceLibraryScreen: View {
             return
         }
         switch next.queueChanged(isQueued: isQueued, topInView: listTop.isInView) {
-        case .hideNow:
+        case .hideNow, .showNow:
             setQueueReveal(next)
-        case let .showAfter(delay, generation):
+        case let .showAfter(delay, generation), let .hideAfter(delay, generation):
             queueReveal = next
-            showQueueEntry(after: delay, generation: generation)
+            moveQueueEntry(after: delay, generation: generation)
         }
     }
 
-    private func showQueueEntry(after delay: Duration, generation: Int) {
+    private func moveQueueEntry(after delay: Duration, generation: Int) {
         Task { @MainActor in
             var wait = QueueEntryReveal.SwipeWait(quietFor: delay)
             repeat {
@@ -160,11 +162,13 @@ struct ExperienceLibraryScreen: View {
         var next = queueReveal
         guard case let .showAfter(delay, generation)? = next.queuedAnother() else { return }
         queueReveal = next
-        showQueueEntry(after: delay, generation: generation)
+        moveQueueEntry(after: delay, generation: generation)
     }
 
     private func setQueueReveal(_ next: QueueEntryReveal) {
-        if next.hasOwnRow == queueReveal.hasOwnRow {
+        let isQueued = !queuedRows.isEmpty
+        if next.hasOwnRow == queueReveal.hasOwnRow,
+           next.keepsRoom(isQueued: isQueued) == queueReveal.keepsRoom(isQueued: isQueued) {
             queueReveal = next
         } else {
             withMotion(.smooth(duration: 0.24)) { queueReveal = next }
@@ -172,7 +176,17 @@ struct ExperienceLibraryScreen: View {
     }
 
     private var queueEntry: some View {
-        PlayQueueSummaryRow(rows: queuedRows) { isPlayQueuePresented = true }
+        let rows = queuedRows
+        return PlayQueueSummaryRow(rows: rows.isEmpty ? lastQueuedRows : rows) { isPlayQueuePresented = true }
+            .opacity(rows.isEmpty ? 0 : 1)
+            .disabled(rows.isEmpty)
+            .accessibilityHidden(rows.isEmpty)
+    }
+
+    /// The entry is in the list, or its room is while it leaves.
+    private var hasQueueEntryRoom: Bool {
+        let isQueued = !queuedRows.isEmpty
+        return queueReveal.showsEntry(isQueued: isQueued) || queueReveal.keepsRoom(isQueued: isQueued)
     }
 
     /// The play queue's rows (#1990); empty while nothing is queued, which is when the Library shows no entry.
@@ -239,7 +253,7 @@ struct ExperienceLibraryScreen: View {
                     }
 
                     // A queue that was here when the Library appeared, or that arrived away from the top (#5360).
-                    if queueReveal.showsEntry(isQueued: !queuedRows.isEmpty), !queueReveal.hasOwnRow {
+                    if hasQueueEntryRoom, !queueReveal.hasOwnRow {
                         queueEntry
                     }
 
@@ -251,12 +265,15 @@ struct ExperienceLibraryScreen: View {
                     }
                 }
                 // Never animated: an animated height here drew the search box and chips lower and slid them back (#5360).
-                .motionAnimation(nil, value: queueReveal.showsEntry(isQueued: !queuedRows.isEmpty))
+                .motionAnimation(nil, value: hasQueueEntryRoom)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listTop.rowHeight = $0 }
                 .background(ListSwipeProbe(state: listSwipe))
                 .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
                 .onChange(of: queuedRows.isEmpty, initial: true) { wasEmpty, isEmpty in
                     queueEmptinessChanged(isQueued: !isEmpty, onAppear: wasEmpty == isEmpty)
+                }
+                .onChange(of: queuedRows, initial: true) { _, rows in
+                    if !rows.isEmpty { lastQueuedRows = rows }
                 }
                 .onChange(of: queuedRows.count) { old, new in
                     if old > 0, new > old { queueGrew() }
@@ -266,14 +283,14 @@ struct ExperienceLibraryScreen: View {
                 // row that holds still (#5360). Emptied rather than removed if the queue empties away from the top.
                 if queueReveal.hasOwnRow {
                     Group {
-                        if queueReveal.showsEntry(isQueued: !queuedRows.isEmpty) {
+                        if hasQueueEntryRoom {
                             queueEntry
                         } else {
                             Color.clear.frame(height: 1)
                         }
                     }
                     .experienceListBlock(horizontalSizeClass: horizontalSizeClass,
-                                         verticalPadding: queuedRows.isEmpty ? 0 : 4)
+                                         verticalPadding: hasQueueEntryRoom ? 4 : 0)
                 }
 
                 items
@@ -309,7 +326,7 @@ struct ExperienceLibraryScreen: View {
             .scrollContentBackground(.hidden)
             .listStyle(.plain)
             // Lets an emptied queue row close up; every other row is taller than the usual minimum.
-            .environment(\.defaultMinListRowHeight, queueReveal.hasOwnRow && queuedRows.isEmpty ? 1 : minListRowHeight)
+            .environment(\.defaultMinListRowHeight, queueReveal.hasOwnRow && !hasQueueEntryRoom ? 1 : minListRowHeight)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
                 listTop.scrolled = offset
                 if listTop.isInView, queueReveal.hasOwnRow, queuedRows.isEmpty { queueReveal.reachedTop(isQueued: false) }
