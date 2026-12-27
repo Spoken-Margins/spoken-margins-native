@@ -153,7 +153,7 @@ struct ExperienceLibraryScreen: View {
             repeat {
                 try? await Task.sleep(for: QueueEntryReveal.SwipeWait.interval)
                 guard queueReveal.isWaiting(generation: generation) else { return }
-            } while !wait.sampled(rowSwiped: listSwipe.isAnyRowSwiped)
+            } while !wait.sampled(rowSwiped: false)
             var settled = queueReveal
             guard settled.settleFinished(generation: generation, topInView: listTop.isInView) else { return }
             setQueueReveal(settled)
