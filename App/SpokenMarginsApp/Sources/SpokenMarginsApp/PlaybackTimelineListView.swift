@@ -61,7 +61,7 @@ struct PlaybackTimelineListView<Details: View>: View {
                     TimelineRailRow(entry: entry, isCurrent: currentIDs.contains(entry.id),
                                     isFirst: index == 0, isLast: index == visible.count - 1,
                                     hidden: summary,
-                                    clip: TimelineProbe.pictures ? TimelineRowClip(entry: entry, in: clips) : nil,
+                                    clip: TimelineRowClip(entry: entry, in: clips),
                                     photo: ownMarginPhoto(entry),
                                     // Only the current card carries the position, so a playback tick redraws one row.
                                     currentLine: currentIDs.contains(entry.id) ? currentPosition?.line(for: entry.currentLabel) : nil,
@@ -301,9 +301,6 @@ struct TimelineRailRow: View, Equatable {
             }
             if let clip, let clipImage {
                 TimelineClipPicture(clip: clip, image: clipImage, open: openClip)
-                    .frame(height: TimelineProbe.reserves ? 224 : nil)
-            } else if clip != nil, TimelineProbe.reserves {
-                Color.clear.frame(height: 224)
             }
             if let photo {
                 LiveSessionPhotoThumbnail(source: .kept(photo), surface: .page)
