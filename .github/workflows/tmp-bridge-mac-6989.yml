@@ -1,0 +1,47 @@
+# Temporary proof run for #6989; removed before the pull request.
+name: tmp-bridge-mac-6989
+on:
+  push:
+    branches: [claude/project-thread-kbazi8]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: What does AudioToolbox say about the old made-up bytes?
+        run: |
+          cat > /tmp/check.swift <<'S'
+          import AudioToolbox
+          import Foundation
+          let url = URL(fileURLWithPath: "/tmp/fake.m4a")
+          try Data("\u{0}\u{0}\u{0}\u{18}ftypM4A not really audio, carried byte for byte".utf8).write(to: url)
+          var file: AudioFileID?
+          let status = AudioFileOpenURL(url as CFURL, .readPermission, 0, &file)
+          print("AudioFileOpenURL status \(status), opened \(file != nil)")
+          if let file {
+              var duration = 0.0, size = UInt32(8)
+              let read = AudioFileGetProperty(file, kAudioFilePropertyEstimatedDuration, &size, &duration)
+              print("duration status \(read), seconds \(duration)")
+          }
+          S
+          swift /tmp/check.swift
+      - name: Old tests (main's file), expected to fail
+        run: |
+          export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home)}"
+          git show 9eade9ac:Android/bridge/Tests/AndroidCoreTests/SharingTests.swift > /tmp/old.swift 2>/dev/null || { git fetch -q --depth 1 origin 9eade9ac6 || git fetch -q --depth 1 origin main; git show FETCH_HEAD:Android/bridge/Tests/AndroidCoreTests/SharingTests.swift > /tmp/old.swift; }
+          cp Android/bridge/Tests/AndroidCoreTests/SharingTests.swift /tmp/new.swift
+          cp /tmp/old.swift Android/bridge/Tests/AndroidCoreTests/SharingTests.swift
+          swift test --package-path Android/bridge 2>&1 | grep -E "recorded an issue|Test run|error:" | cut -c1-400 || true
+          cp /tmp/new.swift Android/bridge/Tests/AndroidCoreTests/SharingTests.swift
+      - name: The whole bridge suite with the fix
+        run: |
+          export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home)}"
+          swift test --package-path Android/bridge
