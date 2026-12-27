@@ -5,6 +5,8 @@ import PackageDescription
 
 let jdkInclude = Context.environment["JAVA_HOME"].map { ["-I", "\($0)/include", "-I", "\($0)/include/linux", "-I", "\($0)/include/darwin"] } ?? []
 let isAndroid = Context.environment["SM_ANDROID"] == "1"
+// The emulator journey's club server, on the computer running the emulator. build-core.sh allows it for x86_64 only.
+let clubTestServer = isAndroid && Context.environment["SM_CLUB_TEST_SERVER"] == "1"
 
 let package = Package(
     name: "AndroidCore",
@@ -26,6 +28,7 @@ let package = Package(
                 .product(name: "SessionKitEPUB", package: "SessionKit"),
                 .product(name: "SessionKitSpeechFrontEnd", package: "SessionKit"),
             ],
+            swiftSettings: clubTestServer ? [.define("SM_CLUB_TEST_SERVER")] : [],
             // Foundation's networking needs OpenSSL, which a static link leaves out without a word: the library then
             // builds and fails to load on the phone. `-z defs` makes a missing symbol fail here instead.
             linkerSettings: isAndroid

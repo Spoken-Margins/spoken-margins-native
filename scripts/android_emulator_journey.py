@@ -2,7 +2,8 @@
 """Drives the native Android app on a running emulator through one listening journey (android-emulator.yml).
 
 Share a short text in, press Play, see the player reach PLAYING and its position move, record and save a Margin,
-close the app, reopen it, and see that the place and the Margin are still there. Needs `adb` on PATH, one booted
+close the app, reopen it, and see that the place and the Margin are still there. Then two listeners share a book club
+(android_emulator_club_journey.py). Needs `adb` on PATH, one booted
 emulator and the debug APK installed with its permissions granted. Screenshots, screen dumps and the log go to --out,
 pass or fail. Usage: android_emulator_journey.py --out DIR
 """
@@ -254,9 +255,12 @@ def main():
     try:
         adb("logcat", "-c", check=False)
         journey.run()
+        # Imported here: that module takes its tools from this one.
+        from android_emulator_club_journey import club_journey
+        club_journey(journey)
         journey.say("PASS")
         return 0
-    except (Failed, subprocess.TimeoutExpired, ET.ParseError) as error:
+    except (Failed, subprocess.TimeoutExpired, subprocess.CalledProcessError, ET.ParseError) as error:
         journey.say(f"FAIL: {error}")
         journey.shot("failed")
         return 1
@@ -266,4 +270,5 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.modules["android_emulator_journey"] = sys.modules[__name__]  # one Failed for both modules
     sys.exit(main())

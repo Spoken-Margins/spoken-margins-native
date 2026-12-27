@@ -108,17 +108,19 @@ internal fun JoinClubForm(clubs: ClubsRepository, link: String, onJoined: (Joine
 
 /** The club words changed, or were never agreed on this phone. */
 @Composable
-internal fun AgreeSheet(clubs: ClubsRepository, onDismiss: () -> Unit, onAgreed: () -> Unit) = Sheet(onDismiss) {
-    SheetBody {
-        val words = clubs.words
-        val scope = rememberCoroutineScope()
-        var problem by remember { mutableStateOf<String?>(null) }
-        Title(words.consentTitle)
-        Note(words.consent)
-        Problem(problem)
-        PrimaryButton(words.agreeButton) { scope.launch { problem = attempt { clubs.agree(); onAgreed() } } }
-        TextButton(onDismiss, Modifier.fillMaxWidth()) { Text(words.notNow) }
-    }
+internal fun AgreeSheet(clubs: ClubsRepository, onDismiss: () -> Unit, onAgreed: () -> Unit) =
+    Sheet(onDismiss) { AgreeForm(clubs, onDismiss, onAgreed) }
+
+@Composable
+internal fun AgreeForm(clubs: ClubsRepository, onDismiss: () -> Unit = {}, onAgreed: () -> Unit) = SheetBody {
+    val words = clubs.words
+    val scope = rememberCoroutineScope()
+    var problem by remember { mutableStateOf<String?>(null) }
+    Title(words.consentTitle)
+    Note(words.consent)
+    Problem(problem)
+    PrimaryButton(words.agreeButton) { scope.launch { problem = attempt { clubs.agree(); onAgreed() } } }
+    TextButton(onDismiss, Modifier.fillMaxWidth()) { Text(words.notNow) }
 }
 
 @Composable

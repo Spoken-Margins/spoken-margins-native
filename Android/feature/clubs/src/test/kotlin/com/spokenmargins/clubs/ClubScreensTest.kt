@@ -8,12 +8,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import com.github.takahirom.roborazzi.captureRoboImage
 import com.spokenmargins.contracts.*
 import com.spokenmargins.contracts.fakes.FakeNavigator
 import com.spokenmargins.contracts.fakes.FakeServices
@@ -24,7 +22,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 private val sheetWords = ClubWords(
@@ -42,7 +39,7 @@ private val sheetWords = ClubWords(
     reportCategories = listOf(ClubReportCategory("harassment", "Harassment or defamation"), ClubReportCategory("other", "Other")),
 )
 
-private class FakeClubs : ClubsRepository {
+internal class FakeClubs : ClubsRepository {
     val calls = mutableListOf<String>()
     override val overview = MutableStateFlow<ClubsOverview?>(
         ClubsOverview(true, true, listOf(ClubRow("c1", "Thursday Readers", "Ana and Ben · The Salt Road", 3,
@@ -111,42 +108,10 @@ class ClubScreensTest {
         override val clubs: ClubsRepository = fake
     }
 
-    private fun show(dark: Boolean = false, scale: Float = 1f, content: @androidx.compose.runtime.Composable () -> Unit) {
-        RuntimeEnvironment.setFontScale(scale)
-        compose.setContent { SpokenMarginsTheme(dark) { androidx.compose.material3.Surface(content = content) } }
-    }
+    private fun show(content: @androidx.compose.runtime.Composable () -> Unit) =
+        compose.setContent { SpokenMarginsTheme { androidx.compose.material3.Surface(content = content) } }
 
-    private fun club(dark: Boolean = false, scale: Float = 1f) = show(dark, scale) { ClubScreen(services, navigator, "c1") }
-    private fun shoot(name: String) = compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
-
-    @Test fun clubLight() { club(); shoot("club-light") }
-    @Test fun clubDark() { club(dark = true); shoot("club-dark") }
-    @Test fun clubLargeText() { club(scale = 2f); shoot("club-large") }
-
-    @Test fun emptyClub() {
-        fake.screenState = fake.screenState.copy(empty = true, threads = emptyList(), peopleLine = "Just you so far",
-            faces = listOf(ClubFace("You", "Y", "you")), pinned = ClubPinned("invite", "Invite friends", true),
-            emptyTitle = "Just you so far", emptyNote = "A club nobody posts to in its first 7 days is deleted.")
-        club()
-        shoot("club-empty")
-    }
-
-    @Test fun followingSectionLight() { show { ClubFollowingSection(fake, {}) }; shoot("following-light") }
-    @Test fun followingSectionLargeDark() { show(dark = true, scale = 2f) { ClubFollowingSection(fake, {}) }; shoot("following-large-dark") }
-
-    @Test fun sheets() {
-        show { PostForm(fake, "c1") {} }
-        shoot("post-light")
-    }
-
-    @Test fun postLargeDark() {
-        show(dark = true, scale = 2f) { PostForm(fake, "c1") {} }
-        shoot("post-large-dark")
-    }
-
-    @Test fun startForm() { show { StartClubForm(fake) {} }; shoot("start-light") }
-    @Test fun joinFormDarkLarge() { show(dark = true, scale = 2f) { JoinClubForm(fake, "link", {}, {}) }; shoot("join-large-dark") }
-    @Test fun reportForm() { show { ReportForm(fake, "c1", fake.screenState.threads[0].entries[0]) {} }; shoot("report-light") }
+    private fun club() = show { ClubScreen(services, navigator, "c1") }
 
     @Test fun onlyTickedMarginsArePosted() {
         var posted: String? = null

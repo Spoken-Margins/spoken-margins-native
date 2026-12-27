@@ -255,7 +255,7 @@ internal fun ClubContent(
                 Text(state.eyebrow, style = MaterialTheme.typography.labelLarge, color = colors.ochreText)
                 Text(state.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
                 if (!state.empty) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Faces(state.faces)
+                    if (state.faces.isNotEmpty()) Faces(state.faces)
                     Text(state.peopleLine, color = colors.secondaryText)
                 }
             }
