@@ -360,7 +360,11 @@ class Journey:
     def tile(self, label):
         shell("cmd", "statusbar", "expand-settings")
         time.sleep(2)
-        node = self.wait(label + r"\b.*", seconds=30)
+        # While something plays, the shade's own player moves, so screen() pauses to read it and this tile reads
+        # "Continue listening" for that moment. It stays in place: the tap, after playing again, is what is checked.
+        wanted = r"(Pause|Continue) listening\b.*" if label == "Pause listening" else label + r"\b.*"
+        node = self.wait(wanted, seconds=30)
+        time.sleep(2)
         self.shot("tiles")
         shell("input", "tap", str(node[2]), str(node[3]))
         time.sleep(2)
