@@ -136,10 +136,19 @@ struct PlaybackHeaderTitle: View {
 /// Drawing only: nothing moves and no scroll is changed. The line stays in the accessibility tree.
 struct WholeAtPaneTopOrGone: ViewModifier {
     let applies: Bool
+    /// The bottom edge, in the window, of an opaque inset the page scrolls under; far below zero while there is none.
+    let coveredTo: CGFloat
 
     func body(content: Content) -> some View {
-        content.visualEffect { [applies] effect, proxy in
-            effect.opacity(applies && proxy.frame(in: .scrollView(axis: .vertical)).minY < -0.5 ? 0 : 1)
+        content.visualEffect { [applies, coveredTo] effect, proxy in
+            let cut = Self.isCut(topInPane: proxy.frame(in: .scrollView(axis: .vertical)).minY,
+                                 topInWindow: proxy.frame(in: .global).minY, coveredTo: coveredTo)
+            return effect.opacity(applies && cut ? 0 : 1)
         }
+    }
+
+    /// Whether the line's top has passed the pane's top edge, or the bottom of what is pinned over the page.
+    nonisolated static func isCut(topInPane: CGFloat, topInWindow: CGFloat, coveredTo: CGFloat) -> Bool {
+        topInPane < -0.5 || topInWindow < coveredTo - 0.5
     }
 }

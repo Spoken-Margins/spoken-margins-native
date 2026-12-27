@@ -1510,6 +1510,20 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
+    /// Audit on 07c8d49: the pinned first-Margin prompt covers the top of the page, so a title line under its bottom
+    /// edge is cut too, though it is still below the scroll view's own top.
+    func testTheTitleLineIsCutByThePanesTopOrByWhatIsPinnedOverIt() {
+        let none = -CGFloat.greatestFiniteMagnitude
+        let rows: [(topInPane: CGFloat, topInWindow: CGFloat, coveredTo: CGFloat, cut: Bool)] = [
+            (18, 28, none, false), (0, 10, none, false), (-1, 9, none, true), (-90, -80, none, true),
+            (100, 110, 92, false), (82, 92, 92, false), (60, 70, 92, true), (-1, 9, 92, true),
+        ]
+        for row in rows {
+            XCTAssertEqual(WholeAtPaneTopOrGone.isCut(topInPane: row.topInPane, topInWindow: row.topInWindow,
+                                                      coveredTo: row.coveredTo), row.cut, "\(row)")
+        }
+    }
+
     /// Audit on b056643: the header stops growing at accessibility3 in its one-line form, so a change from accessibility3
     /// to accessibility5 didn't count as measured at the new size. After that change, following on must still leave the
     /// title line whole or gone.

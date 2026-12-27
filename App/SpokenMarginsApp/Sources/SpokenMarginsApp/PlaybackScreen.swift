@@ -95,6 +95,9 @@ struct PlaybackScreen: View {
     @State private var splitEyebrowHeight: CGFloat = 0
     @State private var splitBackRowHeight: CGFloat = 0
     @State private var splitSwitchRowHeight: CGFloat = 0
+    /// The pinned first-Margin prompt's bottom edge in the window, far below zero while none is up (#6772): the page
+    /// scrolls under it, so its bottom is the edge the header's title line can be cut by.
+    @State private var pinnedPromptBottom = -CGFloat.greatestFiniteMagnitude
     /// The column's dock rows alone, without the Next Margin pill's lane above them (#5623), so no input to the column's
     /// plan depends on whether the lane shows.
     @State private var splitDockHeight: CGFloat = 0
@@ -351,6 +354,9 @@ struct PlaybackScreen: View {
             }
         }
         .motionAnimation(.smooth(duration: 0.2), value: model.isFirstMarginPromptShowing)
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.height > 0 ? $0.frame(in: .global).maxY : -CGFloat.greatestFiniteMagnitude
+        } action: { pinnedPromptBottom = $0 }
     }
 
     private var pinnedFirstMarginPromptCard: some View {
@@ -2322,7 +2328,7 @@ struct PlaybackScreen: View {
         )
         // The title line leads the pane there: cut by the pane's top edge, it isn't drawn (#6772). The rows under it
         // scroll as they always did.
-        .modifier(WholeAtPaneTopOrGone(applies: titleMode == .paneLine))
+        .modifier(WholeAtPaneTopOrGone(applies: titleMode == .paneLine, coveredTo: pinnedPromptBottom))
 
         // The compact title already is the show name, so the show appears once while a friend's card is up (#3598).
         if titleMode.showsSeparateShowLine, model.selectedItem.isNativeAudio,
