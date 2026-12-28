@@ -1543,8 +1543,10 @@ struct PlaybackScreen: View {
             // Share and ⋯ are at the top right, and Export and Share come in with Mark complete under Add a Margin.
             // While a friend's Margin plays, the Margin row is the kept one instead (#6157, Test Desk on 6592e6e at AX5):
             // the dock gives way to her card (#5483) down to one row's height, and that row must be the way to answer
-            // her. Her card's Skip this Margin stops her voice meanwhile; the transport is a scroll up.
-            playbackTransport(skim: activeSplit != nil, flanks: activeSplit == nil).dockKeepsInView(activeSplit == nil && !keepsMarginRowInView)
+            // her. Her card's Skip this Margin stops her voice meanwhile. Where play/pause and that row both fit with the
+            // card, play/pause stays in view over it (#7062); in a shorter window the transport is a scroll up.
+            playbackTransport(skim: activeSplit != nil, flanks: activeSplit == nil)
+                .dockKeepsInView(activeSplit == nil && !keepsMarginRowInView, preferred: keepsMarginRowInView)
             if activeSplit != nil, !nowRowFolded {
                 splitNowRow
             }
@@ -1638,7 +1640,7 @@ struct PlaybackScreen: View {
             } else {
                 // #142: once finished, the same spoken + written row as during playback, so the flow is finish, add a
                 // recap Margin, then Export or Share on the end line under it (#6166).
-                marginRow
+                marginRow.dockNeedsInView()
                 if model.snapshot.phase == .finished, !compact { nowEndLineSlot(nowEndLine(completion: .notYet)) }
             }
         }

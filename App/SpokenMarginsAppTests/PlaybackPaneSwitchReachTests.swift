@@ -1066,6 +1066,62 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
+    /// #7062: on an iPhone 17 at accessibility5, while a friend's Margin played the dock kept only Record in view, so
+    /// Return to Source arriving under it slid play/pause half under the time line (Test Desk on a1bfd38). Play/pause and
+    /// Record must rest whole between the times and the switch, and Skip this Margin whole on the card above the dock.
+    /// Run at the whole screen's height and at the height left under the status and navigation bars.
+    func testWhileAFriendsMarginPlaysOnAnIPhone17AtAccessibility5PlayAndSkipAreBothInView() async throws {
+        for size in [CGSize(width: 402, height: 874), CGSize(width: 402, height: 724)] {
+            let place = "a friend's Margin playing, a \(Int(size.width))x\(Int(size.height)) window, accessibility5"
+            // Long words, then paused, so her Margin is still on at every look.
+            let model = makePodcastModelWithAFriendsCard(
+                saying: String(repeating: "A friend's long words about this part. ", count: 7))
+            model.listenToPendingImportedCommentary()
+            defer { model.stopInterjectionAudioPlayback() }
+            // A written Margin's reading is rendered first, so the first window waits for it; later ones find it made.
+            try await pollUntil { model.playingImportedCommentary != nil }
+            model.setImportedCommentaryPaused(true)
+            XCTAssertNotNil(model.playingImportedCommentary, "\(place): her Margin must be on, or this proves nothing")
+            let mounted = try mount(model, size: size, textSize: .accessibility5)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            _ = try await tree.waitForNode("Return to Source in \(place)") { $0.identifier == "importedCommentary.returnToSource" }
+            var problems: [String] = []
+            let pollDeadline = ContinuousClock.now + Self.stateCeiling
+            repeat {
+                let nodes = tree.nodes()
+                problems = []
+                let switchTop = Self.slots.compactMap { id in nodes.first(where: { $0.identifier == id })?.frame.minY }.min()
+                let timesBottom = Self.progressLabelFrames(in: nodes).map(\.maxY).max()
+                let play = nodes.first { $0.identifier == "playback.play.button" }?.frame
+                let record = nodes.first { $0.identifier == "playback.interject.button" }?.frame
+                let skip = nodes.first { $0.label == "Skip this Margin" }?.frame
+                let dock = nodes.first { $0.identifier == "playback.controls" }?.frame
+                if let switchTop, let timesBottom, let play, let record, let skip, let dock {
+                    // On the whole screen's height everything from play/pause down fits; shorter, Return to Source
+                    // may be a scroll down.
+                    let back = size.height > 800
+                        ? nodes.first { $0.identifier == "importedCommentary.returnToSource" }?.frame : nil
+                    for (name, frame) in [("play/pause", play), ("Record", record)] + (back.map { [("Return to Source", $0)] } ?? [])
+                    where frame.minY < timesBottom - 0.5 || frame.maxY > switchTop + 0.5 {
+                        problems.append("\(name) at \(frame) is not whole between the times' bottom at y \(timesBottom) "
+                            + "and the switch's top at y \(switchTop)")
+                    }
+                    if skip.minY < 0 || skip.maxY > dock.minY + 0.5 {
+                        problems.append("Skip this Margin at \(skip) is not whole above the dock's top at y \(dock.minY)")
+                    }
+                } else {
+                    problems = ["not all in the accessibility tree: switch \(String(describing: switchTop)), "
+                        + "times \(String(describing: timesBottom)), play \(String(describing: play)), record "
+                        + "\(String(describing: record)), skip \(String(describing: skip)), dock \(String(describing: dock))"]
+                }
+                if problems.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < pollDeadline
+            for problem in problems { XCTFail("\(place): \(problem)") }
+        }
+    }
+
     /// The SE's two windows and the iPhone 17's two; main-t3's iPhone 17 draws all but the SE's landscape one (#7016).
     private static let markStripWindows: [(name: String, size: CGSize)] = [
         windows[0], windows[1], ("iPhone 17 portrait", CGSize(width: 402, height: 874)),
