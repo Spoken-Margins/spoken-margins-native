@@ -258,7 +258,12 @@ struct ExperienceLibraryScreen: View {
                 VStack(alignment: .leading, spacing: 8) {
                     controls
 
-                    if model.sourceLinksWaitingForNetwork > 0 {
+                    // The waiting and preparing lines come and go on their own (a connection back, audio prepared in the
+                    // background). Above the items they moved every row, so one arriving while the Library shows waits for
+                    // the listener's next visit, and one leaving keeps its room until then (#6512). A listener's own add
+                    // is answered by its "Added" banner (#6208).
+                    HoldsArrival(key: "library.waitingLinks", isPresent: model.sourceLinksWaitingForNetwork > 0,
+                                 keepsRoomWhenGone: true) {
                         PendingLinksWaitingLine(count: model.sourceLinksWaitingForNetwork)
                     }
 
@@ -270,8 +275,11 @@ struct ExperienceLibraryScreen: View {
                     // Above the items while audio is queued, so a listener sees it without scrolling past the list
                     // (#3215), and gone once nothing is, however much finished recently (#3764). It sits in this
                     // always-present row, so it comes and goes without a new row shifting the items.
-                    if let line = AudioPreparationQueueProjection.libraryStatusLine(queue: model.audioPreparationQueue) {
-                        LibraryPreparationLine(line: line) { isAudioPreparationQueuePresented = true }
+                    let preparation = AudioPreparationQueueProjection.libraryStatusLine(queue: model.audioPreparationQueue)
+                    HoldsArrival(key: "library.preparation", isPresent: preparation != nil, keepsRoomWhenGone: true) {
+                        if let preparation {
+                            LibraryPreparationLine(line: preparation) { isAudioPreparationQueuePresented = true }
+                        }
                     }
                 }
                 // Never animated: an animated height here drew the search box and chips lower and slid them back (#5360).
@@ -358,6 +366,7 @@ struct ExperienceLibraryScreen: View {
                     .miniPlayerKeepOut()
             }
             .miniPlayerKeepOut()
+            .arrivalVisit(restartingOn: isEdgeSwipePreview)
             }
         }
         .accessibilityIdentifier("library.screen")
