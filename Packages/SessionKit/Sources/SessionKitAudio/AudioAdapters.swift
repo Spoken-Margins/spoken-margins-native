@@ -867,6 +867,7 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
     private var currentOffset: Int?
     private var currentRangeLength = 0
     private var spokenRanges = 0
+    private var sentenceEnds = SpokenSentenceEnds()
     private var completedTargetId: String?
     private var playbackComplete = false
     private var pendingStartTargetId: String?
@@ -958,6 +959,7 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
     }
 
     public func prepareSpeechText(_ text: String) throws -> String {
+        sentenceEnds.prepare(text)
         preparedSourceText = text
         let normalized = SpeechTextNormalizer.projectForSystemSpeech(text).text
         preparedSpeechText = normalized
@@ -1020,6 +1022,7 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
         lastTargetId = targetId
         firstAudioLatch.arm(targetId: targetId)
         lastStartOffset = charOffset
+        sentenceEnds.started()
         currentOffset = chunks[0].sourceStart
         currentRangeLength = 0
         completedTargetId = nil
@@ -1155,6 +1158,11 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
 
     public func spokenProgress() -> Int? {
         spokenRanges
+    }
+
+    /// `AVSpeechUtterance.volume` is fixed once its words are handed over, so this voice can't fade (#7107).
+    public func spokenSentenceEndsWhereVolumeCannotFade() -> Int? {
+        sentenceEnds.count()
     }
 
     public func currentPlaybackPosition() -> PlaybackPosition? {
@@ -1457,6 +1465,7 @@ extension SystemSpeechPlaybackClient: AVSpeechSynthesizerDelegate {
         currentOffset = start
         currentRangeLength = max(0, end - start)
         spokenRanges += 1
+        sentenceEnds.spoke(at: start)
     }
 
     public func speechSynthesizer(
@@ -3684,6 +3693,10 @@ public final class RoutedAudioPlaybackClient: AudioPlaybackClient, @unchecked Se
     public func setPlaybackVolume(_ volume: Float) throws {
         try speech.setPlaybackVolume(volume)
         try media.setPlaybackVolume(volume)
+    }
+
+    public func spokenSentenceEndsWhereVolumeCannotFade() -> Int? {
+        activeRoute == .speech ? speech.spokenSentenceEndsWhereVolumeCannotFade() : nil
     }
 
     public func isPlaybackComplete(targetId: String) -> Bool {

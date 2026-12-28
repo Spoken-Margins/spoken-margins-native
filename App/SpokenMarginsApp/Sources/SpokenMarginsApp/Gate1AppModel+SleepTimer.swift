@@ -145,8 +145,11 @@ extension Gate1AppModel {
             while !Task.isCancelled {
                 guard let self else { return }
                 self.reconcileSleepTimer(now: Date())
-                // Four steps a second while the volume falls, so the fade is smooth rather than ten drops.
-                try? await Task.sleep(for: self.sleepTimerFade.tracker.isFading ? .milliseconds(250) : .seconds(1))
+                // Four steps a second while the volume falls, so the fade is smooth rather than ten drops; ten looks a
+                // second for a sentence's end, so little of the next sentence is heard (#7107).
+                let tracker = self.sleepTimerFade.tracker
+                let milliseconds = tracker.isAwaitingSentenceEnd ? 100 : tracker.isFading ? 250 : 1_000
+                try? await Task.sleep(for: .milliseconds(milliseconds))
             }
         }
     }
@@ -157,21 +160,30 @@ extension Gate1AppModel {
             now: now, isRecording: snapshot.isRecording,
             currentMediaTimeMs: snapshot.currentMediaTimeMs, chapters: playingMediaChapters
         ) {
-            if snapshot.status.isPlaybackActive { pause() }
-            // A voice already playing over the paused source (a friend's Margin, a Margin moment, a Skim summary) still
-            // owes it back when it ends; the hold refuses every such return until the listener plays it again.
-            sleepTimerFade.sourceHold.note(.timerEnded(sessionId: snapshot.sessionId))
-            releaseOwnMarginReturn()
-            cancelSleepTimer() // after the pause, so the volume comes back for the next time the listener plays
-            sleepTimerExpired(mode)
+            endForSleepTimer(mode, at: "set_time")
         } else {
             // Only what the listener hears is warned and faded: a paused source or a recording is left alone.
             let heard = snapshot.status.isPlaybackActive && !snapshot.isRecording
             let phase = heard
                 ? SleepTimerPolicy.phase(state: sleepTimerState, now: now, currentMediaTimeMs: snapshot.currentMediaTimeMs, chapters: playingMediaChapters)
                 : .running
-            applySleepTimerEffects(sleepTimerFade.tracker.apply(phase))
+            let sentenceEnds = heard
+                ? (sessionAudioPlaybackClient ?? audioPlaybackClientOverride)?.spokenSentenceEndsWhereVolumeCannotFade()
+                : nil
+            applySleepTimerEffects(sleepTimerFade.tracker.apply(phase, sentenceEnds: sentenceEnds))
         }
+    }
+
+    private func endForSleepTimer(_ mode: SleepTimerMode, at moment: String) {
+        // For Diagnostics: what ended it, and how long the timer still had.
+        diagnostics["sleepTimer.ended"] = "\(moment) secondsLeft=\(sleepTimerRemainingSeconds ?? 0)"
+        if snapshot.status.isPlaybackActive { pause() }
+        // A voice already playing over the paused source (a friend's Margin, a Margin moment, a Skim summary) still
+        // owes it back when it ends; the hold refuses every such return until the listener plays it again.
+        sleepTimerFade.sourceHold.note(.timerEnded(sessionId: snapshot.sessionId))
+        releaseOwnMarginReturn()
+        cancelSleepTimer() // after the pause, so the volume comes back for the next time the listener plays
+        sleepTimerExpired(mode)
     }
 
     private func applySleepTimerEffects(_ effects: [SleepTimerFadeTracker.Effect]) {
@@ -184,6 +196,8 @@ extension Gate1AppModel {
                 setSleepTimerPlaybackVolume(usual * factor)
             case .restoreVolume:
                 setSleepTimerPlaybackVolume(usual)
+            case .stopAtSentenceEnd:
+                if case .armed(let mode, _, _) = sleepTimerState { endForSleepTimer(mode, at: "sentence_end") }
             }
         }
     }

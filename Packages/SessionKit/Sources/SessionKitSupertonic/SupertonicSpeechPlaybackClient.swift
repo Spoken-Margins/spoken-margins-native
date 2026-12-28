@@ -1401,6 +1401,11 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
         }
     }
 
+    /// The on-device voice plays through a player that fades; only its system-voice fallback can't (#7107).
+    public func spokenSentenceEndsWhereVolumeCannotFade() -> Int? {
+        lock.withLock { fallbackIsActive } ? fallback.spokenSentenceEndsWhereVolumeCannotFade() : nil
+    }
+
     public func setPlaybackVolume(_ volume: Float) throws {
         let clamped = max(0, min(1, volume))
         let state = lock.withLock { () -> (usesFallback: Bool, activePlayer: AVPlayer?) in

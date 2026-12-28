@@ -62,17 +62,37 @@ public struct SleepTimerFadeTracker: Equatable, Sendable {
         case setVolumeFactor(Double)
         /// Back to the listener's usual playback volume.
         case restoreVolume
+        /// End the timer now: a voice that can't fade has just finished a sentence in the last seconds (#7107).
+        case stopAtSentenceEnd
     }
 
     private var warned = false
     private var faded = false
+    /// The sentences finished when the fade's seconds began, for a voice that can't fade.
+    private var sentenceEndsAtFade: Int?
 
     public init() {}
 
     /// True while the volume is below its usual level, so a ticker can run faster for a smooth fade.
     public var isFading: Bool { faded }
 
-    public mutating func apply(_ phase: SleepTimerPhase) -> [Effect] {
+    /// True while waiting for a voice that can't fade to finish a sentence, so a ticker can run faster still.
+    public var isAwaitingSentenceEnd: Bool { sentenceEndsAtFade != nil }
+
+    /// - Parameter sentenceEnds: nil when what is playing can fade; otherwise the sentences it has finished, and the
+    ///   volume is left alone (#7107).
+    public mutating func apply(_ phase: SleepTimerPhase, sentenceEnds: Int? = nil) -> [Effect] {
+        if case .fading = phase, let sentenceEnds {
+            warned = true
+            // A fade begun on audio that could is undone before the voice that can't takes over.
+            let restore = restoreIfFaded()
+            guard let first = sentenceEndsAtFade else {
+                sentenceEndsAtFade = sentenceEnds
+                return restore
+            }
+            return sentenceEnds > first ? restore + [.stopAtSentenceEnd] : restore
+        }
+        sentenceEndsAtFade = nil
         switch phase {
         case .inactive, .running:
             warned = false
@@ -95,6 +115,7 @@ public struct SleepTimerFadeTracker: Equatable, Sendable {
     /// The timer was cancelled or has ended and playback has stopped: forget the fade, restoring volume if needed.
     public mutating func reset() -> [Effect] {
         warned = false
+        sentenceEndsAtFade = nil
         return restoreIfFaded()
     }
 
