@@ -360,8 +360,8 @@ struct StruckMarginBubble: View {
     }
 }
 
-/// Stands in for a due link note's card where the card has no room to draw (#6962): a small button at the pane's bottom
-/// left that opens the note in Margins. It is drawn under the pill, so a wide pill stays whole.
+/// Upright, stands in for a due link note's card where the card has no room to draw (#6962): a small button at the
+/// pane's bottom left that opens the note in Margins. It is drawn under the pill, so a wide pill stays whole.
 struct LinkNoteDueButton: View {
     static let leadingMargin: CGFloat = 12
     /// The diamond alone, 44 pt wide: at larger text sizes and in the split's column, where the words would reach under

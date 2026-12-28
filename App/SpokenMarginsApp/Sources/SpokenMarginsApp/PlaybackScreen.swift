@@ -95,6 +95,9 @@ struct PlaybackScreen: View {
     @State private var splitEyebrowHeight: CGFloat = 0
     @State private var splitBackRowHeight: CGFloat = 0
     @State private var splitSwitchRowHeight: CGFloat = 0
+    /// Where the Now page's visible part begins, in the window (#6772): below every bar pinned over its top, which the
+    /// page scrolls under. The header's title line is cut by that edge.
+    @State private var nowPageVisibleTop: CGFloat = 0
     /// The column's dock rows alone, without the Next Margin pill's lane above them (#5623), so no input to the column's
     /// plan depends on whether the lane shows.
     @State private var splitDockHeight: CGFloat = 0
@@ -464,6 +467,12 @@ struct PlaybackScreen: View {
             // counts: scrolling to the bottom of Now must not change the tab (#4816).
             if timelinePull.tracker.overscrollChanged(distance) { openTimeline() }
         }
+            // Nothing, as the innermost top inset: SwiftUI stacks it under every other one, this pane's and its parents',
+            // so where it sits is where the page starts to show (#6772). It must stay the first of these.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Color.clear.frame(height: 0)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { nowPageVisibleTop = $0 }
+            }
             // The first-Margin prompt in a text scene: above the page, where following the text can't move it (#5694).
             .safeAreaInset(edge: .top, spacing: 0) { pinnedFirstMarginPrompt }
             // A podcast's open transcript keeps its status and Done above the page, so a scroll to the lit sentence never
@@ -791,6 +800,22 @@ struct PlaybackScreen: View {
         return QuoteLinkNotes.Requested(id: id, atMs: atMs)
     }
 
+    /// On its side the pane is narrow and the pill runs across it: a button under the pill was covered, and a tap on it
+    /// turned Margins off (Test Desk on febac557, iPhone SE, accessibility5; hosted run on 43dcea1, default size). The
+    /// sign is on the switch's Margins tab at every text size there, which nothing covers. Decided by the layout alone.
+    private var linkNoteSignsOnSwitch: Bool { activeSplit != nil }
+
+    /// The due link note the split's switch marks its Margins tab for.
+    private var linkNoteDueOnSwitch: QuoteLinkNotes.Requested? { linkNoteSignsOnSwitch ? dueLinkNoteWithoutCard : nil }
+
+    /// The split's switch: choosing a marked Margins tab opens Margins at that note, as the button does.
+    private var splitPaneSelection: Binding<PlaybackPane> {
+        Binding(get: { selectedPane }, set: { pane in
+            if pane == .margins, let due = linkNoteDueOnSwitch { model.quoteLink.showLinkNotes(due) }
+            paneSelection.wrappedValue = pane // and Now still closes the transcript (#6826)
+        })
+    }
+
     /// From the pinned slot's top to the floating pill's top, shown or not, so the floating card's size never follows the
     /// pill coming and going (#6478). Nil where no pill floats over the pane. On its side, under a friend's card, the pill
     /// that card counts; else the tall pill where its measuring copy sits. Upright, the pill's room above the dock.
@@ -843,11 +868,12 @@ struct PlaybackScreen: View {
             AnyView(ZStack(alignment: .bottomTrailing) {
                 // The pills' measuring copies on its side: the slot's room (`splitRoomAbovePill`).
                 if activeSplit != nil { pillMeasures }
-                // Where a due link note's card has no room, a small "Note" button says so at the bottom left and
-                // opens the note in Margins (#6962). It is over the pane, at a place the pill's shape never changes
-                // (#6478), and drawn under the pill, so a wide pill stays whole.
-                if let due = dueLinkNoteWithoutCard {
-                    LinkNoteDueButton(compact: activeSplit != nil || dynamicTypeSize > .large) {
+                // Upright, where a due link note's card has no room, a small "Note" button says so at the bottom left
+                // and opens the note in Margins (#6962). It is over the pane, at a place the pill's shape never changes
+                // (#6478), and drawn under the pill, so a wide pill stays whole. On its side the switch's Margins tab
+                // says so instead (`linkNoteDueOnSwitch`).
+                if let due = dueLinkNoteWithoutCard, !linkNoteSignsOnSwitch {
+                    LinkNoteDueButton(compact: dynamicTypeSize > .large) {
                         model.quoteLink.showLinkNotes(due)
                     }
                     .hiddenUnderMarkStrip(model.markCenter)
@@ -1517,8 +1543,10 @@ struct PlaybackScreen: View {
             // Share and ⋯ are at the top right, and Export and Share come in with Mark complete under Add a Margin.
             // While a friend's Margin plays, the Margin row is the kept one instead (#6157, Test Desk on 6592e6e at AX5):
             // the dock gives way to her card (#5483) down to one row's height, and that row must be the way to answer
-            // her. Her card's Skip this Margin stops her voice meanwhile; the transport is a scroll up.
-            playbackTransport(skim: activeSplit != nil, flanks: activeSplit == nil).dockKeepsInView(activeSplit == nil && !keepsMarginRowInView)
+            // her. Her card's Skip this Margin stops her voice meanwhile. Where play/pause and that row both fit with the
+            // card, play/pause stays in view over it (#7062); in a shorter window the transport is a scroll up.
+            playbackTransport(skim: activeSplit != nil, flanks: activeSplit == nil)
+                .dockKeepsInView(activeSplit == nil && !keepsMarginRowInView, preferred: keepsMarginRowInView)
                 .dockRowStartsHere()
             if activeSplit != nil, !nowRowFolded {
                 splitNowRow
@@ -1613,7 +1641,7 @@ struct PlaybackScreen: View {
             } else {
                 // #142: once finished, the same spoken + written row as during playback, so the flow is finish, add a
                 // recap Margin, then Export or Share on the end line under it (#6166).
-                marginRow
+                marginRow.dockNeedsInView()
                 if model.snapshot.phase == .finished, !compact { nowEndLineSlot(nowEndLine(completion: .notYet)) }
             }
         }
@@ -2228,7 +2256,8 @@ struct PlaybackScreen: View {
     /// it never moves as Timeline's Find comes and goes. Words where they fit, icons at accessibility sizes, as in the dock.
     private func splitSwitchRow(_ split: PlayerSplitLayout.Split) -> some View {
         HStack(spacing: 0) {
-            PlaybackPaneSwitchView(selection: paneSelection, friends: friendMargins)
+            PlaybackPaneSwitchView(selection: splitPaneSelection, friends: friendMargins,
+                                   linkNoteDue: linkNoteDueOnSwitch != nil)
                 .frame(width: CGFloat(split.switchWidth))
                 .id("playback.timeline")
             Spacer(minLength: 0)
@@ -2366,6 +2395,9 @@ struct PlaybackScreen: View {
             sleepTimerNoun: model.sleepTimerNoun,
             showItem: model.openCurrentPlaybackItem
         )
+        // The title line leads the pane there: cut by the pane's top edge, it isn't drawn (#6772). The rows under it
+        // scroll as they always did.
+        .modifier(WholeAtPaneTopOrGone(applies: titleMode == .paneLine, visibleTop: nowPageVisibleTop))
 
         // The compact title already is the show name, so the show appears once while a friend's card is up (#3598).
         if titleMode.showsSeparateShowLine, model.selectedItem.isNativeAudio,
