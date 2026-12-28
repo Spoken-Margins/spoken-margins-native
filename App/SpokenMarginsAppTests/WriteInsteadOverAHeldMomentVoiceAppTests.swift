@@ -92,7 +92,7 @@ final class WriteInsteadOverAHeldMomentVoiceAppTests: XCTestCase {
 
     /// The same hold, over your own Margin's voice.
     func testSaveAfterWriteInsteadPlaysYourOwnMarginOn() async throws {
-        let fixture = try await ReturnFixture.make(sourcePlaying: true, recordingClient: NoopRecordingClient(), withFriendRecord: false)
+        let fixture = try await ReturnFixture.make(sourcePlaying: true, withFriendRecord: false, recordingClient: NoopRecordingClient())
         defer { fixture.cleanUp() }
         let model = fixture.model
         let own = try fixture.addOwnMargin(id: "mine", atMediaTimeMs: 1_000, voiceSeconds: 30)
