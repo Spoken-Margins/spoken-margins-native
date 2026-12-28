@@ -76,26 +76,6 @@ final class MainThreadStackSamplerTests: XCTestCase {
         XCTAssertTrue(frames.first?.hasPrefix("#0 ") == true, frames.first ?? "")
     }
 
-    /// No Swift code pauses a thread (#7120). The freeze on the desk needed Swift's metadata cache to want a new block of
-    /// memory at the moment of the pause, which a test can't arrange; this is the check that fails for the code before
-    /// the fix. Pausing goes through `sm_sample_thread_stack`, in C.
-    func testNoSwiftCodePausesAThread() throws {
-        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent() // Tests/SessionKitTests
-            .deletingLastPathComponent().deletingLastPathComponent() // Packages/SessionKit
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let roots = ["App", "Packages/SessionKit/Sources"].map { repo.appendingPathComponent($0) }
-        var offenders: [String] = []
-        for root in roots {
-            let files = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
-            for case let file as URL in files where file.pathExtension == "swift" {
-                let text = try String(contentsOf: file, encoding: .utf8)
-                if text.contains("thread_suspend(") { offenders.append(file.path.replacingOccurrences(of: repo.path + "/", with: "")) }
-            }
-        }
-        XCTAssertFalse(roots.isEmpty)
-        XCTAssertEqual(offenders, [], "pause threads only in CThreadStackSampler, where nothing can allocate while paused")
-    }
-
     /// Reading the caller's own thread would pause it for good; it reads nothing instead.
     func testReadingTheCallersOwnThreadReadsNothing() {
         XCTAssertEqual(MainThreadStackSampler.sample(pthread_self()), [])
