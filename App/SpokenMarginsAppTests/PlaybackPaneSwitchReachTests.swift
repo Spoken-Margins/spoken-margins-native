@@ -1077,8 +1077,10 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             let model = makePodcastModelWithAFriendsCard(
                 saying: String(repeating: "A friend's long words about this part. ", count: 7))
             model.listenToPendingImportedCommentary()
-            model.setImportedCommentaryPaused(true)
             defer { model.stopInterjectionAudioPlayback() }
+            // A written Margin's reading is rendered first, so the first window waits for it; later ones find it made.
+            try await pollUntil { model.playingImportedCommentary != nil }
+            model.setImportedCommentaryPaused(true)
             XCTAssertNotNil(model.playingImportedCommentary, "\(place): her Margin must be on, or this proves nothing")
             let mounted = try mount(model, size: size, textSize: .accessibility5)
             defer { mounted.close() }
