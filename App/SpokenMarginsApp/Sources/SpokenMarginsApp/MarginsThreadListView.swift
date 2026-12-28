@@ -41,6 +41,7 @@ struct MarginsThreadListView: View {
             .padding(.vertical, 4)
             .overlay(alignment: .bottom) { Rectangle().fill(AppColors.watchSecondary.opacity(0.24)).frame(height: 1) }
             .accessibilityElement(children: .contain)
+            .id(thread.id) // what a link-note request scrolls to (#6505)
         }
         .trackedSheet(item: $selectedMargin) { row in
             ExperienceMarginDetailView(row: row).environmentObject(model)

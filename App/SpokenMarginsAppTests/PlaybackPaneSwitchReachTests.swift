@@ -2538,13 +2538,22 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 if sign.identifier == "marginCard.silent.dismiss" { continue }
                 XCTAssertTrue(tree.activate { $0.identifier == sign.identifier }, "\(place): the sign takes no tap")
                 let onItsSide = window.size.width > window.size.height
-                let shown = try await tree.waitForNode("the note's words in view, \(place)") { node in
-                    guard node.label?.contains(words) == true,
-                          node.identifier?.hasPrefix("margins.") == true, node.identifier != "margins.screen"
-                    else { return false }
-                    let bottom = onItsSide ? window.size.height
-                        : tree.nodes().first { $0.identifier == "playback.margins.button" }?.frame.minY ?? 0
-                    return node.frame.minY >= -0.5 && node.frame.minY <= bottom - 24
+                let shown: AccessibilityNode
+                do {
+                    shown = try await tree.waitForNode("the note's words in view, \(place)") { node in
+                        guard node.label?.contains(words) == true,
+                              node.identifier?.hasPrefix("margins.") == true, node.identifier != "margins.screen"
+                        else { return false }
+                        let bottom = onItsSide ? window.size.height
+                            : tree.nodes().first { $0.identifier == "playback.margins.button" }?.frame.minY ?? 0
+                        return node.frame.minY >= -0.5 && node.frame.minY <= bottom - 24
+                    }
+                } catch {
+                    for node in tree.nodes() where node.identifier?.hasPrefix("margins.row.") == true {
+                        print("#7057 miss \(place): \(node.identifier ?? "") at \(node.frame)")
+                    }
+                    print("#7057 miss \(place): request never taken: \(model.quoteLink.takeLinkNotesRequest())")
+                    throw error
                 }
                 print("#7057 \(place): \(shown.identifier ?? "") at \(shown.frame)")
                 opened += 1

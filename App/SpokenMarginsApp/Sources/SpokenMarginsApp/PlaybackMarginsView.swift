@@ -133,6 +133,10 @@ extension PlaybackMarginsView {
         Task { @MainActor in
             await Task.yield() // the rows are laid out first
             withMotion { proxy.scrollTo(target, anchor: .top) }
+            // A tab the tap has only just opened can have no rows to scroll to yet, so a kept note further down stayed
+            // out of view (#7057). The same place again once it has drawn; a list already there does not move.
+            try? await Task.sleep(for: .milliseconds(300))
+            withMotion { proxy.scrollTo(target, anchor: .top) }
         }
     }
 }
