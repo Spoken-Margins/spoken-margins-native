@@ -100,7 +100,10 @@ struct FirstMarginPromptCardBody: View {
     }
 }
 
-/// The pinned card, scrolling when its words don't fit the height offered.
+/// The pinned card at the largest text size whose words fit whole in the height offered (#7080). On its side on an
+/// iPhone SE the pane is narrow and short: at `largestPinnedTypeSize` the headline took three lines and the cap hid the
+/// third. Only when even the smallest doesn't fit does the card scroll. A listener at an accessibility size keeps the
+/// one-line form at every step: a smaller size alone would bring the microphone disc and the second line back.
 struct PinnedFirstMarginPromptFit<Card: View>: View {
     @ViewBuilder let card: (_ compact: Bool) -> Card
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -108,7 +111,10 @@ struct PinnedFirstMarginPromptFit<Card: View>: View {
     var body: some View {
         ViewThatFits(in: .vertical) {
             sized(FirstMarginPromptCardBody.largestPinnedTypeSize)
-            ScrollView { sized(FirstMarginPromptCardBody.largestPinnedTypeSize) }
+            sized(.xxxLarge)
+            sized(.xLarge)
+            sized(.large)
+            ScrollView { sized(.large) }
                 .scrollBounceBehavior(.basedOnSize)
         }
     }
