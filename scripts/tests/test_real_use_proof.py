@@ -624,9 +624,6 @@ class SampleViewAndSweepReopenTests(unittest.TestCase):
         self.assertEqual(self.verdict([reopened], [sweeps], record), 'invalid')
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 
 
 class ShippedSampleTests(unittest.TestCase):
@@ -686,6 +683,88 @@ class ShippedSampleTests(unittest.TestCase):
             api = FakeApi({6902: {'title': title, 'labels': [{'name': 'area: get it in'}]}})
             reasons = proof.pr_blockers(api, 9, pull('Closes #6902\n\n' + record), [], lambda: ['aaaaaaa0' + 'b' * 32], lambda c: [])
             self.assertEqual(len(reasons), held, reasons)
+
+
+class BesideARealInputTests(unittest.TestCase):
+    """#7084: a test word that belongs to a real run, beside another real input. No label list, so no other rule helps."""
+
+    TITLE = 'Now: after a long jump the playing sentence is sometimes not on screen'
+    LINK = 'https://paulgraham.com/greatwork.html'
+    SAMPLE = "the app's own sample paper"
+    LONG = '"Synthetic data for low resource speech models.pdf"'
+
+    def test_table(self):
+        link, sample, long_name = self.LINK, self.SAMPLE, self.LONG
+        rows = [
+            (f'the live article {link} ("How to Do Great Work"), and {sample} "Ten simple rules".', False),
+            (f'{sample} "Ten simple rules", and the live article {link}', False),
+            (f'the article {link}, plus the app\u2019s built-in sample page', False),
+            (f'real PDFs in Files: "Attention Is All You Need.pdf" and {long_name} from https://arxiv.org/abs/2401.1', False),
+            (f'the article {link} and, from Files, `Another very long synthetic title.pdf` (https://arxiv.org/abs/2401.1)', False),
+            (f'{long_name} and {link}', True),
+            (f'{long_name} from http://localhost:8000/a.pdf', True),
+            (f'the article {link}, plus "A synthetic article about reading.pdf"', True),
+            (f'{link} and "Synthetic speech of the paper.mp3"', True),
+            (sample, True),
+            (f'{sample} and {sample}', True),
+            (f'{link} timed out, so {sample}', True),
+            (f'not {link} and {sample}', True),
+            (f'the app said "open {link}" and {sample}', True),
+            (f'https://github.com/Spoken-Margins/spoken-margins-native/issues/7055 and {sample}', True),
+            (f'http://localhost:5173/a and {sample}', True),
+            (f'{link} and a sample paper I wrote', True),
+            (f'a synthetic PDF and {link}', True),
+            ('`synthetic.pdf`', True),
+            (f'"synthetic.pdf" and {link}', True),
+            (f'"synthetic-test-paper-long.pdf" and {link}', True),
+            (long_name, True),
+            (f'{long_name} and "A very long synthetic title number two.pdf"', True),
+            (f'PDFs made on this Mac: "Desk share test.pdf" and {long_name}', True),
+            (f'"Desk share test.pdf" and "A long synthetic friend packet file.spokenmargins"', True),
+            (f'"Desk share test.pdf" and `Contracts/fixtures/A very long synthetic title.pdf`', True),
+            (f'"Desk share test.pdf" and "A very long synthetic fixture title.pdf"', True),
+            (f'a mock beside {link}', True),
+            (f'a fixture, {link} and {sample}', True),
+            (f'{link} would not load, so I opened Library and {sample}', True),
+            (f'the article {link} timed out and {sample} loaded', True),
+            (f'{sample} and nothing from {link}', True),
+            (f'{sample} and https://raw.githubusercontent.com/Spoken-Margins/spoken-margins-native/main/README.md', True),
+            (f'{link}; "Share" sent a synthetic version of my report.pdf"', True),
+            (f'{link} and I wrote "A synthetic article about reading.md"', True),
+            (f'{link} and "My synthetic share test file.pdf"', True),
+            (f'{link} (I printed it), "A synthetic article about reading.pdf"', True),
+            (f'{link}, plus {long_name} \u2014 no Mac here, so I made that PDF for the run', True),
+            (f'not on a phone: PDFs made on this Mac, {link} and {long_name}', True),
+            (f'the article {link} (timed out), and {sample}', True),
+            (f'{sample}, and {link}, which would not load', True),
+            (f'the app said "open the page", {sample} and {link} didn\u2019t load', True),
+            (f'{long_name}, not "Attention Is All You Need.pdf"', True),
+            (f'"Desk share test.pdf" and {long_name}', True),
+            (f'the article {link}, plus "A synthetic PDF of the paper.pdf"', True),
+            (f'{link} and "Synthetic paper generated for the run.pdf"', True),
+            (f'the app said "{sample} and {link}"', True),
+            (f'the live article {link}, and {sample}; the app showed "Couldn\'t open this page"', True),
+            (f'the article {link}, plus "Notes from a synthetic recording.mp3"', True),
+            (f'{link} and "Reading list, synthetic copy.epub"', True),
+            (f'"Notes I made for this run.pdf" and {long_name}', True),
+            (f'the app said "Imported the paper.pdf" and {long_name}', True),
+            (f'{link} (dead), and {sample}', True),
+            (f'{link} (paywalled), and {sample}', True),
+            (f'{link} and {sample}, which stayed blank', True),
+            (f'the live article {link} (404), and {sample}', True),
+            (f'{link} (403), and {sample}', True),
+            (f'{link} (0 KB), and {sample}', True),
+            (f'{link} (\u274c), and {sample}', True),
+            (f'{sample}, and {link} \u2717', True),
+            (f'the live article {link}, and {sample}; "Access denied"', True),
+            (f'{long_name} and {link}; "Something went wrong"', True),
+            (f'https://spoken-margins.github.io/a and {sample}', True),
+            (f'the live article {link} ("How to Do Great Work", about 1 h 20 min, one long scene), and {sample} '
+             '"Ten simple rules for reading a scientific paper".', False),
+        ]
+        for value, refused in rows:
+            with self.subTest(value=value):
+                self.assertEqual(proof._fixture_problem(value, labels=frozenset(), title=self.TITLE), refused)
 
 
 class SharingTestKitPacketTests(unittest.TestCase):
@@ -857,3 +936,7 @@ class AppLabelTests(unittest.TestCase):
         real = 'kit-1-episode-a.spokenmargins from docs/sharing-test-kit, after "Try it on a sample page"'
         self.assertFalse(proof._fixture_problem(real, self.LABELS))   # the kit packet is the real file
         self.assertTrue(proof._fixture_problem(real + ' and "a mock episode"', self.LABELS))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -351,7 +351,85 @@ def _without_shipped_sample(value: str, title: str) -> str:
     return re.sub(SHIPPED_SAMPLE.format(kind=about.group(1).lower()), _blank, value, flags=re.I)
 
 
+# A test word is also tolerated in two places, and only beside another real input (#7084): the sample beside a real
+# link, and "synthetic" inside a file's own title. Repeated audits showed that reading free prose for signs that an input
+# was not used cannot be closed with more words to look for, so these exceptions read no prose at all. They apply only
+# to a line that is only a list of inputs (_states_only_inputs): links, file names, a title right after a link or the
+# sample, PLAIN_WORDS, lengths and sizes. No quoted span may hold a word of doubt (a negation, a failure, "made" and its
+# kin, "test"). A line that says anything else, an error code included, is judged as before. Not caught: a failure
+# written as the link's own title.
+#   - "the app's own sample paper" (or page) written right beside a real link, with "and" or "plus" between them ("the
+#     live article https://… ("title"), and the app's own sample paper"). The link is not in double quotes and not to
+#     this project's repository. #7055's run.
+#   - "synthetic" inside a quoted or `code` file name of a document or a recording (never a packet or a zip) whose own
+#     source link is written right after it ('"name.pdf" from https://…' or '"name.pdf" (https://…)'). A file someone
+#     downloaded has one; a file a session made does not. No rule reads the name for what kind of file it is.
+PLAIN_WORDS = frozenset("""a an the and plus also live real public article page link paper pdf pdfs file files recording
+    episode in from on of its own app app's built-in bundled sample about one long scene h min kb mb""".split())
+BARE_LINK = r'https?://[^\s,()"\u201c\u201d`]+'
+ASIDE = r'(?:\s*(?:\([^()\n]*\)|"[^"\n]*"|\u201c[^\u201d\n]*\u201d))?'   # the title after a link or the sample
+LINK_THEN = re.compile(rf'({BARE_LINK})`?{ASIDE}\s*,?\s*\b(?:and|plus)\s+(?:also\s+)?$', re.I)
+SOURCE_LINK = re.compile(rf'\s*(?:\(\s*|,?\s*from\s+)`?({BARE_LINK})', re.I)
+THEN_LINK = re.compile(
+    rf'{ASIDE}\s*,?\s*(?:and|plus)\s+(?:also\s+)?(?:(?:the|a) )?(?:(?:live|real) )?(?:(?:article|page|link) )?`?({BARE_LINK})', re.I)
+NAMED_FILE = re.compile(r'[^/\n]*\.(?:pdf|epub|docx?|txt|md|rtf|mp3|m4a|m4b|aac|wav|mp4|mov)', re.I)
+DOUBT = re.compile(
+    r'\b(?:not|no|never|none|neither|nor|nothing|without|instead|rather|but|however|except|could|would|\w+n[\'\u2019]t|cannot|'
+    r'fail\w*|broken|error\w*|unreachable|refused|offline|timed? out|404|'
+    r'make|made|generated?|created?|renamed|written|wrote|produced|built(?!-in)|printed|exported|saved|hand-?made|dummy|placeholder|'
+    r'stand-?in|test(?:s|ing)?)\b', re.I)
+
+
+
+
+TITLE_SLOT = re.compile(rf'(?:{BARE_LINK}(?<![;:.])|\bsample (?:paper|page))\s*\(?\s*$', re.I)
+AMOUNT = re.compile(r'\b[1-9][\d.]*\s*(?:h|min|kb|mb)\b', re.I)   # "about 1 h 20 min": any other number may be an error code
+LIST_CHARS = re.compile(r"[a-z\s,;:.()'\-\u2013\u2014]*", re.I)
+
+
+def _listener_link(value: str, match: re.Match) -> bool:
+    """Whether the link <match> found in <value> (its group 1) is one a listener has."""
+    link, start = match.group(1), match.start(1)
+    quoted = any(q.start() < start < q.end() for q in DOUBLE_QUOTED.finditer(value))
+    return _names_real_link(link) and 'spoken-margins' not in link.lower() and not quoted
+
+
+def _states_only_inputs(value: str) -> bool:
+    """Whether <value> holds nothing but a list of inputs. Every quoted span is a link, a file name or the title right
+    after a link or the sample; every other character is a plain word, list punctuation or a length or size."""
+    for span in QUOTED.finditer(value):
+        inner = span.group(0)[1:-1]
+        named = re.fullmatch(BARE_LINK, inner) or NAMED_FILE.fullmatch(inner)
+        if DOUBT.search(inner) or not (named or TITLE_SLOT.search(value[:span.start()])):
+            return False
+    rest = AMOUNT.sub(' ', re.sub(BARE_LINK, ' ', QUOTED.sub(' ', value))).replace('\u2019', "'")
+    if not LIST_CHARS.fullmatch(rest):
+        return False
+    return all(word.strip("'-").casefold() in PLAIN_WORDS for word in re.findall(r"[a-z][a-z'-]*", rest, re.I))
+
+
+def _without_sample_beside_a_link(value: str) -> str:
+    def drop(match: re.Match) -> str:
+        before = LINK_THEN.search(value[:match.start()])
+        after = THEN_LINK.match(value, match.end())
+        if any(m and _listener_link(value, m) for m in (before, after)):
+            return _blank(match)
+        return match.group(0)
+    return re.sub(SHIPPED_SAMPLE.format(kind='(?:paper|page)'), drop, value, flags=re.I)
+
+
+def _without_synthetic_in_titles(value: str) -> str:
+    # Whole quoted spans only, so the closing quote of one phrase never opens a "file name" of the prose after it.
+    for m in [m for m in QUOTED.finditer(value) if NAMED_FILE.fullmatch(m.group(0)[1:-1])]:
+        source = SOURCE_LINK.match(value, m.end())
+        if source and _listener_link(value, source):
+            name = re.sub(r'\bsynthetic\b', _blank, m.group(0), flags=re.I)
+            value = value[:m.start()] + name + value[m.end():]
+    return value
+
+
 def _fixture_problem(value: str, labels: Optional[frozenset] = None, title: str = '') -> bool:
+    stated = value
     value = _without_shipped_sample(value, title)
     if FIXTURE.search(value):
         labels = app_labels() if labels is None else labels
@@ -360,6 +438,8 @@ def _fixture_problem(value: str, labels: Optional[frozenset] = None, title: str 
         if labels and _names_real_input(value, labels):
             value = _drop_app_labels(value, labels)
     value = _without_kit_packet(value)
+    if _states_only_inputs(stated):
+        value = _without_synthetic_in_titles(_without_sample_beside_a_link(value))
     for match in FIXTURE.finditer(value):
         if not NEGATION.search(value[:match.start()]):
             return True
