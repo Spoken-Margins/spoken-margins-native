@@ -100,7 +100,7 @@ extension Gate1AppModel {
     func keepHeldSharedVoiceForWriting(_ held: HeldMarginVoice?) {
         guard let held, held.kind == .shared, let playing = playingImportedCommentary else { return }
         marginCapture.voiceHeldForWriting = held
-        diagnostics["marginReply.heldVoice"] = "keptForWriting:\(playing.id)"
+        noteHeldVoiceLine("marginReply.heldVoice", "keptForWriting:\(playing.id)")
     }
 
     /// Just before a written Margin's Save or Cancel over a friend's held voice (#6777): the item stays paused, and a
@@ -111,7 +111,7 @@ extension Gate1AppModel {
     func handItemReturnToHeldVoice(_ engine: SessionEngine) {
         guard marginCapture.voiceHeldForWriting != nil, playingImportedCommentary != nil, importedCommentaryIsPaused else { return }
         let owed = engine.keepItemPausedWhenWrittenCaptureCloses()
-        diagnostics["marginReply.heldVoiceItem"] = owed ? "returnGivenToVoice" : "nothingOwed"
+        noteHeldVoiceLine("marginReply.heldVoiceItem", owed ? "returnGivenToVoice" : "nothingOwed")
         if owed { sharedMarginReturn.voiceStarted(returnToSource: true) }
     }
 
@@ -121,18 +121,18 @@ extension Gate1AppModel {
         guard let held = marginCapture.voiceHeldForWriting else { return }
         marginCapture.voiceHeldForWriting = nil
         guard let playing = playingImportedCommentary, importedCommentaryIsPaused else {
-            diagnostics["marginReply.heldVoice"] = "goneBeforeWritingEnded"
+            noteHeldVoiceLine("marginReply.heldVoice", "goneBeforeWritingEnded")
             return
         }
-        diagnostics["marginReply.heldVoice"] = "playedOn:\(playing.id)"
+        noteHeldVoiceLine("marginReply.heldVoice", "playedOn:\(playing.id)")
         let before = marginVoicePlayer.sharedClockLine
         resumeHeldMarginVoice(held)
-        diagnostics["sharedVoice.playedOnAt"] = "\(before) -> \(marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)"
+        noteHeldVoiceLine("sharedVoice.playedOnAt", "\(before) -> \(marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)")
         // Half a second on, whether it really plays: the clock moving and the rate (#6777, desk step 6).
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
             guard let self, self.playingImportedCommentary?.id == playing.id else { return }
-            self.diagnostics["sharedVoice.halfSecondOn"] = "\(self.marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)"
+            self.noteHeldVoiceLine("sharedVoice.halfSecondOn", "\(self.marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)")
         }
     }
 
@@ -164,7 +164,7 @@ extension Gate1AppModel {
             } else {
                 marginVoiceHeldForRecording = held(.shared, paused: importedCommentaryIsPaused)
                 setImportedCommentaryPaused(true)
-                diagnostics["sharedVoice.heldAt"] = "\(marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)" // #6777
+                noteHeldVoiceLine("sharedVoice.heldAt", "\(marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)") // #6777
                 setSharedVoiceTransport(heldForRecording: true)
             }
         } else if let conductor = marginMomentConductor, conductor.isPlayingVoice {

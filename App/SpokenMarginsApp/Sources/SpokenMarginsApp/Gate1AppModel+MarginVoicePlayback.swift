@@ -277,7 +277,7 @@ extension Gate1AppModel {
     func stopImportedCommentaryPlayback(resumeSource: Bool, file: StaticString = #fileID, line: UInt = #line) {
         // Who stopped a friend's voice, and the item's state then (#6777): a voice gone from the card can be traced to one call.
         if let playing = playingImportedCommentary {
-            diagnostics["sharedVoice.stopped"] = "\(playing.id) by \(file):\(line) source:\(snapshot.status.rawValue) \(SharedCardClock.now)"
+            noteHeldVoiceLine("sharedVoice.stopped", "\(playing.id) by \(file):\(line) source:\(snapshot.status.rawValue) \(SharedCardClock.now)")
         }
         if marginVoiceHeldForRecording?.kind == .shared { marginVoiceHeldForRecording = nil } // nothing is held once the voice is gone (#1672)
         marginCapture.voiceHeldForWriting = nil // nor kept for after a written Margin (#6777)
@@ -602,7 +602,7 @@ extension Gate1AppModel: MarginVoicePlayerHost {
     }
 
     func marginVoiceSharedPlaybackEnded() {
-        diagnostics["sharedVoice.endedAt"] = "\(marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)" // #6777
+        noteHeldVoiceLine("sharedVoice.endedAt", "\(marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)") // #6777
         stopImportedCommentaryPlayback(resumeSource: true)
         offerNextMarginWaitingForTheEnd()
     }
