@@ -17,8 +17,6 @@ struct PlaybackMarginsView: View {
     /// The item the filing holds (#6061) were made for, so they are cleared for that item, not whatever is selected now.
     @State private var drawnItemID: String?
 
-    @State private var diagID = String(UUID().uuidString.prefix(4))
-
     var body: some View {
         let _ = playbackTick
         // The week's Listen Back (#5630): the Margins list of the source now playing, as on that source. Its rows start
@@ -97,8 +95,7 @@ struct PlaybackMarginsView: View {
         .onChange(of: linkNotesTarget) { _, target in scrollToLinkNotes(target, proxy: proxy) }
         // A request no row answered (a filter hiding the link notes) ends with the tab, so a later change never scrolls
         // the list without a tap.
-        .onAppear { print("#7057diag appear \(diagID) target \(linkNotesTarget ?? "nil") rows \(shown.map(\.id).count)") }
-        .onDisappear { print("#7057diag disappear \(diagID)"); _ = model.quoteLink.takeLinkNotesRequest() }
+        .onDisappear { _ = model.quoteLink.takeLinkNotesRequest() }
         }
         .onReceive(model.quoteLink.cardUpdates) { quoteLinkCard = $0 }
         .accessibilityElement(children: .contain)
@@ -133,13 +130,9 @@ struct PlaybackMarginsView: View {
 extension PlaybackMarginsView {
     private func scrollToLinkNotes(_ target: String?, proxy: ScrollViewProxy) {
         guard let target, model.quoteLink.takeLinkNotesRequest() else { return }
-        print("#7057diag scroll \(diagID) to \(target)")
         Task { @MainActor in
             await Task.yield() // the rows are laid out first
             withMotion { proxy.scrollTo(target, anchor: .top) }
-            try? await Task.sleep(for: .seconds(2))
-            proxy.scrollTo(target, anchor: .top)
-            print("#7057diag late scroll done")
             // A tab the tap has only just opened can have no rows to scroll to yet, so a kept note further down stayed
             // out of view (#7057). The same place again once it has drawn; a list already there does not move.
             try? await Task.sleep(for: .milliseconds(300))
