@@ -708,6 +708,12 @@ final class CatalogDrawerModel: ObservableObject {
         return CatalogTasters.listings(in: catalog, notForMe: notForMeSnapshot)
     }
 
+    /// The first screen's good parts: episodes, then articles (#6008).
+    var firstRunTasterListings: [CatalogTasterListing] {
+        guard let catalog else { return [] }
+        return CatalogTasters.firstRunListings(in: catalog, notForMe: notForMeSnapshot)
+    }
+
     /// One pack's taster rows: its episode (#6491), then its article, each unless Not for me hid its source.
     func tasterListings(for pack: SourceCatalogPack) -> [CatalogTasterListing] {
         guard taste != nil, let catalog else { return [] }

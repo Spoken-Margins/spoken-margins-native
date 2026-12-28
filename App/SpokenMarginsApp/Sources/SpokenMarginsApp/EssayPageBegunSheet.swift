@@ -79,7 +79,7 @@ struct EssayPageBegunSheet: View {
         if let words = page?.words {
             Text(words)
                 .font(.body)
-                .foregroundStyle(AppColors.captureText)
+                .foregroundStyle(AppColors.interjectText)
                 .lineLimit(5)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(10)
@@ -129,6 +129,7 @@ struct EssayPageBegunSheet: View {
     private func openPage() {
         if let id = FirstRunPathStore().essayCollectionId {
             CollectionLinkRouter.shared.open(.library(id), model: model)
+            model.openHome() // the sheet can come up over the player, which would stay on top of the page
         }
         dismiss()
     }

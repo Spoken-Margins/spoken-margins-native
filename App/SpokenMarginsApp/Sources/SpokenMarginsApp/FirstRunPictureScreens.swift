@@ -336,9 +336,8 @@ struct FirstRunHearView: View {
     private var accessibilitySize: Bool { dynamicTypeSize.isAccessibilitySize }
     private var isOffline: Bool { connectivity.isOffline }
     private var listings: [CatalogTasterListing] {
-        let all = drawer.tasterListings
-        let episodes = all.filter(\.isEpisode)
-        return showsAll ? episodes + all.filter { !$0.isEpisode } : Array(episodes.prefix(2))
+        let all = drawer.firstRunTasterListings
+        return showsAll ? all : Array(all.prefix(2))
     }
 
     var body: some View {
@@ -355,7 +354,7 @@ struct FirstRunHearView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, 16)
-            if !drawer.tasterListings.isEmpty { goodParts.padding(.top, 20) }
+            if !drawer.firstRunTasterListings.isEmpty { goodParts.padding(.top, 20) }
             somethingElse.padding(.top, 20)
             if let documentProblem {
                 FirstRunProblemBox(title: "Couldn't open that file", detail: documentProblem)
@@ -409,9 +408,9 @@ struct FirstRunHearView: View {
             HStack {
                 sectionLabel(CatalogTasterWords.sectionTitle)
                 Spacer(minLength: 8)
-                if !showsAll, drawer.tasterListings.count > 2 {
+                if !showsAll, drawer.firstRunTasterListings.count > 2 {
                     Button { showsAll = true } label: {
-                        Text("See all \(drawer.tasterListings.count)").frame(minHeight: 44).contentShape(Rectangle())
+                        Text("See all \(drawer.firstRunTasterListings.count)").frame(minHeight: 44).contentShape(Rectangle())
                     }
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(AppColors.evergreen)

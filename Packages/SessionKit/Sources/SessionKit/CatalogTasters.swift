@@ -35,6 +35,15 @@ public enum CatalogTasters {
         }
     }
 
+    /// The first screen's good parts (#6008): every visible pack's rows, the episodes first (recorded sound needs no
+    /// Terms), then the articles, each in pack order. `listings` above is the article sheet's list and has no episodes.
+    public static func firstRunListings(in catalog: SourceCatalog, notForMe: NotForMeSnapshot) -> [CatalogTasterListing] {
+        let visible = Set(CatalogPackRanking.visiblePacks(in: catalog, notForMe: notForMe).map(\.id))
+        let all = (catalog.packs ?? []).filter { visible.contains($0.id) }
+            .flatMap { packListings(for: $0, in: catalog, notForMe: notForMe) }
+        return all.filter(\.isEpisode) + all.filter { !$0.isEpisode }
+    }
+
     /// One pack's article taster, or nil when it has none or its source is hidden. An article taster that names an
     /// episode is not an article: it is left out.
     public static func listing(for pack: SourceCatalogPack, in catalog: SourceCatalog, notForMe: NotForMeSnapshot) -> CatalogTasterListing? {
