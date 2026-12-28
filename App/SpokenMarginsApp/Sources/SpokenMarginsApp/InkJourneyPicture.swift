@@ -32,9 +32,12 @@ final class InkJourneyStage: ObservableObject {
     private var unusable = false
     private var picturesOnScreen = 0
 
-    private static var motionAllowed: Bool {
+    /// iOS's "Auto-Play Animated Images", told by the pictures, which read it from the environment.
+    var playsAnimatedImages = true
+
+    private var motionAllowed: Bool {
         !UIAccessibility.isReduceMotionEnabled
-            && UIAccessibility.isVideoAutoplayEnabled
+            && playsAnimatedImages
             && !ProcessInfo.processInfo.isLowPowerModeEnabled
     }
 
@@ -43,7 +46,6 @@ final class InkJourneyStage: ObservableObject {
     func playRound(tall: Bool) {
         stop()
         interrupted = nil
-        guard Self.motionAllowed else { return }
         turn = Task { [weak self] in
             var pause = Duration.seconds(0.6)
             for path in FirstRunPath.allCases {
@@ -61,7 +63,6 @@ final class InkJourneyStage: ObservableObject {
         let resume = slot?.path == path || interrupted == path
         interrupted = nil
         halt()
-        guard Self.motionAllowed else { return }
         turn = Task { [weak self] in
             await Task.yield()
             guard !Task.isCancelled else { return }
@@ -90,7 +91,8 @@ final class InkJourneyStage: ObservableObject {
 
     /// Plays one picture to its end. False when it was stopped or the page can't be used.
     private func play(_ next: Slot, speed: Double, resume: Bool) async -> Bool {
-        guard let view = await loadedView(), !Task.isCancelled,
+        // Asked here, after the pictures are on screen and have said what the listener's settings are.
+        guard motionAllowed, let view = await loadedView(), !Task.isCancelled,
               let index = FirstRunPath.allCases.firstIndex(of: next.path) else { return false }
         playTag += 1
         let tag = playTag
@@ -242,6 +244,7 @@ struct InkJourneyPicture: View {
     let path: FirstRunPath
     let tall: Bool
     @ObservedObject var stage: InkJourneyStage
+    @Environment(\.accessibilityPlayAnimatedImages) private var playsAnimatedImages
 
     init(path: FirstRunPath, tall: Bool, stage: InkJourneyStage) {
         self.path = path
@@ -263,7 +266,14 @@ struct InkJourneyPicture: View {
                 }
             }
             .accessibilityHidden(true)
-            .onAppear { stage.pictureAppeared() }
+            .onAppear {
+                stage.playsAnimatedImages = playsAnimatedImages
+                stage.pictureAppeared()
+            }
+            .onChange(of: playsAnimatedImages) { _, plays in
+                stage.playsAnimatedImages = plays
+                if !plays { stage.stop() }
+            }
             .onDisappear { stage.pictureDisappeared() }
             .onReceive(Self.stopSignals) { _ in stage.stop() }
     }
@@ -273,7 +283,6 @@ struct InkJourneyPicture: View {
         let names: [Notification.Name] = [
             UIApplication.didEnterBackgroundNotification,
             UIAccessibility.reduceMotionStatusDidChangeNotification,
-            UIAccessibility.videoAutoplayStatusDidChangeNotification,
             .NSProcessInfoPowerStateDidChange,
         ]
         return Publishers.MergeMany(names.map { NotificationCenter.default.publisher(for: $0) })
@@ -282,7 +291,6 @@ struct InkJourneyPicture: View {
             .filter { notification in
                 notification.name == UIApplication.didEnterBackgroundNotification
                     || UIAccessibility.isReduceMotionEnabled
-                    || !UIAccessibility.isVideoAutoplayEnabled
                     || ProcessInfo.processInfo.isLowPowerModeEnabled
             }
             .eraseToAnyPublisher()

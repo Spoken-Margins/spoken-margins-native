@@ -14,6 +14,8 @@ struct EssayPageBegunSheet: View {
         var passage: String
         /// Nil while the words are not written out yet.
         var words: String?
+        /// No words and none coming: "Hear this Margin" stands in for them.
+        var hear: String?
     }
 
     var body: some View {
@@ -66,6 +68,15 @@ struct EssayPageBegunSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
                     .background(AppColors.captureBackground, in: RoundedRectangle(cornerRadius: 8))
+            } else if let hear = page?.hear {
+                Button(action: hearMargin) {
+                    Label(hear, systemImage: "play.fill")
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(AppColors.evergreen)
+                    .accessibilityIdentifier("essayBegun.hear")
             } else {
                 Image(systemName: "waveform")
                     .font(.title)
@@ -79,22 +90,30 @@ struct EssayPageBegunSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppColors.border, lineWidth: 0.75))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: page?.hear == nil ? .combine : .contain)
     }
 
     /// Read again while the words are still being written out.
     private func load() async {
         let paths = FirstRunPathStore()
         guard let store = model.store, let margin = model.firstRunPathHeardMargin(for: .essay) else { return }
-        let members = paths.essayItemIds.map { EssayPageMaker.Member(itemID: $0, isAssignment: false) }
         let name = model.libraryCollections.collections.first { $0.id == paths.essayCollectionId }?.name ?? "Your essay"
         while !Task.isCancelled {
-            let made = await EssayPageMaker.page(title: name, members: members, store: store)
-            let entry = made?.page.sections.first { $0.itemId == margin.itemId }?.entries.first { $0.marginId == margin.id }
-            page = Page(name: name, passage: entry?.passage ?? "", words: entry?.words)
-            if entry != nil { return }
+            let made = await EssayPageMaker.quote(itemID: margin.itemId, marginID: margin.id, store: store)
+            let waiting = made?.words == nil && made?.transcriptionPending == true
+            let hear = made?.words == nil && !waiting ? EssayPage.hearLabel(mediaTimeMs: margin.anchor.mediaTimeMs) : nil
+            page = Page(name: name, passage: made?.passage ?? "", words: made?.words, hear: hear)
+            if !waiting { return }
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
         }
+    }
+
+    private func hearMargin() {
+        guard let margin = model.firstRunPathHeardMargin(for: .essay),
+              let row = model.marginRows.first(where: { $0.interjection.sessionScopedId == margin.sessionScopedId })
+        else { return }
+        dismiss()
+        MarginMomentTap.start(row, model: model, playingTheMarginNow: true)
     }
 
     private func openPage() {

@@ -18,6 +18,21 @@ enum EssayPageMaker {
         let isAssignment: Bool
     }
 
+    /// One Margin's passage and words, for "Your page has begun", which shows the passage before the words exist.
+    static func quote(
+        itemID: String, marginID: String, store: SQLiteSessionStore
+    ) async -> (passage: String, words: String?, transcriptionPending: Bool)? {
+        await Task.detached(priority: .userInitiated) { () -> (String, String?, Bool)? in
+            guard let item = try? store.loadItem(id: itemID),
+                  let margin = (try? store.loadInterjections(itemId: itemID))?.first(where: { $0.id == marginID })
+            else { return nil }
+            let structured = item.mediaType == "pdf" ? (try? store.loadStructuredDocument(itemId: itemID)) ?? nil : nil
+            let source = EssayPage.Source(item: item, isAssignment: false, margins: [margin], structured: structured)
+            return (EssayPage.passage(of: margin, in: source), EssayPage.words(of: margin),
+                    margin.transcriptionStatus == "pending")
+        }.value
+    }
+
     static func page(title: String, members: [Member], store: SQLiteSessionStore, now: Date = Date()) async -> Made? {
         await Task.detached(priority: .userInitiated) { () -> Made? in
             var sources: [EssayPage.Source] = []

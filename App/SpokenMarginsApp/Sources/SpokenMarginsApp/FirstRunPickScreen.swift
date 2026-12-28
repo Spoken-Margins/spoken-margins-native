@@ -111,6 +111,8 @@ struct FirstRunPickScreen: View {
         }
         .background(AppColors.bone.ignoresSafeArea())
         .onAppear { if guide.pickStep == .pictures { stage.playRound(tall: true) } }
+        // Read under the pictures, so the next screen's good parts are there when it is first drawn.
+        .task { await drawer.loadSnapshot() }
         .trackedSheet(item: $guide.openSheet, onDismiss: playAddedItem) { tile in
             switch tile {
             case .article:
@@ -817,6 +819,8 @@ private struct FirstRunPickHost: ViewModifier {
                 if place == .library { showFriendPicturesIfDue() } else { noteFriendMargins() }
             }
             .onChange(of: model.selectedItem.id) { _, _ in noteFriendMargins() }
+            // The friend's Margin rows can be read after their item opens.
+            .onChange(of: model.selectedItem.importedCommentaryInterjections.count) { _, _ in noteFriendMargins() }
             .onReceive(FirstRunReplayRequest.shared.$request.dropFirst()) { _ in guide.presentReplay() }
             .onChange(of: model.screen == .playback && model.hasActiveSession) { _, playing in
                 if playing { guide.soundStarted() }

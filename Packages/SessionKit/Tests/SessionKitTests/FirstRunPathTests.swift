@@ -106,3 +106,11 @@ final class FirstRunPathTests: XCTestCase {
             speechAskOutstanding: false, friendShareCardShowing: false))
     }
 }
+
+final class EssayPageBegunQuoteTests: XCTestCase {
+    func testTheHearLabelNamesTheTimeWhenThereIsOne() {
+        XCTAssertEqual(EssayPage.hearLabel(mediaTimeMs: 192_400), "Hear this Margin, 3:12")
+        XCTAssertEqual(EssayPage.hearLabel(mediaTimeMs: nil), "Hear this Margin")
+        XCTAssertEqual(EssayPage.hearLabel(mediaTimeMs: -1), "Hear this Margin")
+    }
+}

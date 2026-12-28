@@ -252,7 +252,7 @@ struct FirstRunFilesView: View {
     /// One file, or the sample: still a collection of one, so the essay's page exists. No sheet.
     private func keepAlone(_ itemId: String) {
         let paths = FirstRunPathStore()
-        guard paths.path == .essay, let store = model.store else { return }
+        guard paths.owedPath == .essay, let store = model.store else { return }
         paths.essayItemIds = [itemId]
         let title = model.libraryItems.first { $0.id == itemId }?.title ?? "Your essay"
         let name = AssignmentPick.suggestedName(titles: [title], assignmentIndex: nil)
