@@ -87,7 +87,7 @@ public enum ImportedPodcastPlacement {
                   resolution.evidenceClass == .unresolved, !resolution.isAmbiguous,
                   !record.sentPositionEvidence(in: layer),
                   let sender = record.anchorEvidence.mediaTimeMs, sender >= 0 else { continue }
-            if let recipientDurationMs, recipientDurationMs > 0, sender >= recipientDurationMs { continue }
+            if let recipientDurationMs, recipientDurationMs > 0, sender > recipientDurationMs { continue }
             result[record.packageScopedId] = ImportedAnchorResolution(
                 evidenceClass: .timestampFallback,
                 localMediaTimeMs: sender,

@@ -56,7 +56,7 @@ final class FriendMarginAtEpisodeEndStoreTests: XCTestCase {
         try assertTheMarginIsNew("after import")
 
         // The placement pass: a web packet sends no audio evidence, so nothing is found and only the clock step could
-        // place it. The sender time equals the copy's length, so that step leaves it unplaced (ImportedPodcastPlacement).
+        // place it: at the sender time, which equals the copy's length, the end of the episode.
         var layer = try XCTUnwrap(store.loadImportedCommentaryLayer(packageDigest: XCTUnwrap(contents.manifest.contentDigest)))
         let records = try store.loadImportedCommentaryInterjections(layerId: layer.id)
         let queries = records.map {
