@@ -251,7 +251,7 @@ extension Gate1AppModel {
                 try await self.publishFeedSubscriptions(store: store)
                 await self.performFollowedSourceRefresh(force: true, trigger: .afterFollow)
                 self.diagnostics["followSourceFailure"] = nil
-                self.reportConfirmation("Following \(candidate.source.title ?? candidate.source.host).")
+                self.reportConfirmation("Following \(candidate.source.title ?? candidate.source.host).", naming: candidate.source.title ?? candidate.source.host)
             } catch {
                 await self.recordFollowFailure(error)
                 self.reportFailure(error)
@@ -379,7 +379,7 @@ extension Gate1AppModel {
                 self.storedSourceFollowSuggestionCandidates = []
                 await self.performFollowedSourceRefresh(force: true, trigger: .afterFollow)
                 self.diagnostics["followSourceFailure"] = nil
-                self.reportConfirmation("Following \(candidate.source.title ?? candidate.source.host).")
+                self.reportConfirmation("Following \(candidate.source.title ?? candidate.source.host).", naming: candidate.source.title ?? candidate.source.host)
             } catch {
                 await self.recordFollowFailure(error)
                 self.reportFailure(error, context: "Follow suggestion failed")
@@ -558,7 +558,7 @@ extension Gate1AppModel {
                 guard imported else { return }
                 try await self.followedSourceCoordinator?.setEntryState(id: entry.id, state: .imported)
                 await self.performFollowedSourceRefresh(force: false, trigger: .localChange)
-                self.reportConfirmation("Imported \(entry.title) into the library.")
+                self.reportConfirmation("Imported \(entry.title) into the library.", naming: entry.title)
             } catch {
                 landedItemId = nil
                 self.reportFailure(error, context: "Source entry import failed")

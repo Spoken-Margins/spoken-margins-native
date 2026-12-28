@@ -150,7 +150,7 @@ extension Gate1AppModel {
             // from `startItem`). The episode being recorded on keeps the listener's place (Design addendum 2).
             let isRecordedOn = hasActiveSession && snapshot.itemId == itemId
             if !isRecordedOn { quoteLink.holdCue(itemId: itemId, atMs: opening.estimateMs) }
-            reportConfirmation("Added \(opening.title). Open it after this Margin to hear the quote.")
+            reportConfirmation("Added \(opening.title). Open it after this Margin to hear the quote.", naming: opening.title)
             return
         }
         guard cueQuoteLinkItem(itemId: itemId, atMs: opening.estimateMs, session: opening.sessionToCue) else {

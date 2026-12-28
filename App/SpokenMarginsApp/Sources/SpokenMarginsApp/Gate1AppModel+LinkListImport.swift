@@ -79,9 +79,11 @@ extension Gate1AppModel {
         // Shows to follow and no links: a named collection from the listener's AI waits on Following (#5474), otherwise the
         // suggested shows are counted. Stops for brought-in items are said after it, never instead (#5475).
         var followsLine: String?
+        var waitingName: String?
         if sawFollows {
             if let name = pick.lists.lazy.compactMap(\.list.followList).first,
                let waiting = aiFollowListsModel.lists.first(where: { FollowListName.sameName($0.name, name) }) {
+                waitingName = waiting.name
                 followsLine = LinkListArrivalPlan.waitingCollectionMessage(waiting)
             } else {
                 followsLine = LinkListArrivalPlan.banner(
@@ -90,7 +92,7 @@ extension Gate1AppModel {
         }
         let summary = LinkListArrivalPlan.filesPickLine(added: added, followsLine: followsLine, stopLines: stopLines, hasProblems: !problems.isEmpty)
         if problems.isEmpty {
-            if !summary.isEmpty { reportConfirmation(summary) } // empty: a reply for one item opened Find the good parts
+            if !summary.isEmpty { reportConfirmation(summary, naming: waitingName) } // empty: a reply for one item opened Find the good parts
             return (true, nil)
         }
         let message = ([summary] + problems).filter { !$0.isEmpty }.joined(separator: " ")

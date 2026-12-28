@@ -37,7 +37,7 @@ extension Gate1AppModel {
         }
         if outcome.isMissingFolderOnly {
             // No folder yet is the listener's choice to make, not a failure: a warning, with the way to Settings.
-            reportWarning(line, action: action)
+            reportWarning(line, action: action, naming: title)
             return
         }
         // A real failure stays until the listener closes it, with the way to the folder when that is the fix.

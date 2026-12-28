@@ -35,7 +35,7 @@ extension Gate1AppModel {
             refreshMarginRowsInBackground(forItem: id)
             try reloadSelectedItemAfterCompletionChange(id: id, store: store)
             let title = libraryItems.first { $0.id == id }?.title ?? selectedItem.title
-            reportConfirmation(ManualCompletionMessages.marginsHeard(title: title))
+            reportConfirmation(ManualCompletionMessages.marginsHeard(title: title), naming: title)
         } catch {
             reportFailure(error, context: "Mark Margins heard failed")
         }
@@ -71,7 +71,7 @@ extension Gate1AppModel {
             try reloadSelectedItemAfterCompletionChange(id: id, store: store)
             reportConfirmation(markedAt == nil
                 ? ManualCompletionMessages.unfinished(title: item.title)
-                : ManualCompletionMessages.undone(title: item.title))
+                : ManualCompletionMessages.undone(title: item.title), naming: item.title)
         } catch { reportFailure(error, context: "Mark unfinished failed") }
     }
 }

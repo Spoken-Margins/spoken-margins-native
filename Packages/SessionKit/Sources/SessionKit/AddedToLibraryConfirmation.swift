@@ -92,6 +92,12 @@ public struct AddedToLibraryConfirmation: Equatable, Sendable {
             + title.suffix(tail).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// A sentence that names an item, a show or a collection, as the banner draws it whole at ordinary text sizes: a long
+    /// name is cut in its own middle (#7061). A sentence whose builder already shortened the name comes back unchanged.
+    public static func bannerSentence(_ sentence: String, naming title: String) -> String {
+        title.isEmpty ? sentence : sentence.replacingOccurrences(of: title, with: bannerTitle(title))
+    }
+
     /// `message(for:)` with each title cut by `bannerTitle`: what the banner draws whole, with no line limit, at ordinary
     /// text sizes (#7026). VoiceOver, the status line and accessibility sizes keep the full message.
     public static func bannerMessage(

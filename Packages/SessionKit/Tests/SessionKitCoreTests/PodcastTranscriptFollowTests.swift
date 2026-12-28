@@ -96,6 +96,19 @@ final class PodcastTranscriptFollowTests: XCTestCase {
         XCTAssertFalse(Follow.State.liningUp.showsSentence)
     }
 
+    func testVoiceOverGoesToTheWordsOnlyWhenATranscriptStartsFollowing() {
+        let approximate = Follow.State.following(approximate: true)
+        XCTAssertEqual(Follow.landedWords(from: .liningUp, to: approximate), "Timing is approximate")
+        XCTAssertEqual(Follow.landedWords(from: .notLinedUp, to: approximate), "Timing is approximate")
+        // Real times draw no status words, so there is nothing to go to.
+        XCTAssertNil(Follow.landedWords(from: .liningUp, to: .following(approximate: false)))
+        // Once per change: a state that already follows, and a change that doesn't end in following, take nothing.
+        XCTAssertNil(Follow.landedWords(from: approximate, to: approximate))
+        XCTAssertNil(Follow.landedWords(from: .following(approximate: false), to: approximate))
+        XCTAssertNil(Follow.landedWords(from: approximate, to: .liningUp))
+        XCTAssertNil(Follow.landedWords(from: .notLinedUp, to: .liningUp))
+    }
+
     func testPlayFromLeadsInOnlyOnSpotCheckedTimes() {
         XCTAssertEqual(Follow.jumpStartMs(segmentStartMs: 760_000, kind: .spotChecked), 758_000)
         XCTAssertEqual(Follow.jumpStartMs(segmentStartMs: 760_000, kind: .timed), 760_000)

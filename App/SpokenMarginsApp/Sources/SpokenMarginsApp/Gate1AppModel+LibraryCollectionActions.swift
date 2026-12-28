@@ -10,7 +10,7 @@ extension Gate1AppModel {
     func playCollection(_ plan: LibraryCollectionPlayPlan, name: String, offer: (NewMarginsOfferRequest) -> Void) {
         PlayQueueController.update(self) { $0.playNext(contentsOf: plan.queuedItemIDs) }
         continueListening(itemId: plan.startItemID, offer: offer)
-        reportConfirmation(plan.banner(name: name))
+        reportConfirmation(plan.banner(name: name), naming: name)
     }
 
     /// Add to Queue on a whole collection: its unfinished items at the end of the queue (all of them once every one is
@@ -19,7 +19,7 @@ extension Gate1AppModel {
         let ids = LibraryCollectionQueueing.itemsToQueue(progress)
         var added = 0
         PlayQueueController.update(self) { added = $0.append(contentsOf: ids) }
-        reportConfirmation(LibraryCollectionQueueing.banner(added: added, name: progress.name))
+        reportConfirmation(LibraryCollectionQueueing.banner(added: added, name: progress.name), naming: progress.name)
     }
 
     /// Export Margins with the collection's sessions ticked, through the Library's own export. A Following collection's
@@ -60,7 +60,7 @@ extension Gate1AppModel {
         switch await libraryCollections.delete(collection, store: store) {
         case .saved:
             collectionsChanged()
-            if !quiet { reportConfirmation("Deleted “\(collection.name)”. Everything in it is still in your Library.") }
+            if !quiet { reportConfirmation("Deleted “\(collection.name)”. Everything in it is still in your Library.", naming: collection.name) }
             return true
         case .failed(let error):
             reportFailure(error, context: "Collection change failed")

@@ -324,7 +324,7 @@ extension Gate1AppModel {
             now: now
         ) else { return }
         defaults.set(notice.newestCompletedAt.timeIntervalSince1970, forKey: Self.lastPreparedAudioNoticeDateKey)
-        reportConfirmation(notice.message)
+        reportConfirmation(notice.message, naming: notice.title)
     }
 
     /// The queue edits below each take their place in the queue's line before they return (#3335): `readInOrder` is
@@ -372,7 +372,7 @@ extension Gate1AppModel {
             startupAudioPreparationCooldown.clear(Self.startupAudioCooldownKeys([skipped.itemId]))
             refreshLibraryRowsInBackground(mustPublish: true)
             diagnostics["audioPreparationSuppressed:\(skipped.itemId)"] = "user"
-            reportConfirmation("Removed \(skipped.title ?? "it") from audio preparation.")
+            reportConfirmation("Removed \(skipped.title ?? "it") from audio preparation.", naming: skipped.title)
         } catch {
             reportFailure(error, context: "Removing it from audio preparation failed")
         }
@@ -515,14 +515,14 @@ extension Gate1AppModel {
             )
             guard manifest.state != .readyOffline else {
                 refreshLibraryRowsInBackground()
-                reportConfirmation("\(item.title) is already available offline.")
+                reportConfirmation("\(item.title) is already available offline.", naming: item.title)
                 return
             }
             try await configurePreparationJob(manifest: manifest, sourceText: sourceText, store: store, request: .explicit)
             hangTelemetry.labels.scoped("explicitAudioPreparationQueued") {
                 refreshLibraryRowsInBackground()
                 diagnostics["explicitAudioPreparation:\(item.id)"] = "queued"
-                reportConfirmation("Prioritized \(item.title) for audio preparation.")
+                reportConfirmation("Prioritized \(item.title) for audio preparation.", naming: item.title)
                 scheduleAudioPreparationBackgroundTask()
                 startForegroundAudioPreparationIfNeeded()
             }

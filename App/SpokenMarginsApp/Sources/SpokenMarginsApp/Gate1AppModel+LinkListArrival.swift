@@ -228,12 +228,12 @@ extension Gate1AppModel {
                                       addedItemIDs: addedItemIDs, libraryBefore: libraryBefore)
                 : nil
             undo?.waitingListKey = plan.followList?.key
-            presentLinkListBanner(banner, undo: undo)
+            presentLinkListBanner(banner, naming: banner.title ?? plan.title, undo: undo)
         }
         return result
     }
 
-    private func presentLinkListBanner(_ banner: LinkListArrivalPlan.Banner, undo: LinkListArrivalUndo?) {
+    private func presentLinkListBanner(_ banner: LinkListArrivalPlan.Banner, naming title: String?, undo: LinkListArrivalUndo?) {
         var action = undo.map { undo in
             UserFeedbackEvent.Action(
                 title: "Undo",
@@ -250,8 +250,8 @@ extension Gate1AppModel {
                 perform: { [weak self] in self?.reviewAIFollowList(key) })
         }
         switch banner.kind {
-        case .success: reportConfirmation(banner.message, action: action)
-        case .warning: reportWarning(banner.message, action: action)
+        case .success: reportConfirmation(banner.message, action: action, naming: title)
+        case .warning: reportWarning(banner.message, action: action, naming: title)
         case .failure: reportFailure(banner.message)
         }
     }

@@ -119,7 +119,7 @@ final class LibraryItemRowFlows: ObservableObject {
                 // The rest of the collection goes in front of the queue first, as `playCollection` does for an item.
                 PlayQueueController.update(model) { $0.playNext(contentsOf: plan.queuedItemIDs) }
                 notePlay.play(noteId: noteId, app: model)
-                model.reportConfirmation(plan.banner(name: progress.name))
+                model.reportConfirmation(plan.banner(name: progress.name), naming: progress.name)
             } else {
                 model.playCollection(plan, name: progress.name, offer: offer)
             }

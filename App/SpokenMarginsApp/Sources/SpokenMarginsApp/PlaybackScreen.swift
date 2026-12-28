@@ -190,6 +190,16 @@ struct PlaybackScreen: View {
     /// The podcast's transcript fills Now (#6800).
     private var showsPodcastTranscript: Bool { podcastTranscriptOpen && nowLayout == .audio }
 
+    /// The pane switch's selection. A tap on Now while the podcast's transcript fills it closes it, as Done does (#6826).
+    private var paneSelection: Binding<PlaybackPane> {
+        Binding(
+            get: { selectedPane },
+            set: { pane in
+                if pane == .now, selectedPane == .now { podcastTranscriptOpen = false }
+                selectedPane = pane
+            })
+    }
+
     /// The Transcript card on a podcast's Now (#6800): its room is there for every episode, from the first draw.
     private var podcastTranscriptCard: some View {
         PodcastTranscriptCard(
@@ -427,7 +437,7 @@ struct PlaybackScreen: View {
         }
         // The sentences on screen, and the listener's own scrolling (a drag or a fling; a scroll the
         // view makes itself reports `.animating`), which stops the scene following playback (#4453).
-        .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.1) { nowScene.sentencesOnScreen($0) }
+        .reportsPage(to: nowScene)
         .onScrollPhaseChange { _, phase in
             // Only a finger still on the screen can pull past the bottom into Timeline (#4816).
             timelinePull.tracker.dragChanged(isDragging: phase == .interacting)
@@ -793,7 +803,7 @@ struct PlaybackScreen: View {
     private var splitPaneSelection: Binding<PlaybackPane> {
         Binding(get: { selectedPane }, set: { pane in
             if pane == .margins, let due = linkNoteDueOnSwitch { model.quoteLink.showLinkNotes(due) }
-            selectedPane = pane
+            paneSelection.wrappedValue = pane // and Now still closes the transcript (#6826)
         })
     }
 
@@ -1374,7 +1384,7 @@ struct PlaybackScreen: View {
     /// under the full dock's scroll at accessibility sizes, so a listener with large text can always reach Timeline and
     /// Margins (#5458), and joins the scroll as its last row only while the dock gives way to a card (#5483).
     private var dockPaneSwitch: some View {
-        PlaybackPaneSwitchView(selection: $selectedPane, friends: friendMargins)
+        PlaybackPaneSwitchView(selection: paneSelection, friends: friendMargins)
             .id("playback.timeline")
             .padding(.top, CGFloat(PlayerDockLayout.marginRowToSwitch))
     }
