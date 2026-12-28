@@ -271,23 +271,4 @@ final class QuoteLinkNotesTests: XCTestCase {
         XCTAssertNil(first.leadIn)
         XCTAssertEqual(first.words, .text("Why it matters"))
     }
-
-    // MARK: A tap on "1 note" (#7057)
-
-    func testARequestedKeptNoteComesFirstAndNothingElseReorders() throws {
-        let made = kept(try threeStops(), first: QuoteLinkStops.Place(mediaTimeMs: 1_390_000, heard: true))
-        let threads = MarginsTabList.threads(MarginsControlCenter.rows(
-            itemId: "item-1", localMargins: [], layers: [made.0], importedMargins: made.1))
-        let order = threads.map(\.id)
-        XCTAssertGreaterThan(order.count, 2)
-        let second = made.1[1]
-        let lifted = QuoteLinkNotes.lifting(
-            QuoteLinkNotes.Requested(id: second.id, atMs: 1_865_000), arriving: [], threads: threads)
-        XCTAssertEqual(lifted.map(\.id), ["imported-\(second.id)"] + order.filter { $0 != "imported-\(second.id)" })
-        XCTAssertEqual(QuoteLinkNotes.lifting(nil, arriving: [], threads: threads).map(\.id), order)
-        let arriving = QuoteLinkNotes.Note(
-            id: QuoteLinkNotes.arrivingId(2), number: 2, note: "Still on the card", quote: nil, timeMs: 1_865_000, heard: false)
-        XCTAssertEqual(QuoteLinkNotes.lifting(
-            QuoteLinkNotes.Requested(id: arriving.id, atMs: 1_865_000), arriving: [arriving], threads: threads).map(\.id), order)
-    }
 }

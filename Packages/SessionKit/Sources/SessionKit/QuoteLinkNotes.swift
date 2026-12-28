@@ -87,20 +87,6 @@ public enum QuoteLinkNotes {
         return threads.first { $0.root.row.isLinkNote }?.id
     }
 
-    /// The Margins threads with the requested kept note's thread first, so a tap on "1 note" shows it without scrolling
-    /// (#7057: a tab that had just opened did not scroll to it). Unchanged with no request, or for a note still arriving,
-    /// whose own row is above the threads.
-    public static func lifting(_ requested: Requested?, arriving: [Note], threads: [MarginsTabList.Thread])
-        -> [MarginsTabList.Thread] {
-        guard let requested,
-              let target = scrollTarget(arriving: arriving, threads: threads, requested: requested),
-              let found = threads.firstIndex(where: { $0.id == target })
-        else { return threads }
-        var lifted = threads
-        lifted.insert(lifted.remove(at: found), at: 0)
-        return lifted
-    }
-
     /// The id a note of the card's link carries before Keep. Never a stored Margin's id.
     public static func arrivingId(_ number: Int) -> String { "\(arrivingIdPrefix)\(number)" }
     static let arrivingIdPrefix = "quote-link-note-"

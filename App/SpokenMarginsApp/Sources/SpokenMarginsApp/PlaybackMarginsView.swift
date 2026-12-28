@@ -16,8 +16,6 @@ struct PlaybackMarginsView: View {
     @State private var quoteLinkCard: QuoteLinkArrival.Card?
     /// The item the filing holds (#6061) were made for, so they are cleared for that item, not whatever is selected now.
     @State private var drawnItemID: String?
-    /// The link note a tap asked for, listed first until the filter changes or the tab is left (#7057).
-    @State private var liftedLinkNote: QuoteLinkNotes.Requested?
 
     var body: some View {
         let _ = playbackTick
@@ -27,18 +25,16 @@ struct PlaybackMarginsView: View {
         let paneTitle = weekRow?.itemTitle ?? model.selectedItem.title
         let source = weekRow.map { MarginsTabSource(model: model, itemId: $0.interjection.itemId) } ?? MarginsTabSource(model: model)
         let threads = MarginsTabList.threads(source.rows)
-        let filtered = MarginsTabList.filter(threads, filter)
+        let shown = MarginsTabList.filter(threads, filter)
+        let header = MarginsPaneHeader.decide(
+            threads: threads, shown: shown, columnNamesItem: columnNamesItem,
+            isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
         // At accessibility sizes the gaps tighten: with the capped count still under the filter, the first Margin's row
         // ended 10 pt past an iPhone SE's 240 pt list upright (branch-t3 on 77cb2cd).
         let large = dynamicTypeSize.isAccessibilitySize
         // A quote link's notes before Keep (#6505), for the open item only: kept ones are rows among the threads.
         let arrivingNotes = weekRow == nil
             ? QuoteLinkArrival.notes(quoteLinkCard ?? model.quoteLink.card, itemId: model.selectedItem.id).filter(\.isListed) : []
-        // The kept note a tap asked for comes first for this visit (#7057).
-        let shown = QuoteLinkNotes.lifting(liftedLinkNote, arriving: arrivingNotes, threads: filtered)
-        let header = MarginsPaneHeader.decide(
-            threads: threads, shown: shown, columnNamesItem: columnNamesItem,
-            isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
         let linkNotesTarget = QuoteLinkNotes.scrollTarget(
             arriving: arrivingNotes, threads: shown, requested: model.quoteLink.requested)
         ScrollViewReader { proxy in
@@ -102,7 +98,6 @@ struct PlaybackMarginsView: View {
         .onDisappear { _ = model.quoteLink.takeLinkNotesRequest() }
         }
         .onReceive(model.quoteLink.cardUpdates) { quoteLinkCard = $0 }
-        .onChange(of: filter) { liftedLinkNote = nil }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("margins.screen")
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
@@ -135,9 +130,6 @@ struct PlaybackMarginsView: View {
 extension PlaybackMarginsView {
     private func scrollToLinkNotes(_ target: String?, proxy: ScrollViewProxy) {
         guard let target, model.quoteLink.takeLinkNotesRequest() else { return }
-        // A request for one note also lifts it to the top. Read now, not from the body: a tab already drawn when the tap
-        // came still holds the target it had then.
-        liftedLinkNote = model.quoteLink.requested
         Task { @MainActor in
             await Task.yield() // the rows are laid out first
             withMotion { proxy.scrollTo(target, anchor: .top) }
