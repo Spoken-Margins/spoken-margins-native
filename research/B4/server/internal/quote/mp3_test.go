@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -163,6 +164,8 @@ func newEpisode(t *testing.T, minutes int, quoteMs int) *episode {
 	for i, w := range strings.Fields(quoteText) {
 		e.words = append(e.words, Word{w, quoteMs + i*340})
 	}
+	// In time order, as whisper says them: a part's words follow the one before.
+	slices.SortStableFunc(e.words, func(a, b Word) int { return a.StartMs - b.StartMs })
 	return e
 }
 
@@ -208,6 +211,29 @@ func TestLocateFindsTheQuoteNearTheGuess(t *testing.T) {
 	}
 	if e.heardMs > 61_000 {
 		t.Fatalf("found in the first window, but %d ms were transcribed", e.heardMs)
+	}
+}
+
+// A good guess costs 30 s of listening, not a minute. A quote later in the
+// first minute, or cut by the 30 s mark, is still found within that minute.
+func TestLocateHearsTheFirstMinuteInTwoParts(t *testing.T) {
+	// The quote is at 300 s; listening starts 15 s before the guess.
+	for _, c := range []struct {
+		name           string
+		atMs, maxHeard int64
+	}{
+		{"in the first part", 300_000, 30_500},
+		{"cut by the 30 s mark", 288_000, 60_500},
+		{"in the second part", 270_000, 60_500},
+	} {
+		e := newEpisode(t, 8, 300_000)
+		a, err := e.locator().Locate(context.Background(), Request{URL: "https://x/a.mp3", Quote: quoteText, AtMs: c.atMs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !a.Placed || a.StartMs < 299_500 || a.StartMs > 300_500 || e.heardMs > c.maxHeard {
+			t.Errorf("%s: answer %+v after %d ms", c.name, a, e.heardMs)
+		}
 	}
 }
 
@@ -330,6 +356,33 @@ func TestWhisperRunsTwoProgramsThroughPipes(t *testing.T) {
 	w.WhisperArgs = []string{"-c", "exit 1"}
 	if _, err := w.Transcribe(context.Background(), []byte("audio")); err == nil {
 		t.Fatal("a failing whisper-cli passed")
+	}
+}
+
+// The second part of the first minute can be a few bytes at the end of the
+// file. That is nothing to hear, not a file that can't be read.
+func TestLocateListensBeforeTheGuessWhenTheFileEndsJustAfterTheFirstPart(t *testing.T) {
+	e := newEpisode(t, 1, 5_000)
+	a, err := e.locator().Locate(context.Background(), Request{URL: "https://x/a.mp3", Quote: quoteText, AtMs: 44_980})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.Placed || a.StartMs < 4_500 || a.StartMs > 5_500 {
+		t.Fatalf("answer %+v", a)
+	}
+}
+
+// whisper-cli reading "-f -" names its output "-" unless told otherwise, and
+// then prints no result lines at all, so every quote read as not heard.
+func TestDefaultWhisperArgsPrintResults(t *testing.T) {
+	i := slices.Index(DefaultWhisperArgs, "-of")
+	if i < 0 || i+1 >= len(DefaultWhisperArgs) || DefaultWhisperArgs[i+1] == "-" {
+		t.Fatalf("no output name for stdin input: %v", DefaultWhisperArgs)
+	}
+	for _, f := range []string{"-otxt", "-ocsv", "-osrt", "-ovtt", "-ojson", "-ojf", "-owts", "-olrc"} {
+		if slices.Contains(DefaultWhisperArgs, f) {
+			t.Errorf("%s would write a file", f)
+		}
 	}
 }
 

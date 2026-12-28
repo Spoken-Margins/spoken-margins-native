@@ -78,10 +78,16 @@ const (
 	DefaultMaxBytes   = 4 << 20
 	DefaultMaxAudioMs = 4 * 60_000
 
-	prefixBytes   = 64 << 10
+	prefixBytes = 64 << 10
+	// Longer than any two MP3 frames, which finding one takes.
+	twoFrames     = 4 << 10
 	afterTagBytes = 16 << 10
 	leadMs        = 15_000
 	firstWindowMs = 60_000
+	// The first window is heard in two parts, and the second only when the
+	// first didn't have the quote. 30 s is the length whisper works in, so a
+	// good guess is answered in half the time.
+	firstPartMs = 30_000
 	// The wider read, ±2 minutes around the guess: 105 s more before the
 	// first window and 75 s more after it.
 	widerBeforeMs = 105_000
@@ -133,11 +139,20 @@ func (l *Locator) Locate(ctx context.Context, req Request) (Answer, error) {
 
 	startMs := max(0, req.AtMs-leadMs)
 	lengthMs := min(int64(firstWindowMs), budgetMs)
-	heard, err := run.listen(ctx, layout, startMs, lengthMs)
+	partMs := min(int64(firstPartMs), lengthMs)
+	heard, err := run.listen(ctx, layout, startMs, partMs)
 	if err != nil {
 		return run.answer(err)
 	}
 	outcome := Find(req.Quote, heard)
+	if outcome.Kind == NotHeard {
+		rest, err := run.listen(ctx, layout, startMs+partMs, lengthMs-partMs)
+		if err != nil {
+			return run.answer(err)
+		}
+		heard = append(heard, rest...)
+		outcome = Find(req.Quote, heard)
+	}
 	if outcome.Kind == NotHeard {
 		rest := budgetMs - lengthMs
 		before := min(int64(widerBeforeMs), rest*widerBeforeMs/(widerBeforeMs+widerAfterMs))
@@ -259,6 +274,10 @@ func (run *listening) listen(ctx context.Context, layout Layout, startMs, length
 		return nil, err
 	}
 	offset, header, ok := FirstFrame(body, 0, min(len(body), 8192))
+	// A few bytes left at the end of the file hold nothing to hear.
+	if !ok && len(body) < twoFrames && run.end > 0 && start+int64(len(body)) >= run.end {
+		return nil, nil
+	}
 	if !ok || !header.agrees(layout.Header) || !CheckedFrames(body, offset, layout.Header) {
 		return nil, errUnplaceable
 	}
