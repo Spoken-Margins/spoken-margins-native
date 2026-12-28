@@ -2094,7 +2094,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
     /// #6962: under a friend's card, a quote link's floating note card never covers Next Margin, at the default size and
     /// accessibility5, and its arriving moves no pill. Where the room above the pill is too small for the card, a
-    /// "Link note" button stands in for it and opens Margins.
+    /// "Link note" button stands in for it upright, and a mark on the split's Margins tab on its side. Either opens
+    /// Margins.
     func testALinkNotesCardNeverCoversNextMarginUnderAFriendsCard() async throws {
         let note = QuoteLinkNotes.Note(
             id: QuoteLinkNotes.arrivingId(2), number: 2, note: "The counterpoint", quote: nil, timeMs: 1_200_000, heard: false)
@@ -2132,9 +2133,11 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 XCTAssertNotNil(model.floatingMarginCard, "\(place): no link note card to float")
                 XCTAssertEqual(model.pinnedMarginCard?.subject.floatsOverPane, false, "\(place): the friend's card holds the slot")
 
-                // Either the card draws, or the "Link note" button that stands in for it: one of them must.
-                let shown = try await tree.waitForNode("the link note's card or button in \(place)") {
+                // Either the card draws, or what stands in for it: one of them must.
+                let onItsSide = window.size.width > window.size.height
+                let shown = try await tree.waitForNode("the link note's card or sign in \(place)") {
                     $0.identifier == "marginCard.silent.dismiss" || $0.identifier == "playback.linkNote.due"
+                        || Self.marksALinkNoteDue($0)
                 }
                 let after = try await settledPill()
                 XCTAssertEqual(after, before, "\(place): Next Margin moved")
@@ -2143,6 +2146,10 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                                "\(place): the link note covers Next Margin at \(before)")
                 if shown.identifier == "marginCard.silent.dismiss" {
                     drawn += 1
+                    continue
+                }
+                if onItsSide {
+                    XCTAssertTrue(Self.marksALinkNoteDue(shown), "\(place): the pill's line holds a Link note button")
                     continue
                 }
                 stoodIn += 1
@@ -2166,6 +2173,48 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         XCTAssertGreaterThan(drawn, 0, "the link note's card never drew, so nothing was compared with it")
         XCTAssertGreaterThan(stoodIn, 0, "the button never stood in for the card, so it was never checked")
     }
+
+    /// #6962 on its side: the countdown pill covered the "Note" button, and a tap on the button's place turned Margins
+    /// off (Test Desk on febac557, iPhone SE). A due link note with no card is a mark on the switch's Margins tab, clear
+    /// of every pill, and choosing it leaves Margins on.
+    func testOnItsSideADueLinkNoteIsNeverUnderAPill() async throws {
+        let note = QuoteLinkNotes.Note(
+            id: QuoteLinkNotes.arrivingId(2), number: 2, note: "The counterpoint", quote: nil, timeMs: 1_200_000, heard: false)
+        var marked = 0
+        for window in Self.restingWindows { for size in [DynamicTypeSize.large, .xxxLarge, .accessibility5] {
+            let place = "a due link note, \(window.name), \(size)"
+            let model = makePodcastModelWithMargins(friendLabel: "Ben (synthetic test)", friendRecorded: true)
+            let mounted = try mount(model, size: window.size, textSize: size)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            try await showNow(tree, place)
+            model.silentMarginLanding = try XCTUnwrap(QuoteLinkNotes.landing(note, itemId: model.selectedItem.id))
+            let sign = try await tree.waitForNode("a sign of the due link note in \(place)") {
+                $0.identifier == "marginCard.silent.dismiss" || $0.identifier == "playback.linkNote.due"
+                    || Self.marksALinkNoteDue($0)
+            }
+            if sign.identifier == "marginCard.silent.dismiss" { continue }
+            XCTAssertTrue(Self.marksALinkNoteDue(sign), "\(place): a Link note button at \(sign.frame), on the pill's line")
+            marked += 1
+            for pill in tree.nodes() where Self.floatingPills.contains(pill.identifier ?? "") {
+                XCTAssertFalse(sign.frame.intersects(pill.frame),
+                               "\(place): the Margins tab at \(sign.frame) is under \(pill.identifier ?? "") at \(pill.frame)")
+            }
+            XCTAssertTrue(tree.activate { $0.identifier == sign.identifier }, "\(place): the sign takes no tap")
+            _ = try await tree.waitForNode("Margins after the sign in \(place)") { $0.identifier == "margins.screen" }
+            XCTAssertFalse(model.isQuietListen(itemId: model.selectedItem.id), "\(place): opening the note turned Margins off")
+        } }
+        XCTAssertGreaterThan(marked, 0, "the Margins tab was never marked, so it was never checked")
+    }
+
+    private static func marksALinkNoteDue(_ node: AccessibilityNode) -> Bool {
+        node.identifier == "playback.margins.button" && node.label?.hasSuffix("link note due") == true
+    }
+
+    private static let floatingPills: Set<String> = [
+        "playback.nextMargin.pill", "playback.marginsOff.segment", "playback.marginsOff.pill", "playback.secondListen.pill",
+        "playback.endShare.pill",
+    ]
 
     /// The podcast with a friend's Margin waiting for a tap, so its card (with Listen and Dismiss) is pinned on Now.
     /// The friend's card's buttons, by identifier (`PinnedMarginCardBody.identifier`).

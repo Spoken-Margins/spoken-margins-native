@@ -791,6 +791,22 @@ struct PlaybackScreen: View {
         return QuoteLinkNotes.Requested(id: id, atMs: atMs)
     }
 
+    /// On its side the pane is narrow and the pill runs across it: a button under the pill was covered, and a tap on it
+    /// turned Margins off (Test Desk on febac557, iPhone SE, accessibility5; hosted run on 43dcea1, default size). The
+    /// sign is on the switch's Margins tab at every text size there, which nothing covers. Decided by the layout alone.
+    private var linkNoteSignsOnSwitch: Bool { activeSplit != nil }
+
+    /// The due link note the split's switch marks its Margins tab for.
+    private var linkNoteDueOnSwitch: QuoteLinkNotes.Requested? { linkNoteSignsOnSwitch ? dueLinkNoteWithoutCard : nil }
+
+    /// The split's switch: choosing a marked Margins tab opens Margins at that note, as the button does.
+    private var splitPaneSelection: Binding<PlaybackPane> {
+        Binding(get: { selectedPane }, set: { pane in
+            if pane == .margins, let due = linkNoteDueOnSwitch { model.quoteLink.showLinkNotes(due) }
+            paneSelection.wrappedValue = pane // and Now still closes the transcript (#6826)
+        })
+    }
+
     /// From the pinned slot's top to the floating pill's top, shown or not, so the floating card's size never follows the
     /// pill coming and going (#6478). Nil where no pill floats over the pane. On its side, under a friend's card, the pill
     /// that card counts; else the tall pill where its measuring copy sits. Upright, the pill's room above the dock.
@@ -843,11 +859,12 @@ struct PlaybackScreen: View {
             AnyView(ZStack(alignment: .bottomTrailing) {
                 // The pills' measuring copies on its side: the slot's room (`splitRoomAbovePill`).
                 if activeSplit != nil { pillMeasures }
-                // Where a due link note's card has no room, a small "Note" button says so at the bottom left and
-                // opens the note in Margins (#6962). It is over the pane, at a place the pill's shape never changes
-                // (#6478), and drawn under the pill, so a wide pill stays whole.
-                if let due = dueLinkNoteWithoutCard {
-                    LinkNoteDueButton(compact: activeSplit != nil || dynamicTypeSize > .large) {
+                // Upright, where a due link note's card has no room, a small "Note" button says so at the bottom left
+                // and opens the note in Margins (#6962). It is over the pane, at a place the pill's shape never changes
+                // (#6478), and drawn under the pill, so a wide pill stays whole. On its side the switch's Margins tab
+                // says so instead (`linkNoteDueOnSwitch`).
+                if let due = dueLinkNoteWithoutCard, !linkNoteSignsOnSwitch {
+                    LinkNoteDueButton(compact: dynamicTypeSize > .large) {
                         model.quoteLink.showLinkNotes(due)
                     }
                     .hiddenUnderMarkStrip(model.markCenter)
@@ -2227,7 +2244,8 @@ struct PlaybackScreen: View {
     /// it never moves as Timeline's Find comes and goes. Words where they fit, icons at accessibility sizes, as in the dock.
     private func splitSwitchRow(_ split: PlayerSplitLayout.Split) -> some View {
         HStack(spacing: 0) {
-            PlaybackPaneSwitchView(selection: paneSelection, friends: friendMargins)
+            PlaybackPaneSwitchView(selection: splitPaneSelection, friends: friendMargins,
+                                   linkNoteDue: linkNoteDueOnSwitch != nil)
                 .frame(width: CGFloat(split.switchWidth))
                 .id("playback.timeline")
             Spacer(minLength: 0)
