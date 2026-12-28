@@ -61,7 +61,7 @@ struct EssayPageBegunSheet: View {
             if let words = page?.words {
                 Text(words)
                     .font(.body)
-                    .foregroundStyle(AppColors.text)
+                    .foregroundStyle(AppColors.captureText)
                     .lineLimit(5)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
