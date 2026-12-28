@@ -352,7 +352,7 @@ def _without_shipped_sample(value: str, title: str) -> str:
 
 
 # A test word is also tolerated in two places, and only beside another real input (#7084): the sample beside a real
-# link, and "synthetic" inside a file's own title. Three audits showed that reading free prose for signs that an input
+# link, and "synthetic" inside a file's own title. Repeated audits showed that reading free prose for signs that an input
 # was not used cannot be closed with more words to look for, so these exceptions read no prose at all. They apply only
 # to a line that is only a list of inputs (_states_only_inputs): links, file names, a title right after a link or the
 # sample, PLAIN_WORDS, lengths and sizes. No quoted span may hold a word of doubt (a negation, a failure, "made" and its
@@ -361,14 +361,15 @@ def _without_shipped_sample(value: str, title: str) -> str:
 #   - "the app's own sample paper" (or page) written right beside a real link, with "and" or "plus" between them ("the
 #     live article https://… ("title"), and the app's own sample paper"). The link is not in double quotes and not to
 #     this project's repository. #7055's run.
-#   - "synthetic" inside a quoted or `code` file name that reads as a title (four words or more, so `synthetic.pdf`
-#     never passes, and no stand-in word such as "PDF" or "copy"), of a document or a recording (never a packet or a
-#     zip), when the line also names a real link or another such file.
+#   - "synthetic" inside a quoted or `code` file name of a document or a recording (never a packet or a zip) whose own
+#     source link is written right after it ('"name.pdf" from https://…' or '"name.pdf" (https://…)'). A file someone
+#     downloaded has one; a file a session made does not. No rule reads the name for what kind of file it is.
 PLAIN_WORDS = frozenset("""a an the and plus also live real public article page link paper pdf pdfs file files recording
     episode in from on of its own app app's built-in bundled sample about one long scene h min kb mb""".split())
 BARE_LINK = r'https?://[^\s,()"\u201c\u201d`]+'
 ASIDE = r'(?:\s*(?:\([^()\n]*\)|"[^"\n]*"|\u201c[^\u201d\n]*\u201d))?'   # the title after a link or the sample
 LINK_THEN = re.compile(rf'({BARE_LINK})`?{ASIDE}\s*,?\s*\b(?:and|plus)\s+(?:also\s+)?$', re.I)
+SOURCE_LINK = re.compile(rf'\s*(?:\(\s*|,?\s*from\s+)`?({BARE_LINK})', re.I)
 THEN_LINK = re.compile(
     rf'{ASIDE}\s*,?\s*(?:and|plus)\s+(?:also\s+)?(?:(?:the|a) )?(?:(?:live|real) )?(?:(?:article|page|link) )?`?({BARE_LINK})', re.I)
 NAMED_FILE = re.compile(r'[^/\n]*\.(?:pdf|epub|docx?|txt|md|rtf|mp3|m4a|m4b|aac|wav|mp4|mov)', re.I)
@@ -377,11 +378,8 @@ DOUBT = re.compile(
     r'fail\w*|broken|error\w*|unreachable|refused|offline|timed? out|404|'
     r'make|made|generated?|created?|renamed|written|wrote|produced|built(?!-in)|printed|exported|saved|hand-?made|dummy|placeholder|'
     r'stand-?in|test(?:s|ing)?)\b', re.I)
-STAND_IN = re.compile(r'\bsynthetic\W+(?:\w+\W+)?(?:pdf|file|copy|version|document|recording|audio|clip)\b', re.I)
-EXTENSION = re.compile(r'\.\w+(?=["\u201d`]$)')
 
 
-TEST_WORD = re.compile(r'\btest(?:s|ing)?\b', re.I)
 
 
 TITLE_SLOT = re.compile(rf'(?:{BARE_LINK}(?<![;:.])|\bsample (?:paper|page))\s*\(?\s*$', re.I)
@@ -422,14 +420,10 @@ def _without_sample_beside_a_link(value: str) -> str:
 
 def _without_synthetic_in_titles(value: str) -> str:
     # Whole quoted spans only, so the closing quote of one phrase never opens a "file name" of the prose after it.
-    files = [m for m in QUOTED.finditer(value) if NAMED_FILE.fullmatch(m.group(0)[1:-1])]
-    link = any(_listener_link(value, m) for m in re.finditer(f'({BARE_LINK})', value))
-    if not link and not any(not FIXTURE.search(m.group(0)) and not TEST_WORD.search(m.group(0)) for m in files):
-        return value
-    for m in files:
-        name = m.group(0)
-        if len(name.split()) >= 4 and not STAND_IN.search(EXTENSION.sub(' ', name)):
-            name = re.sub(r'\bsynthetic\b', _blank, name, flags=re.I)
+    for m in [m for m in QUOTED.finditer(value) if NAMED_FILE.fullmatch(m.group(0)[1:-1])]:
+        source = SOURCE_LINK.match(value, m.end())
+        if source and _listener_link(value, source):
+            name = re.sub(r'\bsynthetic\b', _blank, m.group(0), flags=re.I)
             value = value[:m.start()] + name + value[m.end():]
     return value
 
