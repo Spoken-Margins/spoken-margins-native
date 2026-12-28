@@ -30,10 +30,13 @@ struct NextMarginPill: View {
     /// The gap on its right: 16 pt from the screen's edge, and none in the split's column, whose right edge it shares
     /// with the pencil and the progress line (#5623).
     let trailingMargin: CGFloat
+    /// Upright on Now, the bottom left corner the pill leaves to `LinkNoteDueButton` (#7057); nil everywhere else.
+    let corner: NextMarginPillCorner?
     @State private var lastShown: NextMarginPillState = .hidden
 
     /// Spelled out: the private state above would make the memberwise initializer private.
-    init(holdsLastShapeWhileHidden: Bool = false, trailingMargin: CGFloat = NextMarginPillFrame.edgeMargin, offersEndTaster: Bool = false) {
+    init(holdsLastShapeWhileHidden: Bool = false, trailingMargin: CGFloat = NextMarginPillFrame.edgeMargin, offersEndTaster: Bool = false, corner: NextMarginPillCorner? = nil) {
+        self.corner = corner
         self.holdsLastShapeWhileHidden = holdsLastShapeWhileHidden
         self.trailingMargin = trailingMargin
         self.offersEndTaster = offersEndTaster
@@ -62,7 +65,10 @@ struct NextMarginPill: View {
         .motionAnimation(Self.morph, value: Self.shape(state))
         .allowsHitTesting(state == live)
         .accessibilityHidden(state != live)
-        .modifier(NextMarginPillFrame(trailing: trailingMargin))
+        .modifier(NextMarginPillFrame(
+            leading: corner == nil ? NextMarginPillFrame.edgeMargin : CGFloat(NextMarginPillCorner.pillLeading),
+            trailing: trailingMargin,
+            cap: corner?.capsAtXXLarge == true ? .xxLarge : NextMarginPillFrame.textCap))
         .padding(.bottom, 6)
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
         .onChange(of: live, initial: true) { _, shown in
@@ -153,7 +159,8 @@ struct NextMarginPill: View {
                 .frame(width: 1, height: 24)
                 .accessibilityHidden(true)
             Button { source.pressNext(skip, model: model) } label: {
-                NextMarginCountdownLabel(countdown: skip.countdown)
+                NextMarginCountdownLabel(countdown: skip.countdown, shrinks: corner != nil,
+                                         short: corner?.shortensNextWords == true)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -272,16 +279,24 @@ struct NextMarginPillMeasure: View {
 /// growing at `textCap` and a long press shows them full size in the Large Content Viewer, as the pinned main button does
 /// (`ItemStartControls.pinnedMainButtonTextCap`). Uncapped, at accessibility5 on an iPhone SE "Skip to Sam's Margins"
 /// took the screen's width and three lines and covered the item's title. It keeps 16 pt from both screen edges, or from
-/// its left only in the split's column (`trailing`).
+/// its left only in the split's column (`trailing`). Upright on Now it starts further in (`NextMarginPillCorner`, #7057).
 struct NextMarginPillFrame: ViewModifier {
     static let textCap = DynamicTypeSize.xxxLarge
     static let edgeMargin: CGFloat = 16
-    var trailing: CGFloat = Self.edgeMargin
+    var leading: CGFloat
+    var trailing: CGFloat
+    var cap: DynamicTypeSize
+
+    init(leading: CGFloat = Self.edgeMargin, trailing: CGFloat = Self.edgeMargin, cap: DynamicTypeSize = Self.textCap) {
+        self.leading = leading
+        self.trailing = trailing
+        self.cap = cap
+    }
 
     func body(content: Content) -> some View {
         content
-            .dynamicTypeSize(...Self.textCap)
-            .padding(.leading, Self.edgeMargin)
+            .dynamicTypeSize(...cap)
+            .padding(.leading, leading)
             .padding(.trailing, trailing)
     }
 }
@@ -299,15 +314,27 @@ struct NextMarginPillShape: Shape {
 /// "Next Margin in 1:18": one line, the countdown in the accent colour.
 struct NextMarginCountdownLabel: View {
     let countdown: String
+    /// Upright on Now (#7057): the words and the countdown are one text, so they shrink together rather than be cut. That
+    /// is for a countdown of 100 minutes or more.
+    var shrinks = false
+    /// "Next in 12:46", for a window too narrow for the full words.
+    var short = false
 
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "forward.fill")
-            Text("Next Margin")
-            Text("in \(countdown)")
-                .monospacedDigit()
-                .foregroundStyle(AppColors.listeningAccent)
-                .numericTextTransition()
+            if shrinks {
+                Text("\(Text(short ? "Next" : "Next Margin")) \(Text("in \(countdown)").foregroundStyle(AppColors.listeningAccent))")
+                    .monospacedDigit()
+                    .minimumScaleFactor(0.9)
+                    .numericTextTransition()
+            } else {
+                Text("Next Margin")
+                Text("in \(countdown)")
+                    .monospacedDigit()
+                    .foregroundStyle(AppColors.listeningAccent)
+                    .numericTextTransition()
+            }
         }
         .lineLimit(1)
         .padding(.leading, 10)
@@ -360,45 +387,65 @@ struct StruckMarginBubble: View {
     }
 }
 
-/// Upright, stands in for a due link note's card where the card has no room to draw (#6962): a small button at the
-/// pane's bottom left that opens the note in Margins. It is drawn under the pill, so a wide pill stays whole.
+/// The words and colours of "a link note is due", on the button upright and on the Margins tab on its side (#7057): the
+/// link note's own green, with dark words.
+enum LinkNoteDueSign {
+    static let words = "1 note" // a link note's landing always holds one note (`QuoteLinkNotes.landing`)
+    static let fade = Animation.easeInOut(duration: 0.25)
+
+    /// The tag on the split's Margins tab. Fixed sizes: there is no room for larger, and a long press on the tab says it
+    /// full size.
+    struct Tag: View {
+        let words: String
+        let large: Bool
+
+        var body: some View {
+            Text(words)
+                .font(.system(size: large ? 15 : 13, weight: .bold))
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(AppColors.interjectText)
+                .padding(.horizontal, 7)
+                .frame(height: large ? 20 : 18)
+                .background(AppColors.listeningEvergreen, in: Capsule())
+                .offset(y: large ? -13 : -10)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .motionTransition(.opacity)
+        }
+    }
+}
+
+/// Upright, stands in for a due link note's card where the card has no room to draw (#6962): "1 note" at the pane's
+/// bottom left, which opens the note in Margins (#7057). Next Margin always leaves it that corner
+/// (`NextMarginPillCorner`), and it is no taller than the pill.
 struct LinkNoteDueButton: View {
-    static let leadingMargin: CGFloat = 12
-    /// The diamond alone, 44 pt wide: at larger text sizes and in the split's column, where the words would reach under
-    /// the countdown pill. Decided by nothing the pill does, so the button never changes while it shows (#6478).
-    let compact: Bool
+    /// Its words stop growing here: the room beside the pill. A long press shows them full size.
+    static let textCap = DynamicTypeSize.xLarge
     let open: () -> Void
 
     var body: some View {
         Button(action: open) {
-            Group {
-                if compact {
-                    Image(systemName: "diamond").frame(width: 44)
-                } else {
-                    // A quote link's note: the bar's and the rows' shape.
-                    HStack(spacing: 6) {
-                        Image(systemName: "diamond")
-                        Text("Note").lineLimit(1) // "Link note" reaches under the countdown pill on a 375 pt iPhone
-                    }
-                    .padding(.horizontal, 14)
-                }
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.white)
-            .frame(minHeight: 36)
-            .background(AppColors.watchControl.opacity(0.8), in: Capsule())
-            .overlay(Capsule().strokeBorder(AppColors.watchSecondary.opacity(0.24)))
-            .shadow(radius: 7, y: 4)
-            .frame(minHeight: 44) // a 44 pt target around the 36 pt button
-            .contentShape(Rectangle())
+            Text(LinkNoteDueSign.words)
+                .font(.subheadline.weight(.bold))
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(AppColors.interjectText)
+                .padding(.horizontal, 6)
+                .frame(minWidth: CGFloat(NextMarginPillCorner.signWidth), minHeight: 36)
+                .background(AppColors.listeningEvergreen, in: Capsule())
+                .shadow(radius: 7, y: 4)
+                .frame(minHeight: 44) // a 44 pt target around the 36 pt button
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .dynamicTypeSize(...NextMarginPillFrame.textCap)
-        .padding(.leading, Self.leadingMargin)
+        .dynamicTypeSize(...Self.textCap)
+        .padding(.leading, CGFloat(NextMarginPillCorner.signLeading))
         .padding(.bottom, 6)
-        .accessibilityShowsLargeContentViewer { Label(QuoteLinkNotes.name, systemImage: "diamond") }
+        .accessibilityShowsLargeContentViewer { Label("Link note due", systemImage: "diamond") }
         .accessibilityLabel("Link note due")
         .accessibilityHint("Opens it in Margins")
         .accessibilityIdentifier("playback.linkNote.due")
+        .motionTransition(.opacity)
     }
 }

@@ -35,4 +35,14 @@ final class PlaybackMarginsTabLabelTests: XCTestCase {
         XCTAssertEqual(PlaybackMarginsTabLabel.countText(receivedCount: 3), "3")
         XCTAssertEqual(PlaybackMarginsTabLabel.countText(receivedCount: 250), "99+")
     }
+
+    /// #7057: a due link note is said and shown full size with the tab's name, with a friend's Margins or without.
+    func testADueLinkNoteIsAddedToWhatIsSaidAndShownFullSize() {
+        XCTAssertEqual(PlaybackMarginsTabLabel.accessibilityLabel(friends: .none, linkNoteDue: true), "Margins, link note due")
+        XCTAssertEqual(PlaybackMarginsTabLabel.largeContentTitle(friends: .none, linkNoteDue: true), "Margins · link note due")
+        XCTAssertEqual(PlaybackMarginsTabLabel.accessibilityLabel(friends: ada(4), linkNoteDue: true),
+                       "Margins, 4 from Ada, link note due")
+        XCTAssertEqual(PlaybackMarginsTabLabel.largeContentTitle(friends: ada(4), linkNoteDue: true),
+                       "Margins · 4 from Ada · link note due")
+    }
 }

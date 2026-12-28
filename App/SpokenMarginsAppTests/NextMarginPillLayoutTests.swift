@@ -1,3 +1,4 @@
+import SessionKit
 import SwiftUI
 import UIKit
 import XCTest
@@ -60,6 +61,40 @@ final class NextMarginPillLayoutTests: XCTestCase {
             let segment: CGFloat = 45 // the 44 pt bubble button and its 1 pt divider
             XCTAssertLessThanOrEqual(ideal.width + segment + 2 * NextMarginPillFrame.edgeMargin, Self.seWidth,
                                      "at \(size) the Next Margin pill fits the SE's width on one line")
+        }
+    }
+
+    /// #7057: upright on Now the pill starts past the "1 note" button, and on a 375 pt iPhone its countdown still takes one
+    /// line, shrunk no further than 90%, at 59:59 and at 100 minutes. A 320 pt window drops "Margin".
+    func testThePillBesideTheNoteButtonKeepsItsCountdownWhole() {
+        let segment: CGFloat = 45 // the 44 pt bubble button and its 1 pt divider
+        let rows: [(window: CGFloat, countdown: String)] = [(375, "59:59"), (375, "100:00"), (320, "59:59")]
+        for row in rows {
+            let corner = NextMarginPillCorner(windowWidth: Double(row.window))
+            let label = NextMarginCountdownLabel(countdown: row.countdown, shrinks: true, short: corner.shortensNextWords)
+                .font(.subheadline.weight(.semibold))
+                .dynamicTypeSize(...(corner.capsAtXXLarge ? DynamicTypeSize.xxLarge : NextMarginPillFrame.textCap))
+                .fixedSize()
+            let ideal = fitted(label, size: .accessibility5, width: .greatestFiniteMagnitude)
+            let room = row.window - CGFloat(NextMarginPillCorner.pillLeading) - NextMarginPillFrame.edgeMargin - segment
+            // The arrow and its padding don't shrink, so the 90% is of the whole label with those few points to spare.
+            XCTAssertLessThanOrEqual(ideal.width * 0.92, room, "\(row.countdown) on a \(row.window) pt window")
+        }
+    }
+
+    /// A long "Skip to …" still takes at most two lines in the narrower room.
+    func testALongTitleBesideTheNoteButtonStaysWithinTwoLines() {
+        let frame = NextMarginPillFrame(leading: CGFloat(NextMarginPillCorner.pillLeading), cap: .xxLarge)
+        let pill = fitted(SecondListenPillLabel(title: Self.longTitle).modifier(frame), size: .accessibility5)
+        XCTAssertLessThanOrEqual(pill.height, Self.twoLinePillHeight)
+    }
+
+    /// The button ends before the pill may start, at its largest words.
+    func testTheNoteButtonEndsBeforeThePillStarts() {
+        for size in [DynamicTypeSize.large, .accessibility5] {
+            let button = fitted(LinkNoteDueButton {}, size: size)
+            XCTAssertLessThan(button.width, CGFloat(NextMarginPillCorner.pillLeading), "\(size)")
+            XCTAssertLessThanOrEqual(button.height, 50.5, "\(size): a 44 pt target and its 6 pt below, no taller than the pill")
         }
     }
 }

@@ -29,7 +29,7 @@ struct PlaybackPaneSwitchView: View {
     /// A friend's Margins on this item (`MarginsTabList.friendMargins`). The Margins tab counts them with a friends glyph
     /// (#3059, #5706), the same number as the pane's "4 from Ada", and VoiceOver says whose.
     var friends: FriendMargins = .none
-    /// A link note is due and the pane has no clear place to say so (#6962): the Margins tab carries a diamond.
+    /// A link note is due and the pane has no clear place to say so (#6962): the Margins tab carries "1 note" (#7057).
     var linkNoteDue = false
 
     var body: some View {
@@ -47,11 +47,12 @@ struct PlaybackPaneSwitchView: View {
             name: { $0.rawValue },
             glyph: { pane in pane == .margins && friends.count > 0 ? Self.friendsGlyph : nil },
             largeContentTitle: { pane in
-                pane == .margins ? PlaybackMarginsTabLabel.largeContentTitle(friends: friends) : pane.rawValue
+                pane == .margins
+                    ? PlaybackMarginsTabLabel.largeContentTitle(friends: friends, linkNoteDue: linkNoteDue) : pane.rawValue
             },
             groupLabel: "Playback view",
             groupIdentifier: "playback.viewSwitch",
-            marked: { linkNoteDue && $0 == .margins })
+            dueTag: { linkNoteDue && $0 == .margins ? LinkNoteDueSign.words : nil })
     }
 
     /// The glyph the pane's "4 from Ada" draws too (#5706), so the tab's number reads as the friends' count.
@@ -63,8 +64,7 @@ struct PlaybackPaneSwitchView: View {
 
     private func accessibilityTitle(for pane: PlaybackPane) -> String {
         guard pane == .margins else { return pane.rawValue }
-        let label = PlaybackMarginsTabLabel.accessibilityLabel(friends: friends)
-        return linkNoteDue ? label + ", link note due" : label
+        return PlaybackMarginsTabLabel.accessibilityLabel(friends: friends, linkNoteDue: linkNoteDue)
     }
 }
 
@@ -87,8 +87,8 @@ struct PaneSwitchControl<Pane: Hashable>: View {
     var largeContentTitle: ((Pane) -> String)? = nil
     let groupLabel: String
     let groupIdentifier: String
-    /// A slot with a small diamond in its top corner: something in that pane is due. An overlay, so nothing moves.
-    var marked: (Pane) -> Bool = { _ in false }
+    /// A few words on a slot's top corner: something in that pane is due (#7057). An overlay, so nothing moves.
+    var dueTag: (Pane) -> String? = { _ in nil }
 
     /// The icon-only slots draw the selected pane's symbol filled, a shape cue that costs no width (#3735).
     private func symbolName(for pane: Pane) -> String {
@@ -148,16 +148,14 @@ struct PaneSwitchControl<Pane: Hashable>: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(selection == pane ? Color.playbackSegment(PlaybackSegmentPalette.fill, alpha: PlaybackSegmentPalette.paneSelectedFillAlpha) : .clear,
                                     in: RoundedRectangle(cornerRadius: 10))
+                        // Over the tray's edge, clear of the count in the slot. It takes no taps of its own.
                         .overlay(alignment: .topTrailing) {
-                            if marked(pane) {
-                                Image(systemName: "diamond.fill") // a quote link's note: the bar's and the rows' shape
-                                    .font(.system(size: 9))
-                                    .foregroundStyle(Color.playbackSegment(PlaybackSegmentPalette.dueMark(selected: selection == pane)))
-                                    // Into the tray's edge above the slot, clear of a count at the largest text.
-                                    .padding(.trailing, 5)
-                                    .offset(y: -3)
-                                    .accessibilityHidden(true)
+                            ZStack {
+                                if let words = dueTag(pane) {
+                                    LinkNoteDueSign.Tag(words: words, large: dynamicTypeSize > .large)
+                                }
                             }
+                            .motionAnimation(LinkNoteDueSign.fade, value: dueTag(pane))
                         }
                         // A second cue that needs no hue and no width: a short bar under the selected words (#3735).
                         // An overlay, so the centred title and symbol don't move and the slot stays 44 pt tall.

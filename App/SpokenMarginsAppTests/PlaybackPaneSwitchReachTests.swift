@@ -2320,9 +2320,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         ("iPhone 17 landscape", CGSize(width: 874, height: 402)),
     ]
 
-    /// #6962: under a friend's card, a quote link's floating note card never covers Next Margin, at the default size and
-    /// accessibility5, and its arriving moves no pill. Where the room above the pill is too small for the card, a
-    /// "Link note" button stands in for it upright, and a mark on the split's Margins tab on its side. Either opens
+    /// #6962: under a friend's card, a quote link's floating note card never covers Next Margin, at the default size,
+    /// xLarge, xxxLarge and accessibility5, and its arriving moves no pill. Where the room above the pill is too small for the card, a
+    /// "1 note" button (#7057) stands in for it upright, and a mark on the split's Margins tab on its side. Either opens
     /// Margins.
     func testALinkNotesCardNeverCoversNextMarginUnderAFriendsCard() async throws {
         let note = QuoteLinkNotes.Note(
@@ -2332,7 +2332,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         for window in Self.linkNoteWindows {
             // Frames are compared with pixels, so a landscape phone window runs only on the phone it stands for.
             guard Self.standsForThisSimulator(window.size) else { continue }
-            for size in [DynamicTypeSize.large, .accessibility5] {
+            for size in [DynamicTypeSize.large, .xLarge, .xxxLarge, .accessibility5] {
                 let place = "a link note under a friend's card, \(window.name), \(size)"
                 let model = makePodcastModelWithMargins()
                 let landing = try XCTUnwrap(QuoteLinkNotes.landing(note, itemId: model.selectedItem.id))
@@ -2402,9 +2402,48 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         XCTAssertGreaterThan(stoodIn, 0, "the button never stood in for the card, so it was never checked")
     }
 
+    /// #7057: upright on Now every shape the pill takes starts past the "1 note" button's corner, note or no note, so none
+    /// can reach it: the countdown at 2 minutes, 59:59 and 100:00, and the tall pill at the item's end.
+    func testUprightEveryShapeOfThePillLeavesTheNoteButtonsCorner() async throws {
+        let window = Self.windows[0]
+        let corner = CGFloat(NextMarginPillCorner.pillLeading)
+        for size in [DynamicTypeSize.large, .accessibility5] {
+            for ahead in [100_000, 3_599_000, 6_000_000] {
+                let place = "\(window.name), a Margin \(ahead / 1000) s ahead, \(size)"
+                let model = makePodcastModelWithMargins(firstFriendMs: 1_200_000 + ahead)
+                model.snapshot.currentPlaybackDurationMs = 9_000_000
+                for (layer, records) in model.selectedItem.importedCommentaryInterjections {
+                    model.selectedItem.importedCommentaryInterjections[layer] = Array(records.prefix(1))
+                }
+                let mounted = try mount(model, size: window.size, textSize: size)
+                defer { mounted.close() }
+                let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                try await showNow(tree, place)
+                _ = try await tree.waitForNode("Next Margin in \(place)") { $0.identifier == "playback.nextMargin.pill" }
+                for node in tree.nodes() where Self.floatingPills.contains(node.identifier ?? "") {
+                    XCTAssertGreaterThanOrEqual(node.frame.minX, corner - 0.5, "\(place): \(node.identifier ?? "") at \(node.frame)")
+                    XCTAssertLessThanOrEqual(node.frame.maxX, window.size.width - 15.5, "\(place): \(node.identifier ?? "") at \(node.frame)")
+                }
+            }
+            guard let last = restingCardModels().first(where: { $0.name.contains("last") }) else { return XCTFail("no last-Margin model") }
+            let place = "\(window.name), the end of the item after Ben's last Margin, \(size)"
+            let model = last.make()
+            let mounted = try mount(model, size: window.size, textSize: size)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            try await showNow(tree, place)
+            model.snapshot.currentMediaTimeMs = 3_600_000
+            model.snapshot.currentPlaybackProgressPercent = 100
+            let pill = try await tree.waitForNode("the tall pill in \(place)") {
+                $0.identifier == "playback.secondListen.pill" || $0.identifier == "playback.endShare.pill"
+            }
+            XCTAssertGreaterThanOrEqual(pill.frame.minX, corner - 0.5, "\(place): the pill at \(pill.frame)")
+        }
+    }
+
     /// #6962 on its side: the countdown pill covered the "Note" button, and a tap on the button's place turned Margins
-    /// off (Test Desk on febac557, iPhone SE). A due link note with no card is a mark on the switch's Margins tab, clear
-    /// of every pill, and choosing it leaves Margins on.
+    /// off (Test Desk on febac557, iPhone SE). A due link note with no card is "1 note" on the switch's Margins tab
+    /// (#7057), clear of every pill, moving no tab, and choosing it leaves Margins on.
     func testOnItsSideADueLinkNoteIsNeverUnderAPill() async throws {
         let note = QuoteLinkNotes.Note(
             id: QuoteLinkNotes.arrivingId(2), number: 2, note: "The counterpoint", quote: nil, timeMs: 1_200_000, heard: false)
@@ -2416,6 +2455,10 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             defer { mounted.close() }
             let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
             try await showNow(tree, place)
+            func tabs() -> [CGRect] {
+                PlaybackPane.allCases.compactMap { pane in tree.nodes().first { $0.identifier == pane.accessibilityIdentifier }?.frame }
+            }
+            let tabsBefore = tabs()
             model.silentMarginLanding = try XCTUnwrap(QuoteLinkNotes.landing(note, itemId: model.selectedItem.id))
             let sign = try await tree.waitForNode("a sign of the due link note in \(place)") {
                 $0.identifier == "marginCard.silent.dismiss" || $0.identifier == "playback.linkNote.due"
@@ -2424,6 +2467,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             if sign.identifier == "marginCard.silent.dismiss" { continue }
             XCTAssertTrue(Self.marksALinkNoteDue(sign), "\(place): a Link note button at \(sign.frame), on the pill's line")
             marked += 1
+            XCTAssertEqual(tabs(), tabsBefore, "\(place): the note moved the switch's tabs")
             for pill in tree.nodes() where Self.floatingPills.contains(pill.identifier ?? "") {
                 XCTAssertFalse(sign.frame.intersects(pill.frame),
                                "\(place): the Margins tab at \(sign.frame) is under \(pill.identifier ?? "") at \(pill.frame)")
@@ -2433,6 +2477,53 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             XCTAssertFalse(model.isQuietListen(itemId: model.selectedItem.id), "\(place): opening the note turned Margins off")
         } }
         XCTAssertGreaterThan(marked, 0, "the Margins tab was never marked, so it was never checked")
+    }
+
+    /// #7057: tapping "1 note" before Keep shows the note itself, in its row above the Margins. A kept note further down
+    /// is a separate fault: nothing here checks that the list scrolls.
+    func testOpeningADueArrivingLinkNoteShowsTheNoteItselfInMargins() async throws {
+        let words = "The counterpoint worth hearing"
+        let note = words.replacingOccurrences(of: " ", with: "+")
+        guard case .success(let link) = QuoteLink.parse(
+            fragment: "episode=https%3A%2F%2Fa.example%2Fep.mp3&by=Claude&at=00:30&note=Opening&at2=20:00&note2=\(note)")
+        else { return XCTFail("parse refused") }
+        var opened = 0
+        for window in Self.linkNoteWindows {
+            guard Self.standsForThisSimulator(window.size) else { continue }
+            for size in [DynamicTypeSize.large, .accessibility5] {
+                let place = "the arriving note, \(window.name), \(size)"
+                let model = makePodcastModelWithMargins()
+                let itemId = model.selectedItem.id
+                model.quoteLink.show(QuoteLinkArrival.Card(
+                    link: link, itemId: itemId, estimateMs: 30_000,
+                    state: QuoteLinkCardState(link: link, finding: .aboutHere(atMs: 30_000), isKept: false)))
+                let due = try XCTUnwrap(model.linkNotes(itemId: itemId).first { $0.note == words }, place)
+                let mounted = try mount(model, size: window.size, textSize: size)
+                defer { mounted.close() }
+                let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                try await showNow(tree, place)
+                model.silentMarginLanding = try XCTUnwrap(QuoteLinkNotes.landing(due, itemId: itemId))
+                let sign = try await tree.waitForNode("a sign of the due link note, \(place)") {
+                    $0.identifier == "marginCard.silent.dismiss" || $0.identifier == "playback.linkNote.due"
+                        || Self.marksALinkNoteDue($0)
+                }
+                // Where the note's own card has room it draws instead, words and all.
+                if sign.identifier == "marginCard.silent.dismiss" { continue }
+                XCTAssertTrue(tree.activate { $0.identifier == sign.identifier }, "\(place): the sign takes no tap")
+                let onItsSide = window.size.width > window.size.height
+                let shown = try await tree.waitForNode("the note's words in view, \(place)") { node in
+                    guard node.label?.contains(words) == true,
+                          node.identifier?.hasPrefix("margins.") == true, node.identifier != "margins.screen"
+                    else { return false }
+                    let bottom = onItsSide ? window.size.height
+                        : tree.nodes().first { $0.identifier == "playback.margins.button" }?.frame.minY ?? 0
+                    return node.frame.minY >= -0.5 && node.frame.minY <= bottom - 24
+                }
+                print("#7057 \(place): \(shown.identifier ?? "") at \(shown.frame)")
+                opened += 1
+            }
+        }
+        XCTAssertGreaterThan(opened, 0, "no sign was ever tapped, so nothing was checked")
     }
 
     private static func marksALinkNoteDue(_ node: AccessibilityNode) -> Bool {
