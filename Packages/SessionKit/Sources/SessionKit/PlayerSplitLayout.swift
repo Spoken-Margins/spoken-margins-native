@@ -230,7 +230,7 @@ public enum PlayerSplitLayout {
 
     /// The tallest the card floating under the pinned slot may be, padding included; `slotCap` is the pinned slot's own
     /// cap and `slotHeight` what the slot already takes, since the floating card starts below it. Nil when that leaves less
-    /// than the smallest card (the floor and its padding): it isn't drawn, and its note is read from its row.
+    /// than the smallest card (the floor and its padding): it isn't drawn, and the player says the note is due another way.
     ///
     /// Its bottom never passes `roomAbovePill`, the room from the slot's top to the floating pill's top, at any text size:
     /// with a friend's card in the slot, a link note's card covered Next Margin (#6962). Nil where no pill floats over the

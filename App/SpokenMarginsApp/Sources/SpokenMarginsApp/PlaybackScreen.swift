@@ -781,6 +781,22 @@ struct PlaybackScreen: View {
         return QuoteLinkNotes.Requested(id: id, atMs: atMs)
     }
 
+    /// On its side the pane is narrow: above the default text size the countdown pill runs across it, so a button under
+    /// the pill was covered and a tap on it turned Margins off (Test Desk on febac557, iPhone SE, accessibility5). The
+    /// sign moves to the switch's Margins tab, which nothing covers. Decided by the layout and the text size alone.
+    private var linkNoteSignsOnSwitch: Bool { activeSplit != nil && dynamicTypeSize > .large }
+
+    /// The due link note the split's switch marks its Margins tab for.
+    private var linkNoteDueOnSwitch: QuoteLinkNotes.Requested? { linkNoteSignsOnSwitch ? dueLinkNoteWithoutCard : nil }
+
+    /// The split's switch: choosing a marked Margins tab opens Margins at that note, as the button does.
+    private var splitPaneSelection: Binding<PlaybackPane> {
+        Binding(get: { selectedPane }, set: { pane in
+            if pane == .margins, let due = linkNoteDueOnSwitch { model.quoteLink.showLinkNotes(due) }
+            selectedPane = pane
+        })
+    }
+
     /// From the pinned slot's top to the floating pill's top, shown or not, so the floating card's size never follows the
     /// pill coming and going (#6478). Nil where no pill floats over the pane. On its side, under a friend's card, the pill
     /// that card counts; else the tall pill where its measuring copy sits. Upright, the pill's room above the dock.
@@ -835,8 +851,9 @@ struct PlaybackScreen: View {
                 if activeSplit != nil { pillMeasures }
                 // Where a due link note's card has no room, a small "Note" button says so at the bottom left and
                 // opens the note in Margins (#6962). It is over the pane, at a place the pill's shape never changes
-                // (#6478), and drawn under the pill, so a wide pill stays whole.
-                if let due = dueLinkNoteWithoutCard {
+                // (#6478), and drawn under the pill, so a wide pill stays whole. Where the pill would cover it, the
+                // switch's Margins tab says so instead (`linkNoteDueOnSwitch`).
+                if let due = dueLinkNoteWithoutCard, !linkNoteSignsOnSwitch {
                     LinkNoteDueButton(compact: activeSplit != nil || dynamicTypeSize > .large) {
                         model.quoteLink.showLinkNotes(due)
                     }
@@ -2217,7 +2234,8 @@ struct PlaybackScreen: View {
     /// it never moves as Timeline's Find comes and goes. Words where they fit, icons at accessibility sizes, as in the dock.
     private func splitSwitchRow(_ split: PlayerSplitLayout.Split) -> some View {
         HStack(spacing: 0) {
-            PlaybackPaneSwitchView(selection: $selectedPane, friends: friendMargins)
+            PlaybackPaneSwitchView(selection: splitPaneSelection, friends: friendMargins,
+                                   linkNoteDue: linkNoteDueOnSwitch != nil)
                 .frame(width: CGFloat(split.switchWidth))
                 .id("playback.timeline")
             Spacer(minLength: 0)

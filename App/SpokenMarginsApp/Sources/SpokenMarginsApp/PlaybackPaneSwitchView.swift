@@ -29,6 +29,8 @@ struct PlaybackPaneSwitchView: View {
     /// A friend's Margins on this item (`MarginsTabList.friendMargins`). The Margins tab counts them with a friends glyph
     /// (#3059, #5706), the same number as the pane's "4 from Ada", and VoiceOver says whose.
     var friends: FriendMargins = .none
+    /// A link note is due and the pane has no clear place to say so (#6962): the Margins tab carries a diamond.
+    var linkNoteDue = false
 
     var body: some View {
         PaneSwitchControl(
@@ -48,7 +50,8 @@ struct PlaybackPaneSwitchView: View {
                 pane == .margins ? PlaybackMarginsTabLabel.largeContentTitle(friends: friends) : pane.rawValue
             },
             groupLabel: "Playback view",
-            groupIdentifier: "playback.viewSwitch")
+            groupIdentifier: "playback.viewSwitch",
+            marked: { linkNoteDue && $0 == .margins })
     }
 
     /// The glyph the pane's "4 from Ada" draws too (#5706), so the tab's number reads as the friends' count.
@@ -59,7 +62,9 @@ struct PlaybackPaneSwitchView: View {
     }
 
     private func accessibilityTitle(for pane: PlaybackPane) -> String {
-        pane == .margins ? PlaybackMarginsTabLabel.accessibilityLabel(friends: friends) : pane.rawValue
+        guard pane == .margins else { return pane.rawValue }
+        let label = PlaybackMarginsTabLabel.accessibilityLabel(friends: friends)
+        return linkNoteDue ? label + ", link note due" : label
     }
 }
 
@@ -82,6 +87,8 @@ struct PaneSwitchControl<Pane: Hashable>: View {
     var largeContentTitle: ((Pane) -> String)? = nil
     let groupLabel: String
     let groupIdentifier: String
+    /// A slot with a small diamond in its top corner: something in that pane is due. An overlay, so nothing moves.
+    var marked: (Pane) -> Bool = { _ in false }
 
     /// The icon-only slots draw the selected pane's symbol filled, a shape cue that costs no width (#3735).
     private func symbolName(for pane: Pane) -> String {
@@ -141,6 +148,15 @@ struct PaneSwitchControl<Pane: Hashable>: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(selection == pane ? Color.playbackSegment(PlaybackSegmentPalette.fill, alpha: PlaybackSegmentPalette.paneSelectedFillAlpha) : .clear,
                                     in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(alignment: .topTrailing) {
+                            if marked(pane) {
+                                Image(systemName: "diamond.fill") // a quote link's note: the bar's and the rows' shape
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(Color.playbackSegment(PlaybackSegmentPalette.selectedLabel))
+                                    .padding(5)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                         // A second cue that needs no hue and no width: a short bar under the selected words (#3735).
                         // An overlay, so the centred title and symbol don't move and the slot stays 44 pt tall.
                         .overlay(alignment: .bottom) {
