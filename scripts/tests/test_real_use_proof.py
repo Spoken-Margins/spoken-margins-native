@@ -739,6 +739,17 @@ class BesideARealInputTests(unittest.TestCase):
             (f'the article {link}, plus "A synthetic PDF of the paper.pdf"', True),
             (f'{link} and "Synthetic paper generated for the run.pdf"', True),
             (f'the app said "{sample} and {link}"', True),
+            (f'the live article {link}, and {sample}; the app showed "Couldn\'t open this page"', True),
+            (f'the article {link}, plus "Notes from a synthetic recording.mp3"', True),
+            (f'{link} and "Reading list, synthetic copy.epub"', True),
+            (f'"Notes I made for this run.pdf" and {long_name}', True),
+            (f'the app said "Imported the paper.pdf" and {long_name}', True),
+            (f'{link} (dead), and {sample}', True),
+            (f'{link} (paywalled), and {sample}', True),
+            (f'{link} and {sample}, which stayed blank', True),
+            (f'https://spoken-margins.github.io/a and {sample}', True),
+            (f'the live article {link} ("How to Do Great Work", about 1 h 20 min, one long scene), and {sample} '
+             '"Ten simple rules for reading a scientific paper".', False),
         ]
         for value, refused in rows:
             with self.subTest(value=value):

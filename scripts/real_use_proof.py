@@ -352,15 +352,19 @@ def _without_shipped_sample(value: str, title: str) -> str:
 
 
 # A test word is also tolerated in two places, and only beside another real input (#7084): the sample beside a real
-# link, and "synthetic" inside a file's own title. These exceptions fail closed: they apply only to a line that states
-# its inputs and nothing against them. Any word of doubt outside quotes (a negation, a failure, "made" and its kin,
-# "test") turns both off, wherever it stands, so no rule here has to work out what that word is about.
+# link, and "synthetic" inside a file's own title. Three audits showed that reading free prose for signs that an input
+# was not used cannot be closed with more words to look for, so these exceptions read no prose at all. They apply only
+# when everything outside links and quotes is one of PLAIN_WORDS (the few words that list inputs) or a number, and no
+# quoted title or file name holds a word of doubt (a negation, a failure, "made" and its kin, "test"). A line that says
+# anything else is judged as before.
 #   - "the app's own sample paper" (or page) written right beside a real link, with "and" or "plus" between them ("the
-#     live article https://… ("title"), and the app's own sample paper"). The link is not in double quotes and not
-#     into this repository. #7055's run.
+#     live article https://… ("title"), and the app's own sample paper"). The link is not in double quotes and not to
+#     this project's repository. #7055's run.
 #   - "synthetic" inside a quoted or `code` file name that reads as a title (four words or more, so `synthetic.pdf`
-#     never passes, and no doubt word or stand-in word such as "PDF" or "copy"), of a document or a recording (never a
-#     packet or a zip), when the line also names a real link or another such file with no test word.
+#     never passes, and no stand-in word such as "PDF" or "copy"), of a document or a recording (never a packet or a
+#     zip), when the line also names a real link or another such file.
+PLAIN_WORDS = frozenset("""a an the and plus also live real public article page link paper pdf pdfs file files recording
+    episode in from on of its own app app's built-in bundled sample about one long scene h min kb mb""".split())
 BARE_LINK = r'https?://[^\s,()"\u201c\u201d`]+'
 ASIDE = r'(?:\s*(?:\([^()\n]*\)|"[^"\n]*"|\u201c[^\u201d\n]*\u201d))?'   # the title after a link or the sample
 LINK_THEN = re.compile(rf'({BARE_LINK})`?{ASIDE}\s*,?\s*\b(?:and|plus)\s+(?:also\s+)?$', re.I)
@@ -372,7 +376,8 @@ DOUBT = re.compile(
     r'fail\w*|broken|error\w*|unreachable|refused|offline|timed? out|404|'
     r'make|made|generated?|created?|renamed|written|wrote|produced|built(?!-in)|printed|exported|saved|hand-?made|dummy|placeholder|'
     r'stand-?in|test(?:s|ing)?)\b', re.I)
-STAND_IN = re.compile(r'\bsynthetic\W+(?:\w+\W+)?(?:pdf|file|copy|version|document|recording|audio|clip)\b(?!\.\w)', re.I)
+STAND_IN = re.compile(r'\bsynthetic\W+(?:\w+\W+)?(?:pdf|file|copy|version|document|recording|audio|clip)\b', re.I)
+EXTENSION = re.compile(r'\.\w+(?=["\u201d`]$)')
 
 
 TEST_WORD = re.compile(r'\btest(?:s|ing)?\b', re.I)
@@ -382,11 +387,14 @@ def _listener_link(value: str, match: re.Match) -> bool:
     """Whether the link <match> found in <value> (its group 1) is one a listener has."""
     link, start = match.group(1), match.start(1)
     quoted = any(q.start() < start < q.end() for q in DOUBLE_QUOTED.finditer(value))
-    return _names_real_link(link) and '/spoken-margins/' not in link.lower() and not quoted
+    return _names_real_link(link) and 'spoken-margins' not in link.lower() and not quoted
 
 
 def _states_only_inputs(value: str) -> bool:
-    return not DOUBT.search(QUOTED.sub(_blank, value))
+    if any(DOUBT.search(quoted) for quoted in QUOTED.findall(value)):
+        return False
+    rest = re.sub(BARE_LINK, ' ', QUOTED.sub(' ', value)).replace('\u2019', "'")
+    return all(word.strip("'-").casefold() in PLAIN_WORDS for word in re.findall(r"[^\W\d_][\w'-]*", rest))
 
 
 def _without_sample_beside_a_link(value: str) -> str:
@@ -407,7 +415,7 @@ def _without_synthetic_in_titles(value: str) -> str:
         return value
     for m in files:
         name = m.group(0)
-        if len(name.split()) >= 4 and not DOUBT.search(name) and not STAND_IN.search(name):
+        if len(name.split()) >= 4 and not STAND_IN.search(EXTENSION.sub(' ', name)):
             name = re.sub(r'\bsynthetic\b', _blank, name, flags=re.I)
             value = value[:m.start()] + name + value[m.end():]
     return value
