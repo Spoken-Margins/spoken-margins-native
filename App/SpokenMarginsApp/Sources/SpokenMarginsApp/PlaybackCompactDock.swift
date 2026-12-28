@@ -209,22 +209,13 @@ struct NextMarginPillLane: View {
 /// clear of it (its own 6 pt and 6 more), its right edge flush with the column's. No background: nothing scrolls under it.
 struct NextMarginPillColumnLane: View {
     @EnvironmentObject private var model: Gate1AppModel
-    /// Return to Source at the lane's left while a friend's Margin plays (#6349).
-    var returnsToSource = false
-    /// False where the pill floats over the pane, or there is none: the lane is then Return to Source's alone.
-    var showsPill = true
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 0) {
-            if returnsToSource {
-                ReturnToSourceButton(largestTextSize: .accessibility1, lineLimit: 2)
-            }
+        HStack(spacing: 0) {
             Spacer(minLength: 0)
             // Keeps its last shape while the lane fades out, so the pill fades with it.
-            if showsPill {
-                NextMarginPill(holdsLastShapeWhileHidden: !returnsToSource, trailingMargin: 0)
-                    .hiddenUnderMarkStrip(model.markCenter)
-            }
+            NextMarginPill(holdsLastShapeWhileHidden: true, trailingMargin: 0)
+                .hiddenUnderMarkStrip(model.markCenter)
         }
         .padding(.bottom, 6)
         .motionTransition(.opacity)
@@ -239,11 +230,19 @@ struct ReturnToSourceButton: View {
     @EnvironmentObject private var model: Gate1AppModel
     let largestTextSize: DynamicTypeSize
     let lineLimit: Int
+    var arrowOnly = false
 
     var body: some View {
         Button(action: model.returnToSourceFromImportedCommentary) {
-            Label("Return to Source", systemImage: "arrow.uturn.backward").minimumTapTarget()
+            if arrowOnly {
+                Image(systemName: "arrow.uturn.backward")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            } else {
+                Label("Return to Source", systemImage: "arrow.uturn.backward").minimumTapTarget()
+            }
         }
+        .accessibilityLabel("Return to Source")
         .font(.subheadline.weight(.medium))
         .foregroundStyle(.white)
         .buttonStyle(.plain)

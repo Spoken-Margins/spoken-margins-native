@@ -992,15 +992,24 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     func testAFriendsMarginStartingAndEndingMovesNeitherAddAMarginNorThePencil() async throws {
         let windows: [(name: String, size: CGSize)] = [
             Self.windows[0], Self.windows[1], ("iPhone 17 portrait", CGSize(width: 402, height: 874)),
+            ("iPhone 17 landscape", CGSize(width: 874, height: 402)),
         ]
-        let buttons = ["playback.interject.button", "playback.write.button"]
+        // Speed sits beside Mark complete on its side, so it shows whether that row slid.
+        let buttons = ["playback.interject.button", "playback.write.button", "playback.rate.button"]
         for window in windows {
             for size in [DynamicTypeSize.large, .accessibility5] {
-                for pane in ["playback.now.button", "playback.margins.button"] {
+                for pane in Self.slots {
+                    // Not covered: an iPhone SE upright on Now at the largest size. The dock is one row high under the
+                    // card there: play/pause until her voice starts (#5483), Add a Margin while it plays (#6157).
+                    if window.size.height == 667, size.isAccessibilitySize, pane == "playback.now.button" { continue }
                     let place = "\(pane), \(window.name), \(size)"
                     let model = makePodcastModelWithAFriendsCard(
                         saying: String(repeating: "A friend's long words about this part. ", count: 7))
                     defer { model.stopInterjectionAudioPlayback() }
+                    // Past three quarters, so Mark complete is due and its comings and goings are seen too.
+                    model.libraryItems = [LibraryItemRow(id: model.selectedItem.id, title: model.selectedItem.title,
+                                                         status: "Ready", canDelete: true)]
+                    model.snapshot.currentMediaTimeMs = 3_000_000
                     let mounted = try mount(model, size: window.size, textSize: size)
                     defer { mounted.close() }
                     let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
@@ -1022,13 +1031,15 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                         repeat {
                             try await Task.sleep(for: .milliseconds(300))
                             let now = frames()
-                            if !now.contains(nil), now == last { return now }
+                            if now[0] != nil, now == last { return now }
                             last = now
                         } while ContinuousClock.now < deadline
                         return last
                     }
                     func compare(_ old: [CGRect?], _ new: [CGRect?], _ moment: String) {
                         for (id, pair) in zip(buttons, zip(old, new)) {
+                            // Speed is not drawn on every pane.
+                            if id == "playback.rate.button", pair.0 == nil, pair.1 == nil { continue }
                             guard let before = pair.0, let after = pair.1 else {
                                 XCTFail("\(place), \(moment): \(id) is not in the accessibility tree")
                                 continue
@@ -1047,6 +1058,12 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                         $0.identifier == "importedCommentary.returnToSource"
                     }
                     let playing = try await settled()
+                    let back = try XCTUnwrap(tree.nodes().first { $0.identifier == "importedCommentary.returnToSource" }).frame
+                    // Upright on Now it may be a scroll down at the largest size (#7062); elsewhere it is in view.
+                    if !size.isAccessibilitySize || pane != "playback.now.button" {
+                        XCTAssertTrue(CGRect(origin: .zero, size: window.size).insetBy(dx: -0.5, dy: -0.5).contains(back),
+                                      "\(place): Return to Source at \(back) is not in view")
+                    }
                     compare(offered, playing, "her voice starting")
                     model.returnToSourceFromImportedCommentary()
                     try await pollUntil { model.playingImportedCommentary == nil }

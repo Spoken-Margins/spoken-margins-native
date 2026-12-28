@@ -1308,7 +1308,7 @@ struct PlaybackScreen: View {
 
     private var dockIsCompact: Bool { dockForm == .compact }
 
-    /// Return to Source above the dock: the compact dock upright, and the split's column on every pane (#6349).
+    /// Return to Source away from the rows: above the compact dock upright, and in Back's row on its side (#6349).
     private var returnsToSourceAboveDock: Bool {
         PlayerDockMarginRows.returnsToSourceAboveDock(
             friendMarginPlaying: model.playingImportedCommentary != nil, compact: dockIsCompact || activeSplit != nil)
@@ -2219,6 +2219,15 @@ struct PlaybackScreen: View {
             HStack(spacing: 0) {
                 libraryExitButton()
                 Spacer(minLength: 0)
+                // Return to Source on its side, on every pane: in Back's row it is never scrolled away and moves
+                // nothing (#6349). Its arrow alone where the words don't fit.
+                if returnsToSourceAboveDock {
+                    ViewThatFits(in: .horizontal) {
+                        ReturnToSourceButton(largestTextSize: .accessibility1, lineLimit: 1).fixedSize()
+                        ReturnToSourceButton(largestTextSize: .accessibility1, lineLimit: 1, arrowOnly: true)
+                    }
+                    Spacer(minLength: 0)
+                }
                 HStack(spacing: 4) { paneTopRightButtons }
             }
             .frame(minHeight: CGFloat(PlayerSplitLayout.switchRowHeight), alignment: .leading)
@@ -2237,12 +2246,7 @@ struct PlaybackScreen: View {
             VStack(spacing: 0) {
                 // On Timeline and Margins the Next Margin pill takes the column's empty middle, right above the progress
                 // line, instead of covering the pane's last rows (#5623). It fades in and out with no slide.
-                // Return to Source takes the lane's left while a friend's Margin plays, on every pane, above the rows so
-                // none of them moves (#6349).
-                if returnsToSourceAboveDock || (dockIsCompact && pillInColumnLane) {
-                    NextMarginPillColumnLane(returnsToSource: returnsToSourceAboveDock,
-                                             showsPill: dockIsCompact && pillInColumnLane)
-                }
+                if dockIsCompact, pillInColumnLane { NextMarginPillColumnLane() }
                 Group {
                     if dockIsCompact {
                         AnyView(PlaybackCompactDock(time: compactTime, openNow: { selectedPane = .now }, sidePadding: 0) {
@@ -2257,7 +2261,6 @@ struct PlaybackScreen: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { splitDockHeight = $0 }
             }
             .motionAnimation(.easeInOut(duration: 0.2), value: pillInColumnLane)
-            .motionAnimation(.easeInOut(duration: 0.2), value: returnsToSourceAboveDock)
             .splitColumnScroll(rowsHeight: $splitRowsHeight)
         }
         // A Margin coming up takes the title's room: the title fades out as the pill fades in (#5623 Design).

@@ -12,7 +12,7 @@ import Foundation
 /// Return to Source never moves Add a Margin (#6349): the owner reached for it as a friend's Margin started, the line
 /// came in under it and pushed it, and he hit the wrong button. On Now's full dock the line takes the room the end line
 /// already keeps under the row (#6479). The compact docks and the split's column have no such room, so there it is drawn
-/// above the whole dock, where its coming and going moves no control below it (#6478).
+/// away from the rows, above the dock upright and in Back's row on its side, where it moves no control (#6478).
 ///
 /// This type only decides; `PlaybackScreen` draws.
 public enum PlayerDockMarginRows {
@@ -34,7 +34,7 @@ public enum PlayerDockMarginRows {
         return [.addMargin, .markComplete]
     }
 
-    /// Whether Return to Source is drawn above a compact dock (Timeline, Margins, and the split's column on every pane).
+    /// Whether Return to Source is drawn above a compact dock (upright Timeline and Margins, and every pane on its side).
     public static func returnsToSourceAboveDock(friendMarginPlaying: Bool, compact: Bool) -> Bool {
         friendMarginPlaying && compact
     }
