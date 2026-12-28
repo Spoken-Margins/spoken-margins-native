@@ -747,6 +747,13 @@ class BesideARealInputTests(unittest.TestCase):
             (f'{link} (dead), and {sample}', True),
             (f'{link} (paywalled), and {sample}', True),
             (f'{link} and {sample}, which stayed blank', True),
+            (f'the live article {link} (404), and {sample}', True),
+            (f'{link} (403), and {sample}', True),
+            (f'{link} (0 KB), and {sample}', True),
+            (f'{link} (\u274c), and {sample}', True),
+            (f'{sample}, and {link} \u2717', True),
+            (f'the live article {link}, and {sample}; "Access denied"', True),
+            (f'{long_name} and {link}; "Something went wrong"', True),
             (f'https://spoken-margins.github.io/a and {sample}', True),
             (f'the live article {link} ("How to Do Great Work", about 1 h 20 min, one long scene), and {sample} '
              '"Ten simple rules for reading a scientific paper".', False),

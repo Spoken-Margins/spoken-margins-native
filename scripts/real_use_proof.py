@@ -354,9 +354,10 @@ def _without_shipped_sample(value: str, title: str) -> str:
 # A test word is also tolerated in two places, and only beside another real input (#7084): the sample beside a real
 # link, and "synthetic" inside a file's own title. Three audits showed that reading free prose for signs that an input
 # was not used cannot be closed with more words to look for, so these exceptions read no prose at all. They apply only
-# when everything outside links and quotes is one of PLAIN_WORDS (the few words that list inputs) or a number, and no
-# quoted title or file name holds a word of doubt (a negation, a failure, "made" and its kin, "test"). A line that says
-# anything else is judged as before.
+# to a line that is only a list of inputs (_states_only_inputs): links, file names, a title right after a link or the
+# sample, PLAIN_WORDS, lengths and sizes. No quoted span may hold a word of doubt (a negation, a failure, "made" and its
+# kin, "test"). A line that says anything else, an error code included, is judged as before. Not caught: a failure
+# written as the link's own title.
 #   - "the app's own sample paper" (or page) written right beside a real link, with "and" or "plus" between them ("the
 #     live article https://… ("title"), and the app's own sample paper"). The link is not in double quotes and not to
 #     this project's repository. #7055's run.
@@ -383,6 +384,11 @@ EXTENSION = re.compile(r'\.\w+(?=["\u201d`]$)')
 TEST_WORD = re.compile(r'\btest(?:s|ing)?\b', re.I)
 
 
+TITLE_SLOT = re.compile(rf'(?:{BARE_LINK}(?<![;:.])|\bsample (?:paper|page))\s*\(?\s*$', re.I)
+AMOUNT = re.compile(r'\b[1-9][\d.]*\s*(?:h|min|kb|mb)\b', re.I)   # "about 1 h 20 min": any other number may be an error code
+LIST_CHARS = re.compile(r"[a-z\s,;:.()'\-\u2013\u2014]*", re.I)
+
+
 def _listener_link(value: str, match: re.Match) -> bool:
     """Whether the link <match> found in <value> (its group 1) is one a listener has."""
     link, start = match.group(1), match.start(1)
@@ -391,10 +397,17 @@ def _listener_link(value: str, match: re.Match) -> bool:
 
 
 def _states_only_inputs(value: str) -> bool:
-    if any(DOUBT.search(quoted) for quoted in QUOTED.findall(value)):
+    """Whether <value> holds nothing but a list of inputs. Every quoted span is a link, a file name or the title right
+    after a link or the sample; every other character is a plain word, list punctuation or a length or size."""
+    for span in QUOTED.finditer(value):
+        inner = span.group(0)[1:-1]
+        named = re.fullmatch(BARE_LINK, inner) or NAMED_FILE.fullmatch(inner)
+        if DOUBT.search(inner) or not (named or TITLE_SLOT.search(value[:span.start()])):
+            return False
+    rest = AMOUNT.sub(' ', re.sub(BARE_LINK, ' ', QUOTED.sub(' ', value))).replace('\u2019', "'")
+    if not LIST_CHARS.fullmatch(rest):
         return False
-    rest = re.sub(BARE_LINK, ' ', QUOTED.sub(' ', value)).replace('\u2019', "'")
-    return all(word.strip("'-").casefold() in PLAIN_WORDS for word in re.findall(r"[^\W\d_][\w'-]*", rest))
+    return all(word.strip("'-").casefold() in PLAIN_WORDS for word in re.findall(r"[a-z][a-z'-]*", rest, re.I))
 
 
 def _without_sample_beside_a_link(value: str) -> str:
