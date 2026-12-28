@@ -176,7 +176,7 @@ final class ReplyBoxCoordinator: ObservableObject {
             accessibilityLabel: "\(banner.openTitle). \(banner.text)",
             identifier: "replyBox.arrival.open",
             perform: { [weak self] in self?.open(destination) }
-        ), naming: banner.title)
+        ))
     }
 
     /// The root view calls this when the recording lock changes; the last sheet going and a window change call it too.

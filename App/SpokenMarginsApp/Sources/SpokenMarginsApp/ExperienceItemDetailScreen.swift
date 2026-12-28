@@ -686,7 +686,7 @@ struct ExperienceItemDetailScreen: View {
                 await refreshEpisodeLinkStatus()
                 model.hangTelemetry.labels.scoped("episodeLinked") {
                     model.refreshSpokenMarginsPackageImportAfterAddingSource()
-                    model.reportConfirmation("Linked to \u{201C}\(title)\u{201D}. Margins a friend shares by link for it will land on this file.", naming: title)
+                    model.reportConfirmation("Linked to \u{201C}\(title)\u{201D}. Margins a friend shares by link for it will land on this file.")
                 }
             } catch {
                 model.reportFailure(error, itemId: itemId)

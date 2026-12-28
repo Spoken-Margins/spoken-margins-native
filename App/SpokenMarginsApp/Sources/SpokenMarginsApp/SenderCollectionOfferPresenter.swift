@@ -72,7 +72,7 @@ final class SenderCollectionOfferPresenter: ObservableObject {
             guard let collection = made.collection else { return ItemCollectionEditing.Wording.saveFailed }
             keeper.linked(offer.senderId, toCollection: collection.id)
             model.collectionsChanged()
-            model.reportConfirmation(SenderCollectionOfferPresentation.Words.banner(collectionName: collection.name), naming: collection.name)
+            model.reportConfirmation(SenderCollectionOfferPresentation.Words.banner(collectionName: collection.name))
             isSheetPresented = false
             setOffer(nil)
             return nil

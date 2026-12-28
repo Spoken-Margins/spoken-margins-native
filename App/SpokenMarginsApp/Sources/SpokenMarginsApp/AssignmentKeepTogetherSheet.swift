@@ -274,7 +274,7 @@ struct AssignmentKeepTogetherSheet: View {
                     _ = await model.libraryCollections.setAssignment(chosen, inCollection: collection.id, store: store)
                 }
                 model.collectionsChanged()
-                model.reportConfirmation("Kept together as “\(ItemCollectionEditing.normalizedName(name) ?? name)”.", naming: ItemCollectionEditing.normalizedName(name) ?? name)
+                model.reportConfirmation("Kept together as “\(ItemCollectionEditing.normalizedName(name) ?? name)”.")
                 let play = request.play
                 let state = AssignmentKeepTogetherState.shared
                 state.afterDismiss = {
