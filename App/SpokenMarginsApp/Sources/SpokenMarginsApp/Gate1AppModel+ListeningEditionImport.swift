@@ -73,7 +73,7 @@ extension Gate1AppModel {
         if summary.isFailure {
             reportFailure(summary.message)
         } else {
-            reportConfirmation(summary.message)
+            reportConfirmation(summary.message, naming: lines.count == 1 ? lines[0].title : nil)
         }
         return !summary.isFailure
     }

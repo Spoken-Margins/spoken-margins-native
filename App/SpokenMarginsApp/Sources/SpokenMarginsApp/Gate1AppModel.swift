@@ -1291,7 +1291,7 @@ final class Gate1AppModel: ObservableObject {
                 startItem(id: importedItemId)
             } else {
                 screen = .item
-                reportConfirmation("Imported browser text from \(handoff.source.title).")
+                reportConfirmation("Imported browser text from \(handoff.source.title).", naming: handoff.source.title)
             }
             return importedItemId
         } catch {
@@ -1652,13 +1652,13 @@ final class Gate1AppModel: ObservableObject {
             let store = try requireStore()
             guard let item = try store.loadItemSummary(id: id) else { throw SessionKitError.missingFixture("item:\(id)") }
             if libraryItems.first(where: { $0.id == id })?.offlineState == .readyOffline {
-                reportConfirmation("\(item.title) is already available offline.")
+                reportConfirmation("\(item.title) is already available offline.", naming: item.title)
                 return
             }
 
             switch item.media?.sourceType {
             case .some(.nativeMediaFile):
-                reportConfirmation("\(item.title) is already available offline.")
+                reportConfirmation("\(item.title) is already available offline.", naming: item.title)
             case .some(.remoteStream):
                 guard let rawURL = item.media?.url, let remoteURL = URL(string: rawURL) else {
                     reportFailure("This audio does not have a downloadable source.")
@@ -1667,7 +1667,7 @@ final class Gate1AppModel: ObservableObject {
                 if podcastDownloadCoordinator?.downloadNow(itemId: id) != true {
                     podcastDownloadCoordinator?.register(itemId: id, remoteURL: remoteURL, userInitiated: true)
                 }
-                reportConfirmation("Prioritized \(item.title) for download.")
+                reportConfirmation("Prioritized \(item.title) for download.", naming: item.title)
             case .some(.browserOwnedMedia):
                 reportFailure("Browser-owned audio cannot be downloaded by Spoken Margins.")
             case .none, .some(.generatedTTSRealtime), .some(.generatedTTSPrerendered):

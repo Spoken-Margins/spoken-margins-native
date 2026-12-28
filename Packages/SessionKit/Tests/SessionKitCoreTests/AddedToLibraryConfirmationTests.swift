@@ -92,4 +92,16 @@ final class AddedToLibraryConfirmationTests: XCTestCase {
         XCTAssertEqual(C.bannerTitle(exact), exact)
         XCTAssertNil(C.bannerMessage(for: .added, title: long))
     }
+
+    /// #7061: any sentence that names something is cut inside the name; a name already shortened is left alone.
+    func testANamedSentenceCutsOnlyTheName() {
+        typealias C = AddedToLibraryConfirmation
+        XCTAssertEqual(C.bannerSentence("Added Desk share test to Library.", naming: "Desk share test"),
+                       "Added Desk share test to Library.")
+        let long = "Losing The Human Voice In The Liberal Arts"
+        XCTAssertEqual(C.bannerSentence("Added \(long) to Library.", naming: long),
+                       "Added Losing The Human Voic…beral Arts to Library.")
+        XCTAssertEqual(C.bannerSentence("Dismissed Losing The Human…", naming: long), "Dismissed Losing The Human…")
+        XCTAssertEqual(C.bannerSentence("Saved.", naming: ""), "Saved.")
+    }
 }
