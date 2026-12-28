@@ -89,6 +89,28 @@ public enum BoundedDockHeight {
         return max(content - keepFrom, scrollingFloor)
     }
 
+    /// The room the screen above the dock keeps before the dock may grow past its cap to show every row
+    /// (`wholeRowsHeight`): a friend's card at its smallest words and buttons, its padding and the pill's room under it,
+    /// so a card arriving later is not squeezed and the dock never changes height for it (#6478).
+    public static let wholeRowsReserve: Double =
+        PlayerSplitLayout.pinnedCardFloor + PlayerSplitLayout.pinnedCardPadding + PlayerSplitLayout.pinnedCardPillRoom
+
+    /// Turns the scrolling rows' `height` (`scrollingHeight`) into one that never rests with the chapter title half
+    /// under the pinned progress bar (#7073). Where the screen above keeps `reserve`, every row shows. Otherwise the
+    /// dock is cut back to the highest place a row starts that fits (`rowStarts`, from the top of the rows: the chapter
+    /// row's arrows, the transport), so what is above it is wholly a scroll up, as #1933 chose. The rows rest at the
+    /// bottom, so nothing under the cut moves. A cut never goes below `scrollingFloor`; with no row to cut at, or before
+    /// the first measure, `height` stands. It never reads a card's height (#6910).
+    public static func wholeRowsHeight(
+        height: Double, content: Double, rowStarts: [Double], container: Double, pinned: Double,
+        keepClear: Double = 0, reserve: Double = BoundedDockHeight.wholeRowsReserve
+    ) -> Double {
+        guard container > 0, content > 0, height < content - 0.5 else { return height }
+        if content <= container - max(pinned, 0) - max(keepClear, 0) - reserve { return content }
+        let cuts = rowStarts.filter { $0 > 0 && $0 < content }.map { content - $0 }
+        return cuts.filter { $0 <= height + 0.5 && $0 >= scrollingFloor }.max() ?? height
+    }
+
     /// Whether the dock gives way to a card pinned over the panes (a friend's Margin, a footnote, the speech ask, the
     /// failure tag) (#5483). It does when one is showing and the rows from the transport down (`rowsFromKeep`) don't fit
     /// under the cap less the pinned switch (`pinned`) in `available`, the room under the navigation bar: the window is

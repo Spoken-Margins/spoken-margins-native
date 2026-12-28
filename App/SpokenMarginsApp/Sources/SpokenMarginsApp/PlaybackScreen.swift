@@ -1519,6 +1519,7 @@ struct PlaybackScreen: View {
             // the dock gives way to her card (#5483) down to one row's height, and that row must be the way to answer
             // her. Her card's Skip this Margin stops her voice meanwhile; the transport is a scroll up.
             playbackTransport(skim: activeSplit != nil, flanks: activeSplit == nil).dockKeepsInView(activeSplit == nil && !keepsMarginRowInView)
+                .dockRowStartsHere()
             if activeSplit != nil, !nowRowFolded {
                 splitNowRow
             }

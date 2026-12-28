@@ -1947,7 +1947,10 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
         let capTop = window.height - window.height * CGFloat(BoundedDockHeight.maxFraction)
         let pastCapForTheTransport = play.minY - headerBottom <= switchToPlayWhenPastCap
-        if dockTop < capTop - 0.5, !pastCapForTheTransport {
+        // A dock may also pass its cap to show the chapter title row whole where the screen above has room (#7073).
+        let titleIsWhole = nodes.first { $0.identifier == "playback.dock.chapter.button" }
+            .map { $0.frame.minY >= headerBottom - 0.5 && $0.frame.maxY <= play.minY + 0.5 } ?? false
+        if dockTop < capTop - 0.5, !pastCapForTheTransport, !titleIsWhole {
             problems.append("the dock starts at y \(dockTop), above its cap at \(capTop), with \(play.minY - headerBottom) pt "
                             + "of rows between its pinned top and play/pause: the dock is taller than its cap")
         }

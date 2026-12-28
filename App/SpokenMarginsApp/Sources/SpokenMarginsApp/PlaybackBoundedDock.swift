@@ -52,6 +52,7 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View, Footer: View>: 
     @State private var pinnedUnderHeaderHeight: CGFloat = 0
     @State private var keepInViewTop: CGFloat?
     @State private var visibleHeight: CGFloat = 0
+    @State private var rowStarts: [CGFloat] = []
 
     /// While a card is pinned over the panes in a window too short for the rows from the transport down, the dock gives
     /// way to the card (#5483): the switch scrolls with the rows and the dock is only play/pause's floor high, so the
@@ -168,11 +169,16 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View, Footer: View>: 
                                 // clear too (branch-t3 on fba408a: the dock left 53 to 69 pt under a 116 pt bar).
                                 let floor = BoundedDockHeight.keepInViewFloor(
                                     content: Double(rowsHeight), keepFrom: keepInViewTop.map { Double($0) })
-                                return CGFloat(BoundedDockHeight.scrollingHeight(
+                                let keepClear = availableHeight > 0 ? max(Double(container - availableHeight), 0) : 0
+                                let height = BoundedDockHeight.scrollingHeight(
                                     content: Double(rowsHeight), container: Double(container),
                                     pinned: Double(pinnedHeight + spacing + outsideHeight + footerHeight), floor: floor,
-                                    reserve: Double(reserve),
-                                    keepClear: availableHeight > 0 ? max(Double(container - availableHeight), 0) : 0))
+                                    reserve: Double(reserve), keepClear: keepClear)
+                                // No row is left half under the pinned bar (#7073).
+                                return CGFloat(BoundedDockHeight.wholeRowsHeight(
+                                    height: height, content: Double(rowsHeight), rowStarts: rowStarts.map { Double($0) },
+                                    container: Double(container),
+                                    pinned: Double(pinnedHeight + spacing + outsideHeight + footerHeight), keepClear: keepClear))
                             }
                             // Measured outside the frame, so it is the height the rows are shown in.
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
@@ -181,6 +187,7 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View, Footer: View>: 
             }
             .onPreferenceChange(PlaybackDockHeightPreferenceKey.self) { rowsHeight = $0 }
             .onPreferenceChange(DockKeepInViewTopPreferenceKey.self) { keepInViewTop = $0 }
+            .onPreferenceChange(DockRowStartsPreferenceKey.self) { rowStarts = $0 }
             .onPreferenceChange(PinnedDockHeaderHeightPreferenceKey.self) { pinnedHeight = $0 }
             .onPreferenceChange(DockPinnedUnderHeaderHeightPreferenceKey.self) { pinnedUnderHeaderHeight = $0 }
         } else {
@@ -270,6 +277,27 @@ extension View {
                                        value: active ? proxy.frame(in: .named(DockKeepInView.space)).minY : nil)
             }
         )
+    }
+}
+
+extension View {
+    /// Marks a row of a pinned-header bounded dock that the dock may start at, leaving everything above it a scroll up
+    /// (#7073, `BoundedDockHeight.wholeRowsHeight`). Outside such a dock it does nothing.
+    func dockRowStartsHere() -> some View {
+        background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: DockRowStartsPreferenceKey.self,
+                                       value: [proxy.frame(in: .named(DockKeepInView.space)).minY])
+            }
+        )
+    }
+}
+
+private struct DockRowStartsPreferenceKey: PreferenceKey {
+    static let defaultValue: [CGFloat] = []
+
+    static func reduce(value: inout [CGFloat], nextValue: () -> [CGFloat]) {
+        value += nextValue()
     }
 }
 
