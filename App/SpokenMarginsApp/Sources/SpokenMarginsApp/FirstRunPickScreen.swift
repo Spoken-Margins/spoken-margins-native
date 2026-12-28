@@ -74,7 +74,9 @@ struct FirstRunPickScreen: View {
     /// Watched here: the model doesn't redraw for a change of network.
     @ObservedObject var connectivity: ConnectivityMonitor
     @Binding var tappedFrame: CGRect?
-    @State private var risen = false
+    /// One drawing view for the screen, shared by the tiles and the band, so a tapped picture carries on (#6008).
+    @StateObject private var stage = InkJourneyStage()
+    @Namespace private var pictures
     @State private var showsFileImporter = false
     /// An item a tile's sheet added, played once that sheet has closed, so the Terms sheet the play may need has
     /// nothing to collide with.
@@ -85,27 +87,30 @@ struct FirstRunPickScreen: View {
     /// A document that didn't import, in the import's own words.
     @State private var documentProblem: String?
 
-    private var isOffline: Bool { connectivity.isOffline }
     private var accessibilitySize: Bool { dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                topRow
-                // Something shared before the first launch is offered first, in place of the question (#5626).
-                FirstRunArrivalSlot(feed: guide.arrival, tappedFrame: $tappedFrame, onArrive: { guide.openSheet = nil }) {
-                    pickContent
+        GeometryReader { screen in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    // Something shared before the first launch is offered first, in place of the question (#5626).
+                    FirstRunArrivalSlot(feed: guide.arrival, tappedFrame: $tappedFrame, onArrive: {
+                        guide.openSheet = nil
+                        stage.stop()
+                    }) {
+                        stepContent(height: screen.size.height)
+                    }
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, accessibilitySize ? 34 : 20)
+                .frame(maxWidth: 900)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, accessibilitySize ? 34 : 20)
-            .frame(maxWidth: 620)
-            .frame(maxWidth: .infinity)
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .scrollBounceBehavior(.basedOnSize)
         .background(AppColors.bone.ignoresSafeArea())
-        .onAppear { withMotion(.easeOut(duration: 0.45)) { risen = true } }
+        .onAppear { if guide.pickStep == .pictures { stage.playRound(tall: true) } }
         .trackedSheet(item: $guide.openSheet, onDismiss: playAddedItem) { tile in
             switch tile {
             case .article:
@@ -119,6 +124,8 @@ struct FirstRunPickScreen: View {
                     .environmentObject(guide)
             }
         }
+        // A sheet over the screen doesn't call `onDisappear`, so the drawing is stopped by hand.
+        .onChange(of: guide.openSheet != nil) { _, covered in if covered { stage.stop() } }
         .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: ExperienceAddSourceFlow.documentContentTypes,
                       allowsMultipleSelection: true) { result in
             // Several files may be an assignment and its readings (#6007).
@@ -135,101 +142,53 @@ struct FirstRunPickScreen: View {
     }
 
     @ViewBuilder
-    private var pickContent: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("What do you want to hear first?")
-                .font(.system(.largeTitle, design: .serif).weight(.bold))
-                .foregroundStyle(AppColors.text)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.top, 18)
-            if isOffline { offlineStrip.padding(.top, 16) }
-            tiles.padding(.top, isOffline ? 16 : 28)
-            if let documentProblem {
-                FirstRunProblemBox(title: "Couldn't open that file", detail: documentProblem)
-                    .padding(.top, 16)
-                    .accessibilityIdentifier("firstRun.document.problem")
-            }
-            if let progress = model.sourceImportProgressMessage {
-                Label { Text(progress) } icon: { ProgressView() }
-                    .font(.subheadline)
-                    .foregroundStyle(AppColors.secondaryText)
-                    .padding(.top, 16)
-                    .accessibilityIdentifier("firstRun.importing")
-            }
+    private func stepContent(height: CGFloat) -> some View {
+        switch guide.pickStep {
+        case .pictures:
+            FirstRunPicturesView(guide: guide, stage: stage, namespace: pictures, height: height,
+                                 pick: choose, justListen: {
+                FirstRunPathStore().forget()
+                move(to: .hear(nil))
+            })
+        case .hear(let path):
+            FirstRunHearView(path: path, model: model, guide: guide, drawer: drawer, connectivity: connectivity,
+                             stage: stage, namespace: pictures, height: height, back: back, open: open,
+                             documentProblem: documentProblem)
+                .frame(maxWidth: 620)
+                .frame(maxWidth: .infinity)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { tappedFrame = $0 }
+        case .files(let path):
+            FirstRunFilesView(path: path, model: model, guide: guide, stage: stage, namespace: pictures, back: back)
+                .frame(maxWidth: 620)
+                .frame(maxWidth: .infinity)
         }
     }
 
-    private var topRow: some View {
-        HStack(alignment: .center) {
-            if let eyebrow = guide.guide.eyebrow(accessibilitySize: accessibilitySize) {
-                Text(eyebrow.uppercased())
-                    .font(.caption.weight(.bold))
-                    .tracking(1.15)
-                    .foregroundStyle(AppColors.evergreen)
-                    .accessibilityLabel(guide.guide.accessibilityLabel ?? eyebrow)
-            }
-            Spacer(minLength: 12)
-            Button(action: guide.skip) {
-                Text("Skip").frame(minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.capsule)
-            .accessibilityLabel("Skip the guide")
-            .accessibilityIdentifier("firstRun.skip")
-        }
+    private func choose(_ path: FirstRunPath) {
+        FirstRunPathStore().choose(path)
+        // Essay and feedback count as the document tile for the Library's Getting started order (#6008).
+        if path.opensFiles { model.recordFirstRunPickedTile(.document) }
+        stage.stop()
+        move(to: path.opensFiles ? .files(path) : .hear(path))
     }
 
-    private var offlineStrip: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "icloud.slash")
-                .foregroundStyle(AppColors.warningText)
-                .accessibilityHidden(true)
-            Text("Offline. A PDF and How it works still work.")
-                .font(.subheadline)
-                .foregroundStyle(AppColors.text)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(AppColors.border, lineWidth: 0.75) }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("firstRun.offline")
+    /// Back forgets the path.
+    private func back() {
+        FirstRunPathStore().forget()
+        stage.stop()
+        documentProblem = nil
+        move(to: .pictures)
     }
 
-    @ViewBuilder
-    private var tiles: some View {
-        let all = FirstRunGuide.Tile.allCases
-        if accessibilitySize {
-            VStack(spacing: 14) {
-                ForEach(Array(all.enumerated()), id: \.element) { index, tile in tileButton(tile, index: index) }
-            }
+    private func move(to step: FirstRunGuideModel.PickStep) {
+        if reduceMotion {
+            guide.pickStep = step
         } else {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
-                ForEach(Array(all.enumerated()), id: \.element) { index, tile in tileButton(tile, index: index) }
-            }
+            withMotion(.easeInOut(duration: 0.35)) { guide.pickStep = step }
         }
-    }
-
-    private func tileButton(_ tile: FirstRunGuide.Tile, index: Int) -> some View {
-        let needsInternet = isOffline && (tile == .podcast || tile == .article)
-        return Button { open(tile) } label: {
-            FirstRunTile(tile: tile, compact: accessibilitySize, needsInternet: needsInternet)
-        }
-        .buttonStyle(FirstRunTilePressStyle())
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { tileFrames[tile] = $0 }
-        .opacity(risen ? 1 : 0)
-        .offset(y: risen || reduceMotion ? 0 : 12)
-        .motionAnimation(.easeOut(duration: 0.45).delay(Double(index) * 0.06), value: risen)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(FirstRunTileWords.accessibilityLabel(tile, needsInternet: needsInternet))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("firstRun.tile.\(tile.rawValue)")
     }
 
     private func open(_ tile: FirstRunGuide.Tile) {
-        tappedFrame = tileFrames[tile]
         model.recordFirstRunPickedTile(tile) // the Library's matching Getting started row comes second (#5873)
         switch tile {
         case .podcast:
@@ -261,7 +220,7 @@ struct FirstRunPickScreen: View {
     }
 }
 
-/// The words on the four tiles (#5602 Design).
+/// The words on the four doors (#5602 Design), now rows on the second screen (#6008).
 enum FirstRunTileWords {
     static func title(_ tile: FirstRunGuide.Tile) -> String {
         switch tile {
@@ -286,94 +245,6 @@ enum FirstRunTileWords {
         if tile == .howItWorks { parts.append("Plays now") }
         if needsInternet { parts.append("Needs internet") }
         return parts.joined(separator: ", ")
-    }
-}
-
-/// One tile: a picture band over a label band, as an `ExperienceSurface` (radius 18, `panel`, 0.75 pt `border`). At
-/// accessibility sizes it is a compact row, picture on the left and the title wrapping beside it.
-struct FirstRunTile: View {
-    let tile: FirstRunGuide.Tile
-    let compact: Bool
-    let needsInternet: Bool
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    private var isTour: Bool { tile == .howItWorks }
-    private var pictureGround: Color {
-        colorScheme == .dark ? Color(red: 0x2E / 255, green: 0x40 / 255, blue: 0x33 / 255) : AppColors.softGreen
-    }
-    private var labelGround: Color {
-        colorScheme == .dark ? Color(red: 0x21 / 255, green: 0x29 / 255, blue: 0x24 / 255) : AppColors.panel
-    }
-
-    var body: some View {
-        Group {
-            if compact {
-                HStack(spacing: 14) {
-                    picture.frame(width: 96).frame(minHeight: 72)
-                    Text(FirstRunTileWords.title(tile))
-                        .font(.system(.title3, design: .serif).weight(.bold))
-                        .foregroundStyle(needsInternet ? AppColors.secondaryText : AppColors.text)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 12)
-                        .padding(.trailing, 14)
-                }
-                .background(labelGround)
-            } else {
-                VStack(spacing: 0) {
-                    picture.frame(height: 168)
-                    Rectangle().fill(AppColors.border).frame(height: 0.5)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(FirstRunTileWords.title(tile))
-                            .font(.system(.title3, design: .serif).weight(.bold))
-                            .foregroundStyle(needsInternet ? AppColors.secondaryText : AppColors.text)
-                        Text(FirstRunTileWords.footnote(tile))
-                            .font(.footnote)
-                            .foregroundStyle(AppColors.secondaryText)
-                    }
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(EdgeInsets(top: 12, leading: 14, bottom: 14, trailing: 14))
-                    .background(labelGround)
-                }
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(AppColors.border, lineWidth: 0.75)
-            if isTour {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(AppColors.evergreen.opacity(0.45), lineWidth: 1)
-            }
-        }
-        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-
-    private var picture: some View {
-        ZStack(alignment: .topTrailing) {
-            pictureGround
-            FirstRunTileArt(tile: tile, dimmed: needsInternet)
-                .frame(width: compact ? 88 : 172, height: compact ? 57 : 112)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if needsInternet {
-                badge(systemName: "icloud.slash", tint: AppColors.warningText)
-            } else if isTour && !compact {
-                badge(systemName: "play.fill", tint: AppColors.evergreen)
-            }
-        }
-    }
-
-    private func badge(systemName: String, tint: Color) -> some View {
-        Image(systemName: systemName)
-            .slotGlyphFont(12, weight: .semibold)
-            .foregroundStyle(tint)
-            .frame(width: 28, height: 28)
-            .background(AppColors.panel, in: Circle())
-            .padding(8)
-            .accessibilityHidden(true)
     }
 }
 
@@ -699,7 +570,6 @@ struct FirstRunDocumentSheet: View {
     @State private var picksTheirPaper = false
     /// One import at a time: a second tap while one opens does nothing.
     @State private var opening = false
-    @State private var samplePicture: UIImage?
 
     var body: some View {
         NavigationStack {
@@ -710,7 +580,13 @@ struct FirstRunDocumentSheet: View {
                             .accessibilityIdentifier("firstRun.document.problem")
                     }
                     tiles
-                    if FirstRunSamplePaper.bundledURL != nil { sampleRow }
+                    if FirstRunSamplePaper.bundledURL != nil {
+                        FirstRunSampleRow {
+                            guard let sample = FirstRunSamplePaper.bundledURL else { return }
+                            picksTheirPaper = false
+                            importAndClose(sample)
+                        }
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
@@ -735,11 +611,6 @@ struct FirstRunDocumentSheet: View {
         }
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(400), .large])
         .accessibilityIdentifier("firstRun.document.sheet")
-        .task {
-            guard samplePicture == nil,
-                  let data = await FirstRunSamplePaper.firstPagePicture(size: CGSize(width: 68, height: 88)) else { return }
-            samplePicture = UIImage(data: data)
-        }
     }
 
     @ViewBuilder private var tiles: some View {
@@ -759,38 +630,6 @@ struct FirstRunDocumentSheet: View {
                 .accessibilityIdentifier("firstRun.document.theirPaper")
                 .accessibilityHint("Opens Files. Someone else's paper: your Margins go back to them as comments, and stay out of your notes.")
         }
-    }
-
-    private var sampleRow: some View {
-        Button {
-            guard let sample = FirstRunSamplePaper.bundledURL else { return }
-            picksTheirPaper = false
-            importAndClose(sample)
-        } label: {
-            HStack(spacing: 12) {
-                Group {
-                    if let samplePicture {
-                        Image(uiImage: samplePicture).resizable().scaledToFit()
-                    } else {
-                        Color.white
-                    }
-                }
-                .frame(width: 34, height: 44)
-                .overlay(Rectangle().stroke(AppColors.border, lineWidth: 0.75))
-                .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Try a sample paper").font(.headline).foregroundStyle(AppColors.evergreen)
-                    if let detail = FirstRunSamplePaper.detail {
-                        Text(detail).font(.footnote).foregroundStyle(AppColors.secondaryText)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("firstRun.document.sample")
     }
 
     private func chooseFile(theirPaper: Bool) {
@@ -967,6 +806,16 @@ private struct FirstRunPickHost: ViewModifier {
             // (the Test Desk's proof, 2026-12-18). The curtain hides the tab controller itself.
             .background { TabsAccessibilityCurtain(hidesTabs: guide.showsPick).frame(width: 0, height: 0) }
             .overlay { FirstRunPickOverlay() }
+            // #6008: a friend who has finished what they were sent sees the four when they arrive on the Library (or
+            // launch onto it), never while they sit on a screen.
+            .task {
+                await model.launchLibraryRead.settled()
+                showFriendPicturesIfDue()
+            }
+            .onChange(of: FirstLaunchWelcomeOrder.Place(model)) { _, place in
+                if place == .library { showFriendPicturesIfDue() }
+            }
+            .onReceive(FirstRunReplayRequest.shared.$request.dropFirst()) { _ in guide.presentReplay() }
             .onChange(of: model.screen == .playback && model.hasActiveSession) { _, playing in
                 if playing { guide.soundStarted() }
             }
@@ -996,6 +845,21 @@ private struct FirstRunPickHost: ViewModifier {
             }
     }
 
+    private func showFriendPicturesIfDue() {
+        guard FirstLaunchWelcomeOrder.Place(model) == .library,
+              let waiting = model.hangTelemetry.labels.scoped("firstRun.friendMargins", { model.firstRunFriendWaiting() })
+        else { return }
+        Task { @MainActor in
+            let due = await model.firstRunFriendPicturesDue(
+                itemId: waiting.itemId, unheard: waiting.unheard,
+                somethingElseDue: model.friendAnswerSavedCard != nil || ShareFilePresenter.rootHasPresentation())
+            model.hangTelemetry.labels.scoped("firstRun.friendPictures") {
+                // They may have left the Library while the item was read.
+                if due, FirstLaunchWelcomeOrder.Place(model) == .library { guide.presentFriendPictures() }
+            }
+        }
+    }
+
     private var savedButNotHeard: Bool {
         guide.guide.showsOnNowPlaying
             && model.isOnboardingStepComplete(.firstInterjection)
@@ -1011,6 +875,17 @@ private struct FirstRunPickHost: ViewModifier {
             && model.writtenMarginDraft == nil
             && !model.isOnboardingStepComplete(.firstInterjection)
     }
+}
+
+/// Help's "See what it does" (and the friend's taster sheet's row) asks for the pictures again (#6008). A token the
+/// pick's host observes, since Help is a sheet above it.
+@MainActor
+final class FirstRunReplayRequest: ObservableObject {
+    static let shared = FirstRunReplayRequest()
+    @Published var request = 0
+
+    /// The words on both rows, the web's for the same pictures.
+    static let title = "See what it does"
 }
 
 extension View {

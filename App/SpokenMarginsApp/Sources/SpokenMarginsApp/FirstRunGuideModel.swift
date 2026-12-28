@@ -12,7 +12,18 @@ final class FirstRunGuideModel: ObservableObject {
     /// The guide's step (`FirstRunGuide.Step`); absent on an install that never saw the pick.
     static let guideStepKey = "firstRun.guideStep"
 
+    /// #6008: how the screen came up. A friend and a replay from Help see it with no guide: no eyebrow, Close for Skip.
+    enum PickMode: Equatable { case first, friend, replay }
+    /// #6008: the first screen's steps: the four pictures, something to hear, or a path's files.
+    enum PickStep: Equatable {
+        case pictures
+        case hear(FirstRunPath?)
+        case files(FirstRunPath)
+    }
+
     @Published private(set) var showsPick = false
+    @Published private(set) var pickMode = PickMode.first
+    @Published var pickStep = PickStep.pictures
     @Published private(set) var guide: FirstRunGuide
     /// The tile sheet presented from the root: the article or the document sheet.
     @Published var openSheet: FirstRunGuide.Tile?
@@ -38,8 +49,29 @@ final class FirstRunGuideModel: ObservableObject {
     func presentPick() {
         guard !pickSeen, !showsPick else { return }
         if guide.step == nil { guide = .started; store() }
+        show(.first)
+    }
+
+    /// The friend has finished what they were sent and arrived on the Library (#6008).
+    func presentFriendPictures() {
+        guard !showsPick else { return }
+        show(.friend)
+    }
+
+    /// Help's "See what it does": the same screen as a friend's, whenever it is asked for (#6008).
+    func presentReplay() {
+        guard !showsPick else { return }
+        show(.replay)
+    }
+
+    private func show(_ mode: PickMode) {
+        pickMode = mode
+        pickStep = .pictures
         showsPick = true
     }
+
+    /// The eyebrow is the first run's alone.
+    var pickEyebrowShows: Bool { pickMode == .first }
 
     /// A friend's file arrived while the pick was up and untouched: it makes way, still owed.
     func withdrawPick() {
@@ -48,18 +80,25 @@ final class FirstRunGuideModel: ObservableObject {
         arrival?.pickWithdrawn()
     }
 
-    /// A friend's item opened: that listener has something to hear, so the pick is spent.
+    /// A friend's item opened: that listener has something to hear, so the pick goes. The four stay owed until the
+    /// friend's Margins have been heard (#6008); with none owed it is spent for good.
     func spendPick() {
         showsPick = false
         openSheet = nil
-        markPickSeen()
+        if !FirstRunPathStore(defaults: defaults).picturesOwed { markPickSeen() }
         arrival?.pickWithdrawn() // a page sent alongside the friend's file gets today's banner (#5626 Design)
     }
 
+    /// Skip, or Close for a friend or a replay. No path is owed after it.
     func skip() {
         showsPick = false
         openSheet = nil
+        let paths = FirstRunPathStore(defaults: defaults)
+        paths.spendPictures()
+        if pickStep == .pictures { paths.forget() }
         markPickSeen()
+        if pickMode != .first { return }
+        paths.forget()
         arrival?.pickSpent()
         onPickClosed?()
         if guide.finish() { store() }
@@ -70,10 +109,11 @@ final class FirstRunGuideModel: ObservableObject {
         guard showsPick else { return }
         showsPick = false
         openSheet = nil
+        FirstRunPathStore(defaults: defaults).spendPictures()
         markPickSeen()
         arrival?.pickSpent()
         onPickClosed?()
-        if guide.soundStarted() { store() }
+        if pickMode == .first, guide.soundStarted() { store() }
     }
 
     func promptShown() {

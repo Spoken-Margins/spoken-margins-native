@@ -347,7 +347,8 @@ final class CatalogDrawerModel: ObservableObject {
             return
         }
         let owedAfterFailure = defaults.bool(forKey: Self.owedAfterFriendFileFailedKey)
-        let owed = !UITestingHooks.suppressesFirstRun && FirstRunPickPolicy.owed(
+        let paths = FirstRunPathStore(defaults: defaults)
+        var owed = !UITestingHooks.suppressesFirstRun && FirstRunPickPolicy.owed(
             libraryWasEmptyAtLaunch: model.libraryWasEmptyAtLaunch,
             hasRunBefore: (defaults.stringArray(forKey: Gate1AppModel.onboardingStepsKey) ?? [])
                 .contains(OnboardingStep.heardFirstMargin.rawValue) || SpokenMarginsTerms.acceptedVersion(in: defaults) != nil,
@@ -357,8 +358,12 @@ final class CatalogDrawerModel: ObservableObject {
             pickSeen: guide.pickSeen,
             drawerSeen: defaults.bool(forKey: Self.seenKey),
             heldBackByFriendFile: defaults.bool(forKey: Self.deferredByFriendFileKey),
-            owedAfterFailure: owedAfterFailure
+            owedAfterFailure: owedAfterFailure,
+            picturesOwed: paths.picturesOwed
         )
+        // #6008: a friend's item came first; the four wait for its Margins, not for this launch.
+        if paths.friendItemId != nil { owed = false }
+        if owed { paths.picturesOwed = true }
         welcomeOrder = FirstLaunchWelcomeOrder(drawerOwed: owed, owedAfterEarlierFailure: owedAfterFailure, opening: .pick)
         // What was shared before this first launch is the pick's to offer; otherwise its banners post now (#5626).
         guide.arrival?.decideLaunch(pickOwed: owed, existingItemIds: Set(model.libraryItems.map(\.id))) { [weak model] held in
@@ -410,6 +415,8 @@ final class CatalogDrawerModel: ObservableObject {
     func friendItemOpened(_ itemId: String) {
         let hadReached = welcomeOrder.reachedFriendItem
         welcomeOrder.friendItemOpened()
+        let paths = FirstRunPathStore(defaults: defaults)
+        if welcomeOrder.reachedFriendItem, paths.picturesOwed, paths.friendItemId == nil { paths.friendItemId = itemId }
         // The friend's item spends the pick: that listener has something to hear (#5602).
         if welcomeOrder.opening == .pick, welcomeOrder.reachedFriendItem {
             guide?.spendPick()

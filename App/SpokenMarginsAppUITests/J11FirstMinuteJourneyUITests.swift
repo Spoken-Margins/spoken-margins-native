@@ -41,6 +41,7 @@ final class J11FirstMinuteJourneyUITests: XCTestCase {
         }
 
         XCTContext.runActivity(named: "J11 step 2: How it works starts the Welcome sample") { _ in
+            tap("firstRun.justListen")
             tap("firstRun.tile.howItWorks")
         }
 

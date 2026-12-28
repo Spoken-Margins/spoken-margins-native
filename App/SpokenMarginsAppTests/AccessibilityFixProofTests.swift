@@ -444,6 +444,12 @@ final class AccessibilityFixProofTests: XCTestCase {
         let mounted = try mount(root)
         defer { mounted.close() }
 
+        // #6008: the pictures come first; the four doors are on the screen after Just listen.
+        for path in FirstRunPath.allCases {
+            let node = try await mounted.waitForNode("the \(path.rawValue) picture") { $0.identifier == "firstRun.picture.\(path.rawValue)" }
+            XCTAssertEqual(node.label, path.title)
+        }
+        guide.pickStep = .hear(nil)
         for tile in FirstRunGuide.Tile.allCases {
             let node = try await mounted.waitForNode("the \(tile.rawValue) tile") { $0.identifier == "firstRun.tile.\(tile.rawValue)" }
             XCTAssertTrue(node.traits.contains(.button), "\(tile.rawValue) is not a button")

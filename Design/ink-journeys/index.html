@@ -19,6 +19,12 @@ h1{font-size:clamp(30px,5vw,44px);line-height:1.1;font-weight:600;text-align:cen
 .pick button[aria-pressed=true]{border-color:var(--och);opacity:1}
 .pick svg{display:block;width:min(76px,100%);margin:0 auto}
 button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+/* #tile: the drawing alone on a clear page, for the app's first screen (#6008) */
+.tile,.tile body{background:transparent}
+.tile body{display:block;min-height:0;height:100vh;overflow:hidden}
+.tile main{width:100%;height:100%;margin:0;padding:0}
+.tile h1,.tile .bar,.tile .pick{display:none}
+.tile #stage{width:100%;height:100%;max-height:none}
 </style></head><body><main><h1 id="label"></h1>
 <svg id="stage" viewBox="0 0 900 480" role="img" aria-label="Ink animation"><defs>
 <filter id="rough" x="-2%" y="-2%" width="104%" height="104%"><feTurbulence id="turb" type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="1"/><feDisplacementMap in="SourceGraphic" scale="4.5" xChannelSelector="R" yChannelSelector="G"/></filter>
@@ -51,7 +57,7 @@ function person([x,g],o={}){const w=o.walk,f=o.f||1,c=o.c||I;let h='';const bob=
 const ground=t=>{let h='';const s=t*95;for(let i=0;i<5;i++){const x=340-((s+i*80)%400);h+=S(`M${x.toFixed(1)} ${G+9}h${26+i*5}`,3,F)}const tr=420-(s*.55+120)%520;h+=S(`M${tr.toFixed(1)} ${G+4}v-120m0 50l-24 -26m24 6l22 -26`,4,F)+`<path d="M${tr.toFixed(1)} ${G-230}q52 4 48 56q-2 44 -50 42q-46 -2 -44 -48q2 -48 46 -50z" fill="none" stroke="${F}" stroke-width="4"/>`;return `<g transform="translate(${L.u[0]} ${L.u[1]})"><g mask="url(#left)">${h}</g></g>`};
 const bulb=(x,y,k,t)=>at(x,y,.6+.4*k,k,`<path d="M-9 14Q-9 6 -15 0A19 19 0 1 1 15 0Q9 6 9 14Z" fill="var(--card)" stroke="${I}" stroke-width="4"/>`+S('M-7 21h14M-4 27h8',4)+[-2.5,-2,-1.57,-1.1,-.6].map(a=>S(`M${pt(30*Math.cos(a),-12+30*Math.sin(a))}L${pt((39+3*Math.sin(t*9))*Math.cos(a),-12+(39+3*Math.sin(t*9))*Math.sin(a))}`,4,O)).join(''));
 /* a Margin: spoken bubble whose tail goes once it is in the phone. Blue, with a dotted bar, is the other person's */
-const card=(b,tail,f)=>`<path d="M-30 -20h60q8 0 8 8v24q0 8 -8 8h-60q-8 0 -8 -8v-24q0 -8 8 -8z" fill="${b?'var(--bcard)':'var(--card)'}" stroke="${I}" stroke-width="3.5"/>`+(tail>.05?`<path d="M${-12*f} 20L${-30*f} ${20+16*tail}L${2*f} 20" fill="${b?'var(--bcard)':'var(--card)'}" stroke="${I}" stroke-width="3.5" stroke-linejoin="round"/>`:'')+`<path d="M-24 5Q-24 2 -27 -1A9.5 9.5 0 1 1 -13 -1Q-16 2 -16 5Z" fill="${b?B:O}" stroke="${I}" stroke-width="2.5"/>`+S('M-23 11h6',3)+S('M-3 -5v10M5 -11v22M13 -6v12M21 -10v20M29 -3v6',4.5,b?B:O);
+const card=(b,tail,f,wr)=>`<path d="M-30 -20h60q8 0 8 8v24q0 8 -8 8h-60q-8 0 -8 -8v-24q0 -8 8 -8z" fill="${b?'var(--bcard)':'var(--card)'}" stroke="${I}" stroke-width="3.5"/>`+(tail>.05?`<path d="M${-12*f} 20L${-30*f} ${20+16*tail}L${2*f} 20" fill="${b?'var(--bcard)':'var(--card)'}" stroke="${I}" stroke-width="3.5" stroke-linejoin="round"/>`:'')+`<path d="M-24 5Q-24 2 -27 -1A9.5 9.5 0 1 1 -13 -1Q-16 2 -16 5Z" fill="${b?B:O}" stroke="${I}" stroke-width="2.5"/>`+S('M-23 11h6',3)+S(wr?'M-2 -8h30M-2 1h30M-2 10h18':'M-3 -5v10M5 -11v22M13 -6v12M21 -10v20M29 -3v6',4.5,b?B:O);
 function token(t,k,m,pin,d,o={}){const[a,b,c,e]=k;if(t<a)return'';let x,y,s;
  if(t<b){const u=r(t,a+.25*(b-a),b);x=mix(m[0],pin[0],u);y=mix(m[1],pin[1],u)-35*Math.sin(u*Math.PI);s=r(t,a,a+.25)*mix(1.25,.95,u)}else{const u=r(t,c,e);x=mix(pin[0],d[0],u);y=mix(pin[1],d[1],u)-(L.tall?0:60)*Math.sin(u*Math.PI);s=mix(.95,d[2]??1,u)}
  return at(x,y,s,o.end?1-r(t,o.end,o.end+.3):1,card(o.b,1-r(t,b-.2,b),o.f||1))}
@@ -111,9 +117,9 @@ const student=T=>{const t=T-SI+1.2,me=U(),tch=U(345+70*(1-r(T,0,.6))),far=DD(800
 
 const PZ=[[2.1,2.7],[3.1,3.6],[3.9,4.4]],PI2=2.3;
 const prof=T=>{const t=T-PI2+1.2,me=U(),kid=U(345+70*(1-r(T,0,.6))),far=DD(L.tall?846:836,G),c=r(T,.7,1.3),go=r(T,1.4,2.3),v=r(T,2.15,2.5),b=r(t,6,6.8),ex=mix(L.tall?622:632,742,b),ey=mix(190,262,b),es=mix(1.2,.7,b),tk=[[2.1,2.7,3,3.5],[3.1,3.6,3.8,4.3],[3.9,4.4,4.6,5.1]];
- const notes=tk.map((k,i)=>t>=k[3]?at(60,-40+i*36,.62,1,card(0,0,1)):'').join(''),kp=lerp(kid,far,go),gone=T<.55||(T>1.4&&T<2.3),pa=[me[0]+66,me[1]-128];
+ const notes=tk.map((k,i)=>t>=k[3]?at(60,-40+i*36,.62,1,card(0,0,1,1)):'').join(''),kp=lerp(kid,far,go),gone=T<.55||(T>1.4&&T<2.3),pa=[me[0]+66,me[1]-128];
  return board(...U(268,146),1-r(T,1.4,1.8))+(T>2.4?ground(T-2.4):'')+person(me,{walk:T>2.4?(T-2.4)*5.5:null,prof:1,ph:r(T,2.1,2.4),reach:win(T,.5,2.3),smile:1,talk:talks(PZ,t)})+idea(me,win(t,1.5,2.15),t,3)
- +person(kp,{f:T>1.4&&gone&&!L.tall?1:-1,pack:1,o:L.tall?1-win(T,1.4,2.3,.35):1,walk:gone?T*9:null,smile:T<1.5||t>6.6,reach:Math.max(cl(.25+.75*r(T,.6,.85)-r(T,1.2,1.45)),r(t,6.3,6.8)),ph:r(t,6.8,7.1)})
+ +person(kp,{f:T>1.4&&gone&&!L.tall?1:-1,pack:1,o:L.tall?1-win(T,1.4,2.3,.35):1,walk:gone?T*9:null,smile:T<1.5||t>6.6,reach:Math.max(cl(.25+.75*r(T,.6,.85)-r(T,1.2,1.45)),r(t,6.3,6.8))})
  +phone(t,{z:PZ,empty:T<2.5,play:t>1.4&&t<5,pos:cl((heard(t,PZ)-1.3)/2.2),art:own(r(T,2.45,2.5)),pins:[[.36,2.7],[.6,3.6],[.8,4.4]]},L.p,r(T,1.95,2.25))+sound(t,side(L.p,-1),ear(me),win(t,1.4,5)*hush(t,PZ))
  +(t>1.5?at(...DD(ex,ey),es,r(t,1.6,2),essay(1,5,notes+D('M-30 44l12 14l30 -38',r(t,5.3,5.8),9,O))):'')
  +tk.map((k,i)=>t<k[3]?token(t,k,mouth(me),pin(L.p),DD((L.tall?622:632)+72,190+(-40+i*36)*1.2,.74)):'').join('')
@@ -141,7 +147,23 @@ const go=(i,x=0)=>{n=i;t=x;ui();paint()};
 $('pick').onclick=e=>{const b=e.target.closest('button');if(b){auto=false;on=true;go(+b.dataset.i)}};
 $('pp').onclick=()=>{on=!on;if(on&&t>=SC[n][3]&&still)t=0;ui()};$('sc').oninput=e=>{on=false;t=e.target.value/1000*SC[n][2];ui();paint()};
 const tick=now=>{const d=Math.min(.1,(now-last)/1000);last=now;if(on){acc+=d;if(acc>=1/30){t+=acc;acc=0;if(t>=SC[n][2])go(auto?(n+1)%4:n);else paint()}}requestAnimationFrame(tick)};
-const fit=()=>{L=innerWidth<640&&innerHeight>innerWidth?TALL:WIDE;$('stage').setAttribute('viewBox',`0 0 ${L.W} ${L.H}`);paint()};addEventListener('resize',fit);
+const tile=location.hash==='#tile';
+const fit=()=>{if(tile)return;L=innerWidth<640&&innerHeight>innerWidth?TALL:WIDE;$('stage').setAttribute('viewBox',`0 0 ${L.W} ${L.H}`);paint()};addEventListener('resize',fit);
 let sx=0,sy=0;$('stage').ontouchstart=e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY};$('stage').ontouchend=e=>{const x=e.changedTouches[0].clientX-sx,y=e.changedTouches[0].clientY-sy;if(Math.abs(x)>50&&Math.abs(x)>Math.abs(y)){auto=false;on=!still;go((n+(x<0?1:3))%4,still?SC[(n+(x<0?1:3))%4][3]:0)}};
-window.seek=(i,x)=>{on=false;go(i,x)};go(0,still?SC[0][3]:0);fit();requestAnimationFrame(tick);
+window.seek=(i,x)=>{on=false;go(i,x)};
+if(!tile){go(0,still?SC[0][3]:0);fit();requestAnimationFrame(tick)}else{
+/* Bare mode. play(i,x,tall,speed,tag): picture i from x seconds (null carries on where stop() left the same picture, else 0)
+   to its end, then holds its last moment and posts {type:'ended',i,tag}; returns the seconds it will take. stop() freezes
+   and returns the second reached. still(i,tall) shows the last moment. */
+document.documentElement.classList.add('tile');
+let run=0,done=true;
+const shape=(i,x,tall)=>{n=i;t=x;L=tall?TALL:WIDE;$('stage').setAttribute('viewBox',`0 0 ${L.W} ${L.H}`);paint()};
+window.stop=()=>{run++;return t};
+window.still=(i,tall)=>{run++;done=true;shape(i,SC[i][3],tall)};
+window.play=(i,x,tall,speed=1,tag=0)=>{const me=++run;shape(i,x??(i===n&&!done?t:0),tall);done=false;const left=(SC[i][2]-t)/speed;let was,acc=0;
+ const step=now=>{if(me!==run)return;if(was!==undefined)acc+=Math.min(.1,(now-was)/1000)*speed;was=now;
+  if(acc>=1/30){t+=acc;acc=0;if(t>=SC[i][2]){done=true;t=SC[i][3];paint();window.webkit?.messageHandlers?.ink?.postMessage({type:'ended',i,tag});return}paint()}
+  requestAnimationFrame(step)};
+ requestAnimationFrame(step);return left};
+}
 }</script></body></html>

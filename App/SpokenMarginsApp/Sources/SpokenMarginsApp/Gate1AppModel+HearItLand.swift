@@ -46,7 +46,7 @@ extension Gate1AppModel {
         let playsBack = HearItLand.order(
             kind: .spoken, heardFirstMargin: heard, hadSavedMarginBefore: hadSavedMarginBefore,
             savedOverHeldVoice: heldVoice, sourcePlaysAfterSave: sourcePlays, savedOnPlayingItem: onPlayingItem,
-            surroundings: surroundings).playsBack
+            surroundings: surroundings, pathEndingOwed: saved.map(firstRunPathOwes) ?? false).playsBack
         // A new listener's save that skips the playback says which input refused it, so a skip seen in Diagnostics or a
         // failing test names its cause instead of leaving it to inference (#5398). A returning listener writes nothing.
         // Each new listener's save overwrites it, so an earlier skip never stands in for this one.
@@ -117,8 +117,10 @@ extension Gate1AppModel {
     func hearItLandAfterWrittenSave(itemId: String, atMs: Int?, overHeldVoice: Bool) {
         let plan = HearItLand.plan(
             kind: .written, heardFirstMargin: isOnboardingStepComplete(.heardFirstMargin),
-            hadSavedMarginBefore: isOnboardingStepComplete(.firstInterjection), savedOverHeldVoice: overHeldVoice, sourcePlaysAfterSave: false)
+            hadSavedMarginBefore: isOnboardingStepComplete(.firstInterjection), savedOverHeldVoice: overHeldVoice, sourcePlaysAfterSave: false,
+            pathEndingOwed: FirstRunPathStore().owedPath != nil)
         guard plan == .showWritten else { return }
+        noteFirstRunPathWritten(itemId: itemId)
         HearItLandState.shared.aftermath.wrote(itemId: itemId, atMs: atMs, at: Date())
         noteMarginHeard(MarginHearing(isListenersOwn: true, kind: .written, outcome: .savedAndShown))
         diagnostics["hearItLand"] = "showWritten"

@@ -83,6 +83,7 @@ extension Gate1AppModel {
             let heard = try? await Self.offMain { MarginHearing.spokenVoiceEnded(marginIdentity: margin.marginId, itemId: itemId, reachedEnd: reachedEnd, repository: store) }
             guard let heard else { return }
             self?.noteMarginHeard(heard)
+            if heard.isListenersOwn, heard.outcome == .reachedEnd { self?.noteFirstRunPathHeard(marginId: margin.marginId) }
             if FirstRunGuide.endsQuietly(after: heard, playbackStillRunning: HearItLandState.shared.aftermath.isPlaying) {
                 self?.firstMarginLeftUnheard()
             }
