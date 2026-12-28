@@ -57,6 +57,7 @@ final class AssignmentKeepTogetherState: ObservableObject {
     /// kind and name when they line up with `itemIds`. Otherwise `separately` runs, as if the listener said so.
     func offer(itemIds: [String], urls: [URL], model: Gate1AppModel, play: (@MainActor (String) -> Void)? = nil) {
         guard itemIds.count >= 2, let store = model.store else {
+            FirstRunPathStore().essayFilesSeparated() // only one saved: no page, so today's question comes instead
             if let first = itemIds.first { play?(first) }
             return
         }
@@ -72,6 +73,7 @@ final class AssignmentKeepTogetherState: ObservableObject {
                 }
             }.value
             guard files.count >= 2 else {
+                FirstRunPathStore().essayFilesSeparated()
                 if let first = files.first?.id ?? itemIds.first { play?(first) }
                 return
             }

@@ -90,7 +90,7 @@ struct EssayPageBegunSheet: View {
         let name = model.libraryCollections.collections.first { $0.id == paths.essayCollectionId }?.name ?? "Your essay"
         while !Task.isCancelled {
             let made = await EssayPageMaker.page(title: name, members: members, store: store)
-            let entry = made?.page.sections.flatMap(\.entries).first { $0.marginId == margin.id }
+            let entry = made?.page.sections.first { $0.itemId == margin.itemId }?.entries.first { $0.marginId == margin.id }
             page = Page(name: name, passage: entry?.passage ?? "", words: entry?.words)
             if entry != nil { return }
             do { try await Task.sleep(for: .seconds(1)) } catch { return }

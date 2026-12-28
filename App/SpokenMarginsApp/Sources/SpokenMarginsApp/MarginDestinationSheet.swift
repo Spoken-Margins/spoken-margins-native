@@ -62,7 +62,8 @@ final class MarginDestinationPresenter: ObservableObject {
         guard !isSuppressed() else { return false }
         // #6008: while a path's ending is owed it stands in for the question, and waits for a Margin that fits.
         if let path = FirstRunPathStore(defaults: defaults).owedPath {
-            return model.firstRunPathHeardMargin(for: path) != nil
+            // Give feedback raises nothing here.
+            return path != .feedback && model.firstRunPathHeardMargin(for: path) != nil
         }
         return model.marginDestinationOwedByFirstRun
             && MarginDestinationQuestion(defaults: defaults).shouldPresent(

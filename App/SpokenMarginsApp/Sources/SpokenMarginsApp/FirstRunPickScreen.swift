@@ -812,12 +812,18 @@ private struct FirstRunPickHost: ViewModifier {
                 await model.launchLibraryRead.settled()
                 showFriendPicturesIfDue()
             }
+            // Read on every move, so a friend's playable Margins are noted before they have all been heard.
             .onChange(of: FirstLaunchWelcomeOrder.Place(model)) { _, place in
-                if place == .library { showFriendPicturesIfDue() }
+                if place == .library { showFriendPicturesIfDue() } else { noteFriendMargins() }
             }
+            .onChange(of: model.selectedItem.id) { _, _ in noteFriendMargins() }
             .onReceive(FirstRunReplayRequest.shared.$request.dropFirst()) { _ in guide.presentReplay() }
             .onChange(of: model.screen == .playback && model.hasActiveSession) { _, playing in
                 if playing { guide.soundStarted() }
+            }
+            // A replay can come up over the player, where the line above never changes: another item starting is sound.
+            .onChange(of: model.snapshot.itemId) { _, _ in
+                if model.screen == .playback { guide.soundStarted() }
             }
             // Steps 3 and done live here, not on Now Playing, so a prompt that came up while the listener was on the
             // Library, or a Margin saved hands-free or from the mini player, still moves the guide.
@@ -843,6 +849,10 @@ private struct FirstRunPickHost: ViewModifier {
                 do { try await Task.sleep(for: .seconds(3)) } catch { return }
                 if promptLeftWithoutMargin { guide.promptDismissed() }
             }
+    }
+
+    private func noteFriendMargins() {
+        _ = model.hangTelemetry.labels.scoped("firstRun.friendMargins") { model.firstRunFriendWaiting() }
     }
 
     private func showFriendPicturesIfDue() {

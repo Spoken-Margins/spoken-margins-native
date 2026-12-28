@@ -95,10 +95,10 @@ final class FirstRunGuideModel: ObservableObject {
         openSheet = nil
         let paths = FirstRunPathStore(defaults: defaults)
         paths.spendPictures()
-        if pickStep == .pictures { paths.forget() }
+        // Past the pictures, or on a first run, the path goes; Close on a replay's pictures keeps an earlier one.
+        if pickStep != .pictures || pickMode == .first { paths.forget() }
         markPickSeen()
         if pickMode != .first { return }
-        paths.forget()
         arrival?.pickSpent()
         onPickClosed?()
         if guide.finish() { store() }

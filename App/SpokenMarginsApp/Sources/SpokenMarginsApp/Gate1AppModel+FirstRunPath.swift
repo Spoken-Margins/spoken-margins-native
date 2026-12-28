@@ -22,33 +22,36 @@ extension Gate1AppModel {
         return path.fits(firstRunPathFacts(margin))
     }
 
-    /// An own spoken Margin played back to its end while an ending is owed.
-    func noteFirstRunPathHeard(marginId: String) {
-        let store = firstRunPathStore
-        guard let path = store.owedPath else { return }
-        if let margin = marginRows.first(where: { $0.interjection.id == marginId })?.interjection,
+    /// An own spoken Margin played back to its end while an ending is owed. `marginIdentity` is the moment's, which
+    /// names the session too (`Interjection.sessionScopedId`): a bare id repeats in every listening pass.
+    func noteFirstRunPathHeard(marginIdentity: String, itemId: String) {
+        guard let path = firstRunPathStore.owedPath else { return }
+        if path == .feedback { return settleFirstRunPaper(itemId: itemId) }
+        if let margin = marginRows.first(where: { $0.interjection.sessionScopedId == marginIdentity })?.interjection,
            !path.fits(firstRunPathFacts(margin)) { return }
-        settleFirstRunPathHeard(path, token: marginId)
+        settleFirstRunPathHeard(token: marginIdentity)
     }
 
     /// An own written Margin was saved and its card showed. Its row may not be read yet, so it is named by item.
     func noteFirstRunPathWritten(itemId: String) {
         guard let path = firstRunPathStore.owedPath else { return }
-        settleFirstRunPathHeard(path, token: Self.firstRunPathItemToken + itemId)
+        if path == .feedback { return settleFirstRunPaper(itemId: itemId) }
+        settleFirstRunPathHeard(token: Self.firstRunPathItemToken + itemId)
     }
 
     private static let firstRunPathItemToken = "item:"
 
-    private func settleFirstRunPathHeard(_ path: FirstRunPath, token: String) {
-        let store = firstRunPathStore
-        store.heardMarginId = token
-        // Give feedback's ending is "Send the paper back" on pause (#5603), which needs no sheet: it has shown.
-        if path.ending == .sendPaperBack, firstRunPathHeardMargin(for: path) != nil {
-            store.markShown(path)
-            store.clearHeardMargin()
-            MarginDestinationQuestion().answeredByPath(path)
-        }
+    private func settleFirstRunPathHeard(token: String) {
+        firstRunPathStore.heardMarginId = token
         objectWillChange.send() // the destination presenter reads UserDefaults, which publishes nothing
+    }
+
+    /// Give feedback's ending is "Send the paper back" on pause (#5603), which needs no sheet: a Margin on their paper
+    /// is all it takes, read from the open item so an unread Margin row can't delay it.
+    private func settleFirstRunPaper(itemId: String) {
+        guard selectedItem.id == itemId, selectedItem.feedbackPaper else { return }
+        firstRunPathStore.markShown(.feedback)
+        MarginDestinationQuestion().answeredByPath(.feedback)
     }
 
     /// The Margin the owed ending is about: the heard one, never just the newest. Nil until its row is read, or when it
@@ -60,7 +63,7 @@ extension Gate1AppModel {
             let itemId = String(token.dropFirst(Self.firstRunPathItemToken.count))
             found = marginRows.map(\.interjection).filter { $0.itemId == itemId }.max { $0.createdAt < $1.createdAt }
         } else {
-            found = marginRows.first { $0.interjection.id == token }?.interjection
+            found = marginRows.first { $0.interjection.sessionScopedId == token }?.interjection
         }
         return found.flatMap { path.fits(firstRunPathFacts($0)) ? $0 : nil }
     }

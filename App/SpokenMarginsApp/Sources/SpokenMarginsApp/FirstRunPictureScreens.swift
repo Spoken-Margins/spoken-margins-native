@@ -258,8 +258,13 @@ struct FirstRunFilesView: View {
         let name = AssignmentPick.suggestedName(titles: [title], assignmentIndex: nil)
         Task { @MainActor [weak model] in
             guard let model else { return }
-            let made = await model.createLibraryCollection(named: name, itemIDs: [itemId], store: store)
-            // A taken name leaves the items owed with no collection to open; the page is still read from them.
+            var made = await model.createLibraryCollection(named: name, itemIDs: [itemId], store: store)
+            // The same file again (a replay, the sample) takes a numbered name, so "Open your page" has a collection.
+            var number = 2
+            while case .nameTaken = made.outcome, number <= 9 {
+                made = await model.createLibraryCollection(named: "\(name) \(number)", itemIDs: [itemId], store: store)
+                number += 1
+            }
             model.hangTelemetry.labels.scoped("firstRun.essayCollection") {
                 if let collection = made.collection {
                     paths.essayCollectionId = collection.id
