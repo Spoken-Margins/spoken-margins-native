@@ -805,6 +805,11 @@ struct PlaybackScreen: View {
     /// sign is on the switch's Margins tab at every text size there, which nothing covers. Decided by the layout alone.
     private var linkNoteSignsOnSwitch: Bool { activeSplit != nil }
 
+    /// The corner the floating pill leaves the "1 note" button (#7057): upright on Now only, due or not.
+    private var noteButtonCorner: NextMarginPillCorner? {
+        selectedPane == .now && activeSplit == nil ? NextMarginPillCorner(windowWidth: Double(layoutWindow.width)) : nil
+    }
+
     /// The due link note the split's switch marks its Margins tab for.
     private var linkNoteDueOnSwitch: QuoteLinkNotes.Requested? { linkNoteSignsOnSwitch ? dueLinkNoteWithoutCard : nil }
 
@@ -868,22 +873,23 @@ struct PlaybackScreen: View {
             AnyView(ZStack(alignment: .bottomTrailing) {
                 // The pills' measuring copies on its side: the slot's room (`splitRoomAbovePill`).
                 if activeSplit != nil { pillMeasures }
-                // Upright, where a due link note's card has no room, a small "Note" button says so at the bottom left
-                // and opens the note in Margins (#6962). It is over the pane, at a place the pill's shape never changes
-                // (#6478), and drawn under the pill, so a wide pill stays whole. On its side the switch's Margins tab
+                // Upright, where a due link note's card has no room, a small "1 note" button says so at the bottom left
+                // and opens the note in Margins (#6962, #7057). The pill always leaves it that corner, so no shape it
+                // takes reaches the button and the button coming or going moves nothing (#6478). On its side the switch's Margins tab
                 // says so instead (`linkNoteDueOnSwitch`).
                 if let due = dueLinkNoteWithoutCard, !linkNoteSignsOnSwitch {
-                    LinkNoteDueButton(compact: dynamicTypeSize > .large) {
+                    LinkNoteDueButton {
                         model.quoteLink.showLinkNotes(due)
                     }
                     .hiddenUnderMarkStrip(model.markCenter)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if pillDrawnOverPane {
-                    NextMarginPill(offersEndTaster: true) // "A good part next" at a friend's item's end (#6490)
+                    NextMarginPill(offersEndTaster: true, corner: noteButtonCorner) // taster: #6490
                         .hiddenUnderMarkStrip(model.markCenter)
                 }
-            })
+            }
+            .motionAnimation(LinkNoteDueSign.fade, value: dueLinkNoteWithoutCard != nil))
         }
         .onChange(of: model.pinnedMarginCard?.phase, initial: true) { chooseCountedPill() }
         #if DEBUG

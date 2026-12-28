@@ -2267,9 +2267,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         ("iPhone 17 landscape", CGSize(width: 874, height: 402)),
     ]
 
-    /// #6962: under a friend's card, a quote link's floating note card never covers Next Margin, at the default size and
-    /// accessibility5, and its arriving moves no pill. Where the room above the pill is too small for the card, a
-    /// "Link note" button stands in for it upright, and a mark on the split's Margins tab on its side. Either opens
+    /// #6962: under a friend's card, a quote link's floating note card never covers Next Margin, at the default size,
+    /// xLarge, xxxLarge and accessibility5, and its arriving moves no pill. Where the room above the pill is too small for the card, a
+    /// "1 note" button (#7057) stands in for it upright, and a mark on the split's Margins tab on its side. Either opens
     /// Margins.
     func testALinkNotesCardNeverCoversNextMarginUnderAFriendsCard() async throws {
         let note = QuoteLinkNotes.Note(
@@ -2279,7 +2279,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         for window in Self.linkNoteWindows {
             // Frames are compared with pixels, so a landscape phone window runs only on the phone it stands for.
             guard Self.standsForThisSimulator(window.size) else { continue }
-            for size in [DynamicTypeSize.large, .accessibility5] {
+            for size in [DynamicTypeSize.large, .xLarge, .xxxLarge, .accessibility5] {
                 let place = "a link note under a friend's card, \(window.name), \(size)"
                 let model = makePodcastModelWithMargins()
                 let landing = try XCTUnwrap(QuoteLinkNotes.landing(note, itemId: model.selectedItem.id))
@@ -2350,8 +2350,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     }
 
     /// #6962 on its side: the countdown pill covered the "Note" button, and a tap on the button's place turned Margins
-    /// off (Test Desk on febac557, iPhone SE). A due link note with no card is a mark on the switch's Margins tab, clear
-    /// of every pill, and choosing it leaves Margins on.
+    /// off (Test Desk on febac557, iPhone SE). A due link note with no card is "1 note" on the switch's Margins tab
+    /// (#7057), clear of every pill, moving no tab, and choosing it leaves Margins on.
     func testOnItsSideADueLinkNoteIsNeverUnderAPill() async throws {
         let note = QuoteLinkNotes.Note(
             id: QuoteLinkNotes.arrivingId(2), number: 2, note: "The counterpoint", quote: nil, timeMs: 1_200_000, heard: false)
@@ -2363,6 +2363,10 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             defer { mounted.close() }
             let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
             try await showNow(tree, place)
+            func tabs() -> [CGRect] {
+                PlaybackPane.allCases.compactMap { pane in tree.nodes().first { $0.identifier == pane.accessibilityIdentifier }?.frame }
+            }
+            let tabsBefore = tabs()
             model.silentMarginLanding = try XCTUnwrap(QuoteLinkNotes.landing(note, itemId: model.selectedItem.id))
             let sign = try await tree.waitForNode("a sign of the due link note in \(place)") {
                 $0.identifier == "marginCard.silent.dismiss" || $0.identifier == "playback.linkNote.due"
@@ -2371,6 +2375,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             if sign.identifier == "marginCard.silent.dismiss" { continue }
             XCTAssertTrue(Self.marksALinkNoteDue(sign), "\(place): a Link note button at \(sign.frame), on the pill's line")
             marked += 1
+            XCTAssertEqual(tabs(), tabsBefore, "\(place): the note moved the switch's tabs")
             for pill in tree.nodes() where Self.floatingPills.contains(pill.identifier ?? "") {
                 XCTAssertFalse(sign.frame.intersects(pill.frame),
                                "\(place): the Margins tab at \(sign.frame) is under \(pill.identifier ?? "") at \(pill.frame)")

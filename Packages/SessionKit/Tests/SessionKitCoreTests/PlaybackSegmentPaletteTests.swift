@@ -63,19 +63,6 @@ final class PlaybackSegmentPaletteTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(try ratio("friends glyph on pill"), 4.5)
     }
 
-    /// #6962: the due diamond was drawn in the pill's dark green on the dark tray, 1.2:1.
-    func testTheDueMarkReadsOnWhatItIsDrawnOnInBothAppearances() {
-        let pairs = [false, true].map { selected in
-            AppColorContrastAudit.Pair(name: "due mark, selected \(selected)",
-                                 foreground: PlaybackSegmentPalette.dueMark(selected: selected),
-                                 background: selected ? PlaybackSegmentPalette.paneSelectedPill : PlaybackSegmentPalette.tray,
-                                 minimumRatio: 3)
-        }
-        let measurements = AppColorContrastAudit.measurements(for: pairs)
-        XCTAssertEqual(measurements.count, 4)
-        for measurement in measurements { XCTAssertGreaterThanOrEqual(measurement.ratio, 3, measurement.appearance) }
-    }
-
     func testNoSegmentPairFailsInEitherAppearanceAndNoneIsAKnownFailure() {
         let segmentNames = Set(AppColorContrastAudit.playbackSegmentPairs.map(\.name))
         let measurements = AppColorContrastAudit.measurements(for: AppColorContrastAudit.playbackSegmentPairs)

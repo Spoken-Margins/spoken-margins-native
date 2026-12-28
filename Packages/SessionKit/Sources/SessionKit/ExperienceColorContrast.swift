@@ -321,6 +321,7 @@ public enum AppColorContrastAudit {
         .init(name: "link note on listening background", foreground: AppSemanticColorRGB.listeningEvergreen, background: AppSemanticColorRGB.listeningBackground, minimumRatio: 4.5),
         .init(name: "recording status", foreground: AppSemanticColorRGB.listeningAccent, background: AppSemanticColorRGB.listeningBackground, minimumRatio: 4.5),
         .init(name: "playback primary action", foreground: AppSemanticColorRGB.captureText, background: AppSemanticColorRGB.listeningAccent, minimumRatio: 4.5),
+        .init(name: "link note due sign", foreground: AppSemanticColorRGB.captureText, background: AppSemanticColorRGB.listeningEvergreen, minimumRatio: 4.5), // "1 note" (#7057)
         .init(name: "capture action", foreground: AppSemanticColorRGB.captureText, background: AppSemanticColorRGB.captureBackground, minimumRatio: 4.5),
         .init(name: "locked capture context", foreground: AppSemanticColorRGB.listeningBackground, background: AppSemanticColorRGB.captureBackground, minimumRatio: 4.5),
         // The line over a Margin on a capture card (Your week, kept and saved thoughts, a live session's rows) and its
