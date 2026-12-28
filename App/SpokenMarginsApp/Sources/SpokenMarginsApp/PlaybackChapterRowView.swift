@@ -81,6 +81,8 @@ struct PlaybackChapterRowView: View {
                         forwardControl
                     }
                     .frame(minHeight: 44)
+                    // Where the title can't show whole, the dock starts here rather than cut it (#7073).
+                    .dockRowStartsHere()
                 }
             } else {
                 HStack(spacing: 8) {

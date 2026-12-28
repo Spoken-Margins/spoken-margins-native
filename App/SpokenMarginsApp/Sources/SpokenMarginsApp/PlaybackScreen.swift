@@ -1547,6 +1547,7 @@ struct PlaybackScreen: View {
             // card, play/pause stays in view over it (#7062); in a shorter window the transport is a scroll up.
             playbackTransport(skim: activeSplit != nil, flanks: activeSplit == nil)
                 .dockKeepsInView(activeSplit == nil && !keepsMarginRowInView, preferred: keepsMarginRowInView)
+                .dockRowStartsHere()
             if activeSplit != nil, !nowRowFolded {
                 splitNowRow
             }
