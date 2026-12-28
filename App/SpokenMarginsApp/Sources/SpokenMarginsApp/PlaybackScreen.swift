@@ -1308,6 +1308,12 @@ struct PlaybackScreen: View {
 
     private var dockIsCompact: Bool { dockForm == .compact }
 
+    /// Return to Source above the dock: the compact dock upright, and the split's column on every pane (#6349).
+    private var returnsToSourceAboveDock: Bool {
+        PlayerDockMarginRows.returnsToSourceAboveDock(
+            friendMarginPlaying: model.playingImportedCommentary != nil, compact: dockIsCompact || activeSplit != nil)
+    }
+
     /// Where the Next Margin pill sits (#5623): in its lane over the compact dock upright (`NextMarginPillLane`, #5803);
     /// on its side, on Timeline and Margins, where the column's plan puts it; and otherwise floating over the pane's
     /// bottom right. Nil (no pill) for the main-loop turn a new key waits for the column's heights.
@@ -1405,7 +1411,9 @@ struct PlaybackScreen: View {
     /// throughout, and the transport moving and shrinking between the two (`transportNamespace`).
     private var playbackControls: some View {
         VStack(spacing: 0) {
-            if dockIsCompact, NextMarginPill.isShowing(model: model) { NextMarginPillLane() }
+            if dockIsCompact, returnsToSourceAboveDock || NextMarginPill.isShowing(model: model) {
+                NextMarginPillLane(returnsToSource: returnsToSourceAboveDock)
+            }
             dockBody
                 // The compact dock's progress line spans the whole width, so its rows keep their own sides.
                 .padding(.horizontal, dockIsCompact ? 0 : 22)
@@ -1430,6 +1438,7 @@ struct PlaybackScreen: View {
         // The Next Margin pill's lane fades in and out with no slide (#5803 Design); without an animation of its own the
         // lane and the list's bottom snapped in one step whenever the pill came or went.
         .motionAnimation(.easeInOut(duration: 0.2), value: dockIsCompact && NextMarginPill.isShowing(model: model))
+        .motionAnimation(.easeInOut(duration: 0.2), value: returnsToSourceAboveDock)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback.controls")
     }
@@ -1574,7 +1583,13 @@ struct PlaybackScreen: View {
         PlaybackSecondaryControlsRow(spacing: 20) {
             playbackRateButton
             playbackExportButton(words: true)
-            if markCompleteOffered { PlaybackMarkCompleteButton(presence: model.playbackCompletionPresence) }
+            if markCompleteOffered {
+                PlaybackMarkCompleteButton(presence: model.playbackCompletionPresence)
+            } else if markCompleteRoomHeld {
+                // A friend's Margin takes Mark complete away for its length; its room stays, so speed and Export
+                // don't slide along the centred row (#6349).
+                PlaybackMarkCompleteButton(presence: .offered).hidden()
+            }
         }
         .foregroundStyle(.white)
         .buttonStyle(.plain)
@@ -1600,8 +1615,14 @@ struct PlaybackScreen: View {
     /// Whether Mark complete is offered where it is drawn on its own (Now's row, the ⋯): never once finished, while a
     /// friend's Margin plays, or on the Skim bridge, as the upright dock's Margin rows decide (#5623 review).
     private var markCompleteOffered: Bool {
-        model.snapshot.phase != .finished && model.playingImportedCommentary == nil
-            && model.snapshot.skimBridgeState == nil && model.playbackCompletionPresence == .offered
+        model.playingImportedCommentary == nil && markCompleteDue
+    }
+
+    private var markCompleteRoomHeld: Bool { model.playingImportedCommentary != nil && markCompleteDue }
+
+    private var markCompleteDue: Bool {
+        model.snapshot.phase != .finished && model.snapshot.skimBridgeState == nil
+            && model.playbackCompletionPresence == .offered
     }
 
     /// On its side, the chapter row's waiting text ("Preparing voice…", or why a start gave up, #5905), drawn by the
@@ -1612,7 +1633,7 @@ struct PlaybackScreen: View {
     }
 
     /// Add a Margin with the pencil, and under it on Now the end line (Mark complete, Export, Share; #6166), or Return to
-    /// Source while a friend's Margin plays. The row stays while a friend's Margin plays, so the listener can answer it
+    /// Source in that line's room while a friend's Margin plays (#6349: a row of its own pushed Add a Margin). The row stays while a friend's Margin plays, so the listener can answer it
     /// (#6157, the owner's 2026-10-25 call that a Margin made then is a reply); only Skim, which refuses Margins, puts
     /// Return to Source in the row's place. The compact dock draws the same rows without the end line, whose controls
     /// are in its ⋯ (#5803); the diagnostics stay mounted (#2968). `PlayerDockMarginRows` decides the rows.
@@ -1643,19 +1664,12 @@ struct PlaybackScreen: View {
                 // #142: once finished, the same spoken + written row as during playback, so the flow is finish, add a
                 // recap Margin, then Export or Share on the end line under it (#6166).
                 marginRow.dockNeedsInView()
-                if model.snapshot.phase == .finished, !compact { nowEndLineSlot(nowEndLine(completion: .notYet)) }
+                if rows.contains(.returnToSourceLine) {
+                    nowEndLineSlot(nowEndLine(completion: .notYet), returnsToSource: true)
+                } else if model.snapshot.phase == .finished, !compact {
+                    nowEndLineSlot(nowEndLine(completion: .notYet))
+                }
             }
-        }
-        if rows.contains(.returnToSourceLine) {
-            // Smaller than the row above it, in the place Mark complete takes on Now, which is hidden meanwhile.
-            Button(action: model.returnToSourceFromImportedCommentary) {
-                Label("Return to Source", systemImage: "arrow.uturn.backward").minimumTapTarget()
-            }
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(.white)
-            .buttonStyle(.plain)
-            .accessibilityHint("Stops this Margin and plays on from where you were")
-            .accessibilityIdentifier("importedCommentary.returnToSource")
         }
     }
 
@@ -1688,11 +1702,19 @@ struct PlaybackScreen: View {
     /// The line keeps the room of all three from the first moment of the item (#6479): Mark complete arriving at three
     /// quarters, with Export and Share, rose Add a Margin and the pencil a row under the listener's finger mid-listen. Now
     /// the room is empty until then and nothing above it moves; a dock taller by one quiet row is the cost.
-    private func nowEndLineSlot(_ line: PlayerNowControls.EndLine) -> some View {
+    private func nowEndLineSlot(_ line: PlayerNowControls.EndLine, returnsToSource: Bool = false) -> some View {
         KeepsRoom {
             nowEndLineView(.fullRoom)
         } content: {
-            nowEndLineView(line)
+            if returnsToSource {
+                // One line at the end line's own size cap, so it is never taller than the room.
+                ReturnToSourceButton(
+                    largestTextSize: dynamicTypeSize <= .large
+                        ? PlaybackSecondaryControlsRow<EmptyView>.largestTypeSize : endLineTextSize.size,
+                    lineLimit: 1)
+            } else {
+                nowEndLineView(line)
+            }
         }
     }
 
@@ -2215,7 +2237,12 @@ struct PlaybackScreen: View {
             VStack(spacing: 0) {
                 // On Timeline and Margins the Next Margin pill takes the column's empty middle, right above the progress
                 // line, instead of covering the pane's last rows (#5623). It fades in and out with no slide.
-                if dockIsCompact, pillInColumnLane { NextMarginPillColumnLane() }
+                // Return to Source takes the lane's left while a friend's Margin plays, on every pane, above the rows so
+                // none of them moves (#6349).
+                if returnsToSourceAboveDock || (dockIsCompact && pillInColumnLane) {
+                    NextMarginPillColumnLane(returnsToSource: returnsToSourceAboveDock,
+                                             showsPill: dockIsCompact && pillInColumnLane)
+                }
                 Group {
                     if dockIsCompact {
                         AnyView(PlaybackCompactDock(time: compactTime, openNow: { selectedPane = .now }, sidePadding: 0) {
@@ -2230,6 +2257,7 @@ struct PlaybackScreen: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { splitDockHeight = $0 }
             }
             .motionAnimation(.easeInOut(duration: 0.2), value: pillInColumnLane)
+            .motionAnimation(.easeInOut(duration: 0.2), value: returnsToSourceAboveDock)
             .splitColumnScroll(rowsHeight: $splitRowsHeight)
         }
         // A Margin coming up takes the title's room: the title fades out as the pill fades in (#5623 Design).

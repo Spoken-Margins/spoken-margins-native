@@ -986,6 +986,76 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         return problems
     }
 
+    /// #6349: the owner reached for Add a Margin as a friend's Margin started, Return to Source came in under it and
+    /// pushed it, and he hit the wrong button. From the card being offered, through her voice, to it being gone, Add a
+    /// Margin and the pencil keep their place and size, on Now and on the compact dock, upright and on its side.
+    func testAFriendsMarginStartingAndEndingMovesNeitherAddAMarginNorThePencil() async throws {
+        let windows: [(name: String, size: CGSize)] = [
+            Self.windows[0], Self.windows[1], ("iPhone 17 portrait", CGSize(width: 402, height: 874)),
+        ]
+        let buttons = ["playback.interject.button", "playback.write.button"]
+        for window in windows {
+            for size in [DynamicTypeSize.large, .accessibility5] {
+                for pane in ["playback.now.button", "playback.margins.button"] {
+                    let place = "\(pane), \(window.name), \(size)"
+                    let model = makePodcastModelWithAFriendsCard(
+                        saying: String(repeating: "A friend's long words about this part. ", count: 7))
+                    defer { model.stopInterjectionAudioPlayback() }
+                    let mounted = try mount(model, size: window.size, textSize: size)
+                    defer { mounted.close() }
+                    let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                    if pane == "playback.now.button" {
+                        try await showNow(tree, place)
+                    } else {
+                        _ = try await tree.waitForNode("the switch in \(place)") { $0.identifier == pane }
+                        XCTAssertTrue(tree.activate { $0.identifier == pane }, "\(place): the switch slot did not take the tap")
+                    }
+                    func frames() -> [CGRect?] {
+                        let nodes = tree.nodes()
+                        return buttons.map { id in nodes.first { $0.identifier == id }?.frame }
+                    }
+                    // Read once both are drawn and two reads 300 ms apart agree: the dock animates, and the column
+                    // settles its plan over a few turns.
+                    func settled() async throws -> [CGRect?] {
+                        let deadline = ContinuousClock.now + Self.stateCeiling
+                        var last = frames()
+                        repeat {
+                            try await Task.sleep(for: .milliseconds(300))
+                            let now = frames()
+                            if !now.contains(nil), now == last { return now }
+                            last = now
+                        } while ContinuousClock.now < deadline
+                        return last
+                    }
+                    func compare(_ old: [CGRect?], _ new: [CGRect?], _ moment: String) {
+                        for (id, pair) in zip(buttons, zip(old, new)) {
+                            guard let before = pair.0, let after = pair.1 else {
+                                XCTFail("\(place), \(moment): \(id) is not in the accessibility tree")
+                                continue
+                            }
+                            for (a, b) in [(before.minX, after.minX), (before.minY, after.minY),
+                                           (before.width, after.width), (before.height, after.height)] {
+                                XCTAssertEqual(a, b, accuracy: 0.5, "\(place), \(moment): \(id) moved from \(before) to \(after)")
+                            }
+                        }
+                    }
+                    let offered = try await settled()
+                    model.listenToPendingImportedCommentary()
+                    try await pollUntil { model.playingImportedCommentary != nil }
+                    model.setImportedCommentaryPaused(true)
+                    _ = try await tree.waitForNode("Return to Source in \(place)") {
+                        $0.identifier == "importedCommentary.returnToSource"
+                    }
+                    let playing = try await settled()
+                    compare(offered, playing, "her voice starting")
+                    model.returnToSourceFromImportedCommentary()
+                    try await pollUntil { model.playingImportedCommentary == nil }
+                    compare(playing, try await settled(), "back to the source")
+                }
+            }
+        }
+    }
+
     /// #5483 (audit on cdc3dc4): a friend's card pinned over the panes keeps all of its height above the dock, so its
     /// Listen and Dismiss are never drawn under it, even where play/pause then needs a scroll.
     ///

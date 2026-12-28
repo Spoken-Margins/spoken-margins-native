@@ -179,12 +179,20 @@ struct PlaybackCompactProgressLine: View {
 /// above it and it never covers a row's Play or star (#5775).
 struct NextMarginPillLane: View {
     @EnvironmentObject private var model: Gate1AppModel
+    /// Return to Source at the lane's left while a friend's Margin plays (#6349). The pill keeps the right.
+    var returnsToSource = false
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(alignment: .bottom, spacing: 0) {
+            if returnsToSource {
+                ReturnToSourceButton(largestTextSize: .accessibility1, lineLimit: 2)
+                    .padding(.leading, 22)
+                    .padding(.bottom, 6)
+            }
             Spacer(minLength: 0)
-            // Keeps its last shape while the lane fades out, so the pill fades with it.
-            NextMarginPill(holdsLastShapeWhileHidden: true)
+            // Keeps its last shape while the lane fades out, so the pill fades with it. Not beside Return to Source,
+            // which holds the lane open by itself: a pill with nothing to say would stay there.
+            NextMarginPill(holdsLastShapeWhileHidden: !returnsToSource)
                 .hiddenUnderMarkStrip(model.markCenter)
         }
         .padding(.top, 6)
@@ -201,17 +209,50 @@ struct NextMarginPillLane: View {
 /// clear of it (its own 6 pt and 6 more), its right edge flush with the column's. No background: nothing scrolls under it.
 struct NextMarginPillColumnLane: View {
     @EnvironmentObject private var model: Gate1AppModel
+    /// Return to Source at the lane's left while a friend's Margin plays (#6349).
+    var returnsToSource = false
+    /// False where the pill floats over the pane, or there is none: the lane is then Return to Source's alone.
+    var showsPill = true
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(alignment: .bottom, spacing: 0) {
+            if returnsToSource {
+                ReturnToSourceButton(largestTextSize: .accessibility1, lineLimit: 2)
+            }
             Spacer(minLength: 0)
             // Keeps its last shape while the lane fades out, so the pill fades with it.
-            NextMarginPill(holdsLastShapeWhileHidden: true, trailingMargin: 0)
-                .hiddenUnderMarkStrip(model.markCenter)
+            if showsPill {
+                NextMarginPill(holdsLastShapeWhileHidden: !returnsToSource, trailingMargin: 0)
+                    .hiddenUnderMarkStrip(model.markCenter)
+            }
         }
         .padding(.bottom, 6)
         .motionTransition(.opacity)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback.columnPillLane")
+    }
+}
+
+/// "Return to Source" while a friend's Margin plays, smaller than Add a Margin beside it. `PlayerDockMarginRows` says
+/// where it goes so that it moves nothing (#6349).
+struct ReturnToSourceButton: View {
+    @EnvironmentObject private var model: Gate1AppModel
+    let largestTextSize: DynamicTypeSize
+    let lineLimit: Int
+
+    var body: some View {
+        Button(action: model.returnToSourceFromImportedCommentary) {
+            Label("Return to Source", systemImage: "arrow.uturn.backward").minimumTapTarget()
+        }
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(.white)
+        .buttonStyle(.plain)
+        .lineLimit(lineLimit)
+        .minimumScaleFactor(0.7)
+        .multilineTextAlignment(.leading)
+        .dynamicTypeSize(...largestTextSize)
+        .accessibilityHint("Stops this Margin and plays on from where you were")
+        .accessibilityIdentifier("importedCommentary.returnToSource")
+        .accessibilityShowsLargeContentViewer { Label("Return to Source", systemImage: "arrow.uturn.backward") }
     }
 }
