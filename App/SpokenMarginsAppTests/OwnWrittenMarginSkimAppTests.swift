@@ -139,7 +139,7 @@ final class OwnWrittenMarginSkimAppTests: XCTestCase {
         XCTAssertEqual(model.selectedItem.id, "other-source", "its page is open")
         XCTAssertEqual(model.snapshot.itemId, "real-source", "and the first item is still the loaded one")
 
-        XCTAssertEqual(model.skimSource?.itemId, "real-source")
+        XCTAssertNil(model.skimSource, "no Skim while another item's page is open")
         XCTAssertFalse(model.snapshot.canSkimForward, "nothing from the open page is offered")
         model.skimForward()
         XCTAssertEqual(model.snapshot.itemId, "real-source", "the press never switches items: \(skimOutcomes(model))")

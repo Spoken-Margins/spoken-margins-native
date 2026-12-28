@@ -107,12 +107,14 @@ extension Gate1AppModel: SkimBridgeHost {
 
     var skimSource: SkimSource? {
         guard !snapshot.isRecording, store != nil else { return nil }
-        // The loaded item, not the one whose page is open: the playhead below is its own, and `activeItemId` follows the page,
-        // so the Lock Screen offered that page's Margins and a press played them in the loaded item's place (#7093, #1471).
+        // Only the loaded item has Skim, and only while its page is the open one: that page is where its chapters, scenes and
+        // drafts are read from. `activeItemId` follows any page, so the Lock Screen offered an unstarted item's Margins and a
+        // press played them in the loaded item's place (#7093). Nothing is offered then, not even a summary, which could jump
+        // past a nearer Margin of the loaded item that isn't read.
         let itemId = snapshot.itemId ?? activeItemId
+        guard selectedItem.id == itemId else { return nil }
         if isMediaPlaybackSnapshot {
-            let detail = selectedItem.id == itemId ? selectedItem : activePlaybackDetail.flatMap { $0.id == itemId ? $0 : nil }
-            return SkimSource(itemId: itemId, durationMs: snapshot.currentPlaybackDurationMs ?? detail?.mediaDurationMs)
+            return SkimSource(itemId: itemId, durationMs: snapshot.currentPlaybackDurationMs ?? selectedItem.mediaDurationMs)
         }
         // A text item read aloud skims by the characters its map placed (#1471).
         return isTextReadingSnapshot ? SkimSource(itemId: itemId, durationMs: nil, usesTextPositions: true) : nil
