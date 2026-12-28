@@ -179,21 +179,25 @@ struct PlaybackCompactProgressLine: View {
 /// above it and it never covers a row's Play or star (#5775).
 struct NextMarginPillLane: View {
     @EnvironmentObject private var model: Gate1AppModel
-    /// Return to Source at the lane's left while a friend's Margin plays (#6349). The pill keeps the right.
+    /// Return to Source on a row of its own above the pill's while a friend's Margin plays (#6349): side by side they
+    /// cut the pill's countdown. The pill keeps its place and its full width.
     var returnsToSource = false
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             if returnsToSource {
                 ReturnToSourceButton(largestTextSize: .accessibility1, lineLimit: 2)
                     .padding(.leading, 22)
-                    .padding(.bottom, 6)
             }
-            Spacer(minLength: 0)
-            // Keeps its last shape while the lane fades out, so the pill fades with it. Not beside Return to Source,
-            // which holds the lane open by itself: a pill with nothing to say would stay there.
-            NextMarginPill(holdsLastShapeWhileHidden: !returnsToSource)
-                .hiddenUnderMarkStrip(model.markCenter)
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                // Keeps its last shape while the lane fades out, so the pill fades with it. Not under Return to Source,
+                // which holds the lane open by itself: a pill with nothing to say would stay there.
+                NextMarginPill(holdsLastShapeWhileHidden: !returnsToSource)
+                    .hiddenUnderMarkStrip(model.markCenter)
+            }
+            // Its room stays while Return to Source is above it, so a pill coming or going doesn't move that button.
+            .frame(minHeight: returnsToSource ? 50 : nil, alignment: .bottom)
         }
         .padding(.top, 6)
         // Opaque, so a row scrolling under the lane never shows behind the pill (#5775).
