@@ -347,10 +347,10 @@ extension Gate1AppModel {
                 return
             case .denied where fallsBackToWritten:
                 // As when the listener switches to writing before the recording starts: no recording is coming, so a held
-                // friend's voice stays paused under the writing and plays on after it (#6777), and the pencil's rules apply.
+                // voice stays paused under the writing and plays on after it (#6777), and the pencil's rules apply.
                 let held = heldMarginVoice
                 marginVoiceHeldForRecording = nil
-                keepHeldSharedVoiceForWriting(held)
+                keepHeldVoiceForWriting(held)
                 beginWrittenMargin()
                 if writtenMarginDraft != nil {
                     reportWarning("The microphone is off, so write your Margin instead. You can allow it later in Settings.")
@@ -553,7 +553,7 @@ extension Gate1AppModel {
             guard handOffPlayingMarginToRecording() else { return } // the move failed: her voice plays on, nothing is written
             let held = heldMarginVoice
             marginVoiceHeldForRecording = nil // no recording is coming
-            keepHeldSharedVoiceForWriting(held)
+            keepHeldVoiceForWriting(held)
             heldVoiceHere = marginCapture.voiceHeldForWriting != nil
             reply = answering ?? reply
         case .refuse(.returnToSource):
@@ -601,8 +601,8 @@ extension Gate1AppModel {
 
     /// #1669: Write instead, while a Margin is recording. What was recorded is dropped (the listener confirmed that
     /// first when there was something worth keeping) and the written Margin opens at the place the recording was
-    /// locked to, answering the same shared Margin. A voice the recording held stays where it is, and the source stays
-    /// paused under it, as when the listener switches before the recording starts.
+    /// locked to, answering the same shared Margin. A voice the recording held stays where it is, plays on after the written
+    /// Margin, and the source stays paused under it, as when the listener switches before the recording starts.
     func switchRecordingToWrittenMargin() {
         guard snapshot.isRecording, !isFinishingInterjection, let engine else { return }
         let replyChoice = marginCapture.replyChoice
@@ -616,8 +616,8 @@ extension Gate1AppModel {
             marginCapture.clearPermissionDenied()
             marginCapture.openDraft(makeWrittenMarginDraft(for: capture, store: store, replyChoice: replyChoice))
             clearRecordingPresentation()
-            marginVoiceHeldForRecording = nil // no recording is coming, so a Margin of any kind stays as it is (#1672)
-            keepHeldSharedVoiceForWriting(held) // a friend's voice plays on after the written Margin, not lost (#6777)
+            marginVoiceHeldForRecording = nil // no recording is coming: the writing keeps the voice (#6777)
+            keepHeldVoiceForWriting(held) // a held voice plays on after the written Margin, not lost (#6777)
             if !capture.wasPlaying { streamingSpeechQueue.resumeAfterInterjection() } // a finished source has no Save to resume it
         } catch {
             reportFailure(error, context: "Couldn't switch to writing")
@@ -636,14 +636,14 @@ extension Gate1AppModel {
         marginCapture.abandonVoiceRequest()
         abandonRecordingSessionPreparation()
         let held = heldMarginVoice
-        marginVoiceHeldForRecording = nil // no recording is coming, so a Margin of any kind stays as it is (#1672)
-        keepHeldSharedVoiceForWriting(held) // a friend's voice stays paused under the writing and plays on after it (#6777)
+        marginVoiceHeldForRecording = nil // no recording is coming: the writing keeps the voice (#6777)
+        keepHeldVoiceForWriting(held) // a held voice stays paused under the writing and plays on after it (#6777)
         beginWrittenMargin()
         if replyChoice.isIndependent, let draft = writtenMarginDraft, !draft.replyChoice.isIndependent,
            draft.replyChoice.suggested == replyChoice.suggested {
             toggleReplyOfCurrentMargin()
         }
-        if writtenMarginDraft == nil { // the pencil refused: nothing else will put the source back, or the friend's voice
+        if writtenMarginDraft == nil { // the pencil refused: nothing else will put the source back, or the held voice
             if marginCapture.voiceHeldForWriting != nil { playOnVoiceHeldForWriting() } else { resumeSourcePausedOnTap() }
         }
     }

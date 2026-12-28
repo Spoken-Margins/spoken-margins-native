@@ -34,14 +34,16 @@ extension Gate1AppModel {
 
     /// The voice `handOffPlayingMarginToRecording` paused and kept, while it is still there to play on.
     var heldMarginVoice: HeldMarginVoice? {
-        guard let held = marginVoiceHeldForRecording else { return nil }
-        let stillHeld: Bool
-        switch held.kind {
-        case .moment: stillHeld = marginMomentConductor.map { $0.isPlayingVoice && $0.isVoicePaused } ?? false
-        case .own: stillHeld = playingInterjectionAudioId != nil && ownMarginVoiceIsPaused
-        case .shared: stillHeld = playingImportedCommentary != nil && importedCommentaryIsPaused
+        guard let held = marginVoiceHeldForRecording, isStillPaused(held.kind) else { return nil }
+        return held
+    }
+
+    private func isStillPaused(_ kind: HeldMarginVoice.Kind) -> Bool {
+        switch kind {
+        case .moment: marginMomentConductor.map { $0.isPlayingVoice && $0.isVoicePaused } ?? false
+        case .own: playingInterjectionAudioId != nil && ownMarginVoiceIsPaused
+        case .shared: playingImportedCommentary != nil && importedCommentaryIsPaused
         }
-        return stillHeld ? held : nil
     }
 
     /// A Margin is recording over a held voice, or waiting on the microphone to. Play and Pause have nothing to act on
@@ -93,46 +95,55 @@ extension Gate1AppModel {
         }
     }
 
-    /// Write instead over a friend's voice Add a Margin held (#6777). The voice stays paused where it stopped, the source
-    /// stays paused under it, and Save or Cancel of the written Margin plays it on, as after a spoken Margin. It used to be
-    /// stopped for good here, and the hand-off had already marked it announced, so it never came back. Other voices (a
-    /// moment's, your own) stay as they are, as before.
-    func keepHeldSharedVoiceForWriting(_ held: HeldMarginVoice?) {
-        guard let held, held.kind == .shared, let playing = playingImportedCommentary else { return }
+    /// Write instead over a voice Add a Margin held (#6777). The voice stays paused where it stopped, the source stays
+    /// paused under it, and Save or Cancel of the written Margin plays it on, as after a spoken Margin. That is every
+    /// voice: a friend's card, a Margin moment's (which is often a friend's) and your own. Keeping only the first left a
+    /// friend's voice in a moment paused until Play.
+    func keepHeldVoiceForWriting(_ held: HeldMarginVoice?) {
+        guard let held else { return }
         marginCapture.voiceHeldForWriting = held
-        noteHeldVoiceLine("marginReply.heldVoice", "keptForWriting:\(playing.id)")
+        noteHeldVoiceLine("marginReply.heldVoice", "keptForWriting:\(heldVoiceName(held.kind))")
     }
 
-    /// Just before a written Margin's Save or Cancel over a friend's held voice (#6777): the item stays paused, and a
-    /// return the close owed (the item was playing, or an interruption's resume was handed to the Margin, #4831) goes to
-    /// the voice, which plays the item when it ends. Without this the close played the item, and the item playing stops a
-    /// friend's voice (`snapshot` didSet), so the card went to "Your Margin is saved" and the voice was gone (Test Desk,
-    /// #6768 at b6c972d0, step 6).
+    /// Just before a written Margin's Save or Cancel over a held voice (#6777): the item stays paused, and a return the
+    /// close owed (the item was playing, or an interruption's resume was handed to the Margin, #4831) goes to the voice,
+    /// which plays the item when it ends. A moment plays it on by itself. Without this the close played the item, and the
+    /// item playing stops a friend's voice (`snapshot` didSet), so the card went to "Your Margin is saved" and the voice
+    /// was gone (Test Desk, #6768 at b6c972d0, step 6).
     func handItemReturnToHeldVoice(_ engine: SessionEngine) {
-        guard marginCapture.voiceHeldForWriting != nil, playingImportedCommentary != nil, importedCommentaryIsPaused else { return }
+        guard let held = marginCapture.voiceHeldForWriting, isStillPaused(held.kind) else { return }
         let owed = engine.keepItemPausedWhenWrittenCaptureCloses()
         noteHeldVoiceLine("marginReply.heldVoiceItem", owed ? "returnGivenToVoice" : "nothingOwed")
-        if owed { sharedMarginReturn.voiceStarted(returnToSource: true) }
+        if owed, held.kind != .moment { sharedMarginReturn.voiceStarted(returnToSource: true) }
     }
 
-    /// The written Margin is done: the friend's voice it kept plays on from where it stopped (one the listener had paused
-    /// stays paused, for Play), and the source follows it when it ends, as the voice's own return claim says.
+    /// The written Margin is done: the voice it kept plays on from where it stopped (one the listener had paused stays
+    /// paused, for Play), and the source follows it when it ends, as the voice's own return claim says.
     func playOnVoiceHeldForWriting() {
         guard let held = marginCapture.voiceHeldForWriting else { return }
         marginCapture.voiceHeldForWriting = nil
-        guard let playing = playingImportedCommentary, importedCommentaryIsPaused else {
+        guard isStillPaused(held.kind) else {
             noteHeldVoiceLine("marginReply.heldVoice", "goneBeforeWritingEnded")
             return
         }
-        noteHeldVoiceLine("marginReply.heldVoice", "playedOn:\(playing.id)")
+        noteHeldVoiceLine("marginReply.heldVoice", "playedOn:\(heldVoiceName(held.kind))")
         let before = marginVoicePlayer.sharedClockLine
         resumeHeldMarginVoice(held)
+        guard held.kind == .shared, let playing = playingImportedCommentary else { return }
         noteHeldVoiceLine("sharedVoice.playedOnAt", "\(before) -> \(marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)")
         // Half a second on, whether it really plays: the clock moving and the rate (#6777, desk step 6).
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
             guard let self, self.playingImportedCommentary?.id == playing.id else { return }
             self.noteHeldVoiceLine("sharedVoice.halfSecondOn", "\(self.marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)")
+        }
+    }
+
+    private func heldVoiceName(_ kind: HeldMarginVoice.Kind) -> String {
+        switch kind {
+        case .shared: playingImportedCommentary?.id ?? "shared"
+        case .moment: "moment"
+        case .own: "own"
         }
     }
 
