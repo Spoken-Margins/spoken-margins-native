@@ -190,6 +190,16 @@ struct PlaybackScreen: View {
     /// The podcast's transcript fills Now (#6800).
     private var showsPodcastTranscript: Bool { podcastTranscriptOpen && nowLayout == .audio }
 
+    /// The pane switch's selection. A tap on Now while the podcast's transcript fills it closes it, as Done does (#6826).
+    private var paneSelection: Binding<PlaybackPane> {
+        Binding(
+            get: { selectedPane },
+            set: { pane in
+                if pane == .now, selectedPane == .now { podcastTranscriptOpen = false }
+                selectedPane = pane
+            })
+    }
+
     /// The Transcript card on a podcast's Now (#6800): its room is there for every episode, from the first draw.
     private var podcastTranscriptCard: some View {
         PodcastTranscriptCard(
@@ -1357,7 +1367,7 @@ struct PlaybackScreen: View {
     /// under the full dock's scroll at accessibility sizes, so a listener with large text can always reach Timeline and
     /// Margins (#5458), and joins the scroll as its last row only while the dock gives way to a card (#5483).
     private var dockPaneSwitch: some View {
-        PlaybackPaneSwitchView(selection: $selectedPane, friends: friendMargins)
+        PlaybackPaneSwitchView(selection: paneSelection, friends: friendMargins)
             .id("playback.timeline")
             .padding(.top, CGFloat(PlayerDockLayout.marginRowToSwitch))
     }
@@ -2217,7 +2227,7 @@ struct PlaybackScreen: View {
     /// it never moves as Timeline's Find comes and goes. Words where they fit, icons at accessibility sizes, as in the dock.
     private func splitSwitchRow(_ split: PlayerSplitLayout.Split) -> some View {
         HStack(spacing: 0) {
-            PlaybackPaneSwitchView(selection: $selectedPane, friends: friendMargins)
+            PlaybackPaneSwitchView(selection: paneSelection, friends: friendMargins)
                 .frame(width: CGFloat(split.switchWidth))
                 .id("playback.timeline")
             Spacer(minLength: 0)
