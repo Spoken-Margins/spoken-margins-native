@@ -578,6 +578,51 @@ class SweepTests(unittest.TestCase):
         self.assertEqual((report['reopened'], len(report['unknown'])), ([], 1))
 
 
+class SampleViewAndSweepReopenTests(unittest.TestCase):
+    """#7063: #6988's title names the sample late, and the sweep's own reopening must not discard the record."""
+
+    REAL = 'the app\'s bundled sample paper ("Ten simple rules"), then the live Wikipedia article "Geneva drive".'
+
+    def test_title_table(self):
+        rows = {
+            'the #6988 title': ('The app froze while scrolling the sample paper\'s Timeline', False),
+            'curly apostrophe': ('Scrolling the sample paper\u2019s Margins hangs', False),
+            'replaced by the sample': ('My PDF import is replaced by the sample paper', True),
+            'the listener\'s own link': ('My link opens the sample paper\'s Timeline', True),
+            'instead': ('A PDF shows the sample paper\'s Timeline instead', True),
+            'the sample\'s something else': ('A PDF gets the sample paper\'s figures', True),
+            'the other sample': ('Freeze on the sample page\'s Timeline', True),
+            'importing a PDF': ('Importing a PDF opens the sample paper\'s Timeline', True),
+            'a shared link': ('A shared link plays in the sample paper\'s player', True),
+            'from Files': ('PDF from Files shows the sample paper\'s Margins', True),
+            'the app froze on a PDF first': ('The app froze while importing a PDF over the sample paper\'s Timeline', True),
+        }
+        for name, (title, held) in rows.items():
+            with self.subTest(name):
+                self.assertEqual(proof._fixture_problem(self.REAL, frozenset(), title), held)
+
+    def verdict(self, events, extra=(), record=GOOD):
+        comments = [comment(record, '2026-12-27T19:12:00Z'), *extra]
+        return proof.verdict_for(1, comments, [], events).status
+
+    def test_a_record_from_before_the_sweeps_own_reopening_still_counts(self):
+        reopened = {'event': 'reopened', 'created_at': '2026-12-27T21:24:00Z'}
+        sweeps = comment(proof.MARKER + '\nReopened: ...', '2026-12-27T21:24:01Z')
+        self.assertEqual(self.verdict([reopened], [sweeps]), 'proved')
+        # A person's reopening (no sweep comment, or one from another time, or one that only quotes the marker) ends it.
+        self.assertEqual(self.verdict([reopened]), 'none')
+        later = {'event': 'reopened', 'created_at': '2026-12-28T09:00:00Z'}
+        self.assertEqual(self.verdict([reopened, later], [sweeps]), 'none')
+        quoted = comment('It broke again. `' + proof.MARKER + '`', '2026-12-27T21:24:01Z')
+        self.assertEqual(self.verdict([reopened], [quoted]), 'none')
+
+    def test_a_bad_record_stays_bad_after_the_sweeps_reopening(self):
+        record = re.sub(r'Real input: .*', 'Real input: a fixture', GOOD)
+        reopened = {'event': 'reopened', 'created_at': '2026-12-27T21:24:00Z'}
+        sweeps = comment(proof.MARKER, '2026-12-27T21:24:01Z')
+        self.assertEqual(self.verdict([reopened], [sweeps], record), 'invalid')
+
+
 if __name__ == '__main__':
     unittest.main()
 
@@ -666,6 +711,28 @@ class SharingTestKitPacketTests(unittest.TestCase):
         self.assertIn('Ada (synthetic test)', proof.KIT_SENDERS)
         self.assertIn('Cy (synthetic test, wrong cut)', proof.KIT_SENDERS)
         self.assertFalse(proof._fixture_problem('kit-3-wrong-cut.spokenmargins from Cy (synthetic test, wrong cut), unquoted'))
+
+    def test_a_named_packet_with_synthetic_friends_is_real_input(self):
+        # #7063: the records on #6961, #5490 and #6097 once they name their packet files.
+        rows = {
+            'file name': ('the test-kit packet kit-1-episode-a.spokenmargins from a synthetic friend', False),
+            'name without extension': ('two test-kit packets, kit-1-episode-a and kit-2-episode-b (synthetic friends)', False),
+            'kit path, sender': ('docs/sharing-test-kit, kit-1-episode-a, a synthetic sender', False),
+            'no packet named': ('two test-kit packets (synthetic friends) on two real episodes', True),
+            'a lookalike name': ('kit-1-episode-a-edited from a synthetic friend', True),
+            'a prefixed name': ('my-own-kit-1-episode-a from a synthetic friend', True),
+            'an unknown name': ('kit-9-mine from a synthetic friend', True),
+            'synthetic something else': ('kit-1-episode-a on a synthetic episode', True),
+            'synthetic friendly audio': ('kit-1-episode-a and synthetic friend-made audio', True),
+            'another fixture word': ('kit-1-episode-a from a synthetic friend and a mock feed', True),
+        }
+        for name, (value, held) in rows.items():
+            with self.subTest(name):
+                self.assertEqual(proof._fixture_problem(value, frozenset()), held)
+
+    def test_the_refusal_says_to_name_the_packet(self):
+        fields = proof.parse(re.sub(r'Real input: .*', 'Real input: two test-kit packets (synthetic friends)', GOOD))[0].fields
+        self.assertIn('name its file', proof.problems_of(fields)[0])
 
     def test_a_lookalike_synthetic_sender_beside_a_kit_packet_still_counts(self):
         self.assertTrue(proof._fixture_problem('kit-1-episode-a.spokenmargins and "Zed (synthetic test)"'))

@@ -50,6 +50,7 @@ MARKER = '<!-- real-use-proof-sweep -->'
 REPRO_FIELDS = ('tried', 'result')
 FUTURE = '9999-12-31T23:59:59Z'   # an unmerged PR's body: the newest thing there is
 GRACE = dt.timedelta(minutes=30)   # the sweep leaves an issue alone this long after it closes: the proof may be a minute behind
+SWEEP_COMMENT_WITHIN = dt.timedelta(minutes=2)   # the sweep reopens, then comments
 SHIPPED_AREAS = ('App/', 'Packages/', 'Contracts/')   # notes under these ship in the app, so they are not just notes
 
 START = re.compile(r'^[ \t#*_-]*real[- ]use proof[ \t*_]*:?[ \t*_]*$', re.I)
@@ -169,16 +170,33 @@ KIT_PACKET = re.compile(r'(?:docs/)?sharing-test-kit\b|\bkit-\d+[\w-]*\.spokenma
 KIT_FILE = Path(__file__).resolve().parent.parent / 'docs' / 'sharing-test-kit' / 'kit.json'
 
 
-def _kit_senders() -> list[str]:
+def _kit_packets():
     try:
-        packets = json.loads(KIT_FILE.read_text(encoding='utf-8')).get('packets', {})
+        return json.loads(KIT_FILE.read_text(encoding='utf-8')).get('packets', {})
     except (OSError, ValueError):
         return []
+
+
+def _kit_senders() -> list[str]:
+    packets = _kit_packets()
     entries = packets.values() if isinstance(packets, dict) else packets
     return sorted({e['sender'] for e in entries if isinstance(e, dict) and isinstance(e.get('sender'), str)}, key=len, reverse=True)
 
 
 KIT_SENDERS = _kit_senders()
+
+
+def _kit_names() -> list[str]:
+    packets = _kit_packets()
+    entries = packets.values() if isinstance(packets, dict) else packets
+    return sorted({e['file'] for e in entries if isinstance(e, dict) and isinstance(e.get('file'), str)}, key=len, reverse=True)
+
+
+# A packet also counts as named by its exact name in kit.json without the extension ("kit-1-episode-a"). Beside a named
+# packet, "synthetic friend" or "synthetic sender" describes the kit's own made-up senders, so it is taken out too (#7063).
+# "test-kit packets" alone names no packet: any hand-made file could be called that.
+KIT_NAMED = re.compile('|'.join([KIT_PACKET.pattern] + [r'(?<![\w-])' + re.escape(n) + r'(?![\w-])' for n in _kit_names()]), re.I)
+KIT_PEOPLE = re.compile(r'\bsynthetic (?:friend|sender)(?:[\'\u2019]s|s[\'\u2019]?)?(?![\w-])', re.I)
 
 
 def _blank(match: re.Match) -> str:
@@ -188,11 +206,11 @@ def _blank(match: re.Match) -> str:
 
 
 def _without_kit_packet(value: str) -> str:
-    if not KIT_PACKET.search(value):
+    if not KIT_NAMED.search(value):
         return value
     for sender in KIT_SENDERS:
         value = re.sub(r'["“]?' + re.escape(sender) + r'["”]?', _blank, value, flags=re.I)
-    return KIT_PACKET.sub(_blank, value)
+    return KIT_PEOPLE.sub(_blank, KIT_NAMED.sub(_blank, value))
 
 
 # The app's own words can hold a fixture word: the first-run coach's button is "Try it on a sample page" (#6247, from
@@ -301,7 +319,7 @@ REPO_PATH = re.compile(r'\b(?:docs|Contracts|scripts|App|Packages|Web|Site|Desig
 
 
 def _names_real_file(value: str) -> bool:
-    return bool(KIT_PACKET.search(value) or REAL_FILE.search(REPO_PATH.sub(_blank, value)))
+    return bool(KIT_NAMED.search(value) or REAL_FILE.search(REPO_PATH.sub(_blank, value)))
 
 
 def _names_real_link(value: str) -> bool:
@@ -327,18 +345,24 @@ def _names_real_input(value: str, labels: frozenset = frozenset()) -> bool:
 
 # The app ships a sample paper and a sample page, and an issue can be about one of them (#6902, a fault in the sample
 # paper's Timeline): the sample is then the real thing to run. Two things must both hold (#6998):
-#   - the issue's title starts with that sample ("The sample paper's ...", "The sample page ..."). A title or body that
-#     only mentions it ("My PDF import is replaced by the sample paper") is about the listener's own input; and
+#   - the issue's title starts with that sample ("The sample paper's ...", "The sample page ..."), or names one of the
+#     says the app itself froze or crashed while the listener scrolled, read or played one of the sample's own views
+#     ("The app froze while scrolling the sample paper's Timeline", #7063). Only that shape: "Importing a PDF opens the
+#     sample paper's Timeline" is about the listener's own input, as is any title or body that only mentions it; and
 #   - the Real input says it is the app's: "the app's own sample paper" (or "built-in", "bundled" after "the app's").
 #     "The built-in sample paper" alone does not: another app has one too.
 # Only those words are taken out, so "a sample paper I wrote", another app's sample, the other kind of sample and any
 # other fixture word on the line still count.
 SHIPPED_SAMPLE_TITLE = re.compile(r'^\W*the (?:app[\'\u2019]s (?:own )?)?(?:(?:built-in|bundled) )?sample (paper|page)(?![\w-])', re.I)
+SAMPLE_VIEW_TITLE = re.compile(r'^\W*the app (?:froze|freezes|hung|hangs|crashed|crashes|stalled|stalls) (?:while|when) '
+                               r'(?:scrolling|reading|playing) the sample (paper|page)[\'\u2019]s (?:own )?'
+                               r'(?:Timeline|Now|Margins|reader|player)(?![\w-])', re.I)
 SHIPPED_SAMPLE = r"\bthe app['\u2019]s(?: own)?(?: built-in| bundled)? sample {kind}(?![\w-])"
 
 
 def _without_shipped_sample(value: str, title: str) -> str:
-    about = SHIPPED_SAMPLE_TITLE.match(title or '')
+    title = title or ''
+    about = SHIPPED_SAMPLE_TITLE.match(title) or SAMPLE_VIEW_TITLE.match(title)
     if not about:
         return value
     return re.sub(SHIPPED_SAMPLE.format(kind=about.group(1).lower()), _blank, value, flags=re.I)
@@ -377,7 +401,10 @@ def problems_of(fields: dict, repeated: Optional[list] = None, title: str = '') 
             found.append(f'its `{_label(name)}:` line still has a template slot like `<...>` to fill in')
     real = fields.get('real input', '')
     if real and _fixture_problem(real, title=title):
-        found.append('its Real input is a fixture, a mock, a sample or made-up data; use the real link, file or screen')
+        hint = ''
+        if re.search(r'\btest[- ]kit\b', real, re.I) and not KIT_NAMED.search(real):
+            hint = ' (for a docs/sharing-test-kit packet, name its file, such as `kit-1-episode-a.spokenmargins`)'
+        found.append('its Real input is a fixture, a mock, a sample or made-up data; use the real link, file or screen' + hint)
     result = fields.get('result', '').strip().lstrip('`*_ ')
     if result and not _empty(result):
         if re.match(r'^fail', result, re.I):
@@ -527,13 +554,13 @@ def verdict_for(number: int, issue_comments: list, pr_sources: list, events: lis
     """The one place that decides whether issue <number> has real-use proof; merge policy, the sweep and `--issue` all
     call it, so they cannot disagree. <issue_comments> are the issue's trusted comments; <pr_sources> are
     (pull, trusted comments, closes) for each PR that speaks for it; <events> is the issue's timeline, whose last
-    `reopened` event ends every record written before it. A PR in merge policy can't be cleared by an Owner PASS
+    `reopened` event (other than the sweep's own) ends every record written before it. A PR in merge policy can't be cleared by an Owner PASS
     (<allow_owner_pass> False): it proves a build already on main, not the PR's commits. <title> is the issue's title,
     which says whether the app's own sample is the thing it is about."""
     items = issue_items(issue_comments)
     for pull, comments, closes in pr_sources:
         items += timed_items(pull, comments, closes)
-    entries = entries_for(items, number, several, not_before=last_reopened(events))
+    entries = entries_for(items, number, several, not_before=last_reopened(events, issue_comments))
     if not allow_owner_pass:
         entries = [e for e in entries if e.kind != 'owner_pass']
     return judge(entries, title)
@@ -652,9 +679,18 @@ def pr_source(gh, pull: dict, number: int, message: str = '') -> Optional[tuple]
     return pull, comments, via == 'closes'
 
 
-def last_reopened(events: list) -> str:
-    """When the issue was last reopened ('' if never): earlier proofs belong to a build that has since regressed."""
-    return max([e.get('created_at') or '' for e in events if e.get('event') == 'reopened'] or [''])
+def _stamp(when: str) -> dt.datetime:
+    return dt.datetime.fromisoformat((when or '1970-01-01T00:00:00Z').replace('Z', '+00:00'))
+
+
+def last_reopened(events: list, comments: list = ()) -> str:
+    """When the issue was last reopened ('' if never): earlier proofs belong to a build that has since regressed.
+    The sweep's own reopening is not one (#7063): it says the check found no proof, not that anything broke, so a
+    record the check has since learned to read still counts. It is known by the sweep's comment, which starts with
+    MARKER and follows the reopening at once."""
+    marks = [_stamp(c.get('created_at')) for c in comments if (c.get('body') or '').startswith(MARKER)]
+    times = [e.get('created_at') or '' for e in events if e.get('event') == 'reopened']
+    return max([t for t in times if not any(dt.timedelta(0) <= m - _stamp(t) <= SWEEP_COMMENT_WITHIN for m in marks)] or [''])
 
 
 def closing_sources(gh, number: int, events: list) -> list[tuple]:
