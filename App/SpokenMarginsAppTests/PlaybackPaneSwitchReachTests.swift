@@ -1016,8 +1016,22 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     if pane == "playback.now.button" {
                         try await showNow(tree, place)
                     } else {
+                        // The screen picks its opening pane in a task, and a waiting card holds Now, so one early tap is
+                        // undone (branch-t3 on e1e8a61 read Now's dock as this pane's): tap until the compact dock is
+                        // there twice, 300 ms apart.
                         _ = try await tree.waitForNode("the switch in \(place)") { $0.identifier == pane }
-                        XCTAssertTrue(tree.activate { $0.identifier == pane }, "\(place): the switch slot did not take the tap")
+                        let deadline = ContinuousClock.now + Self.stateCeiling
+                        var seen = 0
+                        while seen < 2, ContinuousClock.now < deadline {
+                            if tree.nodes().contains(where: { $0.identifier == "playback.compactDock" }) {
+                                seen += 1
+                            } else {
+                                seen = 0
+                                _ = tree.activate { $0.identifier == pane }
+                            }
+                            try await Task.sleep(for: .milliseconds(300))
+                        }
+                        XCTAssertEqual(seen, 2, "\(place): the compact dock never showed")
                     }
                     func frames() -> [CGRect?] {
                         let nodes = tree.nodes()
@@ -1036,7 +1050,16 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                         } while ContinuousClock.now < deadline
                         return last
                     }
+                    // Where everything identified sits, so a failure says what moved around the button.
+                    func layout() -> String {
+                        tree.nodes().compactMap { node in
+                            node.identifier.map { "\($0) \(Int(node.frame.minY))-\(Int(node.frame.maxY))" }
+                        }.joined(separator: ", ")
+                    }
+                    var earlier = ""
                     func compare(_ old: [CGRect?], _ new: [CGRect?], _ moment: String) {
+                        let now = layout()
+                        if old.first != new.first { print("Add a Margin moved: \(place), \(moment)\n  was: \(earlier)\n  now: \(now)") }
                         for (id, pair) in zip(buttons, zip(old, new)) {
                             // Speed is not drawn on every pane.
                             if id == "playback.rate.button", pair.0 == nil, pair.1 == nil { continue }
@@ -1051,6 +1074,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                         }
                     }
                     let offered = try await settled()
+                    earlier = layout()
                     model.listenToPendingImportedCommentary()
                     try await pollUntil { model.playingImportedCommentary != nil }
                     model.setImportedCommentaryPaused(true)
@@ -1065,6 +1089,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                                       "\(place): Return to Source at \(back) is not in view")
                     }
                     compare(offered, playing, "her voice starting")
+                    earlier = layout()
                     model.returnToSourceFromImportedCommentary()
                     try await pollUntil { model.playingImportedCommentary == nil }
                     compare(playing, try await settled(), "back to the source")
