@@ -22,7 +22,8 @@ enum EssayPageMaker {
     static func quote(
         itemID: String, marginID: String, store: SQLiteSessionStore
     ) async -> (passage: String, words: String?, transcriptionPending: Bool)? {
-        await Task.detached(priority: .userInitiated) { () -> (String, String?, Bool)? in
+        await Task.detached(priority: .userInitiated) {
+            () -> (passage: String, words: String?, transcriptionPending: Bool)? in
             guard let item = try? store.loadItem(id: itemID),
                   let margin = (try? store.loadInterjections(itemId: itemID))?.first(where: { $0.id == marginID })
             else { return nil }

@@ -48,6 +48,11 @@ struct EssayPageBegunSheet: View {
         .task { await load() }
     }
 
+    /// Read as one, unless it holds the button.
+    private var paperGrouping: AccessibilityChildBehavior {
+        page?.hear == nil ? AccessibilityChildBehavior.combine : AccessibilityChildBehavior.contain
+    }
+
     private var paper: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(page?.name ?? " ")
@@ -60,37 +65,42 @@ struct EssayPageBegunSheet: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
-            if let words = page?.words {
-                Text(words)
-                    .font(.body)
-                    .foregroundStyle(AppColors.captureText)
-                    .lineLimit(5)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                    .background(AppColors.captureBackground, in: RoundedRectangle(cornerRadius: 8))
-            } else if let hear = page?.hear {
-                Button(action: hearMargin) {
-                    Label(hear, systemImage: "play.fill")
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(AppColors.evergreen)
-                    .accessibilityIdentifier("essayBegun.hear")
-            } else {
-                Image(systemName: "waveform")
-                    .font(.title)
-                    .foregroundStyle(AppColors.evergreen)
-                    .symbolEffect(.variableColor.iterative)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel("Writing out your words")
-            }
+            wordsPart
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppColors.border, lineWidth: 0.75))
-        .accessibilityElement(children: page?.hear == nil ? .combine : .contain)
+        .accessibilityElement(children: paperGrouping)
+    }
+
+    /// The words, "Hear this Margin" when none are coming, or the wave while they are written out.
+    @ViewBuilder private var wordsPart: some View {
+        if let words = page?.words {
+            Text(words)
+                .font(.body)
+                .foregroundStyle(AppColors.captureText)
+                .lineLimit(5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .background(AppColors.captureBackground, in: RoundedRectangle(cornerRadius: 8))
+        } else if let hear = page?.hear {
+            Button(action: hearMargin) {
+                Label(hear, systemImage: "play.fill")
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+                .font(.body.weight(.semibold))
+                .foregroundStyle(AppColors.evergreen)
+                .accessibilityIdentifier("essayBegun.hear")
+        } else {
+            Image(systemName: "waveform")
+                .font(.title)
+                .foregroundStyle(AppColors.evergreen)
+                .symbolEffect(.variableColor.iterative)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("Writing out your words")
+        }
     }
 
     /// Read again while the words are still being written out.
