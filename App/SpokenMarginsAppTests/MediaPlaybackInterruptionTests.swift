@@ -733,13 +733,13 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
     }
 
     /// #474 with #1672: Write instead, tapped while Add Margin's microphone line is up (always on the first Add Margin
-    /// after install), opens a written Margin at the friend's Margin and leaves that Margin's voice held where it
-    /// stopped. The review stays alive and paused, and ending it still gives the listener's place back.
-    func testWriteInsteadDuringAReviewLeavesTheReviewPausedAtTheMargin() throws {
+    /// after install), opens a written Margin at the friend's Margin and holds that Margin's voice until Save or Cancel,
+    /// which play it on (#6777). The review stays alive, and ending it still gives the listener's place back.
+    func testWriteInsteadDuringAReviewPlaysTheMarginOnAfterSave() throws {
         try writeInsteadDuringAReview(saving: true)
     }
 
-    func testCancellingWriteInsteadDuringAReviewLeavesTheReviewPausedToo() throws {
+    func testCancellingWriteInsteadDuringAReviewPlaysTheMarginOnToo() throws {
         try writeInsteadDuringAReview(saving: false)
     }
 
@@ -771,7 +771,7 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
 
         if saving { model.saveWrittenMargin(text: "Answering in writing") } else { model.cancelWrittenMargin() }
         XCTAssertNil(model.writtenMarginDraft)
-        XCTAssertEqual(model.marginMomentConductor?.isVoicePaused, true, "the Margin stays where it stopped, for Play")
+        try waitUntil("the Margin's voice plays on", timeout: 10) { model.marginMomentConductor?.isVoicePaused == false }
         if saving {
             let saved = try XCTUnwrap(fixture.store.loadSessions(itemId: "real-source")
                 .flatMap { try fixture.store.loadInterjections(sessionId: $0.id) }.first)
@@ -1649,8 +1649,8 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
     }
 
     /// #1672 audit: Add a Margin over a sounding Margin, then "Write instead" while the microphone question is up,
-    /// leaves no hold behind. A later Add a Margin over the same Margin, which the listener left paused, must not
-    /// play it on after Save.
+    /// plays the Margin on after Cancel (#6777) and leaves no hold behind. A later Add a Margin over the same Margin,
+    /// which the listener then paused, must not play it on after Save.
     func testWritingInsteadLeavesNoHoldThatPlaysAPausedMarginAfterALaterSave() throws {
         // The first tap waits on the microphone primer, so the question stays up with no async answer to time; the
         // second finds the microphone granted. (This runs as a plain test: the waits below spin the main run loop,
@@ -1678,7 +1678,9 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
         model.switchPendingVoiceCaptureToWrittenMargin()
         model.cancelWrittenMargin()
         XCTAssertNil(model.writtenMarginDraft)
-        XCTAssertTrue(model.ownMarginVoiceIsPaused, "it stays where it stopped")
+        try waitUntil("your Margin plays on") { !model.ownMarginVoiceIsPaused }
+        model.setOwnMarginPaused(true)
+        XCTAssertTrue(model.ownMarginVoiceIsPaused, "the listener paused it")
 
         microphone.status = .granted
         model.beginInterjection()
