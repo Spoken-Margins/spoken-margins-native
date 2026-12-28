@@ -232,6 +232,7 @@ struct ReturnToSourceButton: View {
     let lineLimit: Int
     var arrowOnly = false
     var wordsOnTwoLines = false
+    var showsArrow = true
 
     var body: some View {
         Button(action: model.returnToSourceFromImportedCommentary) {
@@ -239,6 +240,8 @@ struct ReturnToSourceButton: View {
                 Image(systemName: "arrow.uturn.backward")
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
+            } else if !showsArrow {
+                Text("Return to\nSource").minimumTapTarget()
             } else {
                 Label(wordsOnTwoLines ? "Return to\nSource" : "Return to Source", systemImage: "arrow.uturn.backward")
                     .minimumTapTarget()
