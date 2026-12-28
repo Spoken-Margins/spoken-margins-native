@@ -1434,6 +1434,56 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
+    /// #7073: upright at accessibility-large the chapter title rested half under the pinned progress bar. The title is
+    /// whole at rest at the default size (iPhone SE and iPhone 17) and at accessibility-large on an iPhone 17. Elsewhere
+    /// it may rest wholly out of view, never half drawn, and scrolling the dock shows it whole.
+    func testTheChapterTitleRestsWholeOrOutOfViewUnderThePinnedProgressBar() async throws {
+        let phone17 = Self.linkNoteWindows[3]
+        let kinds: [(name: String, build: () -> Gate1AppModel)] = [("podcast", makePodcastModel), ("article", makeArticleModel)]
+        for window in [Self.windows[0], phone17] {
+            for size in [DynamicTypeSize.large, .accessibility2, .accessibility5] {
+                for kind in kinds {
+                    let place = "\(kind.name), \(window.name), \(size)"
+                    let mounted = try mount(kind.build(), size: window.size, textSize: size)
+                    defer { mounted.close() }
+                    let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                    let ready: ([String: CGRect]) -> Bool = {
+                        $0["playback.dock.chapter.button"] != nil && $0["playback.play.button"] != nil
+                    }
+                    let rested = try await waitForSteadyFrames(tree, place, until: ready)
+                    let title = try XCTUnwrap(rested["playback.dock.chapter.button"])
+                    let play = try XCTUnwrap(rested["playback.play.button"])
+                    XCTAssertLessThanOrEqual(title.maxY, play.minY + 0.5, "\(place): the title at \(title) is over play/pause at \(play)")
+                    // The default size bounds no dock and scrolls nothing: the title only has to be on screen.
+                    guard size.isAccessibilitySize else {
+                        XCTAssertTrue(CGRect(origin: .zero, size: window.size).contains(title), "\(place): the title at \(title)")
+                        continue
+                    }
+                    let dock = try XCTUnwrap(Self.scrollViews(in: mounted.window)
+                        .filter { $0.convert($0.bounds, to: mounted.window).contains(CGPoint(x: play.midX, y: play.midY)) }
+                        .min { $0.bounds.height < $1.bounds.height }, "\(place): the dock's scroll is not on screen")
+                    let scroll = dock.convert(dock.bounds, to: mounted.window)
+                    let shown = max(min(title.maxY, scroll.maxY) - max(title.minY, scroll.minY), 0)
+                    XCTAssertTrue(shown <= 1 || shown >= title.height - 1,
+                                  "\(place): \(shown) pt of the chapter title at \(title) shows in the dock's scroll \(scroll)")
+                    if window.name == phone17.name, size == .accessibility2 {
+                        XCTAssertGreaterThanOrEqual(shown, title.height - 1, "\(place): the title at \(title) is not in \(scroll)")
+                    }
+                    guard shown < title.height - 1 else { continue }
+                    dock.setContentOffset(.zero, animated: false)
+                    _ = try await waitForSteadyFrames(tree, "\(place), scrolled up") {
+                        guard let title = $0["playback.dock.chapter.button"] else { return false }
+                        return title.minY >= scroll.minY - 1 && title.maxY <= scroll.maxY + 1
+                    }
+                }
+            }
+        }
+    }
+
+    private static func scrollViews(in view: UIView) -> [UIScrollView] {
+        [view as? UIScrollView].compactMap { $0 } + view.subviews.flatMap { scrollViews(in: $0) }
+    }
+
     /// #5970: upright on an iPhone SE at accessibility5, near the end of a 4-hour episode, Mark complete sat under the
     /// pane switch at rest and the scroll that showed it hid play/pause under the pinned bar (Test Desk on 4c2b791): the
     /// times took a line each and "Mark complete" wrapped to two lines. With the times capped at accessibility3 and the
@@ -2086,7 +2136,10 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
         let capTop = window.height - window.height * CGFloat(BoundedDockHeight.maxFraction)
         let pastCapForTheTransport = play.minY - headerBottom <= switchToPlayWhenPastCap
-        if dockTop < capTop - 0.5, !pastCapForTheTransport {
+        // A dock may also pass its cap to show the chapter title row whole where the screen above has room (#7073).
+        let titleIsWhole = nodes.first { $0.identifier == "playback.dock.chapter.button" }
+            .map { $0.frame.minY >= headerBottom - 0.5 && $0.frame.maxY <= play.minY + 0.5 } ?? false
+        if dockTop < capTop - 0.5, !pastCapForTheTransport, !titleIsWhole {
             problems.append("the dock starts at y \(dockTop), above its cap at \(capTop), with \(play.minY - headerBottom) pt "
                             + "of rows between its pinned top and play/pause: the dock is taller than its cap")
         }

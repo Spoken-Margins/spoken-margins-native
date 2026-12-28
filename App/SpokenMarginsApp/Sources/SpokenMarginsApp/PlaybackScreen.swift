@@ -352,11 +352,7 @@ struct PlaybackScreen: View {
         VStack(spacing: 0) {
             if model.isFirstMarginPromptShowing, firstMarginPromptPlacement == .pinnedAbovePage {
                 PinnedSlotHeightCap(maxHeight: pinnedFirstMarginPromptCap) {
-                    ViewThatFits(in: .vertical) {
-                        pinnedFirstMarginPromptCard
-                        ScrollView { pinnedFirstMarginPromptCard }
-                            .scrollBounceBehavior(.basedOnSize)
-                    }
+                    PinnedFirstMarginPromptFit { compact in pinnedFirstMarginPromptCard(compact: compact) }
                 }
                 .frame(maxWidth: .infinity)
                 .background(AppColors.listeningBackground)
@@ -366,9 +362,8 @@ struct PlaybackScreen: View {
         .motionAnimation(.smooth(duration: 0.2), value: model.isFirstMarginPromptShowing)
     }
 
-    private var pinnedFirstMarginPromptCard: some View {
-        FirstMarginPromptCard()
-            .dynamicTypeSize(...FirstMarginPromptCardBody.largestPinnedTypeSize)
+    private func pinnedFirstMarginPromptCard(compact: Bool) -> some View {
+        FirstMarginPromptCard(compact: compact)
             .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
             .padding(.top, 10)
             .padding(.bottom, 8)
@@ -1553,6 +1548,7 @@ struct PlaybackScreen: View {
             // card, play/pause stays in view over it (#7062); in a shorter window the transport is a scroll up.
             playbackTransport(skim: activeSplit != nil, flanks: activeSplit == nil)
                 .dockKeepsInView(activeSplit == nil && !keepsMarginRowInView, preferred: keepsMarginRowInView)
+                .dockRowStartsHere()
             if activeSplit != nil, !nowRowFolded {
                 splitNowRow
             }
