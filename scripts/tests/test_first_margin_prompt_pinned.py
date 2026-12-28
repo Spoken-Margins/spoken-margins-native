@@ -57,8 +57,8 @@ class FirstMarginPromptPinnedTests(unittest.TestCase):
         pinned = _function(text, "private var pinnedFirstMarginPrompt: some View")
         self.assertIn("pinnedFirstMarginPromptCard", pinned)
         self.assertIn(".pinnedAbovePage", pinned)
-        card = _function(text, "private var pinnedFirstMarginPromptCard: some View")
-        self.assertIn("FirstMarginPromptCard()", card)
+        card = _function(text, "private func pinnedFirstMarginPromptCard(")
+        self.assertIn("FirstMarginPromptCard(compact: compact)", card)
         self.assertIn("FirstMarginPromptPlacement.choose(for: nowLayout)", text)
 
     def test_the_pinned_prompt_leaves_the_page_readable_at_large_text(self):
@@ -67,12 +67,14 @@ class FirstMarginPromptPinnedTests(unittest.TestCase):
         text = _source()
         pinned = _function(text, "private var pinnedFirstMarginPrompt: some View")
         self.assertIn("PinnedSlotHeightCap(maxHeight: pinnedFirstMarginPromptCap)", pinned)
-        self.assertIn("ViewThatFits(in: .vertical)", pinned)
+        self.assertIn("PinnedFirstMarginPromptFit {", pinned)
         cap = _function(text, "private var pinnedFirstMarginPromptCap: CGFloat?")
         self.assertIn("PlayerSplitLayout.firstMarginPromptMaxHeight(visiblePane:", cap)
         self.assertIn("dockHeight", cap)
-        card = _function(text, "private var pinnedFirstMarginPromptCard: some View")
-        self.assertIn(".dynamicTypeSize(...FirstMarginPromptCardBody.largestPinnedTypeSize)", card)
+        fit = CARD.read_text()
+        fit = fit[fit.index("struct PinnedFirstMarginPromptFit"):]
+        self.assertIn("sized(FirstMarginPromptCardBody.largestPinnedTypeSize)", fit)
+        self.assertIn(".dynamicTypeSize(...largest)", fit)
 
     def test_the_card_is_one_line_to_tap_at_accessibility_sizes(self):
         # The disc and the second line squeezed the headline into a column too narrow for "thinking" (#6368).
