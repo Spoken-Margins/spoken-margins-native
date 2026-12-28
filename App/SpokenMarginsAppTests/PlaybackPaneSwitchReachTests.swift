@@ -2479,6 +2479,80 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         XCTAssertGreaterThan(marked, 0, "the Margins tab was never marked, so it was never checked")
     }
 
+    /// #7057: tapping "1 note" lands on the note itself. The due note sits below eight earlier Margins, so Margins must
+    /// scroll to it, both after Keep (a row among the Margins) and before it (the link card's own row).
+    func testOpeningADueKeptLinkNoteShowsTheNoteItselfInMargins() async throws {
+        try await assertOpeningADueLinkNoteShowsIt(kept: true)
+    }
+
+    func testOpeningADueArrivingLinkNoteShowsTheNoteItselfInMargins() async throws {
+        try await assertOpeningADueLinkNoteShowsIt(kept: false)
+    }
+
+    private func assertOpeningADueLinkNoteShowsIt(kept: Bool) async throws {
+        let words = "The counterpoint worth hearing"
+        let note = words.replacingOccurrences(of: " ", with: "+")
+        guard case .success(let link) = QuoteLink.parse(
+            fragment: "episode=https%3A%2F%2Fa.example%2Fep.mp3&by=Claude&at=00:30&note=Opening&at2=20:00&note2=\(note)")
+        else { return XCTFail("parse refused") }
+        var opened = 0
+        for window in Self.linkNoteWindows {
+            guard Self.standsForThisSimulator(window.size) else { continue }
+            for size in [DynamicTypeSize.large, .accessibility5] {
+                let place = "the \(kept ? "kept" : "arriving") note, \(window.name), \(size)"
+                let model = makePodcastModelWithMargins()
+                let itemId = model.selectedItem.id
+                let own = try XCTUnwrap(model.selectedItem.interjections.first)
+                model.selectedItem.interjections = (1...8).map { index in
+                    Interjection(
+                        id: "reach-early-\(index)", itemId: itemId, sessionId: own.sessionId, targetType: .item,
+                        targetId: itemId, createdAt: own.createdAt, roughPercent: index,
+                        anchor: Anchor(anchorType: .media, startChar: 0, endChar: 0, anchorBefore: "",
+                                       anchorAfter: "", mediaTimeMs: 60_000 * index),
+                        audioPath: nil, audioStatus: "none", transcriptionStatus: "transcribed",
+                        transcript: "Early thought \(index).", cleanedTranscript: nil, displayText: nil,
+                        status: "active", captureKind: .written)
+                }
+                if kept {
+                    let made = QuoteLinkStops.records(
+                        link: link, itemId: itemId, identity: SharedItemIdentity(itemType: .podcast, title: "An episode"),
+                        first: QuoteLinkStops.Place(mediaTimeMs: 30_000, heard: false), layerId: "reach-link", now: Date())
+                    model.selectedItem.importedCommentaryLayers.append(made.layer)
+                    model.selectedItem.importedCommentaryInterjections[made.layer.id] = made.stops
+                } else {
+                    model.quoteLink.show(QuoteLinkArrival.Card(
+                        link: link, itemId: itemId, estimateMs: 30_000,
+                        state: QuoteLinkCardState(link: link, finding: .aboutHere(atMs: 30_000), isKept: false)))
+                }
+                let due = try XCTUnwrap(model.linkNotes(itemId: itemId).first { $0.note == words }, place)
+                let mounted = try mount(model, size: window.size, textSize: size)
+                defer { mounted.close() }
+                let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                try await showNow(tree, place)
+                model.silentMarginLanding = try XCTUnwrap(QuoteLinkNotes.landing(due, itemId: itemId))
+                let sign = try await tree.waitForNode("a sign of the due link note, \(place)") {
+                    $0.identifier == "marginCard.silent.dismiss" || $0.identifier == "playback.linkNote.due"
+                        || Self.marksALinkNoteDue($0)
+                }
+                // Where the note's own card has room it draws instead, words and all.
+                if sign.identifier == "marginCard.silent.dismiss" { continue }
+                XCTAssertTrue(tree.activate { $0.identifier == sign.identifier }, "\(place): the sign takes no tap")
+                let onItsSide = window.size.width > window.size.height
+                let shown = try await tree.waitForNode("the note's words in view, \(place)") { node in
+                    guard node.label?.contains(words) == true,
+                          node.identifier?.hasPrefix("margins.") == true, node.identifier != "margins.screen"
+                    else { return false }
+                    let bottom = onItsSide ? window.size.height
+                        : tree.nodes().first { $0.identifier == "playback.margins.button" }?.frame.minY ?? 0
+                    return node.frame.minY >= -0.5 && node.frame.minY <= bottom - 24
+                }
+                print("#7057 \(place): \(shown.identifier ?? "") at \(shown.frame)")
+                opened += 1
+            }
+        }
+        XCTAssertGreaterThan(opened, 0, "no sign was ever tapped, so nothing was checked")
+    }
+
     private static func marksALinkNoteDue(_ node: AccessibilityNode) -> Bool {
         node.identifier == "playback.margins.button" && node.label?.hasSuffix("link note due") == true
     }
