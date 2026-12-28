@@ -136,6 +136,10 @@
   ],
   "probation": [
     {
+      "test": "SpokenMarginsAppUITests/J14LastSecondFriendsMarginJourneyUITests",
+      "journey": "J14: a friend's Margin in the last second of an episode the listener finished or marked complete is offered and plays (#5701)"
+    },
+    {
       "test": "SpokenMarginsAppUITests/J1SafariShareJourneyUITests",
       "journey": "J1 step 1 by the Safari share sheet: example.com shared from Safari reaches the Library, not \"could not read this share ... com.apple.property-list\" (#5522, #5338)"
     },

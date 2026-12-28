@@ -76,6 +76,11 @@ enum UITestingHooks {
         UITestingLaunchSeed.importsCoopLayer(arguments: CommandLine.arguments, environment: ProcessInfo.processInfo.environment)
     }
 
+    /// Where that relaunch puts the friend's Margin (#5701).
+    static var coopMarginPlaceMs: Int {
+        UITestingLaunchSeed.coopMarginPlaceMs(environment: ProcessInfo.processInfo.environment)
+    }
+
     /// A fresh podcast launch also writes the Margins tab fixture (`MarginsTabUITestSeed`, #3216), with silent audio.
     static var seedsMarginsTab: Bool {
         guard case .offlinePodcast = seed else { return false }
@@ -237,6 +242,7 @@ enum UITestingHooks {
     static var usesStandInAudioServices: Bool { false }
     static var launchLibraryReadDelaySeconds: Double? { nil }
     static var importsCoopLayer: Bool { false }
+    static var coopMarginPlaceMs: Int { UITestingLaunchSeed.coopMarginMediaTimeMs }
     static var seedsMarginsTab: Bool { false }
     static var seedsListenBackWeek: Bool { false }
     static var importsSilentCoopMargin: Bool { false }

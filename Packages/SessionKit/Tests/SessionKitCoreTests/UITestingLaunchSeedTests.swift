@@ -252,6 +252,19 @@ final class UITestingLaunchSeedTests: XCTestCase {
                        "1 new Margin from Sam. Hear it in place first, then carry on from where you were.")
     }
 
+    /// #5701: the relaunch can put the friend's Margin in the episode's last second; without the switch it stays at 5:00.
+    func testTheCoopMarginsPlaceCanBeMovedToTheEpisodesLastSecond() {
+        let key = "SPOKEN_MARGINS_UI_TEST_COOP_AT_MS"
+        XCTAssertEqual(UITestingLaunchSeed.coopMarginPlaceMs(environment: [key: "1499400"]), 1_499_400)
+        for bad in ["", "0", "-1", "8:00", "1499.4"] {
+            XCTAssertEqual(UITestingLaunchSeed.coopMarginPlaceMs(environment: [key: bad]), UITestingLaunchSeed.coopMarginMediaTimeMs, bad)
+        }
+        XCTAssertEqual(UITestingLaunchSeed.coopMarginPlaceMs(environment: [:]), UITestingLaunchSeed.coopMarginMediaTimeMs)
+        let margin = UITestingLaunchSeed.coopInterjection(audioPath: "a.m4a", createdAt: Date(), mediaTimeMs: 1_499_400)
+        XCTAssertEqual(margin.anchorEvidence.mediaTimeMs, 1_499_400)
+        XCTAssertEqual(margin.resolution.localMediaTimeMs, 1_499_400)
+    }
+
     /// #3237: only a keep-library relaunch that asks marks the listener's Margin as sent.
     func testOnlyAKeepLibraryRelaunchMarksTheListenersMarginShared() {
         let ui = ["SpokenMarginsApp", "--ui-testing"]

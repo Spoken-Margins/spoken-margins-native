@@ -2,6 +2,13 @@ import XCTest
 import SessionKit
 
 final class SharedMarginPromptsTests: XCTestCase {
+    /// #5701: an import or a tap opens one item's page over another loaded item. Its Margins must not play over that clock.
+    func testTheOpenPagesMarginsPlayOnlyOnTheirOwnItem() {
+        XCTAssertTrue(SharedMarginPrompts.playsOnLoadedSession(openItemId: "episode", loadedItemId: "episode"))
+        XCTAssertFalse(SharedMarginPrompts.playsOnLoadedSession(openItemId: "episode", loadedItemId: "audiobook"))
+        XCTAssertTrue(SharedMarginPrompts.playsOnLoadedSession(openItemId: "episode", loadedItemId: nil))
+    }
+
     func testEligibilityRejectsDeletedDisabledWrongSourceAndAbsentOnlyLayers() {
         let enabled = layer()
         let placed = record("placed", media: 100)
