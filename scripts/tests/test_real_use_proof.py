@@ -729,6 +729,16 @@ class BesideARealInputTests(unittest.TestCase):
             (f'{link} and I wrote "A synthetic article about reading.md"', True),
             (f'{link} and "My synthetic share test file.pdf"', True),
             (f'{link} (I printed it), "A synthetic article about reading.pdf"', True),
+            (f'{link}, plus {long_name} \u2014 no Mac here, so I made that PDF for the run', True),
+            (f'not on a phone: PDFs made on this Mac, {link} and {long_name}', True),
+            (f'the article {link} (timed out), and {sample}', True),
+            (f'{sample}, and {link}, which would not load', True),
+            (f'the app said "open the page", {sample} and {link} didn\u2019t load', True),
+            (f'{long_name}, not "Attention Is All You Need.pdf"', True),
+            (f'"Desk share test.pdf" and {long_name}', True),
+            (f'the article {link}, plus "A synthetic PDF of the paper.pdf"', True),
+            (f'{link} and "Synthetic paper generated for the run.pdf"', True),
+            (f'the app said "{sample} and {link}"', True),
         ]
         for value, refused in rows:
             with self.subTest(value=value):
