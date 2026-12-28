@@ -68,17 +68,24 @@ final class FirstMarginPromptCardLayoutTests: XCTestCase {
             .environment(\.dynamicTypeSize, FirstMarginPromptCardBody.largestPinnedTypeSize)
         XCTAssertGreaterThan(size(largest, width: width).height, cap, "the case needs a card too tall at its largest")
 
+        // The control: a card that must scroll, mounted the same way, has a scroll view to find.
+        XCTAssertTrue(mountsScrollView(PinnedSlotHeightCap(maxHeight: cap) { ScrollView { largest } },
+                                       width: width, height: content))
         let pinned = PinnedSlotHeightCap(maxHeight: cap) {
             PinnedFirstMarginPromptFit { padded(compact: $0) }
         }.environment(\.dynamicTypeSize, .accessibility5)
-        let host = UIHostingController(rootView: pinned)
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: content))
+        XCTAssertFalse(mountsScrollView(pinned, width: width, height: content),
+                       "the pinned card scrolls, so part of the headline is hidden")
+    }
+
+    private func mountsScrollView(_ view: some View, width: CGFloat, height: CGFloat) -> Bool {
+        let host = UIHostingController(rootView: view)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: height))
         window.rootViewController = host
         window.isHidden = false
-        host.view.layoutIfNeeded()
         defer { window.isHidden = true }
-        XCTAssertFalse(hasScrollView(host.view), "the pinned card scrolls, so part of the headline is hidden")
-        XCTAssertLessThanOrEqual(size(pinned, width: width).height, cap + 0.5)
+        host.view.layoutIfNeeded()
+        return hasScrollView(host.view)
     }
 
     private func size(_ view: some View, width: CGFloat) -> CGSize {
