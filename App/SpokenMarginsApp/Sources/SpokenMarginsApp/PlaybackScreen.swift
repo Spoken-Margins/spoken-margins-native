@@ -95,9 +95,9 @@ struct PlaybackScreen: View {
     @State private var splitEyebrowHeight: CGFloat = 0
     @State private var splitBackRowHeight: CGFloat = 0
     @State private var splitSwitchRowHeight: CGFloat = 0
-    /// The pinned first-Margin prompt's bottom edge in the window, far below zero while none is up (#6772): the page
-    /// scrolls under it, so its bottom is the edge the header's title line can be cut by.
-    @State private var pinnedPromptBottom = -CGFloat.greatestFiniteMagnitude
+    /// Where the Now page's visible part begins, in the window (#6772): below every bar pinned over its top, which the
+    /// page scrolls under. The header's title line is cut by that edge.
+    @State private var nowPageVisibleTop: CGFloat = 0
     /// The column's dock rows alone, without the Next Margin pill's lane above them (#5623), so no input to the column's
     /// plan depends on whether the lane shows.
     @State private var splitDockHeight: CGFloat = 0
@@ -354,9 +354,6 @@ struct PlaybackScreen: View {
             }
         }
         .motionAnimation(.smooth(duration: 0.2), value: model.isFirstMarginPromptShowing)
-        .onGeometryChange(for: CGFloat.self) {
-            $0.size.height > 0 ? $0.frame(in: .global).maxY : -CGFloat.greatestFiniteMagnitude
-        } action: { pinnedPromptBottom = $0 }
     }
 
     private var pinnedFirstMarginPromptCard: some View {
@@ -460,6 +457,12 @@ struct PlaybackScreen: View {
             // counts: scrolling to the bottom of Now must not change the tab (#4816).
             if timelinePull.tracker.overscrollChanged(distance) { openTimeline() }
         }
+            // Nothing, as the innermost top inset: SwiftUI stacks it under every other one, this pane's and its parents',
+            // so where it sits is where the page starts to show (#6772). It must stay the first of these.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Color.clear.frame(height: 0)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { nowPageVisibleTop = $0 }
+            }
             // The first-Margin prompt in a text scene: above the page, where following the text can't move it (#5694).
             .safeAreaInset(edge: .top, spacing: 0) { pinnedFirstMarginPrompt }
             // A podcast's open transcript keeps its status and Done above the page, so a scroll to the lit sentence never
@@ -2328,7 +2331,7 @@ struct PlaybackScreen: View {
         )
         // The title line leads the pane there: cut by the pane's top edge, it isn't drawn (#6772). The rows under it
         // scroll as they always did.
-        .modifier(WholeAtPaneTopOrGone(applies: titleMode == .paneLine, coveredTo: pinnedPromptBottom))
+        .modifier(WholeAtPaneTopOrGone(applies: titleMode == .paneLine, visibleTop: nowPageVisibleTop))
 
         // The compact title already is the show name, so the show appears once while a friend's card is up (#3598).
         if titleMode.showsSeparateShowLine, model.selectedItem.isNativeAudio,

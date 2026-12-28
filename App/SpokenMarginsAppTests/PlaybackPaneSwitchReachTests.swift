@@ -1510,17 +1510,15 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
-    /// Audit on 07c8d49: the pinned first-Margin prompt covers the top of the page, so a title line under its bottom
-    /// edge is cut too, though it is still below the scroll view's own top.
-    func testTheTitleLineIsCutByThePanesTopOrByWhatIsPinnedOverIt() {
-        let none = -CGFloat.greatestFiniteMagnitude
-        let rows: [(topInPane: CGFloat, topInWindow: CGFloat, coveredTo: CGFloat, cut: Bool)] = [
-            (18, 28, none, false), (0, 10, none, false), (-1, 9, none, true), (-90, -80, none, true),
-            (100, 110, 92, false), (82, 92, 92, false), (60, 70, 92, true), (-1, 9, 92, true),
+    /// The pane's title line is cut once its top passes where the page starts to show: the window's edge, or the bottom of
+    /// a bar pinned over the page (audits on 07c8d49 and 825c946).
+    func testTheTitleLineIsCutOnceItsTopPassesWhereThePageStartsToShow() {
+        let rows: [(top: CGFloat, visibleTop: CGFloat, cut: Bool)] = [
+            (28, 10, false), (10, 10, false), (9.6, 10, false), (9, 10, true), (-90, 10, true),
+            (110, 92, false), (92, 92, false), (70, 92, true),
         ]
         for row in rows {
-            XCTAssertEqual(WholeAtPaneTopOrGone.isCut(topInPane: row.topInPane, topInWindow: row.topInWindow,
-                                                      coveredTo: row.coveredTo), row.cut, "\(row)")
+            XCTAssertEqual(WholeAtPaneTopOrGone.isCut(top: row.top, visibleTop: row.visibleTop), row.cut, "\(row)")
         }
     }
 
