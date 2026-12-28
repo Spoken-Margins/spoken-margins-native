@@ -603,7 +603,13 @@ struct ReturnFixture {
     let sourcePlayer: AVPlayerStreamPlaybackClient
     private let root: URL
     private let files: [URL]
+    /// The listening speed an earlier test left in `UserDefaults`, put back by `cleanUp()`.
+    private let leftoverMediaRate: Any?
 
+    /// Every fixture listens at 1×, the app's own default. The speed is one app-wide setting that also paces a friend's
+    /// voice, so a speed an earlier test left behind changed how long "heard" took: the readings passed in the whole
+    /// suite and timed out when their class ran alone (#6879).
+    ///
     /// `writtenWords` makes the friend's Margin a written one (no recording, #3365); `unplaced` makes its layer a podcast
     /// still waiting for its placement pass, so the Margin has only the sender's time (#3059).
     /// `isMuted: false` lets the friend's Margin sound its tone; the default keeps it silent, as these tests always had it (#4444).
@@ -618,6 +624,8 @@ struct ReturnFixture {
         let voiceURL = try makeWAV(duration: 30)
         if !voiceIsReadable { try Data("not audio".utf8).write(to: voiceURL) }
         let db = root.appending(path: "library.sqlite")
+        let leftoverMediaRate = UserDefaults.standard.object(forKey: "mediaPlaybackRate")
+        UserDefaults.standard.removeObject(forKey: "mediaPlaybackRate") // before the model, which reads it as it is made
         let sourcePlayer = AVPlayerStreamPlaybackClient()
         let routed = RoutedAudioPlaybackClient(speech: NoopAudioPlaybackClient(), media: sourcePlayer)
         // `recordingClient` lets a test record a Margin over the friend's voice (#6777); with `microphonePermissionRequest`
@@ -657,7 +665,8 @@ struct ReturnFixture {
             model.selectedItem.importedCommentaryLayers = [layer]
             model.selectedItem.importedCommentaryInterjections = [layer.id: [record]]
         }
-        return ReturnFixture(model: model, layer: layer, record: record, sourcePlayer: sourcePlayer, root: root, files: [sourceURL, voiceURL])
+        return ReturnFixture(model: model, layer: layer, record: record, sourcePlayer: sourcePlayer, root: root, files: [sourceURL, voiceURL],
+            leftoverMediaRate: leftoverMediaRate)
     }
 
     /// One of your own spoken Margins on the source's current session, with a short voice and its place in the source.
@@ -701,7 +710,9 @@ struct ReturnFixture {
         XCTAssertEqual(model.snapshot.status, .playing)
     }
 
-    func waitUntil(_ what: String, timeout: TimeInterval = 5, _ condition: () -> Bool) async throws {
+    /// The deadline is a ceiling, not an estimate (docs/testing.md): a friend's voice counts as heard only after 5 s of
+    /// it (#5701), so a 5 s deadline could not be met at 1× (#6879).
+    func waitUntil(_ what: String, timeout: TimeInterval = 30, _ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {
             guard Date() < deadline else { return XCTFail("timed out waiting until \(what)") }
@@ -750,6 +761,7 @@ struct ReturnFixture {
         model.stopInterjectionAudioPlayback()
         model.pendingImportedCommentary = nil
         model.pause()
+        UserDefaults.standard.set(leftoverMediaRate, forKey: "mediaPlaybackRate") // nil removes it
         for url in files + [root] { try? FileManager.default.removeItem(at: url) }
     }
 
