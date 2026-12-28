@@ -1,4 +1,3 @@
-import SessionKit
 import XCTest
 @testable import SessionKit
 @testable import SpokenMarginsApp
