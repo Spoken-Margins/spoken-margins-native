@@ -351,6 +351,64 @@ def _without_shipped_sample(value: str, title: str) -> str:
     return re.sub(SHIPPED_SAMPLE.format(kind=about.group(1).lower()), _blank, value, flags=re.I)
 
 
+# A test word is also tolerated in two places, and only beside another real input (#7084): the sample beside a real
+# link, and "synthetic" inside a file's own title. Both read the line, not the truth, so both are narrow.
+#   - "the app's own sample paper" (or page) written right beside a real link, with "and" or "plus" between them ("the
+#     live article https://… ("title"), and the app's own sample paper"). A link somewhere else on the line may be one
+#     that would not load. The link is not negated, not in double quotes and not into this repository. #7055's run.
+#   - "synthetic" inside a quoted or `code` file name that reads as a title (four words or more, so `synthetic.pdf`
+#     never passes; none of them "test"), of a document or a recording (never a packet or a zip), when the line also
+#     names a real link or another such file with no test word, and does not say a file was made for the run. Files a
+#     session made are made-up data, whatever they are called.
+BARE_LINK = r'https?://[^\s,()"\u201c\u201d`]+'
+ASIDE = r'(?:\s*(?:\([^()\n]*\)|"[^"\n]*"|\u201c[^\u201d\n]*\u201d))?'   # the title after a link or the sample
+LINK_THEN = re.compile(rf'({BARE_LINK})`?{ASIDE}\s*,?\s*\b(?:and|plus)\s+(?:also\s+)?$', re.I)
+THEN_LINK = re.compile(
+    rf'^{ASIDE}\s*,?\s*(?:and|plus)\s+(?:also\s+)?(?:(?:the|a) )?(?:(?:live|real) )?(?:(?:article|page|link) )?`?({BARE_LINK})', re.I)
+NAMED_FILE = re.compile(r'[^/\n]*\.(?:pdf|epub|docx?|txt|md|rtf|mp3|m4a|m4b|aac|wav|mp4|mov)', re.I)
+MADE_FOR_RUN = re.compile(r'\b(?:made|generated|created|renamed|written|wrote|produced|built|printed|exported|saved)\b', re.I)
+TEST_WORD = re.compile(r'\btest(?:s|ing)?\b', re.I)
+
+
+def _listener_link(value: str, match: re.Match) -> bool:
+    """Whether the link <match> found in <value> (its group 1) is one a listener has, as the line states it."""
+    link, start = match.group(1), match.start(1)
+    quoted = any(q.start() < start < q.end() for q in DOUBLE_QUOTED.finditer(value))
+    return (_names_real_link(link) and '/spoken-margins/' not in link.lower() and not quoted
+            and not NEGATION.search(value[:start]))
+
+
+def _without_sample_beside_a_link(value: str) -> str:
+    def drop(match: re.Match) -> str:
+        before = LINK_THEN.search(value[:match.start()])
+        if before and _listener_link(value, before):
+            return _blank(match)
+        after = THEN_LINK.match(value[match.end():])
+        if after and _names_real_link(after.group(1)) and '/spoken-margins/' not in after.group(1).lower():
+            return _blank(match)
+        return match.group(0)
+    return re.sub(SHIPPED_SAMPLE.format(kind='(?:paper|page)'), drop, value, flags=re.I)
+
+
+def _without_synthetic_in_titles(value: str) -> str:
+    # Whole quoted spans only, so the closing quote of one phrase never opens a "file name" of the prose after it.
+    files = [m for m in QUOTED.finditer(value) if NAMED_FILE.fullmatch(m.group(0)[1:-1])]
+    prose = value
+    for m in files:
+        prose = prose[:m.start()] + _blank(m) + prose[m.end():]
+    if any(not NEGATION.search(prose[:m.start()]) for m in MADE_FOR_RUN.finditer(prose)):
+        return value
+    link = any(_listener_link(value, m) for m in re.finditer(f'({BARE_LINK})', value))
+    if not link and all(FIXTURE.search(m.group(0)) for m in files):
+        return value
+    for m in files:
+        name = m.group(0)
+        if len(name.split()) >= 4 and not TEST_WORD.search(name):
+            name = re.sub(r'\bsynthetic\b', _blank, name, flags=re.I)
+            value = value[:m.start()] + name + value[m.end():]
+    return value
+
+
 def _fixture_problem(value: str, labels: Optional[frozenset] = None, title: str = '') -> bool:
     value = _without_shipped_sample(value, title)
     if FIXTURE.search(value):
@@ -360,6 +418,7 @@ def _fixture_problem(value: str, labels: Optional[frozenset] = None, title: str 
         if labels and _names_real_input(value, labels):
             value = _drop_app_labels(value, labels)
     value = _without_kit_packet(value)
+    value = _without_synthetic_in_titles(_without_sample_beside_a_link(value))
     for match in FIXTURE.finditer(value):
         if not NEGATION.search(value[:match.start()]):
             return True
