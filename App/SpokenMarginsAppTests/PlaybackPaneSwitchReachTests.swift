@@ -2349,6 +2349,45 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         XCTAssertGreaterThan(stoodIn, 0, "the button never stood in for the card, so it was never checked")
     }
 
+    /// #7057: upright on Now every shape the pill takes starts past the "1 note" button's corner, note or no note, so none
+    /// can reach it: the countdown at 2 minutes, 59:59 and 100:00, and the tall pill at the item's end.
+    func testUprightEveryShapeOfThePillLeavesTheNoteButtonsCorner() async throws {
+        let window = Self.windows[0]
+        let corner = CGFloat(NextMarginPillCorner.pillLeading)
+        for size in [DynamicTypeSize.large, .accessibility5] {
+            for ahead in [100_000, 3_599_000, 6_000_000] {
+                let place = "\(window.name), a Margin \(ahead / 1000) s ahead, \(size)"
+                let model = makePodcastModelWithMargins(firstFriendMs: 1_200_000 + ahead)
+                model.snapshot.currentPlaybackDurationMs = 9_000_000
+                for (layer, records) in model.selectedItem.importedCommentaryInterjections {
+                    model.selectedItem.importedCommentaryInterjections[layer] = Array(records.prefix(1))
+                }
+                let mounted = try mount(model, size: window.size, textSize: size)
+                defer { mounted.close() }
+                let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                try await showNow(tree, place)
+                _ = try await tree.waitForNode("Next Margin in \(place)") { $0.identifier == "playback.nextMargin.pill" }
+                for node in tree.nodes() where Self.floatingPills.contains(node.identifier ?? "") {
+                    XCTAssertGreaterThanOrEqual(node.frame.minX, corner - 0.5, "\(place): \(node.identifier ?? "") at \(node.frame)")
+                    XCTAssertLessThanOrEqual(node.frame.maxX, window.size.width - 15.5, "\(place): \(node.identifier ?? "") at \(node.frame)")
+                }
+            }
+            guard let last = restingCardModels().first(where: { $0.name.contains("last") }) else { return XCTFail("no last-Margin model") }
+            let place = "\(window.name), the end of the item after Ben's last Margin, \(size)"
+            let model = last.make()
+            let mounted = try mount(model, size: window.size, textSize: size)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            try await showNow(tree, place)
+            model.snapshot.currentMediaTimeMs = 3_600_000
+            model.snapshot.currentPlaybackProgressPercent = 100
+            let pill = try await tree.waitForNode("the tall pill in \(place)") {
+                $0.identifier == "playback.secondListen.pill" || $0.identifier == "playback.endShare.pill"
+            }
+            XCTAssertGreaterThanOrEqual(pill.frame.minX, corner - 0.5, "\(place): the pill at \(pill.frame)")
+        }
+    }
+
     /// #6962 on its side: the countdown pill covered the "Note" button, and a tap on the button's place turned Margins
     /// off (Test Desk on febac557, iPhone SE). A due link note with no card is "1 note" on the switch's Margins tab
     /// (#7057), clear of every pill, moving no tab, and choosing it leaves Margins on.
