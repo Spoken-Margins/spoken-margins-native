@@ -90,6 +90,27 @@ final class WriteInsteadOverAHeldMomentVoiceAppTests: XCTestCase {
         try await assertMomentVoicePlaysOn(fixture)
     }
 
+    /// The same hold, over your own Margin's voice.
+    func testSaveAfterWriteInsteadPlaysYourOwnMarginOn() async throws {
+        let fixture = try await ReturnFixture.make(sourcePlaying: true, recordingClient: NoopRecordingClient(), withFriendRecord: false)
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        let own = try fixture.addOwnMargin(id: "mine", atMediaTimeMs: 1_000, voiceSeconds: 30)
+        model.toggleInterjectionAudioPlayback(own)
+        try await fixture.waitUntil("your Margin plays") { model.playingInterjectionAudioId == own.id && !model.ownMarginVoiceIsPaused }
+
+        model.beginInterjection()
+        try await fixture.waitUntil("the Margin records") { model.snapshot.isRecording }
+        XCTAssertTrue(model.ownMarginVoiceIsPaused, "Add a Margin holds the voice (#1672)")
+        model.switchRecordingToWrittenMargin()
+        model.saveWrittenMargin(text: "Mine too")
+
+        try await fixture.waitUntil("your Margin plays on") {
+            model.playingInterjectionAudioId == own.id && !model.ownMarginVoiceIsPaused
+        }
+        XCTAssertEqual(model.snapshot.status, .paused, "the source stays paused under the voice")
+    }
+
     /// The lines that explain a held voice stay through Refresh Diagnostics, which is how they are read after a failure.
     func testTheHeldVoiceLinesSurviveRefreshDiagnostics() async throws {
         let fixture = try await friendsMomentVoicePlaying()
