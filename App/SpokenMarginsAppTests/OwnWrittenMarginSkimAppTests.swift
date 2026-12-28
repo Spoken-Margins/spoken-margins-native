@@ -110,8 +110,8 @@ final class OwnWrittenMarginSkimAppTests: XCTestCase {
     }
 
     // #7093: another item's page open over the loaded, paused one offered that page's Margin on the Lock Screen, and the press
-    // played it in the loaded item's place. Skim belongs to the loaded item, and its own stop returns with its page.
-    func testAnotherItemsOpenPageOffersNoSkimStopAndAPressKeepsTheLoadedItem() async throws {
+    // played it in the loaded item's place. Skim keeps the loaded item's own stops, and a press never switches items.
+    func testAnotherItemsOpenPageLeavesSkimOnTheLoadedItem() async throws {
         let fixture = try await pausedFixture(atMs: 2_000)
         defer { fixture.cleanUp() }
         let model = fixture.model
@@ -132,25 +132,24 @@ final class OwnWrittenMarginSkimAppTests: XCTestCase {
             id: "other-note", layerId: layer.id, packageScopedId: "other-note", createdAt: Date(),
             anchorEvidence: PortableAnchorEvidence(anchorType: .media, mediaTimeMs: nil), approvedTranscript: "Their words",
             audioPath: voice.path, audioDurationMs: 5_000,
-            resolution: ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: 20_000, confidence: 1))])
+            resolution: ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: 5_000, confidence: 1))])
         model.openItem(id: "other-source")
         model.refreshMarginRows()
         try await pollUntil { model.sharedMarginRows.contains { $0.interjection.id == "other-note" } }
         XCTAssertEqual(model.selectedItem.id, "other-source", "its page is open")
         XCTAssertEqual(model.snapshot.itemId, "real-source", "and the first item is still the loaded one")
 
-        XCTAssertNil(model.skimSource, "no Skim while another item's page is open")
-        XCTAssertFalse(model.snapshot.canSkimForward, "nothing from the open page is offered")
+        XCTAssertEqual(model.skimSource?.itemId, "real-source")
+        XCTAssertTrue(model.snapshot.canSkimForward, "the loaded item's own stop is still offered")
         model.skimForward()
+        try await fixture.waitUntil("the loaded item is at its own note, past the other item's 5 s") {
+            abs((model.snapshot.currentMediaTimeMs ?? 0) - 10_000) <= 2_000 && model.snapshot.status == .playing
+        }
         XCTAssertEqual(model.snapshot.itemId, "real-source", "the press never switches items: \(skimOutcomes(model))")
-        XCTAssertEqual(model.snapshot.status, .paused)
+        XCTAssertEqual(model.selectedItem.id, "real-source", "and its player is what shows")
+        XCTAssertEqual(skimOutcomes(model).last, "went_to_own_written_margin")
         XCTAssertNil(model.playingImportedCommentary)
         XCTAssertNil(model.marginMoment)
-        XCTAssertLessThan(abs((model.snapshot.currentMediaTimeMs ?? -10_000) - 2_000), 500)
-
-        model.openPlayback()
-        try await pollUntil { model.selectedItem.id == "real-source" }
-        XCTAssertTrue(model.snapshot.canSkimForward, "the loaded item's own stop is offered again with its page")
     }
 
     func testSkimForwardOnAnArticleLandsAtAnOwnWrittenMargin() async throws {

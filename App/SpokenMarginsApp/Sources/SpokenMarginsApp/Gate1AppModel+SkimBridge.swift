@@ -107,17 +107,20 @@ extension Gate1AppModel: SkimBridgeHost {
 
     var skimSource: SkimSource? {
         guard !snapshot.isRecording, store != nil else { return nil }
-        // Only the loaded item has Skim, and only while its page is the open one: that page is where its chapters, scenes and
-        // drafts are read from. `activeItemId` follows any page, so the Lock Screen offered an unstarted item's Margins and a
-        // press played them in the loaded item's place (#7093). Nothing is offered then, not even a summary, which could jump
-        // past a nearer Margin of the loaded item that isn't read.
+        // The loaded item, whatever page is open: the playhead below is its own. `activeItemId` follows any page, so the Lock
+        // Screen offered an unstarted item's Margins and a press played them in the loaded item's place (#7093, #1471).
         let itemId = snapshot.itemId ?? activeItemId
-        guard selectedItem.id == itemId else { return nil }
+        guard let page = skimPage(itemId) else { return nil }
         if isMediaPlaybackSnapshot {
-            return SkimSource(itemId: itemId, durationMs: snapshot.currentPlaybackDurationMs ?? selectedItem.mediaDurationMs)
+            return SkimSource(itemId: itemId, durationMs: snapshot.currentPlaybackDurationMs ?? page.mediaDurationMs)
         }
         // A text item read aloud skims by the characters its map placed (#1471).
         return isTextReadingSnapshot ? SkimSource(itemId: itemId, durationMs: nil, usesTextPositions: true) : nil
+    }
+
+    /// The item's page as Skim reads it: the open one, or the loaded item's, kept while another page is open (#7093).
+    func skimPage(_ itemId: String) -> ItemDetailState? {
+        selectedItem.id == itemId ? selectedItem : activePlaybackDetail.flatMap { $0.id == itemId ? $0 : nil }
     }
 
     var skimStore: SQLiteSessionStore? { store }
