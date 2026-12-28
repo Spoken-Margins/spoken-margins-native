@@ -1378,6 +1378,42 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
+    /// #7073: upright at accessibility-large the chapter title rested half under the pinned progress bar. The dock's
+    /// scroll now shows the title whole or not at all, and whole on an iPhone 17 at accessibility-large.
+    func testTheChapterTitleRestsWholeOrOutOfViewUnderThePinnedProgressBar() async throws {
+        let windows = [Self.windows[0], Self.linkNoteWindows[3]]
+        let kinds: [(name: String, build: () -> Gate1AppModel)] = [("podcast", makePodcastModel), ("article", makeArticleModel)]
+        for window in windows {
+            for size in [DynamicTypeSize.accessibility2, .accessibility5] {
+                for kind in kinds {
+                    let place = "\(kind.name), \(window.name), \(size)"
+                    let mounted = try mount(kind.build(), size: window.size, textSize: size)
+                    defer { mounted.close() }
+                    let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                    let frames = try await waitForSteadyFrames(tree, place) {
+                        $0["playback.dock.chapter.button"] != nil && $0["playback.play.button"] != nil
+                    }
+                    let title = try XCTUnwrap(frames["playback.dock.chapter.button"])
+                    let play = try XCTUnwrap(frames["playback.play.button"])
+                    let scroll = try XCTUnwrap(Self.scrollViews(in: mounted.window)
+                        .map { $0.convert($0.bounds, to: mounted.window) }
+                        .filter { $0.contains(CGPoint(x: play.midX, y: play.midY)) }
+                        .min { $0.height < $1.height }, "\(place): the dock's scroll is not on screen")
+                    let shown = max(min(title.maxY, scroll.maxY) - max(title.minY, scroll.minY), 0)
+                    XCTAssertTrue(shown <= 1 || shown >= title.height - 1,
+                                  "\(place): \(shown) pt of the chapter title at \(title) shows in the dock's scroll \(scroll)")
+                    if window.name == Self.linkNoteWindows[3].name, size == .accessibility2 {
+                        XCTAssertGreaterThanOrEqual(shown, title.height - 1, "\(place): the title at \(title) is not in \(scroll)")
+                    }
+                }
+            }
+        }
+    }
+
+    private static func scrollViews(in view: UIView) -> [UIScrollView] {
+        [view as? UIScrollView].compactMap { $0 } + view.subviews.flatMap { scrollViews(in: $0) }
+    }
+
     /// #5970: upright on an iPhone SE at accessibility5, near the end of a 4-hour episode, Mark complete sat under the
     /// pane switch at rest and the scroll that showed it hid play/pause under the pinned bar (Test Desk on 4c2b791): the
     /// times took a line each and "Mark complete" wrapped to two lines. With the times capped at accessibility3 and the
