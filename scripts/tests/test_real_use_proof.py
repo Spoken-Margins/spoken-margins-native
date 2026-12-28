@@ -586,7 +586,7 @@ class SampleViewAndSweepReopenTests(unittest.TestCase):
     def test_title_table(self):
         rows = {
             'the #6988 title': ('The app froze while scrolling the sample paper\'s Timeline', False),
-            'curly apostrophe': ('Scrolling the sample paper\u2019s Margins hangs', False),
+            'curly apostrophe': ('The app hung while scrolling the sample paper\u2019s Margins', False),
             'replaced by the sample': ('My PDF import is replaced by the sample paper', True),
             'the listener\'s own link': ('My link opens the sample paper\'s Timeline', True),
             'instead': ('A PDF shows the sample paper\'s Timeline instead', True),
