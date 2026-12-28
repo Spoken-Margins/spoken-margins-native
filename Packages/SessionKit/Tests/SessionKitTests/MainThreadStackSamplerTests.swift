@@ -60,8 +60,10 @@ final class MainThreadStackSamplerTests: XCTestCase {
         }
         XCTAssertEqual(group.wait(timeout: .now() + 60), .success, "a stack read never came back")
         XCTAssertEqual(emptyReads.value, 0)
+        // Waits on the worker's own count, with a ceiling only (docs/testing.md, Waiting in tests).
         let before = worker.allocations
-        Thread.sleep(forTimeInterval: 0.05)
+        let ceiling = Date().addingTimeInterval(10)
+        while worker.allocations <= before, Date() < ceiling { usleep(1_000) }
         XCTAssertGreaterThan(worker.allocations, before, "the read thread was left paused")
     }
 
