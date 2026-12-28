@@ -89,7 +89,7 @@ final class FriendMarginAtEpisodeEndStoreTests: XCTestCase {
             packageId: "package-end-margin", createdAt: when, item: episode, itemTransportSelection: .reference,
             selections: [selection], senderDisplayLabel: "Sam")
         let url = root.appendingPathComponent("end-margin.spokenmargins")
-        _ = try SpokenMarginsPackageArchive.write(prepared, to: url)
+        try exportPacket(prepared, to: url)
         let contents = try SpokenMarginsPackageArchive.read(
             from: url, extractingAssetsTo: root.appendingPathComponent("incoming", isDirectory: true))
 
