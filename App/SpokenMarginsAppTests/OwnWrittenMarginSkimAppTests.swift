@@ -141,6 +141,9 @@ final class OwnWrittenMarginSkimAppTests: XCTestCase {
 
         XCTAssertEqual(model.skimSource?.itemId, "real-source")
         XCTAssertTrue(model.snapshot.canSkimForward, "the loaded item's own stop is still offered")
+        model.isSharingInterjectionsPresented = true
+        XCTAssertNil(model.skimStopList, "a Share sheet for the other item keeps its item: no stop to go back for")
+        model.isSharingInterjectionsPresented = false
         model.skimForward()
         try await fixture.waitUntil("the loaded item is at its own note, past the other item's 5 s") {
             abs((model.snapshot.currentMediaTimeMs ?? 0) - 10_000) <= 2_000 && model.snapshot.status == .playing

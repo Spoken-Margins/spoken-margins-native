@@ -11,6 +11,9 @@ extension Gate1AppModel {
     /// The playing item's stops, or nil when Skim has no source (a recording, no store, not a media or text item).
     var skimStopList: SkimStops? {
         guard let source = skimSource, let page = skimPage(source.itemId) else { return nil }
+        // A share or reply sheet for another item holds it in `selectedItem`; a press must not swap that out from under the
+        // sheet, or the packet could name the wrong source (#5050).
+        guard selectedItem.id == source.itemId || !isSharingInterjectionsPresented else { return nil }
         let itemId = source.itemId
         let usesText = source.usesTextPositions
         let unit: SkimStops.PositionUnit = usesText
