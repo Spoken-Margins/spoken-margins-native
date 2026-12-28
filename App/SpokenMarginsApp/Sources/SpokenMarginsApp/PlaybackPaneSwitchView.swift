@@ -151,9 +151,11 @@ struct PaneSwitchControl<Pane: Hashable>: View {
                         .overlay(alignment: .topTrailing) {
                             if marked(pane) {
                                 Image(systemName: "diamond.fill") // a quote link's note: the bar's and the rows' shape
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(Color.playbackSegment(PlaybackSegmentPalette.selectedLabel))
-                                    .padding(5)
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(Color.playbackSegment(PlaybackSegmentPalette.dueMark(selected: selection == pane)))
+                                    // Into the tray's edge above the slot, clear of a count at the largest text.
+                                    .padding(.trailing, 5)
+                                    .offset(y: -3)
                                     .accessibilityHidden(true)
                             }
                         }
