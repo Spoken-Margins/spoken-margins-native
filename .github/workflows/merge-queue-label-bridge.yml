@@ -91,6 +91,7 @@ on:
 
 permissions:
   contents: write
+  checks: read     # why a merge group's Mac job was cancelled (#7074)
   pull-requests: write
   issues: write    # the notifier's comment and the needs-fix label
   actions: write   # the notifier cancels runs of merge groups that no longer exist
@@ -121,6 +122,7 @@ jobs:
           sparse-checkout: |
             scripts/merge_queue_label_bridge.py
             scripts/merge_queue_dequeued.py
+            scripts/no_runner.py
             scripts/lane_merge_rules.py
             scripts/owner_review_tap.py
             scripts/owner_tap_paths.py

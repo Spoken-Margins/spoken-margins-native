@@ -739,7 +739,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(checkout['with']['ref'], 'main')
         self.assertEqual(checkout['with']['sparse-checkout'].split(),
                          ['scripts/merge_queue_label_bridge.py', 'scripts/merge_queue_dequeued.py',
-                          'scripts/lane_merge_rules.py',
+                          'scripts/no_runner.py', 'scripts/lane_merge_rules.py',
                           'scripts/owner_review_tap.py', 'scripts/owner_tap_paths.py'])
         self.assertFalse(checkout['with']['persist-credentials'])
         self.assertNotIn('github.event', self.text)

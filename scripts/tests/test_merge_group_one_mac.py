@@ -34,6 +34,7 @@ JOBS = WORKFLOW['jobs']
 APP_CHECK = 'hosted app: build (no tests)'
 MAC_REST_CHECK = 'hosted fast: Mac rest'
 MAC_JOB = 'mac-group'
+AGAIN_JOB = 'mac-group-again'
 READ_STEP = 'Read the merge-group Mac job'
 
 
@@ -77,10 +78,13 @@ def is_mac(label):
     return not label.startswith('ubuntu')
 
 
-def graph(event, scope='success', mac='true', app='true', guards='success', cancelled=False):
+def graph(event, scope='success', mac='true', app='true', guards='success', cancelled=False, first=None,
+          again='success', dropped=True):
     """{job id: (ran or skipped, runner label)} for one run of hosted-portable.yml, every job that runs passing
     unless the arguments say otherwise. `scope` and `guards` are those jobs' results when they run. `cancelled`: the run
-    is cancelled after `scope`, `guards` and `portable` ended (stop-macs-on-red, or a person), before the Mac job starts."""
+    is cancelled after `scope`, `guards` and `portable` ended (stop-macs-on-red, or a person), before the Mac job starts.
+    `first`: the first Mac job's result when it did not pass; `dropped`: whether no_runner.py says GitHub gave it no Mac;
+    `again`: the second ask's result (#7074)."""
     payload = {}
     if event == 'pull_request':
         payload = {'pull_request': {'head': {'repo': {'full_name': M.REPO}, 'sha': 'h'}, 'base': {'sha': 'b'},
@@ -108,6 +112,12 @@ def graph(event, scope='success', mac='true', app='true', guards='success', canc
                     outputs = {'mac': mac, 'app': app, 'docs_only': 'false'} if scope == 'success' else {}
                 elif job_id == 'guards':
                     result = guards
+                elif job_id == MAC_JOB and first:
+                    result = first
+                elif job_id == 'mac-unplaced':
+                    outputs = {'again': 'true' if dropped else 'false'}
+                elif job_id == AGAIN_JOB:
+                    result = again
             results[job_id] = (result, runner(job_id, ctx) if go else '', outputs)
     return {job_id: (result, label) for job_id, (result, label, _) in results.items()}
 
@@ -180,8 +190,10 @@ class OneMacPerMergeGroupTests(unittest.TestCase):
                 self.assertEqual(' '.join(str(step['if']).split()), "github.event_name == 'merge_group'")
                 env = {key: str(value) for key, value in step['env'].items()}
                 self.assertEqual(env['PART'], part)
-                self.assertEqual(env['MAC_JOB'], '${{ needs.mac-group.result }}')
-                self.assertEqual(env['OUTCOME'], '${{ needs.mac-group.outputs.%s }}' % part)
+                self.assertEqual(env['MAC_JOB'], "${{ needs.mac-group-again.result != 'skipped' && needs.mac-group-again.result "
+                                                 '|| needs.mac-group.result }}')
+                self.assertEqual(env['OUTCOME'], '${{ needs.mac-group-again.outputs.%s || needs.mac-group.outputs.%s }}'
+                                 % (part, part))
                 self.assertIn('scripts/merge_group_mac.py', step['run'])
                 # Its only other merge-group step checks the reader out (unnamed: a checkout failure is the runner's).
                 # Every other step is the PR or dispatch job's and does not run in a merge group, whatever came before.
@@ -196,6 +208,46 @@ class OneMacPerMergeGroupTests(unittest.TestCase):
                 self.assertEqual(len(merge_group_steps), 2, merge_group_steps)
                 self.assertTrue(merge_group_steps[0].startswith('actions/checkout@'), merge_group_steps)
                 self.assertEqual(merge_group_steps[1], READ_STEP)
+
+
+class SecondAskTests(unittest.TestCase):
+    """#7074: GitHub drops a hosted Mac job it can't place. The group asks once more before it fails."""
+
+    def test_the_second_ask_runs_only_after_a_drop(self):
+        for first, dropped, asked in (('cancelled', True, True), ('cancelled', False, False), ('failure', True, False),
+                                      (None, True, False)):
+            with self.subTest(first=first, dropped=dropped):
+                jobs = graph('merge_group', first=first, dropped=dropped)
+                self.assertEqual(ran(jobs[AGAIN_JOB][0]), asked)
+                self.assertTrue(all(ran(jobs[job_named(check)][0]) for check in (APP_CHECK, MAC_REST_CHECK)))
+        self.assertFalse(ran(graph('merge_group', first='cancelled', cancelled=True)[AGAIN_JOB][0]),
+                         'a cancelled run asks for nothing')
+        self.assertFalse(ran(graph('workflow_dispatch')[AGAIN_JOB][0]))
+
+    def test_it_is_the_same_job_and_the_question_names_the_first(self):
+        for key in ('runs-on', 'timeout-minutes', 'env', 'outputs', 'steps'):
+            self.assertEqual(JOBS[AGAIN_JOB][key], JOBS[MAC_JOB][key], key)
+        ask = JOBS['mac-unplaced']['steps'][-1]
+        self.assertEqual(ask['env']['JOB'], MG.MAC_JOB_NAME)
+        self.assertEqual(JOBS[MAC_JOB]['name'], MG.MAC_JOB_NAME)
+
+    def test_each_check_passes_only_on_a_part_that_really_passed(self):
+        # The checks' own expressions and merge_group_mac.py, over every way the two asks can end.
+        parts = {'passed': ('success', {'app': 'success', 'guards': 'success'}),
+                 'app failed': ('failure', {'app': 'failure', 'guards': 'success'}),
+                 'guards failed': ('failure', {'app': 'success', 'guards': 'failure'}),
+                 'dropped': ('cancelled', {}), 'not asked': ('skipped', {})}
+        for first, again in [(one, 'not asked') for one in parts if one != 'not asked'] + [('dropped', two) for two in parts]:
+            ctx = {'github': {'event_name': 'merge_group'},
+                   'needs': {MAC_JOB: dict(zip(('result', 'outputs'), parts[first])),
+                             AGAIN_JOB: dict(zip(('result', 'outputs'), parts[again]))}}
+            last = first if again == 'not asked' else again
+            for check, part in ((APP_CHECK, 'app'), (MAC_REST_CHECK, 'guards')):
+                step = next(s for s in JOBS[job_named(check)]['steps'] if s.get('name') == READ_STEP)
+                env = {key: M.render(str(value), ctx) for key, value in step['env'].items()}
+                with self.subTest(first=first, again=again, part=part):
+                    code = MG.main(env, out=io.StringIO())
+                    self.assertEqual(code == 0, parts[last][1].get(part) == 'success')
 
 
 class PullRequestsAndDispatchesTests(unittest.TestCase):
@@ -469,6 +521,38 @@ class NotifierReadsTheNewShapeTests(unittest.TestCase):
         self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told: retry')
         self.assertNotIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
 
+    def test_two_drops_never_hold_the_pr(self):
+        # #7067 at 2026-12-28 01:23Z: both checks red over a Mac job GitHub dropped, with the cancel retry spent.
+        github = notifier_world([], mac_conclusion='cancelled')
+        for check in github.gets[f'commits/{HEAD}/check-runs']['check_runs']:
+            check['status'] = 'completed'
+        lost = [{'annotation_level': 'failure',
+                 'message': 'The job was not acquired by Runner of type hosted even after multiple attempts'}]
+        github.gets['check-runs/103/annotations'] = lost
+        github.gets['issues/7/comments'] = [{'body': mq.RETRY_MARKER, 'user': {'login': mq.BOT}}]
+        self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told: retry')
+        self.assertNotIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
+
+    def test_a_drop_the_second_ask_made_good_is_not_why_the_group_failed(self):
+        # The dropped first ask stays `cancelled` on the commit. Whether the second passed (both checks green) or still
+        # runs (neither has reported), a group that then times out on a hung job gets the one cancel retry, not six.
+        lost = [{'annotation_level': 'failure',
+                 'message': 'The job was not acquired by Runner of type hosted even after multiple attempts'}]
+        for second in ('passed', 'running'):
+            for reason in ('CI_TIMEOUT', 'BRANCH_PROTECTIONS'):
+                with self.subTest(second=second, reason=reason):
+                    github = notifier_world([], mac_conclusion='cancelled', red=())
+                    checks = github.gets[f'commits/{HEAD}/check-runs']['check_runs']
+                    if second == 'running':
+                        checks[:] = [check for check in checks if check['name'] not in (APP_CHECK, MAC_REST_CHECK)]
+                    for check in checks:
+                        check['status'] = 'completed'
+                    checks[-1].update(status='in_progress', conclusion=None)   # portable hangs
+                    github.gets['check-runs/103/annotations'] = lost
+                    github.gets['issues/7/comments'] = [{'body': mq.RETRY_MARKER, 'user': {'login': mq.BOT}}]
+                    self.assertEqual(mq.notify(github, {**event(), 'reason': reason}, out=io.StringIO()), 'told')
+                    self.assertIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
+
     def test_an_app_build_that_failed_a_compile_is_the_prs(self):
         github = notifier_world([('Set up job', 'success'), (self.APP_BUILD, 'failure')],
                                 log="error: cannot find 'Foo' in scope\nProcess exit 1; Failed: build")
@@ -649,7 +733,7 @@ class EveryOutcomePairTests(unittest.TestCase):
                         name = str(step.get('name') or 'Run ' + step['uses'].split('@')[0]).strip()
                         if name not in mq.RECORD_STEPS and mq.step_kind(name + '@0') != 'setup':
                             after.add((path.name, job_id, name))
-        self.assertEqual(sorted(after), sorted(('hosted-portable.yml', MAC_JOB, name) for name in (
+        self.assertEqual(sorted(after), sorted(('hosted-portable.yml', job, name) for job in (MAC_JOB, AGAIN_JOB) for name in (
             'Run actions/setup-python', 'Python tools', 'Changed files', GUARD_BUILD)))
         for _, _, name in after:
             with self.subTest(name=name):
