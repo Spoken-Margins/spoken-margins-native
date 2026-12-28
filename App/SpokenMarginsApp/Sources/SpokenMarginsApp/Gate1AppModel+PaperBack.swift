@@ -33,6 +33,7 @@ extension Gate1AppModel {
         guard !itemId.isEmpty else { return }
         run { engine in try engine.setFeedbackPaper(itemId: itemId, on) }
         if selectedItem.id == itemId { selectedItem.feedbackPaper = on }
+        if on { FirstRunPathStore().markedTheirPaper() } // #6008: marking "Their paper" switches to Give feedback
     }
 
     /// The share sheet reported the copy sent: the pill waits for a newer Margin.

@@ -1,0 +1,21 @@
+{
+  "indexSha256": "9a1d45c520674514395372cc5eebfd7ca5d4dcd6d53c7914fe3c1ef509dccf35",
+  "images": [
+    "App/SpokenMarginsApp/Sources/SpokenMarginsApp/Assets.xcassets/InkStills/InkStill-essay-upright.imageset/InkStill-essay-upright-dark.png",
+    "App/SpokenMarginsApp/Sources/SpokenMarginsApp/Assets.xcassets/InkStills/InkStill-essay-upright.imageset/InkStill-essay-upright-light.png",
+    "App/SpokenMarginsApp/Sources/SpokenMarginsApp/Assets.xcassets/InkStills/InkStill-essay-wide.imageset/InkStill-essay-wide-dark.png",
+    "App/SpokenMarginsApp/Sources/SpokenMarginsApp/Assets.xcassets/InkStills/InkStill-essay-wide.imageset/InkStill-essay-wide-light.png",
+    "App/SpokenMarginsApp/Sources/SpokenMarginsApp/Assets.xcassets/InkStills/InkStill-feedback-upright.imageset/InkStill-feedback-upright-dark.png",
+    "App/SpokenMarginsApp/Sources/SpokenMarginsApp/Assets.xcassets/InkStills/InkStill-feedback-upright.imageset/InkStill-feedback-upright-light.png",
+    "App/SpokenMarginsApp/Sources/SpokenMarginsApp/Assets.xcassets/InkStills/InkStill-feedback-wide.imageset/InkStill-feedback-wide-dark.png",
+    "App/SpokenMarginsApp/Sources/SpokenMarginsApp/Assets.xcassets/InkStills/InkStill-feedback-wide.imageset/InkStill-feedback-wide-light.png",
+    "App/SpokenMarginsApp/Sources/SpokenMarginsApp/Assets.xcassets/InkStills/InkStill-notes-upright.imageset/InkStill-notes-upright-dark.png",
+    "App/SpokenMarginsApp/Sources/SpokenMarginsApp/Assets.xcassets/InkStills/InkStill-notes-upright.imageset/InkStill-notes-upright-light.png",
+    "App/SpokenMarginsApp/Sources/SpokenMarginsApp/Assets.xcassets/InkStills/InkStill-notes-wide.imageset/InkStill-notes-wide-dark.png",
+    "App/SpokenMarginsApp/Sources/SpokenMarginsApp/Assets.xcassets/InkStills/InkStill-notes-wide.imageset/InkStill-notes-wide-light.png",
+    "App/SpokenMarginsApp/Sources/SpokenMarginsApp/Assets.xcassets/InkStills/InkStill-touch-upright.imageset/InkStill-touch-upright-dark.png",
+    "App/SpokenMarginsApp/Sources/SpokenMarginsApp/Assets.xcassets/InkStills/InkStill-touch-upright.imageset/InkStill-touch-upright-light.png",
+    "App/SpokenMarginsApp/Sources/SpokenMarginsApp/Assets.xcassets/InkStills/InkStill-touch-wide.imageset/InkStill-touch-wide-dark.png",
+    "App/SpokenMarginsApp/Sources/SpokenMarginsApp/Assets.xcassets/InkStills/InkStill-touch-wide.imageset/InkStill-touch-wide-light.png"
+  ]
+}

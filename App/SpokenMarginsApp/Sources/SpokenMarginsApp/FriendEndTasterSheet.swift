@@ -59,6 +59,16 @@ struct FriendEndTasterSheet: View {
                 }
                 .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(AppColors.border, lineWidth: 0.75) }
+                // #6008: the four pictures, for a friend who wants to know what the app is for.
+                Button {
+                    dismiss()
+                    FirstRunReplayRequest.shared.request += 1
+                } label: {
+                    Text(FirstRunReplayRequest.title).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                }
+                .font(.body.weight(.semibold))
+                .foregroundStyle(AppColors.evergreen)
+                .accessibilityIdentifier("playback.friendEndTasters.seeWhatItDoes")
             }
             .padding(.horizontal, 20)
             .padding(.top, 20)

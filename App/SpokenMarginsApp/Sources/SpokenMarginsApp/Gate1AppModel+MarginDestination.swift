@@ -29,7 +29,9 @@ extension Gate1AppModel {
 
     /// The listener's newest own Margin: on first run, the one they just heard; from Settings, the latest one.
     var marginDestinationMargin: Interjection? {
-        marginRows.map(\.interjection).max { $0.createdAt < $1.createdAt }
+        let paths = FirstRunPathStore()
+        if let path = paths.path, let heard = firstRunPathHeardMargin(for: path) { return heard } // #6008
+        return marginRows.map(\.interjection).max { $0.createdAt < $1.createdAt }
     }
 
     func marginDestinationContext(fromSettings: Bool) -> MarginDestinationQuestion.Context {

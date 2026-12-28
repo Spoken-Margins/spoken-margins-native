@@ -39,6 +39,7 @@ final class AssignmentKeepTogetherState: ObservableObject {
         let was = shown
         afterDismiss = nil
         shown = nil
+        if run == nil { FirstRunPathStore().essayFilesSeparated() } // a swipe down is "Add them separately"
         if let run { run() } else if let play = was?.play, let first = was?.firstPicked { play(first) }
     }
 
@@ -56,6 +57,7 @@ final class AssignmentKeepTogetherState: ObservableObject {
     /// kind and name when they line up with `itemIds`. Otherwise `separately` runs, as if the listener said so.
     func offer(itemIds: [String], urls: [URL], model: Gate1AppModel, play: (@MainActor (String) -> Void)? = nil) {
         guard itemIds.count >= 2, let store = model.store else {
+            FirstRunPathStore().essayFilesSeparated() // only one saved: no page, so today's question comes instead
             if let first = itemIds.first { play?(first) }
             return
         }
@@ -71,6 +73,7 @@ final class AssignmentKeepTogetherState: ObservableObject {
                 }
             }.value
             guard files.count >= 2 else {
+                FirstRunPathStore().essayFilesSeparated()
                 if let first = files.first?.id ?? itemIds.first { play?(first) }
                 return
             }
@@ -273,6 +276,10 @@ struct AssignmentKeepTogetherSheet: View {
                 if let collection = made.collection, let chosen {
                     _ = await model.libraryCollections.setAssignment(chosen, inCollection: collection.id, store: store)
                 }
+                if let collection = made.collection, FirstRunPathStore().owedPath == .essay {
+                    FirstRunPathStore().essayCollectionId = collection.id
+                    FirstRunPathStore().essayItemIds = ordered.map(\.id)
+                }
                 model.collectionsChanged()
                 model.reportConfirmation("Kept together as “\(ItemCollectionEditing.normalizedName(name) ?? name)”.")
                 let play = request.play
@@ -299,6 +306,7 @@ struct AssignmentKeepTogetherSheet: View {
         let play = request.play
         let first = request.firstPicked
         let state = AssignmentKeepTogetherState.shared
+        FirstRunPathStore().essayFilesSeparated()
         state.afterDismiss = { play?(first) }
         state.request = nil
     }

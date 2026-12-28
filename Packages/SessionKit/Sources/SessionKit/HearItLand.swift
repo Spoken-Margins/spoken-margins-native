@@ -52,12 +52,13 @@ public enum HearItLand {
         savedOverHeldVoice: Bool,
         sourcePlaysAfterSave: Bool,
         savedOnPlayingItem: Bool = true,
-        surroundings: Surroundings = .clear
+        surroundings: Surroundings = .clear,
+        pathEndingOwed: Bool = false
     ) -> Order {
         let chosen = plan(
             kind: kind, heardFirstMargin: heardFirstMargin, hadSavedMarginBefore: hadSavedMarginBefore,
             savedOverHeldVoice: savedOverHeldVoice, sourcePlaysAfterSave: sourcePlaysAfterSave,
-            savedOnPlayingItem: savedOnPlayingItem, surroundings: surroundings)
+            savedOnPlayingItem: savedOnPlayingItem, surroundings: surroundings, pathEndingOwed: pathEndingOwed)
         let playsBack = chosen == .playBack
         return Order(
             plan: chosen,
@@ -109,10 +110,12 @@ public enum HearItLand {
         savedOverHeldVoice: Bool,
         sourcePlaysAfterSave: Bool,
         savedOnPlayingItem: Bool = true,
-        surroundings: Surroundings = .clear
+        surroundings: Surroundings = .clear,
+        pathEndingOwed: Bool = false
     ) -> Plan {
         _ = hadSavedMarginBefore
-        guard !heardFirstMargin else { return .none }
+        // #6008: while a path's ending is owed, a later Margin that fits it plays back too.
+        guard !heardFirstMargin || pathEndingOwed else { return .none }
         switch kind {
         case .written:
             return .showWritten
