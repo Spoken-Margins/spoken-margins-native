@@ -10,17 +10,20 @@ import XCTest
 // The "last second" rows (#5701) put that Margin at 24:59.4 instead (SPOKEN_MARGINS_UI_TEST_COOP_AT_MS): the closing
 // thought on an episode the listener finished. They cover docs/item-states.md rows 17, 27, 32 and 37.
 // What the voices sound like stays with the owner. A moving clock or a card on screen does not prove audio.
-/// The steps and helpers J14's two scripts share. No test of its own.
-class J14FriendsMarginsJourneyCase: XCTestCase {
-    fileprivate var app: XCUIApplication!
-    fileprivate let episodeTitle = "J14: An episode a friend added to"
-    fileprivate let itemId = "item-ui-podcast"
-    /// Where the imported Margin sits (`UITestingLaunchSeed.coopMarginMediaTimeMs`).
-    fileprivate let friendMarginAt = 300
+/// What J14's two scripts share: the launch, the steps and the helpers. A protocol rather than a base class, because
+/// scripts/test_inventory.py lists only classes declared directly on XCTestCase.
+private protocol J14FriendsMarginsJourney: XCTestCase {
+    var app: XCUIApplication! { get }
+}
 
-    override func setUpWithError() throws {
-        continueAfterFailure = false
-        app = XCUIApplication()
+private extension J14FriendsMarginsJourney {
+    var episodeTitle: String { "J14: An episode a friend added to" }
+    var itemId: String { "item-ui-podcast" }
+    /// Where the imported Margin sits (`UITestingLaunchSeed.coopMarginMediaTimeMs`).
+    var friendMarginAt: Int { 300 }
+
+    func makeApp() -> XCUIApplication {
+        let app = XCUIApplication()
         // "all": a completed episode is not in the Library's default "unfinished" view (#3794, J14 step 5 "fails today"),
         // which a script can't settle; this proves the episode is findable once the filter allows it.
         app.launchArguments = ["--ui-testing",
@@ -30,17 +33,13 @@ class J14FriendsMarginsJourneyCase: XCTestCase {
         app.launchEnvironment["SPOKEN_MARGINS_UI_TESTING"] = "1"
         app.launchEnvironment["SPOKEN_MARGINS_UI_TEST_PODCAST"] = "1"
         app.launchEnvironment["SPOKEN_MARGINS_UI_TEST_SOURCE_TITLE"] = episodeTitle
-    }
-
-    override func tearDownWithError() throws {
-        app.terminate()
-        app = nil
+        return app
     }
 
     // MARK: - Steps
 
     /// Steps 1 and 2: the episode is in the Library with the listener's history, then a friend's Margin arrives.
-    fileprivate func seedThenFriendArrives(history: String, placeSeconds: Int?, completed: Bool, friendMarginAtMs: Int? = nil) {
+    func seedThenFriendArrives(history: String, placeSeconds: Int?, completed: Bool, friendMarginAtMs: Int? = nil) {
         if let friendMarginAtMs { app.launchEnvironment["SPOKEN_MARGINS_UI_TEST_COOP_AT_MS"] = String(friendMarginAtMs) }
         if let placeSeconds { app.launchEnvironment["SPOKEN_MARGINS_UI_TEST_PODCAST_PLACE"] = String(placeSeconds) }
         if completed { app.launchEnvironment["SPOKEN_MARGINS_UI_TEST_PODCAST_COMPLETED"] = "1" }
@@ -60,7 +59,7 @@ class J14FriendsMarginsJourneyCase: XCTestCase {
     }
 
     /// Step 3 from the item screen: open the episode, see the two choices, choose the Margins.
-    fileprivate func openTheItemAndChooseTheMargins(history: String) {
+    func openTheItemAndChooseTheMargins(history: String) {
         XCTContext.runActivity(named: "\(history), step 2: Open the episode; it offers the friend's Margins") { _ in
             tap("library.row.\(itemId)")
             XCTAssertTrue(element("item.screen").waitForExistence(timeout: 8), "The item screen did not open")
@@ -74,7 +73,7 @@ class J14FriendsMarginsJourneyCase: XCTestCase {
 
     /// The doc's step 3 (the Margin is where it should be) and step 5 (leave playback, find the episode in the Library).
     /// Row 1's Library-row Continue is the doc's step 4, between them.
-    fileprivate func hearTheMarginThenFindTheEpisode(history: String, hearStep: Int, leaveStep: Int) {
+    func hearTheMarginThenFindTheEpisode(history: String, hearStep: Int, leaveStep: Int) {
         XCTContext.runActivity(named: "\(history), step \(hearStep): Choose the Margins; the friend's Margin is next, with a lead-in before it") { _ in
             XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8), "Now Playing did not open")
             XCTAssertEqual(app.buttons["playback.itemTitle.button"].label, episodeTitle, "A different item is playing")
@@ -99,7 +98,7 @@ class J14FriendsMarginsJourneyCase: XCTestCase {
 
     /// Scrolls the Library until the episode's row exists (#3919): a Live session an earlier test left running keeps its
     /// row at the top and the list builds no row below the first screen.
-    fileprivate func revealLibraryRow() -> Bool {
+    func revealLibraryRow() -> Bool {
         guard element("home.screen").waitForExistence(timeout: 8) else { return false }
         let row = element("library.row.\(itemId)")
         if row.waitForExistence(timeout: 3) { return true }
@@ -111,32 +110,32 @@ class J14FriendsMarginsJourneyCase: XCTestCase {
     }
 
     /// The identifier is what the app sets; some iOS versions drop it from a dialog's buttons, so fall back to its words.
-    fileprivate func offerButton(_ identifier: String, orLabel label: String) -> XCUIElement {
+    func offerButton(_ identifier: String, orLabel label: String) -> XCUIElement {
         let byIdentifier = app.buttons[identifier].firstMatch
         return byIdentifier.waitForExistence(timeout: 5) ? byIdentifier : app.buttons[label].firstMatch
     }
 
     /// The clock's words for a failure message, which is built before the wait: "no clock" when Now Playing isn't up.
-    fileprivate func clockText() -> String {
+    func clockText() -> String {
         let label = element("playback.progress.label")
         return label.exists ? label.label : "no clock"
     }
 
     /// The episode's elapsed-time label in seconds, without waiting, for use inside a predicate.
-    fileprivate func currentPosition() -> Int? {
+    func currentPosition() -> Int? {
         let label = element("playback.progress.label")
         return label.exists ? seconds(label.label) : nil
     }
 
     /// "m:ss", "mm:ss" or "h:mm:ss", optionally after a word such as "Recording duration".
-    fileprivate func seconds(_ label: String) -> Int? {
+    func seconds(_ label: String) -> Int? {
         guard let clock = label.split(separator: " ").last else { return nil }
         let parts = clock.split(separator: ":").map { Int($0) }
         guard parts.count == 2 || parts.count == 3, !parts.contains(nil) else { return nil }
         return parts.compactMap { $0 }.reduce(0) { $0 * 60 + $1 }
     }
 
-    fileprivate func tap(_ identifier: String) {
+    func tap(_ identifier: String) {
         let control = app.buttons[identifier].firstMatch
         XCTAssertTrue(control.waitForExistence(timeout: 5), "Missing control: \(identifier)")
         // Ask isHittable only until it holds: a `where` clause asked it on all four turns, a second each on the hosted Mac (#6738).
@@ -149,17 +148,29 @@ class J14FriendsMarginsJourneyCase: XCTestCase {
         control.tap()
     }
 
-    fileprivate func element(_ identifier: String) -> XCUIElement {
+    func element(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
-    fileprivate func waitUntil(_ message: String, timeout: TimeInterval = 5, _ condition: @escaping () -> Bool) {
+    func waitUntil(_ message: String, timeout: TimeInterval = 5, _ condition: @escaping () -> Bool) {
         let met = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
         XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: timeout), .completed, message)
     }
 }
 
-final class J14ComeBackToAFriendsMarginsJourneyUITests: J14FriendsMarginsJourneyCase {
+final class J14ComeBackToAFriendsMarginsJourneyUITests: XCTestCase, J14FriendsMarginsJourney {
+    fileprivate var app: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app = makeApp()
+    }
+
+    override func tearDownWithError() throws {
+        app.terminate()
+        app = nil
+    }
+
     /// Row 1: the listener heard the episode to its end (a saved place at 99%). Continue on the Library row asks
     /// before it drops them at the end past the friend's Margin; hearing it first plays it in place.
     func testSavedPlaceAtTheEndAsksBeforeContinueSkipsTheFriendsMargins() throws {
@@ -238,7 +249,19 @@ final class J14ComeBackToAFriendsMarginsJourneyUITests: J14FriendsMarginsJourney
 
 /// #5701: the same journey with the friend's Margin in the episode's last second, on an episode the listener finished
 /// or marked complete. A class of its own so it can sit on probation without taking J14 with it.
-final class J14LastSecondFriendsMarginJourneyUITests: J14FriendsMarginsJourneyCase {
+final class J14LastSecondFriendsMarginJourneyUITests: XCTestCase, J14FriendsMarginsJourney {
+    fileprivate var app: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app = makeApp()
+    }
+
+    override func tearDownWithError() throws {
+        app.terminate()
+        app = nil
+    }
+
     /// 0.6 s before the 25 minute episode ends, as far from the end as the owner's friend's Margin was (#5701).
     fileprivate let lastSecondMs = 1_499_400
 
