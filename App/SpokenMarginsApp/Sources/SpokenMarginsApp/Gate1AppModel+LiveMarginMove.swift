@@ -38,6 +38,6 @@ extension Gate1AppModel {
                 identifier: "liveSession.move.undo.button",
                 perform: undo
             )
-        ))
+        ).naming(title))
     }
 }

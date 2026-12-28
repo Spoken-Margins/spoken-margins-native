@@ -2206,6 +2206,86 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         return model
     }
 
+    private static let linkNoteWindows: [(name: String, size: CGSize)] = [
+        windows[0], windows[1], windows[2], ("iPhone 17 portrait", CGSize(width: 402, height: 874)),
+        ("iPhone 17 landscape", CGSize(width: 874, height: 402)),
+    ]
+
+    /// #6962: under a friend's card, a quote link's floating note card never covers Next Margin, at the default size and
+    /// accessibility5, and its arriving moves no pill. Where the room above the pill is too small for the card, a
+    /// "Link note" button stands in for it and opens Margins.
+    func testALinkNotesCardNeverCoversNextMarginUnderAFriendsCard() async throws {
+        let note = QuoteLinkNotes.Note(
+            id: QuoteLinkNotes.arrivingId(2), number: 2, note: "The counterpoint", quote: nil, timeMs: 1_200_000, heard: false)
+        var drawn = 0
+        var stoodIn = 0
+        for window in Self.linkNoteWindows {
+            // Frames are compared with pixels, so a landscape phone window runs only on the phone it stands for.
+            guard Self.standsForThisSimulator(window.size) else { continue }
+            for size in [DynamicTypeSize.large, .accessibility5] {
+                let place = "a link note under a friend's card, \(window.name), \(size)"
+                let model = makePodcastModelWithMargins()
+                let landing = try XCTUnwrap(QuoteLinkNotes.landing(note, itemId: model.selectedItem.id))
+                let mounted = try mount(model, size: window.size, textSize: size)
+                defer { mounted.close() }
+                let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                try await showNow(tree, place)
+                func pill() -> CGRect? { tree.nodes().first { $0.identifier == "playback.nextMargin.pill" }?.frame }
+                // Settled: two reads 300 ms apart agree.
+                func settledPill() async throws -> CGRect? {
+                    let deadline = ContinuousClock.now + Self.stateCeiling
+                    var last = pill()
+                    repeat {
+                        try await Task.sleep(for: .milliseconds(300))
+                        let now = pill()
+                        if now != nil, now == last { return now }
+                        last = now
+                    } while ContinuousClock.now < deadline
+                    return last
+                }
+                let settled = try await settledPill()
+                let before = try XCTUnwrap(settled, "\(place): Next Margin must show first, or this proves nothing")
+                let pixelsBefore = try Self.pixels(of: mounted.window)
+
+                model.silentMarginLanding = landing
+                XCTAssertNotNil(model.floatingMarginCard, "\(place): no link note card to float")
+                XCTAssertEqual(model.pinnedMarginCard?.subject.floatsOverPane, false, "\(place): the friend's card holds the slot")
+
+                // Either the card draws, or the "Link note" button that stands in for it: one of them must.
+                let shown = try await tree.waitForNode("the link note's card or button in \(place)") {
+                    $0.identifier == "marginCard.silent.dismiss" || $0.identifier == "playback.linkNote.due"
+                }
+                let after = try await settledPill()
+                XCTAssertEqual(after, before, "\(place): Next Margin moved")
+                let pixelsAfter = try Self.pixels(of: mounted.window)
+                XCTAssertFalse(Self.differs(pixelsBefore, pixelsAfter, in: before.insetBy(dx: 4, dy: 8)),
+                               "\(place): the link note covers Next Margin at \(before)")
+                if shown.identifier == "marginCard.silent.dismiss" {
+                    drawn += 1
+                    continue
+                }
+                stoodIn += 1
+                let button = shown.frame
+                XCTAssertTrue(CGRect(origin: .zero, size: window.size).insetBy(dx: -0.5, dy: -0.5).contains(button),
+                              "\(place): the Link note button at \(button) is off the screen")
+                XCTAssertGreaterThanOrEqual(button.height, 43.5, "\(place): the Link note button at \(button)")
+                XCTAssertFalse(button.intersects(before), "\(place): the Link note button at \(button) is on Next Margin")
+                // The pill's other half, "Turn Margins off", stays clear too.
+                if let segment = tree.nodes().first(where: { $0.identifier == "playback.marginsOff.segment" })?.frame {
+                    XCTAssertFalse(button.intersects(segment), "\(place): the Link note button at \(button) is on \(segment)")
+                }
+                print("#6962 \(place): Link note button \(button), pill \(before)")
+                // On the pill's own bottom line, not placed from the pill's size, so a pill that changes shape can't move it
+                // (#6478). A change of shape can't be staged here: each way to make one also takes the friend's card away.
+                XCTAssertEqual(button.maxY, before.maxY, accuracy: 0.5, "\(place): the Link note button left the pill's line")
+                XCTAssertTrue(tree.activate { $0.identifier == "playback.linkNote.due" }, "\(place): the button takes no tap")
+                _ = try await tree.waitForNode("Margins after the Link note button in \(place)") { $0.identifier == "margins.screen" }
+            }
+        }
+        XCTAssertGreaterThan(drawn, 0, "the link note's card never drew, so nothing was compared with it")
+        XCTAssertGreaterThan(stoodIn, 0, "the button never stood in for the card, so it was never checked")
+    }
+
     /// The podcast with a friend's Margin waiting for a tap, so its card (with Listen and Dismiss) is pinned on Now.
     /// The friend's card's buttons, by identifier (`PinnedMarginCardBody.identifier`).
     private static let cardButtons: Set<String> = [

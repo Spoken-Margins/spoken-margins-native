@@ -431,6 +431,33 @@ final class FeedbackBannerTests: XCTestCase {
         }
     }
 
+    /// #7061: the desk read "Added Desk share t...Library." on an iPhone SE. Its sibling after an add, with Play now and
+    /// with Play next, and a long title cut inside the title.
+    func testTheAddedSentenceIsDrawnWhole() async throws {
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+        model.resetAndSeed()
+        model.declineCurrentTerms()
+        let long = "Losing The Human Voice In The Liberal Arts"
+        for playing in [false, true] {
+            if playing {
+                model.startItem(id: "item-pill")
+                model.pause()
+                model.openHome()
+            }
+            for (title, sentence) in [("Desk share test", "added desk share test to library"),
+                                      (long, "beral arts to library")] {
+                model.dismissFeedback()
+                model.reportAddedToLibrary(title: title, itemId: "item-not-playing")
+                let feedback = try XCTUnwrap(model.feedbackEvent)
+                XCTAssertEqual(feedback.action?.title, playing ? "Play next" : "Play now")
+                for width: CGFloat in [375, 402] {
+                    let read = try await textDrawn(feedback, model: model, width: width)
+                    XCTAssertTrue(read.contains(sentence), "at \(width) pt read as: \(read)")
+                }
+            }
+        }
+    }
+
     private func textDrawn(_ feedback: UserFeedbackEvent, model: Gate1AppModel, width: CGFloat) async throws -> String {
         let content = VStack {
             UserFeedbackBanner(feedback: feedback).padding(.horizontal, 16)

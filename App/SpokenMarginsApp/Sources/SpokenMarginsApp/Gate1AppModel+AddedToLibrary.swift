@@ -32,7 +32,7 @@ extension Gate1AppModel {
             ? AddedToLibraryConfirmation.message(for: .alreadyHere, title: title) ?? confirmation.message
             : confirmation.message
         reportConfirmation(message, action: nextStepAction(confirmation.nextStep, title: title, itemId: itemId),
-                           wholeSentence: alreadyHere ? AddedToLibraryConfirmation.bannerMessage(for: .alreadyHere, title: title) : nil)
+                           naming: show?.title ?? title, wholeSentence: alreadyHere ? AddedToLibraryConfirmation.bannerMessage(for: .alreadyHere, title: title) : nil)
     }
 
     /// Whether the banner's next step is done: the listener opened or started the item, something else started (Play now),

@@ -2653,8 +2653,8 @@
    "control_kind": "tab",
    "presentation": "screen swap",
    "file": "PlaybackScreen.swift",
-   "line": 793,
-   "anchor": "PlaybackPaneSwitchView(selection: $selectedPane",
+   "line": 1335,
+   "anchor": "PlaybackPaneSwitchView(selection: paneSelection",
    "present_line": 192,
    "condition": "",
    "notes": "In-screen pane switch (control lives in PlaybackPaneSwitchView.swift); swaps the content to the embedded Timeline rail (onReturnToPlayback set, no own NavigationStack). The Timeline pane inside Now Playing shows the same Timeline view."

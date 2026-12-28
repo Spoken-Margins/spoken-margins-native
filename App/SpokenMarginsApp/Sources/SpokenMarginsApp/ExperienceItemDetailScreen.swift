@@ -515,7 +515,8 @@ struct ExperienceItemDetailScreen: View {
                         action: UserFeedbackEvent.Action(
                             title: "Undo", accessibilityLabel: "Undo Line Up", identifier: "item.lineUp.undo.banner",
                             perform: { undoLineUp(itemId: offer.itemId) }
-                        )
+                        ),
+                        naming: name
                     )
                 }
                 .environmentObject(model)

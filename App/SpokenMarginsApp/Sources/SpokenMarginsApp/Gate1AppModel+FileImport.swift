@@ -89,7 +89,7 @@ extension Gate1AppModel {
                     self.selectedItem = try await self.loadItemDetailOffMain(id: item.id, store: store)
                     self.activeItemId = item.id
                     self.screen = .item
-                    self.reportConfirmation("Imported \(item.title).")
+                    self.reportConfirmation("Imported \(item.title).", naming: item.title)
                 } else {
                     self.reportAddedToLibrary(title: item.title, itemId: item.id)
                 }
@@ -113,7 +113,7 @@ extension Gate1AppModel {
                     self.selectedItem = try await self.loadItemDetailOffMain(id: item.id, store: store)
                     self.activeItemId = item.id
                     self.screen = .item
-                    self.reportConfirmation("Imported \(item.title).")
+                    self.reportConfirmation("Imported \(item.title).", naming: item.title)
                 } else {
                     self.reportAddedToLibrary(title: item.title, itemId: item.id)
                 }

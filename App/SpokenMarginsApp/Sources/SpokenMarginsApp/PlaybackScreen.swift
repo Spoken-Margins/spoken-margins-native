@@ -193,6 +193,16 @@ struct PlaybackScreen: View {
     /// The podcast's transcript fills Now (#6800).
     private var showsPodcastTranscript: Bool { podcastTranscriptOpen && nowLayout == .audio }
 
+    /// The pane switch's selection. A tap on Now while the podcast's transcript fills it closes it, as Done does (#6826).
+    private var paneSelection: Binding<PlaybackPane> {
+        Binding(
+            get: { selectedPane },
+            set: { pane in
+                if pane == .now, selectedPane == .now { podcastTranscriptOpen = false }
+                selectedPane = pane
+            })
+    }
+
     /// The Transcript card on a podcast's Now (#6800): its room is there for every episode, from the first draw.
     private var podcastTranscriptCard: some View {
         PodcastTranscriptCard(
@@ -430,7 +440,7 @@ struct PlaybackScreen: View {
         }
         // The sentences on screen, and the listener's own scrolling (a drag or a fling; a scroll the
         // view makes itself reports `.animating`), which stops the scene following playback (#4453).
-        .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.1) { nowScene.sentencesOnScreen($0) }
+        .reportsPage(to: nowScene)
         .onScrollPhaseChange { _, phase in
             // Only a finger still on the screen can pull past the bottom into Timeline (#4816).
             timelinePull.tracker.dragChanged(isDragging: phase == .interacting)
@@ -770,13 +780,38 @@ struct PlaybackScreen: View {
     }
 
     /// Where the floating card goes under the pinned slot: whether it is drawn, the tallest it may be, and the cap on its
-    /// words and buttons. At the accessibility sizes it gets only the room the slot leaves (#6917); below them, and
-    /// before the player is measured, the slot's cap as it is.
+    /// words and buttons. It gets only the room the slot leaves above the floating pill (#6962), and at the accessibility
+    /// sizes within the slot's cap (#6917). Before the player is measured, the slot's cap as it is.
     private var floatingCardRoom: (draws: Bool, maxHeight: CGFloat?, cardCap: CGFloat?) {
-        guard dynamicTypeSize.isAccessibilitySize, let slotCap = pinnedSlotCap else { return (true, pinnedSlotCap, pinnedCardCap) }
-        guard let room = PlayerSplitLayout.floatingCardMaxHeight(slotCap: Double(slotCap), slotHeight: Double(pinnedTopHeight))
-        else { return (false, nil, nil) }
-        return (true, CGFloat(room), CGFloat(room - PlayerSplitLayout.pinnedCardPadding))
+        guard let slotCap = pinnedSlotCap else { return (true, nil, pinnedCardCap) }
+        guard let room = PlayerSplitLayout.floatingCardMaxHeight(
+            slotCap: Double(slotCap), slotHeight: Double(pinnedTopHeight), roomAbovePill: floatingRoomAbovePill,
+            accessibilitySize: dynamicTypeSize.isAccessibilitySize) else { return (false, nil, nil) }
+        let padding = CGFloat(PlayerSplitLayout.pinnedCardPadding)
+        return (true, CGFloat(room), pinnedCardCap.map { min($0, CGFloat(room) - padding) })
+    }
+
+    /// The link note that is due on Now while its card has no room to draw (#6962); nil otherwise, and while Back to
+    /// playing holds the bottom band, where the pill steps aside too.
+    private var dueLinkNoteWithoutCard: QuoteLinkNotes.Requested? {
+        guard selectedPane == .now, !nowBandShowsBackToPlaying, !floatingCardRoom.draws,
+              case .linkNote(let atMs) = model.floatingMarginCard?.subject,
+              let id = model.shownSilentMarginLanding?.marginId else { return nil }
+        return QuoteLinkNotes.Requested(id: id, atMs: atMs)
+    }
+
+    /// From the pinned slot's top to the floating pill's top, shown or not, so the floating card's size never follows the
+    /// pill coming and going (#6478). Nil where no pill floats over the pane. On its side, under a friend's card, the pill
+    /// that card counts; else the tall pill where its measuring copy sits. Upright, the pill's room above the dock.
+    private var floatingRoomAbovePill: Double? {
+        guard pillFloatsOverPane else { return nil }
+        if activeSplit != nil {
+            if !model.marginCardHoldsSlot, let top = pillTops.tall { return Double(top - pinnedSlotTop) }
+            return splitRoomAbovePill
+        }
+        let dock = timelineDock.hidesDock ? 0 : dockHeight
+        let pill = dynamicTypeSize.isAccessibilitySize ? PlayerSplitLayout.pinnedCardPillRoom : PlayerSplitLayout.splitPillRoom
+        return Double(paneAreaHeight - dock) - pill
     }
 
     /// The Now, Timeline or Margins pane, with Next Margin over it and the cards pinned above it: the same in the stacked
@@ -817,6 +852,16 @@ struct PlaybackScreen: View {
             AnyView(ZStack(alignment: .bottomTrailing) {
                 // The pills' measuring copies on its side: the slot's room (`splitRoomAbovePill`).
                 if activeSplit != nil { pillMeasures }
+                // Where a due link note's card has no room, a small "Note" button says so at the bottom left and
+                // opens the note in Margins (#6962). It is over the pane, at a place the pill's shape never changes
+                // (#6478), and drawn under the pill, so a wide pill stays whole.
+                if let due = dueLinkNoteWithoutCard {
+                    LinkNoteDueButton(compact: activeSplit != nil || dynamicTypeSize > .large) {
+                        model.quoteLink.showLinkNotes(due)
+                    }
+                    .hiddenUnderMarkStrip(model.markCenter)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 if pillDrawnOverPane {
                     NextMarginPill(offersEndTaster: true) // "A good part next" at a friend's item's end (#6490)
                         .hiddenUnderMarkStrip(model.markCenter)
@@ -1331,7 +1376,7 @@ struct PlaybackScreen: View {
     /// under the full dock's scroll at accessibility sizes, so a listener with large text can always reach Timeline and
     /// Margins (#5458), and joins the scroll as its last row only while the dock gives way to a card (#5483).
     private var dockPaneSwitch: some View {
-        PlaybackPaneSwitchView(selection: $selectedPane, friends: friendMargins)
+        PlaybackPaneSwitchView(selection: paneSelection, friends: friendMargins)
             .id("playback.timeline")
             .padding(.top, CGFloat(PlayerDockLayout.marginRowToSwitch))
     }
@@ -2191,7 +2236,7 @@ struct PlaybackScreen: View {
     /// it never moves as Timeline's Find comes and goes. Words where they fit, icons at accessibility sizes, as in the dock.
     private func splitSwitchRow(_ split: PlayerSplitLayout.Split) -> some View {
         HStack(spacing: 0) {
-            PlaybackPaneSwitchView(selection: $selectedPane, friends: friendMargins)
+            PlaybackPaneSwitchView(selection: paneSelection, friends: friendMargins)
                 .frame(width: CGFloat(split.switchWidth))
                 .id("playback.timeline")
             Spacer(minLength: 0)

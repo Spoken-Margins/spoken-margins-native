@@ -108,7 +108,7 @@ extension Gate1AppModel {
             identifier: "following.undo.button",
             perform: undo
         )
-        presentFeedback(UserFeedbackEvent(kind: .success, message: FollowingDismissMessages.notForMe(title: title), action: action))
+        presentFeedback(UserFeedbackEvent(kind: .success, message: FollowingDismissMessages.notForMe(title: title), action: action).naming(title))
     }
 
     func presentDismissUndo(title: String, undo: @escaping @MainActor () -> Void) {
@@ -119,6 +119,6 @@ extension Gate1AppModel {
             identifier: "following.undo.button",
             perform: undo
         )
-        presentFeedback(UserFeedbackEvent(kind: .success, message: FollowingDismissMessages.dismissed(title: title), action: action))
+        presentFeedback(UserFeedbackEvent(kind: .success, message: FollowingDismissMessages.dismissed(title: title), action: action).naming(title))
     }
 }

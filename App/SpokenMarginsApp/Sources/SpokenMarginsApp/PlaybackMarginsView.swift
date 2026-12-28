@@ -34,8 +34,9 @@ struct PlaybackMarginsView: View {
         let large = dynamicTypeSize.isAccessibilitySize
         // A quote link's notes before Keep (#6505), for the open item only: kept ones are rows among the threads.
         let arrivingNotes = weekRow == nil
-            ? QuoteLinkArrival.notes(quoteLinkCard, itemId: model.selectedItem.id).filter(\.isListed) : []
-        let linkNotesTarget = QuoteLinkNotesScroll.target(arriving: arrivingNotes, threads: shown)
+            ? QuoteLinkArrival.notes(quoteLinkCard ?? model.quoteLink.card, itemId: model.selectedItem.id).filter(\.isListed) : []
+        let linkNotesTarget = QuoteLinkNotes.scrollTarget(
+            arriving: arrivingNotes, threads: shown, requested: model.quoteLink.requested)
         ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: large ? 4 : 8) {
@@ -133,15 +134,6 @@ extension PlaybackMarginsView {
             await Task.yield() // the rows are laid out first
             withMotion { proxy.scrollTo(target, anchor: .top) }
         }
-    }
-}
-
-/// Where the Margins tab scrolls for the card's "More" line (#6505): the first of the card's notes after the cue (the
-/// "2 more link notes"), else its first note, else the first kept link note's thread.
-enum QuoteLinkNotesScroll {
-    static func target(arriving: [QuoteLinkNotes.Note], threads: [MarginsTabList.Thread]) -> String? {
-        if let note = arriving.first(where: { !$0.isCue }) ?? arriving.first { return note.id }
-        return threads.first { $0.root.row.isLinkNote }?.id
     }
 }
 

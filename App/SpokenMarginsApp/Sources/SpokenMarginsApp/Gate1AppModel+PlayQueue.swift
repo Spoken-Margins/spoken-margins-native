@@ -147,7 +147,7 @@ extension Gate1AppModel {
     func queuePlayNext(itemId: String, onBanner: Bool = false) {
         PlayQueueController.update(self) { $0.playNext(itemId) }
         let line = "\(queuedTitle(itemId)) plays next."
-        if onBanner { reportConfirmation(line) } else { reportSuccess(line) }
+        if onBanner { reportConfirmation(line, naming: queuedTitle(itemId)) } else { reportSuccess(line) }
     }
 
     func queueAppend(itemId: String) {

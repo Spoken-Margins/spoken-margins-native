@@ -52,8 +52,17 @@ struct UserFeedbackEvent: Identifiable, Equatable {
     var symbol: String? = nil
 
     /// A sentence about an item's title, drawn whole at ordinary text sizes: the banner gives it the full width, puts its
-    /// buttons underneath and sets no line limit (#7026). The title in it is already cut (`bannerMessage`).
+    /// buttons underneath and sets no line limit (#7026). The title in it is already cut (`bannerMessage`, `naming`).
     var wholeSentence: String? = nil
+
+    /// This event with its sentence drawn whole, `title` (an item's, a show's or a collection's) cut inside it (#7061).
+    /// Unchanged for a nil title, or when `wholeSentence` is already set.
+    func naming(_ title: String?) -> UserFeedbackEvent {
+        guard let title, wholeSentence == nil else { return self }
+        var event = self
+        event.wholeSentence = AddedToLibraryConfirmation.bannerSentence(message, naming: title)
+        return event
+    }
 
     /// Each event is new, so its id decides equality; the retry action can't be compared.
     static func == (lhs: UserFeedbackEvent, rhs: UserFeedbackEvent) -> Bool {
@@ -170,9 +179,11 @@ struct UserFeedbackBanner: View {
         if largeText || feedback.wholeSentence != nil {
             VStack(alignment: .leading, spacing: 8) {
                 messageRow
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) { buttons }
-                    VStack(alignment: .leading, spacing: 4) { buttons }
+                if takesTaps { // no empty row under a banner with no buttons
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) { buttons }
+                        VStack(alignment: .leading, spacing: 4) { buttons }
+                    }
                 }
             }
         } else {
