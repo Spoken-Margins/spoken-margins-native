@@ -25,14 +25,6 @@ struct MarginsThreadListView: View {
 
     var body: some View {
         let _ = playbackTick
-        Color.clear.frame(height: 0)
-            .trackedSheet(item: $selectedMargin) { row in
-                ExperienceMarginDetailView(row: row).environmentObject(model)
-            }
-            .trackedSheet(item: $selectedSharedMargin) { row in
-                SharedMarginDetailView(row: row).environmentObject(model)
-            }
-            .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
         ForEach(threads) { thread in
             VStack(alignment: .leading, spacing: 0) {
                 row(thread.root)
@@ -51,6 +43,13 @@ struct MarginsThreadListView: View {
             .accessibilityElement(children: .contain)
             .id(thread.id) // what a link-note request scrolls to (#6505)
         }
+        .trackedSheet(item: $selectedMargin) { row in
+            ExperienceMarginDetailView(row: row).environmentObject(model)
+        }
+        .trackedSheet(item: $selectedSharedMargin) { row in
+            SharedMarginDetailView(row: row).environmentObject(model)
+        }
+        .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
     }
 
     private func row(_ entry: MarginsTabList.Entry) -> some View {
