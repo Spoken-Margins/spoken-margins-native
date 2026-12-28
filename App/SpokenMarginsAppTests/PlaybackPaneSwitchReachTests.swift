@@ -2441,6 +2441,93 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
+    /// TEMPORARY, reverted in the next commit: pictures of the #7057 desk steps, printed to the log as base64.
+    func testZZCaptureTheNoteSign() async throws {
+        let devices: [(name: String, size: CGSize, insets: UIEdgeInsets)] = [
+            ("se-up", CGSize(width: 375, height: 667), UIEdgeInsets(top: 20, left: 0, bottom: 0, right: 0)),
+            ("17-up", CGSize(width: 402, height: 874), UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0)),
+            ("se-side", CGSize(width: 667, height: 375), .zero),
+            ("17-side", CGSize(width: 874, height: 402), UIEdgeInsets(top: 0, left: 62, bottom: 21, right: 62)),
+        ]
+        func shoot(_ window: UIWindow, _ name: String) {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 2
+            format.preferredRange = .standard
+            let data = UIGraphicsImageRenderer(bounds: window.bounds, format: format).jpegData(withCompressionQuality: 0.6) { _ in
+                _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            let text = data.base64EncodedString()
+            var start = text.startIndex
+            var index = 0
+            while start < text.endIndex {
+                let end = text.index(start, offsetBy: 3000, limitedBy: text.endIndex) ?? text.endIndex
+                print("CAP|\(name)|\(index)|\(text[start..<end])")
+                start = end
+                index += 1
+            }
+        }
+        for device in devices {
+            for size in [DynamicTypeSize.large, .accessibility5] {
+                for state in ["soon", "far", "end"] {
+                    let name = "\(device.name)-\(size == .large ? "default" : "ax5")-\(state)"
+                    let model: Gate1AppModel
+                    if state == "end" {
+                        guard let last = restingCardModels().first(where: { $0.name.contains("last") }) else { continue }
+                        model = last.make()
+                    } else {
+                        model = makePodcastModelWithMargins(firstFriendMs: state == "far" ? 2_000_000 : 1_300_000)
+                    }
+                    let mounted = try mount(model, size: device.size, textSize: size)
+                    defer { mounted.close() }
+                    let window = mounted.window
+                    if let host = window.rootViewController {
+                        let has = window.safeAreaInsets
+                        host.additionalSafeAreaInsets = UIEdgeInsets(
+                            top: device.insets.top - has.top, left: device.insets.left - has.left,
+                            bottom: device.insets.bottom - has.bottom, right: device.insets.right - has.right)
+                        print("CAPINFO|\(name)|window insets \(has)")
+                    }
+                    let tree = MountedTree(window: window, previousKeyWindow: nil)
+                    func settle() async throws { try await Task.sleep(for: .milliseconds(1500)) }
+                    func report(_ step: String) {
+                        let wanted: Set<String> = ["playback.linkNote.due", "playback.margins.button", "playback.nextMargin.pill",
+                            "playback.marginsOff.segment", "playback.secondListen.pill", "playback.endShare.pill", "marginCard",
+                            "marginCard.silent.dismiss", "margins.screen"]
+                        for node in tree.nodes() where wanted.contains(node.identifier ?? "") {
+                            print("CAPINFO|\(name)-\(step)|\(node.identifier ?? "")|\(node.label ?? "")|\(node.frame)")
+                        }
+                        shoot(window, "\(name)-\(step)")
+                    }
+                    do {
+                        try await showNow(tree, name)
+                        var noteAt = 1_200_000
+                        if state == "end" {
+                            noteAt = 3_600_000
+                            model.snapshot.currentMediaTimeMs = 3_600_000
+                            model.snapshot.currentPlaybackProgressPercent = 100
+                        }
+                        try await settle()
+                        report("1before")
+                        let note = QuoteLinkNotes.Note(id: QuoteLinkNotes.arrivingId(2), number: 2, note: "The counterpoint",
+                                                       quote: nil, timeMs: noteAt, heard: false)
+                        model.silentMarginLanding = try XCTUnwrap(QuoteLinkNotes.landing(note, itemId: model.selectedItem.id))
+                        try await settle()
+                        report("2due")
+                        let tapped = tree.activate { $0.identifier == "playback.linkNote.due" }
+                            || tree.activate { Self.marksALinkNoteDue($0) }
+                        print("CAPINFO|\(name)|tapped \(tapped)")
+                        if tapped {
+                            try await settle()
+                            report("3tapped")
+                        }
+                    } catch {
+                        print("CAPINFO|\(name)|stopped: \(error)")
+                    }
+                }
+            }
+        }
+    }
+
     /// #6962 on its side: the countdown pill covered the "Note" button, and a tap on the button's place turned Margins
     /// off (Test Desk on febac557, iPhone SE). A due link note with no card is "1 note" on the switch's Margins tab
     /// (#7057), clear of every pill, moving no tab, and choosing it leaves Margins on.
