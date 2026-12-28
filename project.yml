@@ -134,8 +134,8 @@ targets:
       - path: App/SpokenMarginsApp/Resources/Welcome
         type: folder
         buildPhase: resources
-      # The ink drawings the first screen plays (#6008): a copy of Design/ink-journeys/index.html, written and held
-      # identical by the ink stills script and its host test.
+      # The ink drawings the first screen plays (#6008). The app's own file, apart from the web listener's in
+      # Design/ink-journeys, whose script the web server allows by its hash. scripts/ink_stills.mjs makes its stills.
       - path: App/SpokenMarginsApp/Resources/InkJourneys
         type: folder
         buildPhase: resources

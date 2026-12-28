@@ -1,20 +1,22 @@
 #!/usr/bin/env node
-// #6008: run after any change to Design/ink-journeys/index.html.
+// #6008: run after any change to the app's drawing, App/SpokenMarginsApp/Resources/InkJourneys/index.html.
 //   node scripts/ink_stills.mjs
 // Makes the last moment of each of the four drawings, upright (480x700) and wide (900x480), light and dark, into the
-// app's asset catalog; copies the drawing itself into the app's resources; and writes Design/ink-journeys/stills.json,
-// which scripts/tests/test_ink_stills.py checks. Needs Playwright with Chromium.
+// app's asset catalog; and writes scripts/ink_stills.json, which scripts/tests/test_ink_stills.py checks. Needs Playwright
+// with Chromium.
+//
+// The app's drawing is its own file, not Design/ink-journeys/index.html (the web listener's): the web's server allows
+// that one's script by its hash, so changing it breaks "See what it does" until the server's rules are updated.
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const source = join(root, 'Design/ink-journeys/index.html');
-const manifest = join(root, 'Design/ink-journeys/stills.json');
-const copy = join(root, 'App/SpokenMarginsApp/Resources/InkJourneys/index.html');
+const source = join(root, 'App/SpokenMarginsApp/Resources/InkJourneys/index.html');
+const manifest = join(root, 'scripts/ink_stills.json');
 const catalog = 'App/SpokenMarginsApp/Sources/SpokenMarginsApp/Assets.xcassets/InkStills';
 
 const paths = ['notes', 'essay', 'feedback', 'touch']; // FirstRunPath's order, which is the drawings'
@@ -29,8 +31,6 @@ const sha = (file) => createHash('sha256').update(readFileSync(file)).digest('he
 rmSync(join(root, catalog), { recursive: true, force: true });
 mkdirSync(join(root, catalog), { recursive: true });
 writeFileSync(join(root, catalog, 'Contents.json'), json({ info }));
-mkdirSync(dirname(copy), { recursive: true });
-copyFileSync(source, copy);
 
 const images = [];
 const browser = await chromium.launch();
@@ -69,4 +69,4 @@ try {
   await browser.close();
 }
 writeFileSync(manifest, json({ indexSha256: sha(source), images: images.sort() }));
-console.log(`${images.length} stills, ${copy.slice(root.length + 1)}, ${manifest.slice(root.length + 1)}`);
+console.log(`${images.length} stills, ${manifest.slice(root.length + 1)}`);
