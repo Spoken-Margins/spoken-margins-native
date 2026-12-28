@@ -1491,15 +1491,122 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// passage are in view at the top of the article. When the column keeps the title (its plan may, now that the times
     /// are capped, #5970), the pane starts with the passage and this holds all the more.
     func testOnItsSideAtAccessibility5NowShowsThreeLinesOfPassage() async throws {
-        let window = CGSize(width: 874, height: 402)
-        let place = "article, iPhone 17 on its side, accessibility5"
+        // The iPhone SE too, with no card (#5490 Design ruling, 2026-12-21): no lane takes the pane's room.
+        try await assertThreePassageLines(window: CGSize(width: 874, height: 402), name: "iPhone 17")
+        try await assertThreePassageLines(window: Self.windows[1].size, name: "iPhone SE")
+        // Without `WholeAtPaneTopOrGone` this fails on an iPhone SE simulator only; an iPhone 17's rests elsewhere (#6772).
+        // The Test Desk's case on fb442ee: a short first sentence, as in the built-in welcome text, which the reading line
+        // a third of the way down scrolled up until the pane's title line was cut in half by the pane's top edge (#6772).
+        let welcome = Self.welcomeText
+        try await assertThreePassageLines(
+            window: Self.windows[1].size, name: "iPhone SE, a short first sentence", title: "Welcome to Spoken Margins",
+            text: welcome)
+        // And after the page has followed the voice on to later sentences (#5490 Design ruling, 2026-12-22).
+        for sentence in [1, 2, 3, 12] { // 12: well past the first screen, where the header scrolls away whole
+            let start = welcome.range(of: "Sentence number \(sentence) ").map { welcome.distance(from: welcome.startIndex, to: $0.lowerBound) }
+            try await assertThreePassageLines(
+                window: Self.windows[1].size, name: "iPhone SE, followed on to sentence \(sentence + 1)",
+                title: "Welcome to Spoken Margins", text: welcome, followTo: start)
+        }
+    }
+
+    /// The pane's title line is cut once its top passes where the page starts to show: the window's edge, or the bottom of
+    /// a bar pinned over the page (audits on 07c8d49 and 825c946).
+    func testTheTitleLineIsCutOnceItsTopPassesWhereThePageStartsToShow() {
+        let rows: [(top: CGFloat, visibleTop: CGFloat, cut: Bool)] = [
+            (28, 10, false), (10, 10, false), (9.6, 10, false), (9, 10, true), (-90, 10, true),
+            (110, 92, false), (92, 92, false), (70, 92, true),
+        ]
+        for row in rows {
+            XCTAssertEqual(WholeAtPaneTopOrGone.isCut(top: row.top, visibleTop: row.visibleTop), row.cut, "\(row)")
+        }
+    }
+
+    /// Audit on b056643: the header stops growing at accessibility3 in its one-line form, so a change from accessibility3
+    /// to accessibility5 didn't count as measured at the new size. After that change, following on must still leave the
+    /// title line whole or gone.
+    func testOnItsSideAfterTheTextSizeRisesFromAccessibility3TheTitleIsWholeOrGone() async throws {
+        let window = Self.windows[1].size
+        let text = Self.welcomeText
         let model = makeArticleModel()
-        model.selectedItem.title = "A long article title that wraps over several lines at the largest text size"
+        model.selectedItem = ItemDetailState(id: "reach-article", title: "Welcome to Spoken Margins", text: text).includingTimelineSource(nil)
+        model.snapshot.currentTextStart = 0
+        let mounted = try mount(model, size: window, textSize: .accessibility3)
+        defer { mounted.close() }
+        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+        _ = try await tree.waitForNode("a passage sentence") { $0.identifier?.hasPrefix("playback.now.passage.sentence.") == true }
+        let host = try XCTUnwrap(mounted.window.rootViewController as? UIHostingController<AnyView>)
+        let sizeClass: UserInterfaceSizeClass = .compact
+        host.rootView = AnyView(
+            PlaybackScreen().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
+                .environment(\.dynamicTypeSize, .accessibility5)
+                .environment(\.verticalSizeClass, sizeClass))
+        for sentence in [1, 2] {
+            let start = try XCTUnwrap(text.range(of: "Sentence number \(sentence) ")).lowerBound
+            model.snapshot.currentTextStart = text.distance(from: text.startIndex, to: start)
+            let title = try await Self.titleAtRest(in: tree)
+            // The pane's top is the window's on its side.
+            if let title, title.minY < -0.5, title.maxY > 0.5 {
+                XCTAssertEqual(try Self.drawnPixels(in: title, of: mounted.window), 0,
+                               "after following on to sentence \(sentence + 1), the title at \(title) is drawn cut by the pane's top edge")
+            }
+        }
+    }
+
+    private static let welcomeText = "Welcome to Spoken Margins. "
+        + (1...40).map { "Sentence number \($0) of a long article that keeps going." }.joined(separator: " ")
+
+    /// The pane title's frame once it holds still, nil once the header has left the tree.
+    private static func titleAtRest(in tree: MountedTree) async throws -> CGRect? {
+        var last: CGRect?
+        let deadline = ContinuousClock.now + stateCeiling
+        repeat {
+            try await Task.sleep(for: .milliseconds(250))
+            let now = tree.nodes().first { $0.identifier == "playback.itemTitle.button" }?.frame
+            if now == last { break }
+            last = now
+        } while ContinuousClock.now < deadline
+        return last
+    }
+
+    /// The pixels in `rect` that stand out from the colour most of it is: the header's words, none where it isn't drawn.
+    private static func drawnPixels(in rect: CGRect, of window: UIWindow) throws -> Int {
+        let area = rect.intersection(window.bounds).integral
+        let part = try XCTUnwrap(try pixels(of: window).cropping(to: area), "nothing to read in \(rect)")
+        var data = [UInt8](repeating: 0, count: part.width * part.height * 4)
+        data.withUnsafeMutableBytes { buffer in
+            CGContext(data: buffer.baseAddress, width: part.width, height: part.height, bitsPerComponent: 8,
+                      bytesPerRow: part.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+                .draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
+        }
+        let colors = stride(from: 0, to: data.count, by: 4).map { [data[$0], data[$0 + 1], data[$0 + 2]] }
+        let usual = Dictionary(grouping: colors, by: { $0 }).max { $0.value.count < $1.value.count }?.key ?? [0, 0, 0]
+        return colors.filter { color in zip(color, usual).contains { abs(Int($0) - Int($1)) > 48 } }.count
+    }
+
+    private func assertThreePassageLines(
+        window: CGSize, name: String,
+        title: String = "A long article title that wraps over several lines at the largest text size", text: String? = nil,
+        followTo: Int? = nil
+    ) async throws {
+        let place = "article, \(name) on its side, accessibility5"
+        let model = makeArticleModel()
+        if let text {
+            model.selectedItem = ItemDetailState(id: "reach-article", title: title, text: text).includingTimelineSource(nil)
+        }
+        model.selectedItem.title = title
         model.snapshot.currentTextStart = 0 // the top of the article, where the header heads the pane
         let mounted = try mount(model, size: window, textSize: .accessibility5)
         defer { mounted.close() }
         let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
         _ = try await tree.waitForNode("the play button in \(place)") { $0.identifier == "playback.play.button" }
+        if let followTo {
+            // The voice moves on: the page follows the lit sentence, then comes to rest.
+            _ = try await tree.waitForNode("a passage sentence in \(place)") { $0.identifier?.hasPrefix("playback.now.passage.sentence.") == true }
+            model.snapshot.currentTextStart = followTo
+            _ = try await Self.titleAtRest(in: tree)
+        }
         let body = UIFont.preferredFont(
             forTextStyle: .body,
             compatibleWith: UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge))
@@ -1525,8 +1632,20 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     if title.minX >= column.maxX - 0.5, title.height > 60 {
                         problems.append("the pane's title at \(title) is more than one quiet line")
                     }
-                } else {
+                    // At rest the pane's title line is whole or not drawn: the Test Desk on fb442ee saw it half above the
+                    // pane's top edge on an iPhone SE.
+                    if title.minX >= column.maxX - 0.5, title.maxY > pane.minY + 0.5, title.minY < pane.minY - 0.5,
+                       try Self.drawnPixels(in: title.intersection(pane), of: mounted.window) > 0 {
+                        problems.append("the pane's title at \(title) is drawn cut by the pane's top edge at y \(pane.minY)")
+                    }
+                } else if followTo == nil { // after following, the header may have scrolled away whole
                     problems.append("the item's title is not in the accessibility tree")
+                }
+                // After following, the sentence the voice reached is in the pane (audit on 8b9b583).
+                if let followTo, let text {
+                    let reached = text[text.index(text.startIndex, offsetBy: followTo)...].prefix(18)
+                    let shown = sentences.contains { ($0.label ?? "").contains(reached) && !$0.frame.intersection(pane).isNull }
+                    if !shown { problems.append("the sentence the voice reached (\"\(reached)…\") is not in the pane \(pane)") }
                 }
                 if sentences.isEmpty {
                     problems.append("no passage sentences are in the accessibility tree")

@@ -130,3 +130,23 @@ struct PlaybackHeaderTitle: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 }
+
+/// The title line that leads the pane on its side is drawn whole or not at all (#6772): once following the voice, or the
+/// listener's own scroll, takes its top past the pane's top edge, it isn't drawn, so it is never read cut in half.
+/// Drawing only: nothing moves and no scroll is changed. The line stays in the accessibility tree.
+struct WholeAtPaneTopOrGone: ViewModifier {
+    let applies: Bool
+    /// Where the page starts to show, in the window: the pane's top edge, or the bottom of what is pinned over it.
+    let visibleTop: CGFloat
+
+    func body(content: Content) -> some View {
+        content.visualEffect { [applies, visibleTop] effect, proxy in
+            effect.opacity(applies && Self.isCut(top: proxy.frame(in: .global).minY, visibleTop: visibleTop) ? 0 : 1)
+        }
+    }
+
+    /// Whether the line's top has passed where the page starts to show.
+    nonisolated static func isCut(top: CGFloat, visibleTop: CGFloat) -> Bool {
+        top < visibleTop - 0.5
+    }
+}
