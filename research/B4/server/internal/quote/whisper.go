@@ -21,8 +21,8 @@ import (
 //	[00:00:01.230 --> 00:00:01.560]   word
 //
 // The argument lists are configurable (smserver serve -quote-*-args) because
-// nobody has yet run them on the box: whisper-cli reading "-f -" from stdin
-// and the exact flags of the installed build are unverified. "{model}" in
+// nobody has yet run them on the box, where the installed build may differ.
+// "{model}" in
 // WhisperArgs is replaced with Model. Neither program gets this process's
 // environment, and their stderr is discarded.
 type Whisper struct {
@@ -40,9 +40,17 @@ var DefaultFFmpegArgs = []string{"-hide_banner", "-loglevel", "error", "-f", "mp
 	"-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", "-f", "wav", "pipe:1"}
 
 // DefaultWhisperArgs read WAV on stdin ("-f -"), one word per segment
-// ("-ml 1 -sow"), results only ("-np"), and no output files (none of
-// -otxt/-osrt/-ovtt/-ojson are given).
-var DefaultWhisperArgs = []string{"-m", "{model}", "-f", "-", "-ml", "1", "-sow", "-np", "-t", "2", "-l", "auto"}
+// ("-ml 1 -sow"), results only ("-np").
+//
+// "-of words" is what makes whisper-cli print at all: without it the output
+// name is the input's, "-", which means "formats to stdout", and with no
+// format flag it then prints no result lines. It writes no file, because none
+// of -otxt/-osrt/-ovtt/-ojson are given.
+//
+// Greedy decoding ("-bs 1 -bo 1") and one thread ("-t 1") are for speed on
+// the one core smserver.service allows (#6505 has the timings).
+var DefaultWhisperArgs = []string{"-m", "{model}", "-f", "-", "-of", "words", "-ml", "1", "-sow", "-np",
+	"-bs", "1", "-bo", "1", "-t", "1", "-l", "auto"}
 
 func (w *Whisper) Transcribe(ctx context.Context, audio []byte) ([]Word, error) {
 	if w.FFmpeg == "" || w.Bin == "" || w.Model == "" {
