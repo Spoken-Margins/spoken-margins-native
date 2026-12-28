@@ -2220,10 +2220,12 @@ struct PlaybackScreen: View {
                 libraryExitButton()
                 Spacer(minLength: 0)
                 // Return to Source on its side, on every pane: in Back's row it is never scrolled away and moves
-                // nothing (#6349). Its arrow alone where the words don't fit.
+                // nothing (#6349). Where one line doesn't fit, the words take two, capped so the row stays its own
+                // height; the arrow alone is the last resort.
                 if returnsToSourceAboveDock {
                     ViewThatFits(in: .horizontal) {
                         ReturnToSourceButton(largestTextSize: .accessibility1, lineLimit: 1).fixedSize()
+                        ReturnToSourceButton(largestTextSize: .xxxLarge, lineLimit: 2, wordsOnTwoLines: true).fixedSize()
                         ReturnToSourceButton(largestTextSize: .accessibility1, lineLimit: 1, arrowOnly: true)
                     }
                     Spacer(minLength: 0)

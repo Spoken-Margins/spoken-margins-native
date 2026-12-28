@@ -231,6 +231,7 @@ struct ReturnToSourceButton: View {
     let largestTextSize: DynamicTypeSize
     let lineLimit: Int
     var arrowOnly = false
+    var wordsOnTwoLines = false
 
     var body: some View {
         Button(action: model.returnToSourceFromImportedCommentary) {
@@ -239,7 +240,8 @@ struct ReturnToSourceButton: View {
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             } else {
-                Label("Return to Source", systemImage: "arrow.uturn.backward").minimumTapTarget()
+                Label(wordsOnTwoLines ? "Return to\nSource" : "Return to Source", systemImage: "arrow.uturn.backward")
+                    .minimumTapTarget()
             }
         }
         .accessibilityLabel("Return to Source")
