@@ -16,6 +16,8 @@ struct PlaybackMarginsView: View {
     @State private var quoteLinkCard: QuoteLinkArrival.Card?
     /// The item the filing holds (#6061) were made for, so they are cleared for that item, not whatever is selected now.
     @State private var drawnItemID: String?
+    /// The link note a tap asked for, listed first until the filter changes or the tab is left (#7057).
+    @State private var liftedLinkNote: QuoteLinkNotes.Requested?
 
     var body: some View {
         let _ = playbackTick
@@ -100,6 +102,7 @@ struct PlaybackMarginsView: View {
         .onDisappear { _ = model.quoteLink.takeLinkNotesRequest() }
         }
         .onReceive(model.quoteLink.cardUpdates) { quoteLinkCard = $0 }
+        .onChange(of: filter) { liftedLinkNote = nil }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("margins.screen")
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
