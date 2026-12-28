@@ -108,6 +108,8 @@ struct FirstRunPickScreen: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
+            // Scrolled content passes behind this, not under the clock.
+            .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: 0).background(AppColors.bone) }
         }
         .background(AppColors.bone.ignoresSafeArea())
         .onAppear { if guide.pickStep == .pictures { stage.playRound(tall: true) } }

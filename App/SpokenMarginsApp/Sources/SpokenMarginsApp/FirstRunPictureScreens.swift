@@ -60,8 +60,9 @@ struct FirstRunPicturesView: View {
     /// Under 180 pt the screen scrolls instead.
     private var pictureHeight: CGFloat {
         if landscape { return max(150, height - 190) }
-        // Top row, the gap under it, the two label bands, the gap between rows, Just listen and the bottom room.
-        let room = (height - 52 - 10 - 2 * 58 - 12 - 56 - 20) / 2
+        // The top padding, top row, the gap under it, the two label bands, the gap between rows, Just listen, the bottom
+        // room, and 16 pt so Just listen doesn't sit on the edge of a small phone.
+        let room = (height - 8 - 52 - 10 - 2 * 58 - 12 - 56 - 20 - 16) / 2
         return min(300, max(180, room))
     }
 
