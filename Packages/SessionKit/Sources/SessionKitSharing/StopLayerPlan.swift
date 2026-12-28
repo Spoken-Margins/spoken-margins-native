@@ -794,7 +794,12 @@ public enum StopLayerPlan {
             // transcript (Design "Device conditions", #5872) instead of being saved as not found. A transcript changes the
             // text, so the next pass places it.
             if let audio = item.audio, !audio.isTimed, placed.layer.sourceResolutionStatus != .resolved { continue }
-            for stop in placed.stops { try store.saveImportedCommentaryInterjection(stop) }
+            // A stop heard while this pass ran (#6505) keeps its heard time.
+            let heardMeanwhile = Set(try store.loadImportedCommentaryInterjections(layerId: layer.id)
+                .filter { StopHearing.isHeard($0.resolution) }.map(\.id))
+            for stop in placed.stops where !heardMeanwhile.contains(stop.id) {
+                try store.saveImportedCommentaryInterjection(stop)
+            }
             // Only the placement fields: a Remove or Undo saved while this ran keeps its deletedAt and switch.
             guard var fresh = try store.loadImportedCommentaryLayer(id: layer.id) else { continue }
             fresh.sourceResolutionStatus = placed.layer.sourceResolutionStatus
