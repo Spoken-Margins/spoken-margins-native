@@ -713,26 +713,16 @@ class SharingTestKitPacketTests(unittest.TestCase):
         self.assertIn('Cy (synthetic test, wrong cut)', proof.KIT_SENDERS)
         self.assertFalse(proof._fixture_problem('kit-3-wrong-cut.spokenmargins from Cy (synthetic test, wrong cut), unquoted'))
 
-    def test_a_named_packet_with_synthetic_friends_is_real_input(self):
-        # #7063: the records on #6961, #5490 and #6097 once they name their packet files.
-        rows = {
-            'file name': ('the test-kit packet kit-1-episode-a.spokenmargins from a synthetic friend', False),
-            'name without extension': ('two test-kit packets, kit-1-episode-a and kit-2-episode-b (synthetic friends)', False),
-            'kit path, sender': ('docs/sharing-test-kit, kit-1-episode-a, a synthetic sender', False),
-            'no packet named': ('two test-kit packets (synthetic friends) on two real episodes', True),
-            'a lookalike name': ('kit-1-episode-a-edited from a synthetic friend', True),
-            'a prefixed name': ('my-own-kit-1-episode-a from a synthetic friend', True),
-            'an unknown name': ('kit-9-mine from a synthetic friend', True),
-            'synthetic something else': ('kit-1-episode-a on a synthetic episode', True),
-            'synthetic friendly audio': ('kit-1-episode-a and synthetic friend-made audio', True),
-            'another fixture word': ('kit-1-episode-a from a synthetic friend and a mock feed', True),
-            'a second packet, later': ('kit-1-episode-a.spokenmargins, and for the reply hop a synthetic friend\'s packet I generated', True),
-            'two more, made by hand': ('kit-2-episode-b and two synthetic senders\' packets I made by hand', True),
-            'their own packet next': ('kit-1-episode-a, a synthetic friend\'s packet I made', True),
-        }
-        for name, (value, held) in rows.items():
-            with self.subTest(name):
-                self.assertEqual(proof._fixture_problem(value, frozenset()), held)
+    def test_generic_synthetic_words_count_even_beside_a_named_packet(self):
+        # #7063: two audits showed any phrase rule lets a hand-made second packet through. Only kit.json's own
+        # sender labels are the kit's words.
+        for value in ('kit-1-episode-a.spokenmargins (synthetic friend)',
+                      'kit-1-episode-a, a synthetic friend packet I made for the reply hop',
+                      'kit-2-episode-b from a synthetic friend recording I made by hand'):
+            with self.subTest(value):
+                self.assertTrue(proof._fixture_problem(value, frozenset()))
+        self.assertFalse(proof._fixture_problem('kit-1-episode-a.spokenmargins and kit-2-episode-b.spokenmargins from '
+                                                'docs/sharing-test-kit on real Hacker Public Radio episodes', frozenset()))
 
     def test_the_refusal_says_to_name_the_packet(self):
         fields = proof.parse(re.sub(r'Real input: .*', 'Real input: two test-kit packets (synthetic friends)', GOOD))[0].fields

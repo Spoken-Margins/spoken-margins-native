@@ -170,36 +170,16 @@ KIT_PACKET = re.compile(r'(?:docs/)?sharing-test-kit\b|\bkit-\d+[\w-]*\.spokenma
 KIT_FILE = Path(__file__).resolve().parent.parent / 'docs' / 'sharing-test-kit' / 'kit.json'
 
 
-def _kit_packets():
+def _kit_senders() -> list[str]:
     try:
-        return json.loads(KIT_FILE.read_text(encoding='utf-8')).get('packets', {})
+        packets = json.loads(KIT_FILE.read_text(encoding='utf-8')).get('packets', {})
     except (OSError, ValueError):
         return []
-
-
-def _kit_senders() -> list[str]:
-    packets = _kit_packets()
     entries = packets.values() if isinstance(packets, dict) else packets
     return sorted({e['sender'] for e in entries if isinstance(e, dict) and isinstance(e.get('sender'), str)}, key=len, reverse=True)
 
 
 KIT_SENDERS = _kit_senders()
-
-
-def _kit_names() -> list[str]:
-    packets = _kit_packets()
-    entries = packets.values() if isinstance(packets, dict) else packets
-    return sorted({e['file'] for e in entries if isinstance(e, dict) and isinstance(e.get('file'), str)}, key=len, reverse=True)
-
-
-# A packet also counts as named by its exact name in kit.json without the extension ("kit-1-episode-a").
-# "test-kit packets" alone names no packet: any hand-made file could be called that.
-KIT_NAMED = re.compile('|'.join([KIT_PACKET.pattern] + [r'(?<![\w-])' + re.escape(n) + r'(?![\w-])' for n in _kit_names()]), re.I)
-# "synthetic friend" or "synthetic sender" describes the kit's own made-up senders only where it follows a named packet
-# at once ("kit-1-episode-a.spokenmargins (synthetic friend)", "... from a synthetic sender"). Anywhere else on the line it
-# can describe a second, hand-made packet, so it still counts (#7063, audit on ed98283).
-KIT_PEOPLE = re.compile(r'((?:' + KIT_NAMED.pattern + r')[`"\u201d]*(?:\s*[,(]\s*|\s+)(?:(?:from|by)\s+)?(?:(?:a|an)\s+)?)'
-                        r'(synthetic (?:friend|sender)s?)(?![\w\'\u2019-])', re.I)
 
 
 def _blank(match: re.Match) -> str:
@@ -209,12 +189,11 @@ def _blank(match: re.Match) -> str:
 
 
 def _without_kit_packet(value: str) -> str:
-    if not KIT_NAMED.search(value):
+    if not KIT_PACKET.search(value):
         return value
     for sender in KIT_SENDERS:
         value = re.sub(r'["“]?' + re.escape(sender) + r'["”]?', _blank, value, flags=re.I)
-    value = KIT_PEOPLE.sub(lambda m: m.group(1) + ' ' * len(m.group(2)), value)
-    return KIT_NAMED.sub(_blank, value)
+    return KIT_PACKET.sub(_blank, value)
 
 
 # The app's own words can hold a fixture word: the first-run coach's button is "Try it on a sample page" (#6247, from
@@ -323,7 +302,7 @@ REPO_PATH = re.compile(r'\b(?:docs|Contracts|scripts|App|Packages|Web|Site|Desig
 
 
 def _names_real_file(value: str) -> bool:
-    return bool(KIT_NAMED.search(value) or REAL_FILE.search(REPO_PATH.sub(_blank, value)))
+    return bool(KIT_PACKET.search(value) or REAL_FILE.search(REPO_PATH.sub(_blank, value)))
 
 
 def _names_real_link(value: str) -> bool:
@@ -349,7 +328,7 @@ def _names_real_input(value: str, labels: frozenset = frozenset()) -> bool:
 
 # The app ships a sample paper and a sample page, and an issue can be about one of them (#6902, a fault in the sample
 # paper's Timeline): the sample is then the real thing to run. Two things must both hold (#6998):
-#   - the issue's title starts with that sample ("The sample paper's ...", "The sample page ..."), or names one of the
+#   - the issue's title starts with that sample ("The sample paper's ...", "The sample page ..."), or it
 #     says the app itself froze or crashed while the listener scrolled, read or played one of the sample's own views
 #     ("The app froze while scrolling the sample paper's Timeline", #7063). Only that shape: "Importing a PDF opens the
 #     sample paper's Timeline" is about the listener's own input, as is any title or body that only mentions it; and
@@ -406,8 +385,9 @@ def problems_of(fields: dict, repeated: Optional[list] = None, title: str = '') 
     real = fields.get('real input', '')
     if real and _fixture_problem(real, title=title):
         hint = ''
-        if re.search(r'\btest[- ]kit\b', real, re.I) and not KIT_NAMED.search(real):
-            hint = ' (for a docs/sharing-test-kit packet, name its file, such as `kit-1-episode-a.spokenmargins`)'
+        if re.search(r'\btest[- ]kit\b', real, re.I):
+            hint = (' (for a docs/sharing-test-kit packet, name its file, such as `kit-1-episode-a.spokenmargins`, '
+                    'and leave out "synthetic friend")')
         found.append('its Real input is a fixture, a mock, a sample or made-up data; use the real link, file or screen' + hint)
     result = fields.get('result', '').strip().lstrip('`*_ ')
     if result and not _empty(result):
