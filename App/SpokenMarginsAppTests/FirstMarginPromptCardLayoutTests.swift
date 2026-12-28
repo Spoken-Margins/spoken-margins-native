@@ -51,6 +51,51 @@ final class FirstMarginPromptCardLayoutTests: XCTestCase {
         }
     }
 
+    /// #7080: on its side on an iPhone SE (667 x 375) the pane is 302 pt wide and the prompt gets 35% of 293 pt. At
+    /// `largestPinnedTypeSize` the headline took three lines there and the cap hid the third. A scroll view in the
+    /// mounted card is exactly "the words did not fit".
+    func testPinnedOnItsSideTheHeadlineIsWholeWithoutScrolling() throws {
+        let split = try XCTUnwrap(PlayerSplitLayout.decide(
+            width: 667, height: 375, safeLeading: 0, safeTrailing: 0, safeBottom: 0, isPhone: true))
+        let content = PlayerSplitLayout.paneContentHeight(split, height: 375, barBottom: 0, safeBottom: 0)
+        let cap = CGFloat(PlayerSplitLayout.firstMarginPromptMaxHeight(visiblePane: content))
+        let width = CGFloat(split.paneWidth)
+        func padded(compact: Bool) -> some View {
+            FirstMarginPromptCardBody(compact: compact, onTap: {}, onDismiss: {})
+                .padding(EdgeInsets(top: 10, leading: 22, bottom: 8, trailing: 22))
+        }
+        let largest = padded(compact: true)
+            .environment(\.dynamicTypeSize, FirstMarginPromptCardBody.largestPinnedTypeSize)
+        XCTAssertGreaterThan(size(largest, width: width).height, cap, "the case needs a card too tall at its largest")
+
+        // The control: a card that must scroll, mounted the same way, has a scroll view to find.
+        XCTAssertTrue(mountsScrollView(PinnedSlotHeightCap(maxHeight: cap) { ScrollView { largest } },
+                                       width: width, height: content))
+        let pinned = PinnedSlotHeightCap(maxHeight: cap) {
+            PinnedFirstMarginPromptFit { padded(compact: $0) }
+        }.environment(\.dynamicTypeSize, .accessibility5)
+        XCTAssertFalse(mountsScrollView(pinned, width: width, height: content),
+                       "the pinned card scrolls, so part of the headline is hidden")
+    }
+
+    private func mountsScrollView(_ view: some View, width: CGFloat, height: CGFloat) -> Bool {
+        let host = UIHostingController(rootView: view)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: height))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        host.view.layoutIfNeeded()
+        return hasScrollView(host.view)
+    }
+
+    private func size(_ view: some View, width: CGFloat) -> CGSize {
+        UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+    }
+
+    private func hasScrollView(_ view: UIView) -> Bool {
+        view is UIScrollView || view.subviews.contains { hasScrollView($0) }
+    }
+
     private func headlineHeight(_ size: DynamicTypeSize, width: CGFloat) -> CGFloat {
         let text = Text(FirstMarginPromptCardBody.headline)
             .font(.headline)
