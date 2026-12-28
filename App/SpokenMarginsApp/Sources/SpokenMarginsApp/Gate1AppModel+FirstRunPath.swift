@@ -22,6 +22,17 @@ extension Gate1AppModel {
         return path.fits(firstRunPathFacts(margin))
     }
 
+    /// The same question for a written Margin, whose row may not be read yet: asked by its item.
+    func firstRunPathOwesWritten(itemId: String) -> Bool {
+        let store = firstRunPathStore
+        guard let path = store.owedPath else { return false }
+        return path.fits(.init(
+            onEssayItem: store.essayItemIds.contains(itemId),
+            onTheirPaper: selectedItem.id == itemId && selectedItem.feedbackPaper,
+            canBeShared: itemId != Self.welcomeSampleItemId
+        ))
+    }
+
     /// An own spoken Margin played back to its end while an ending is owed. `marginIdentity` is the moment's, which
     /// names the session too (`Interjection.sessionScopedId`): a bare id repeats in every listening pass.
     func noteFirstRunPathHeard(marginIdentity: String, itemId: String) {
@@ -34,7 +45,8 @@ extension Gate1AppModel {
 
     /// An own written Margin was saved and its card showed. Its row may not be read yet, so it is named by item.
     func noteFirstRunPathWritten(itemId: String) {
-        guard let path = firstRunPathStore.owedPath else { return }
+        // One that doesn't fit leaves the Margin the ending is about in place.
+        guard let path = firstRunPathStore.owedPath, firstRunPathOwesWritten(itemId: itemId) else { return }
         if path == .feedback { return settleFirstRunPaper(itemId: itemId) }
         settleFirstRunPathHeard(token: Self.firstRunPathItemToken + itemId)
     }

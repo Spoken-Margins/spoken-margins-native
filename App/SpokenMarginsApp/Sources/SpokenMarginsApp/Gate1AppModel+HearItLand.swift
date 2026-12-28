@@ -118,7 +118,7 @@ extension Gate1AppModel {
         let plan = HearItLand.plan(
             kind: .written, heardFirstMargin: isOnboardingStepComplete(.heardFirstMargin),
             hadSavedMarginBefore: isOnboardingStepComplete(.firstInterjection), savedOverHeldVoice: overHeldVoice, sourcePlaysAfterSave: false,
-            pathEndingOwed: FirstRunPathStore().owedPath != nil)
+            pathEndingOwed: firstRunPathOwesWritten(itemId: itemId))
         guard plan == .showWritten else { return }
         noteFirstRunPathWritten(itemId: itemId)
         HearItLandState.shared.aftermath.wrote(itemId: itemId, atMs: atMs, at: Date())
