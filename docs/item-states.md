@@ -69,7 +69,7 @@ Things the rows don't hold that change the words:
 - **What the code would show:** "Play" / "Skip to <friend>'s Margins · 1 min".
 - **What he saw:** "Continue" alone. That's the branch for no unheard friend Margins plus a session that can resume (`ItemListeningChoices.swift:156-162`).
 - **So the button rule isn't the fault.** The unheard list was empty when the screen drew. The candidates are the filters in fact 3 above: the Margin already marked heard, no playable file or voice file, the clock filter, a hidden sender, or the open item's layers not yet holding the import (`Gate1AppModel+SharedMarginReview.swift:37-41`).
-- **Found (2026-12-24, #5701):** the last second was not the cause. His database showed the Margin marked heard 2.5 minutes after the import, while he was on an audiobook. Two ways to get there are closed: a voice cut off at its first sound no longer counts (#5734), and the open page's Margins no longer play over another loaded item (the Lock Screen's "Next Margin" did that). Which one happened that day is not known.
+- **Found (2026-12-24, #5701):** the last second was not the cause. His database showed the Margin marked heard 2.5 minutes after the import, while he was on an audiobook. Two ways to get there are closed: a voice cut off at its first sound no longer counts (#5734), and the Lock Screen's "Next Margin" no longer plays the open page's Margin over another loaded item. Which one happened that day is not known.
 - **Covered now:** J14's last-second script (rows 17, 27, 32 and 37) and `FriendMarginOnFinishedItemAppTests`.
 
 ## Where docs/journeys.md disagrees with the code
