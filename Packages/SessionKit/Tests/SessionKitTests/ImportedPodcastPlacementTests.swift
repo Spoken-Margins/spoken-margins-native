@@ -306,6 +306,16 @@ final class ImportedPodcastPlacementTests: XCTestCase {
         XCTAssertEqual(wrongSource[0].resolution.evidenceClass, .unresolved)
     }
 
+    /// The end of the copy is a place (#5701): a Margin written on a finished episode sends its exact length.
+    func testAClockOnlyMarginAtTheExactEndIsPlacedAndOnePastItIsNot() {
+        var target = layer(id: "layer")
+        let placed = pass([record(id: "end", senderMs: 2_000_000), record(id: "past", senderMs: 2_000_001)],
+                          layer: &target, recipientDurationMs: 2_000_000)
+        XCTAssertEqual(placed[0].resolution.evidenceClass, .timestampFallback)
+        XCTAssertEqual(placed[0].resolution.localMediaTimeMs, 2_000_000)
+        XCTAssertEqual(placed[1].resolution.evidenceClass, .unresolved)
+    }
+
     /// A clock placement saved by one pass is still a Margin that sent no evidence: the next pass on the same
     /// file places it again rather than reading the saved placement as evidence and leaving it unresolved.
     func testASecondPassKeepsAClockPlacement() {

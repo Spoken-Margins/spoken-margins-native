@@ -14,6 +14,8 @@ public enum ExactLocalAudioImport {
         return true
     }
 
+    /// The end of the audio is a place: a Margin written on a finished file carries `mediaTimeMs == durationMs` (#5701).
+    /// `matches` lets the two lengths differ by a quarter second, so the sender's end is this file's end too.
     public static func resolution(
         anchor: PortableAnchorEvidence,
         source: SharedItemIdentity,
@@ -21,12 +23,13 @@ public enum ExactLocalAudioImport {
     ) -> ImportedAnchorResolution {
         guard matches(source, recipient), anchor.anchorType == .media,
               let time = anchor.mediaTimeMs, let duration = recipient.durationMs,
-              time >= 0, time < duration else {
+              let sourceDuration = source.durationMs,
+              time >= 0, time <= max(duration, sourceDuration) else {
             return ImportedAnchorResolution(evidenceClass: .unresolved)
         }
         return ImportedAnchorResolution(
             evidenceClass: .exactEdition,
-            localMediaTimeMs: time,
+            localMediaTimeMs: min(time, duration),
             confidence: 1
         )
     }
