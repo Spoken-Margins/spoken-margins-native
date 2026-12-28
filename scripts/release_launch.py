@@ -42,6 +42,8 @@ Subcommands:
   and posts them as the `release-launch` commit status (the FILEs are data here). A missing or broken FILE, or a part
   that never reported, posts `error`.
 - pending --sha SHA --run-url URL: posts `pending` before the run starts.
+- unplaced --run-id ID: which parts of this run GitHub dropped without ever giving them a Mac (#7089, no_runner.py), as
+  the output `parts`, a JSON list main-t3.yml asks for once more. Never fails: a part it can't tell about is left out.
 
 Stdlib only.
 """
@@ -60,6 +62,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import branch_t3 as B  # noqa: E402
 import main_t3 as T  # noqa: E402
 import main_t3_gate as G  # noqa: E402
+import no_runner  # noqa: E402
 from simulator_arch import simulator_arch_settings  # noqa: E402
 
 ROOT = T.ROOT
@@ -182,6 +185,32 @@ def new_crash_reports(folder: Path, since: float) -> list:
         return []
     return [p.name for p in folder.iterdir()
             if p.name.startswith('SpokenMarginsApp') and p.suffix in ('.ips', '.crash') and p.stat().st_mtime >= since]
+
+
+def part_of(job_name) -> str | None:
+    """The part a `release-launch (PART): ...` job ran. The second ask is named otherwise, so it is never asked again."""
+    return next((part for part in PARTS if str(job_name or '').startswith(f'{CONTEXT} ({part}):')), None)
+
+
+def never_ran(job: dict) -> bool:
+    """A job that ended `cancelled` with no runner and no step: dropped, or cancelled while it waited."""
+    return job.get('conclusion') == 'cancelled' and not job.get('runner_name') and not job.get('steps')
+
+
+def unplaced_parts(read, run_id: str) -> tuple[list, bool]:
+    """(parts GitHub never gave a Mac, whether another look could add one). `read(path)` is a REST read under the
+    repository. Only the annotation tells a drop from a cancel, and it can land a moment after the job ends."""
+    jobs = read(f'actions/runs/{run_id}/jobs?per_page=100')['jobs']
+    dropped, unsure = set(), False
+    for job in jobs:
+        part = part_of(job.get('name'))
+        if part and never_ran(job):
+            annotations = read(f'check-runs/{job["id"]}/annotations?per_page=100')
+            if no_runner.not_acquired(annotations):
+                dropped.add(part)
+            elif not annotations:
+                unsure = True
+    return [part for part in PARTS if part in dropped], unsure
 
 
 # ---- The Mac steps -------------------------------------------------------------------------------
@@ -399,6 +428,29 @@ def command_pending(args) -> int:
     return 0
 
 
+def command_unplaced(args, read=None, sleep=time.sleep) -> int:
+    def gh(path):
+        return json.loads(T.gh('api', f'repos/{T.repo()}/{path}'))
+
+    parts = []
+    for attempt in range(3):
+        try:
+            parts, unsure = unplaced_parts(read or gh, args.run_id)
+        except Exception as error:  # noqa: BLE001 - unreadable means no second ask, the outcome there was before
+            print(f'::warning::could not read this run\'s jobs: {error!r}', flush=True)
+            unsure = True
+        if not unsure:
+            break
+        if attempt < 2:
+            sleep(5)
+    T.write_outputs(parts=json.dumps(parts))
+    text = f'{CONTEXT}: no Mac came for {", ".join(parts)}; asking once more' if parts else \
+        f'{CONTEXT}: no part was dropped for want of a Mac; nothing to ask again'
+    print(text, flush=True)
+    T.write_summary(text + ' (#7089).')
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     sub = parser.add_subparsers(dest='command', required=True)
@@ -417,8 +469,11 @@ def main(argv=None) -> int:
     pending = sub.add_parser('pending')
     pending.add_argument('--sha', required=True, type=G.full_sha)
     pending.add_argument('--run-url', required=True)
+    unplaced = sub.add_parser('unplaced')
+    unplaced.add_argument('--run-id', required=True)
     args = parser.parse_args(argv)
-    return {'run': command_run, 'status': command_status, 'pending': command_pending}[args.command](args)
+    return {'run': command_run, 'status': command_status, 'pending': command_pending,
+            'unplaced': command_unplaced}[args.command](args)
 
 
 if __name__ == '__main__':
