@@ -208,7 +208,7 @@ private struct Build23RecipientSharingHost: View {
         if let key = model.aiFollowListsModel.pendingAIListReview {
             model.aiFollowListsModel.pendingAIListReview = nil
             if let waiting = model.aiFollowListsModel.list(key: key) {
-                model.reportConfirmation(LinkListArrivalPlan.waitingCollectionMessage(waiting), naming: waiting.name)
+                model.reportConfirmation(LinkListArrivalPlan.waitingCollectionMessage(waiting))
             }
         }
         coordinator.send(.resumeAfterAddingSource)
