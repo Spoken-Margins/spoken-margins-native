@@ -107,13 +107,15 @@ extension Gate1AppModel: SkimBridgeHost {
 
     var skimSource: SkimSource? {
         guard !snapshot.isRecording, store != nil else { return nil }
+        // The loaded item, not the one whose page is open: the playhead below is its own, and `activeItemId` follows the page,
+        // so the Lock Screen offered that page's Margins and a press played them in the loaded item's place (#7093, #1471).
+        let itemId = snapshot.itemId ?? activeItemId
         if isMediaPlaybackSnapshot {
-            return SkimSource(itemId: activeItemId, durationMs: snapshot.currentPlaybackDurationMs ?? selectedItem.mediaDurationMs)
+            let detail = selectedItem.id == itemId ? selectedItem : activePlaybackDetail.flatMap { $0.id == itemId ? $0 : nil }
+            return SkimSource(itemId: itemId, durationMs: snapshot.currentPlaybackDurationMs ?? detail?.mediaDurationMs)
         }
         // A text item read aloud skims by the characters its map placed (#1471).
-        // The item that is reading, not the one open on screen: the playhead below is its own (#1471).
-        return isTextReadingSnapshot
-            ? SkimSource(itemId: snapshot.itemId ?? activeItemId, durationMs: nil, usesTextPositions: true) : nil
+        return isTextReadingSnapshot ? SkimSource(itemId: itemId, durationMs: nil, usesTextPositions: true) : nil
     }
 
     var skimStore: SQLiteSessionStore? { store }
