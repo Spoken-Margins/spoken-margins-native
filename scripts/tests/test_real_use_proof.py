@@ -592,6 +592,7 @@ class SampleViewAndSweepReopenTests(unittest.TestCase):
             'instead': ('A PDF shows the sample paper\'s Timeline instead', True),
             'the sample\'s something else': ('A PDF gets the sample paper\'s figures', True),
             'the other sample': ('Freeze on the sample page\'s Timeline', True),
+            'more after the view': ('The app froze when playing the sample paper\'s player instead of my PDF', True),
             'importing a PDF': ('Importing a PDF opens the sample paper\'s Timeline', True),
             'a shared link': ('A shared link plays in the sample paper\'s player', True),
             'from Files': ('PDF from Files shows the sample paper\'s Margins', True),
@@ -725,6 +726,9 @@ class SharingTestKitPacketTests(unittest.TestCase):
             'synthetic something else': ('kit-1-episode-a on a synthetic episode', True),
             'synthetic friendly audio': ('kit-1-episode-a and synthetic friend-made audio', True),
             'another fixture word': ('kit-1-episode-a from a synthetic friend and a mock feed', True),
+            'a second packet, later': ('kit-1-episode-a.spokenmargins, and for the reply hop a synthetic friend\'s packet I generated', True),
+            'two more, made by hand': ('kit-2-episode-b and two synthetic senders\' packets I made by hand', True),
+            'their own packet next': ('kit-1-episode-a, a synthetic friend\'s packet I made', True),
         }
         for name, (value, held) in rows.items():
             with self.subTest(name):

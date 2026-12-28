@@ -192,11 +192,14 @@ def _kit_names() -> list[str]:
     return sorted({e['file'] for e in entries if isinstance(e, dict) and isinstance(e.get('file'), str)}, key=len, reverse=True)
 
 
-# A packet also counts as named by its exact name in kit.json without the extension ("kit-1-episode-a"). Beside a named
-# packet, "synthetic friend" or "synthetic sender" describes the kit's own made-up senders, so it is taken out too (#7063).
+# A packet also counts as named by its exact name in kit.json without the extension ("kit-1-episode-a").
 # "test-kit packets" alone names no packet: any hand-made file could be called that.
 KIT_NAMED = re.compile('|'.join([KIT_PACKET.pattern] + [r'(?<![\w-])' + re.escape(n) + r'(?![\w-])' for n in _kit_names()]), re.I)
-KIT_PEOPLE = re.compile(r'\bsynthetic (?:friend|sender)(?:[\'\u2019]s|s[\'\u2019]?)?(?![\w-])', re.I)
+# "synthetic friend" or "synthetic sender" describes the kit's own made-up senders only where it follows a named packet
+# at once ("kit-1-episode-a.spokenmargins (synthetic friend)", "... from a synthetic sender"). Anywhere else on the line it
+# can describe a second, hand-made packet, so it still counts (#7063, audit on ed98283).
+KIT_PEOPLE = re.compile(r'((?:' + KIT_NAMED.pattern + r')[`"\u201d]*(?:\s*[,(]\s*|\s+)(?:(?:from|by)\s+)?(?:(?:a|an)\s+)?)'
+                        r'(synthetic (?:friend|sender)s?)(?![\w\'\u2019-])', re.I)
 
 
 def _blank(match: re.Match) -> str:
@@ -210,7 +213,8 @@ def _without_kit_packet(value: str) -> str:
         return value
     for sender in KIT_SENDERS:
         value = re.sub(r'["“]?' + re.escape(sender) + r'["”]?', _blank, value, flags=re.I)
-    return KIT_PEOPLE.sub(_blank, KIT_NAMED.sub(_blank, value))
+    value = KIT_PEOPLE.sub(lambda m: m.group(1) + ' ' * len(m.group(2)), value)
+    return KIT_NAMED.sub(_blank, value)
 
 
 # The app's own words can hold a fixture word: the first-run coach's button is "Try it on a sample page" (#6247, from
@@ -356,7 +360,7 @@ def _names_real_input(value: str, labels: frozenset = frozenset()) -> bool:
 SHIPPED_SAMPLE_TITLE = re.compile(r'^\W*the (?:app[\'\u2019]s (?:own )?)?(?:(?:built-in|bundled) )?sample (paper|page)(?![\w-])', re.I)
 SAMPLE_VIEW_TITLE = re.compile(r'^\W*the app (?:froze|freezes|hung|hangs|crashed|crashes|stalled|stalls) (?:while|when) '
                                r'(?:scrolling|reading|playing) the sample (paper|page)[\'\u2019]s (?:own )?'
-                               r'(?:Timeline|Now|Margins|reader|player)(?![\w-])', re.I)
+                               r'(?:Timeline|Now|Margins|reader|player)\W*$', re.I)
 SHIPPED_SAMPLE = r"\bthe app['\u2019]s(?: own)?(?: built-in| bundled)? sample {kind}(?![\w-])"
 
 
