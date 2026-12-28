@@ -765,7 +765,9 @@ public enum StopLayerPlan {
         let stops = records.map { record -> ImportedCommentaryInterjection in
             var copy = record
             let quote = record.anchorEvidence.exactText ?? ""
-            if let audio = item.audio {
+            if StopHearing.isHeard(copy.resolution) {
+                // Heard in the listener's own copy (#6505): a transcript or a guess doesn't move it.
+            } else if let audio = item.audio {
                 copy.resolution = resolveInAudio(
                     quote: quote, atMs: record.anchorEvidence.mediaTimeMs, chapter: record.anchorEvidence.chapterTitle,
                     text: item.text, audio: audio, heard: heard)

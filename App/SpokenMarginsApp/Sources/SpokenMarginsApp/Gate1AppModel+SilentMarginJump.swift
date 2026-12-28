@@ -158,6 +158,7 @@ extension Gate1AppModel {
         silentMarginLanding = landing
         guard let margin = row?.interjection else { return true }
         if row?.layer.isStopLayer == true { markDecisionReached(margin) } // Skim landed on an assistant's question (#6345)
+        if let row { hearStopAfterGoingToIt(row) } // an "About here" podcast stop is listened for (#6505)
         if margin.isWritten, margin.isNewToListener, !margin.readAloudChoice { markSharedMarginHeard(margin) }
         return true
     }

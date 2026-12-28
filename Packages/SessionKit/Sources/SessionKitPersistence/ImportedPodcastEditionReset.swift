@@ -17,10 +17,13 @@ extension SQLiteSessionStore {
             && layer.resolvedRecipientEditionSHA256 != digest
             // A podcast taster's stop is placed by its own time, not by an edition's transcript (#6491).
             && !PodcastTasterStops.isTimePlaced(layer) {
+            let notes = try loadImportedCommentaryInterjections(layerId: layer.id)
+            // Nor is a set with a stop heard in the listener's copy (#6505): a reset would drop the heard time.
+            if notes.contains(where: { StopHearing.isHeard($0.resolution) }) { continue }
             layer.sourceResolutionStatus = .pending
             layer.resolvedRecipientEditionSHA256 = nil
             try saveImportedCommentaryLayer(layer)
-            for var note in try loadImportedCommentaryInterjections(layerId: layer.id) {
+            for var note in notes {
                 note.resolution = ImportedAnchorResolution(evidenceClass: .unresolved)
                 try saveImportedCommentaryInterjection(note)
             }

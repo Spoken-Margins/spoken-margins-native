@@ -750,6 +750,7 @@ extension Gate1AppModel {
         guard route == .textPassage || passageOnNarration else {
             let outcome = startSharedMarginMoment(row)
             recordMarginTap(.shared, outcome)
+            if marginMoment != nil { hearStopAfterGoingToIt(row) } // an "About here" podcast stop is listened for (#6505)
             return marginMoment != nil // what Skim asked before #6425
         }
         let outcome = startSharedMarginAtPassage(row)

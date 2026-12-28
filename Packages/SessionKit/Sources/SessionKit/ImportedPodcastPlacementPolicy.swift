@@ -28,6 +28,8 @@ public enum ImportedPodcastPlacementPolicy {
                   layer.itemIdentity.itemType == .podcast,
                   !PodcastTasterStops.isTimePlaced(layer),
                   let records = loadRecords(layer),
+                  // A set with a stop heard in the listener's copy (#6505) is placed by time: a pass would lose it.
+                  !records.contains(where: { StopHearing.isHeard($0.resolution) }),
                   !records.isEmpty || ImportedMarginResends.hasLayerArtifacts(layer) else { return nil }
             return (layer, records)
         }
