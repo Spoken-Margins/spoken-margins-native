@@ -91,7 +91,6 @@ final class AppLiveActivityPairsTests: XCTestCase {
         }.joined().replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
         XCTAssertTrue(text.contains("Color(red: 0.08, green: 0.09, blue: 0.12)"), "the plate")
         XCTAssertTrue(text.contains("Color(red: 0.34, green: 0.71, blue: 0.91)"), "the progress blue")
-        XCTAssertTrue(text.contains("Color(red: 0.27, green: 0.78, blue: 0.43)"), "the second green")
         for alpha in ["0.74", "0.8", "0.84", "0.86"] {
             XCTAssertTrue(text.contains(".white.opacity(\(alpha))"), "white at \(alpha) is no longer drawn: drop its pair")
         }

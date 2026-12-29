@@ -11,7 +11,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WIDGET = ROOT / "App" / "SpokenMarginsGate2Widget" / "Sources" / "Gate2LiveActivityWidget.swift"
-LOCK_SCREEN_CONTENT_WIDTH = 327  # a 359 pt Live Activity on a 393 pt screen, minus the 16 pt padding on each side
 MIN_TOUCH_TARGET = 44
 NARROW_LOCK_SCREEN_CONTENT_WIDTH = 311  # a 375 pt-wide phone
 LOCK_SCREEN_MAX_HEIGHT = 160
@@ -58,47 +57,42 @@ class LiveActivityDynamicTypeTests(unittest.TestCase):
         self.assertNotRegex(text, r"\.frame\(width: (50|56|60), height: (50|56|60)\)")
         self.assertNotIn("controlScale", text, "a circle that grows would not fit the row at large text sizes")
         helper = _between(text, "enum Gate2ControlSize", "private struct AdaptiveLineLimit")
-        for name in ("skim", "skip", "play", "marginColumnWidth"):
+        for name in ("skim", "capture"):
             self.assertGreaterEqual(_constant(helper, name), MIN_TOUCH_TARGET, name)
 
     def test_the_margin_control_is_a_glyph_in_a_fixed_circle(self):
         # The real Lock Screen card is often only a header tall (about 56 pt), so a Margin pill that took the card's
         # height became a near-circle and its "Margin" caption ran past the curve (#4764). The control is a fixed
-        # circle with only the glyph, centred in a tap column that still takes the card's full height (#3771).
+        # large circle with only the glyph (#3692).
         text = _text()
         control = re.sub(r"\s+", " ", _between(text, "struct Gate2MarginControl", "private struct Gate2SharedMarginButtons"))
         self.assertNotIn("Text(", control, "no caption inside the Margin circle (#4764)")
         self.assertIn("Circle()", control)
+        self.assertIn(".frame(width: Gate2ControlSize.capture, height: Gate2ControlSize.capture)", control)
         self.assertIn("glyphCeiling", control)
-        self.assertIn(
-            ".frame(width: Gate2ControlSize.marginColumnWidth, height: Gate2ControlSize.marginColumnWidth)", control
-        )
-        # Pixels can't see a hit area: these keep the tap column the card's full height.
-        self.assertIn(".frame(maxHeight: .infinity)", control)
+        # Pixels can't see a hit area.
         self.assertIn(".contentShape(Rectangle())", control)
         # Both builds, plus the phone build's start that opens the app while the item mixes (#6454).
         self.assertEqual(text.count('"Add a Margin"'), 3, "VoiceOver names the start control in every form")
         self.assertEqual(text.count('"Finish Margin"'), 2, "VoiceOver names the finish control in both builds")
 
-    def test_the_transport_is_one_row_so_the_card_keeps_its_height(self):
+    def test_the_controls_are_one_row_so_the_card_keeps_its_height(self):
         # A second row put the card at about 186 pt; the Lock Screen cuts off anything over 160 pt (audit on 71aed00).
         text = _text()
-        controls = _between(text, "private var transportControls", "private var playbackCircles")
-        self.assertNotIn("ViewThatFits", controls)
-        self.assertNotIn("VStack", controls)
-        self.assertNotIn("Spacer", controls, "a Spacer adds a fifth gap, and the row no longer fits at 311 pt (#3692)")
-        self.assertEqual(controls.count("HStack("), 1)
-        self.assertEqual(controls.count("playbackCircles"), 1)
-        self.assertNotIn("recordButton", controls, "the Margin control is its own column beside the row (#3692)")
-        self.assertNotIn("nextNavigation", controls, "the next-chapter action sits in the header")
-        header = _between(text, "struct Gate2LiveActivityView", "private var transportControls")
+        row = _between(text, "private var controlRow", "private var skimCircles")
+        self.assertNotIn("ViewThatFits", row)
+        self.assertNotIn("VStack", row)
+        self.assertNotIn("nextNavigation", row, "the next-chapter action sits in the header")
+        self.assertLess(row.index("markButton"), row.index("recordButton"), "the Margin control is last: it never moves")
+        header = _between(text, "private var header", "private var controlRow")
         self.assertIn("nextNavigation", header)
+        self.assertIn(".dynamicTypeSize(...Gate2ControlSize.headerCeiling)", header)
 
     def test_the_next_chip_adds_no_height_and_no_tap_area_over_text(self):
         # The audit on 9e1ce20: a line under the chapter title made a paused card about 173 pt, and its 15 pt hit area
         # reached up over the chapter title, so tapping the title skipped the chapter.
         text = _text()
-        header = _between(text, "struct Gate2LiveActivityView", "private var transportControls")
+        header = _between(text, "private var header", "private var controlRow")
         title_column, trailing = header.split("Spacer()", 1)
         self.assertNotIn("nextNavigation", title_column, "the chip is not under the titles")
         self.assertLess(trailing.index("headlineWord"), trailing.index("nextNavigation"))
@@ -112,28 +106,23 @@ class LiveActivityDynamicTypeTests(unittest.TestCase):
         # Below the chip: a 6 pt gap, the 4 pt progress bar and a 6 pt gap, then the transport row.
         self.assertLessEqual(bottom, 6 + 4 + 6)
 
-    def test_the_card_height_budget_holds_at_the_default_text_size_even_when_paused(self):
+    def test_the_card_height_budget_holds_even_when_paused(self):
         text = _text()
         helper = _between(text, "enum Gate2ControlSize", "private struct AdaptiveLineLimit")
-        play, chip = _constant(helper, "play"), _constant(helper, "nextChipHeight")
-        # 10 pt padding top and bottom; the header is the taller of the title column (22 + 2 + 16) and the trailing
-        # column (state word 16, a caption line, + the chip); a 6 pt gap, the 4 pt progress bar and a 6 pt gap; the transport row. A
-        # paused card's prompt takes the chapter line, so it adds no row (#3692). The Summary and Discuss row is not
-        # counted: it was already there and `main` is over the limit with it.
+        capture, chip = _constant(helper, "capture"), _constant(helper, "nextChipHeight")
+        # 10 pt padding top and bottom; the header at its xxxLarge ceiling (about 28 + 2 + 22 pt of titles, taller
+        # than the state word and chip); 6 + 10 pt under it; the control row. A paused card's prompt takes the chapter
+        # line, so it adds no row (#3692).
         self.assertNotIn("Label(Gate2LiveActivityCopy.pausedPrompt", text, "a separate prompt row makes the card taller")
-        header = max(22 + 2 + 16, 16 + chip)
-        base = 2 * 10 + header + 6 + 4 + 6 + play
+        base = 2 * 10 + max(28 + 2 + 22, 22 + chip) + 16 + capture
         self.assertLessEqual(base, LOCK_SCREEN_MAX_HEIGHT, base)
 
-    def test_the_base_sizes_fit_one_row_on_the_narrowest_lock_screen(self):
+    def test_the_control_row_fits_the_narrowest_lock_screen(self):
         helper = _between(_text(), "enum Gate2ControlSize", "private struct AdaptiveLineLimit")
-        skim, skip, play, spacing, column, gap = (
-            _constant(helper, name)
-            for name in ("skim", "skip", "play", "rowSpacing", "marginColumnWidth", "marginColumnGap")
+        skim, capture, gap, group, spacing = (
+            _constant(helper, name) for name in ("skim", "capture", "captureGap", "groupGap", "rowSpacing")
         )
-        row = 2 * skim + 2 * skip + play + 4 * spacing  # five circles, four gaps
-        self.assertLessEqual(row + gap + column, NARROW_LOCK_SCREEN_CONTENT_WIDTH)  # the Margin column beside them (#3692)
-        self.assertLessEqual(NARROW_LOCK_SCREEN_CONTENT_WIDTH, LOCK_SCREEN_CONTENT_WIDTH)
+        self.assertLessEqual(2 * skim + spacing + group + 2 * capture + gap, NARROW_LOCK_SCREEN_CONTENT_WIDTH)
 
 
 if __name__ == "__main__":

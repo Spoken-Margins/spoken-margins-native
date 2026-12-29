@@ -208,81 +208,17 @@ struct Gate2LiveActivityView: View {
     let state: Gate2LiveActivityAttributes.ContentState
     let isStale: Bool
 
-    /// The Margin control is a column down the card's trailing side (#3692): nothing sits above it, and Next is beside
-    /// it instead of on top of it. The fixed vertical size lets the tap column take the height of the left column,
-    /// whatever height the Lock Screen proposes; the circle inside it keeps a fixed size and sits centred, because the
-    /// real card is often only a header tall (#4764).
+    /// Titles across the top, then one row: Skim at the leading end, and the bookmark and the Margin control side by
+    /// side at the trailing end, both large (#3692). The Margin control is the last thing in that row in every state, so
+    /// it does not move when a recording starts or the bookmark goes (#6478).
     var body: some View {
-        HStack(alignment: .top, spacing: Gate2ControlSize.marginColumnGap) {
-            listeningColumn
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if showsMarginColumn {
-                if state.offersMark && !state.isRecording {
-                    markColumn
-                } else {
-                    recordButton
-                }
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-    }
-
-    /// Absent while a Shared Margin is offered or the session cannot take a Margin; the left column then has the width.
-    private var showsMarginColumn: Bool {
-        state.sharedMarginSenderLabel == nil
-            && (state.canRun("beginInterjection") || state.canRun("finishInterjection"))
-    }
-
-    private var offersResume: Bool {
-        state.offersResume(isStale: isStale)
-    }
-
-    private var listeningColumn: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(state.title)
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                        .adaptiveLineLimit()
-                        .minimumScaleFactor(0.82)
-                    // The paused prompt takes the chapter line, as it does in the Dynamic Island, so a paused card is no
-                    // taller than a playing one (#3692).
-                    Text(offersResume ? Gate2LiveActivityCopy.pausedPrompt : state.chapterTitle)
-                        .font(offersResume ? .caption.weight(.semibold) : .caption)
-                        .foregroundStyle(.white.opacity(offersResume ? 1 : 0.78))
-                        .adaptiveLineLimit()
-                        .minimumScaleFactor(0.82)
+            header
+            if state.sharedMarginSenderLabel == nil {
+                if showsControlRow {
+                    controlRow
                 }
-                Spacer()
-                // The next-chapter action sits under the state word, in the header's free corner, so it adds no
-                // height to the card and no tappable area over the titles (#1940).
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text(state.markWord ?? state.headlineWord)
-                        .font(.caption.weight(.bold).monospaced())
-                        .foregroundStyle(state.isRecording ? state.recordingTint : .white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    if state.sharedMarginSenderLabel == nil {
-                        nextNavigation
-                    }
-                }
-            }
-            // The mark's words take the header's own frame, so no control below moves (#6854, #6478).
-            .opacity(state.picksMarkStance ? 0 : 1)
-            .accessibilityHidden(state.picksMarkStance)
-            .overlay {
-                if state.picksMarkStance {
-                    markChoices
-                }
-            }
-            // Empty space under the header, where the progress bar used to sit (#1508): the next-chapter chip's
-            // tap area grows 16 pt down into it, so it never reaches the transport row below.
-            .padding(.bottom, 10)
-
-            if let sender = state.sharedMarginSenderLabel {
+            } else if let sender = state.sharedMarginSenderLabel {
                 VStack(alignment: .leading, spacing: 7) {
                     Text("Shared Margin from \(sender)")
                         .font(.subheadline.weight(.semibold))
@@ -290,8 +226,6 @@ struct Gate2LiveActivityView: View {
                         .privacySensitive()
                     Gate2SharedMarginButtons()
                 }
-            } else {
-                transportControls
             }
 
             if state.sharedMarginSenderLabel == nil,
@@ -315,23 +249,90 @@ struct Gate2LiveActivityView: View {
                 }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
     }
 
-    /// The five circles share one row, so the card keeps its height (#1940). They are fixed-size controls (all at least
-    /// 44 pt), not text, and fit beside the Margin column on the narrowest Lock Screen (`Gate2ControlSize`). The
-    /// next-chapter action sits in the header instead of this row, because a second row would push the card past the
-    /// 160 pt the Lock Screen allows.
-    private var transportControls: some View {
-        HStack(spacing: Gate2ControlSize.rowSpacing) {
-            playbackCircles
+    private var offersMargin: Bool {
+        state.canRun("beginInterjection") || state.canRun("finishInterjection")
+    }
+
+    private var showsControlRow: Bool {
+        offersMargin || state.canRun("skimBackward") || state.canRun("skimForward")
+    }
+
+    private var offersResume: Bool {
+        state.offersResume(isStale: isStale)
+    }
+
+    private var header: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(state.title)
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .adaptiveLineLimit()
+                    .minimumScaleFactor(0.82)
+                // The paused prompt takes the chapter line, as it does in the Dynamic Island, so a paused card is no
+                // taller than a playing one (#3692).
+                Text(offersResume ? Gate2LiveActivityCopy.pausedPrompt : state.chapterTitle)
+                    .font(offersResume ? .caption.weight(.semibold) : .caption)
+                    .foregroundStyle(.white.opacity(offersResume ? 1 : 0.78))
+                    .adaptiveLineLimit()
+                    .minimumScaleFactor(0.82)
+            }
+            Spacer()
+            // The next-chapter action sits under the state word, in the header's free corner, so it adds no
+            // height to the card and no tappable area over the titles (#1940).
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(state.markWord ?? state.headlineWord)
+                    .font(.caption.weight(.bold).monospaced())
+                    .foregroundStyle(state.isRecording ? state.recordingTint : .white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                if state.sharedMarginSenderLabel == nil {
+                    nextNavigation
+                }
+            }
         }
-        // A frame, not a Spacer: a Spacer would add a fifth gap and push the card past the narrowest Lock Screen.
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .buttonStyle(.plain)
+        // The mark's words take the header's own frame, so no control below moves (#6854, #6478).
+        .opacity(state.picksMarkStance ? 0 : 1)
+        .accessibilityHidden(state.picksMarkStance)
+        .overlay {
+            if state.picksMarkStance {
+                markChoices
+            }
+        }
+        // Its text stops growing below the accessibility sizes: the controls sit under it, and the Lock Screen cuts
+        // off a card taller than 160 pt (#3857).
+        .dynamicTypeSize(...Gate2ControlSize.headerCeiling)
+        // Empty space under the header, where the progress bar used to sit (#1508): the next-chapter chip's
+        // tap area grows 16 pt down into it, so it never reaches the control row below.
+        .padding(.bottom, 10)
+    }
+
+    /// Skim is small and at the far end from the two large circles, so a thumb does not mistake one for the other.
+    private var controlRow: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: Gate2ControlSize.rowSpacing) {
+                skimCircles
+            }
+            .buttonStyle(.plain)
+            Spacer(minLength: Gate2ControlSize.groupGap)
+            if offersMargin {
+                HStack(spacing: Gate2ControlSize.captureGap) {
+                    if state.offersMark && !state.isRecording {
+                        markButton
+                    }
+                    recordButton
+                }
+            }
+        }
     }
 
     @ViewBuilder
-    private var playbackCircles: some View {
+    private var skimCircles: some View {
         if state.canRun("skimBackward") {
             CompactRoundIntentButton(
                 command: "skimBackward",
@@ -341,28 +342,6 @@ struct Gate2LiveActivityView: View {
                     destinationMs: state.skimBackwardDestinationMs, backward: true
                 ),
                 caption: state.skimBackwardDestinationMs.map(SkimDestinationLabel.time)
-            )
-        }
-        if state.canRun("skipBack") {
-            CompactRoundIntentButton(
-                command: "skipBack",
-                systemImage: "gobackward.15",
-                size: Gate2ControlSize.skip,
-                accessibilityLabel: Gate2LiveActivityAccessibility.label(forCommand: "skipBack")
-            )
-        }
-        if state.canRun("togglePlayPause") {
-            CompactPlayPauseButton(
-                command: "togglePlayPause",
-                isPlaying: state.status == "playing" || state.status == "starting"
-            )
-        }
-        if state.canRun("skipForward") {
-            CompactRoundIntentButton(
-                command: "skipForward",
-                systemImage: "goforward.15",
-                size: Gate2ControlSize.skip,
-                accessibilityLabel: Gate2LiveActivityAccessibility.label(forCommand: "skipForward")
             )
         }
         if state.canRun("skimForward") {
@@ -380,7 +359,7 @@ struct Gate2LiveActivityView: View {
 
     /// Skips to the next chapter or Shared Margin: a small "Next" chip in the header's trailing corner, under the state
     /// word. The listener hears the next title through its VoiceOver label. The chip is 24 pt tall and its tap area
-    /// grows to 44 pt into the empty space under the header, and never over the titles or the transport row.
+    /// grows to 44 pt into the empty space under the header, and never over the titles or the control row.
     @ViewBuilder
     private var nextNavigation: some View {
         if let nextChapterTitle = state.nextChapterTitle,
@@ -389,25 +368,19 @@ struct Gate2LiveActivityView: View {
         }
     }
 
-    /// The microphone with the bookmark under it, in the column the microphone had to itself (#6854).
-    private var markColumn: some View {
-        VStack(spacing: Gate2ControlSize.rowSpacing) {
-            recordButton
-            Button(intent: Gate2MarkIntent(command: Gate2CompactApplicationCommand.markPlace)) {
-                Image(systemName: "bookmark")
-                    .font(.title3.weight(.semibold))
-                    .dynamicTypeSize(...Gate2ControlSize.glyphCeiling)
-                    .foregroundStyle(.white)
-                    .frame(width: Gate2ControlSize.skip, height: Gate2ControlSize.skip)
-                    .background(Color.white.opacity(0.16))
-                    .clipShape(Circle())
-                    .frame(width: Gate2ControlSize.marginColumnWidth)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Mark this place")
+    private var markButton: some View {
+        Button(intent: Gate2MarkIntent(command: Gate2CompactApplicationCommand.markPlace)) {
+            Image(systemName: "bookmark")
+                .font(.title.weight(.semibold))
+                .dynamicTypeSize(...Gate2ControlSize.glyphCeiling)
+                .foregroundStyle(.white)
+                .frame(width: Gate2ControlSize.capture, height: Gate2ControlSize.capture)
+                .background(Color.white.opacity(0.16))
+                .clipShape(Circle())
+                .contentShape(Rectangle())
         }
-        .frame(maxHeight: .infinity)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Mark this place")
     }
 
     /// Agree, Disagree, Question and Close. Shapes tell them apart, never colour alone.
@@ -418,7 +391,7 @@ struct Gate2LiveActivityView: View {
             markChoice("question", glyph: "questionmark", name: "Question")
             Button(intent: Gate2MarkIntent(command: Gate2CompactApplicationCommand.closeMarkChoices)) {
                 Image(systemName: "xmark")
-                    .frame(width: Gate2ControlSize.skip)
+                    .frame(width: Gate2ControlSize.skim)
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
             }
@@ -448,9 +421,6 @@ struct Gate2LiveActivityView: View {
         .accessibilityLabel(name)
     }
 
-    /// The microphone draws smaller when the bookmark shares its column.
-    private var sharesColumn: Bool { state.offersMark && !state.isRecording }
-
     @ViewBuilder
     private var recordButton: some View {
         #if SM_LOCKED_MARGIN_SPIKE
@@ -458,20 +428,20 @@ struct Gate2LiveActivityView: View {
             // Mixed over another app's audio, a start from the Lock Screen can't take the session (#6454): open the
             // app, which starts the Margin there.
             Link(destination: Gate2CompactCommandURL.url(command: "beginInterjection")) {
-                Gate2MarginControl(finishes: false, small: sharesColumn)
+                Gate2MarginControl(finishes: false)
             }
             .accessibilityLabel("Add a Margin")
         } else {
             // Phone builds only: record in place, without opening the app (#3086).
             Button(intent: Gate2RecordMarginIntent(finish: state.isRecording)) {
-                Gate2MarginControl(finishes: state.isRecording, small: sharesColumn)
+                Gate2MarginControl(finishes: state.isRecording)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(state.isRecording ? "Finish Margin" : "Add a Margin")
         }
         #else
         Link(destination: Gate2CompactCommandURL.url(command: state.isRecording ? "finishInterjection" : "beginInterjection")) {
-            Gate2MarginControl(finishes: state.isRecording, small: sharesColumn)
+            Gate2MarginControl(finishes: state.isRecording)
         }
         .accessibilityLabel(state.isRecording ? "Finish Margin" : "Add a Margin")
         #endif
@@ -511,15 +481,11 @@ struct Gate2LiveActivityView: View {
     }
 }
 
-/// The Margin control in the card's trailing column: a fixed circle with only the glyph, centred in a tap column that
-/// takes the card's height. The real Lock Screen card is often only a header tall, so a shape that followed its height
-/// squashed into a near-circle and its caption ran past the curve (#4764). Start and finish differ by glyph and fill,
-/// never by colour alone: a ringed soft disc with the microphone, then a solid white disc with the checkmark. The whole
-/// column takes the tap (#3771), and VoiceOver names the action where the control is wrapped.
+/// The Margin control: a large circle with only the glyph (#4764, #3692). Start and finish differ by glyph and fill,
+/// never by colour alone: a ringed soft disc with the microphone, then a solid white disc with the checkmark. VoiceOver
+/// names the action where the control is wrapped.
 struct Gate2MarginControl: View {
     let finishes: Bool
-    /// A 44 pt circle in the same column, above the bookmark (#6854).
-    var small = false
 
     var body: some View {
         ZStack {
@@ -530,14 +496,11 @@ struct Gate2MarginControl: View {
                     .strokeBorder(Color.white.opacity(0.86), lineWidth: 2)
             }
             Image(systemName: finishes ? "checkmark" : "mic.fill")
-                .font(.title2.weight(.semibold))
+                .font(.title.weight(.semibold))
                 .dynamicTypeSize(...Gate2ControlSize.glyphCeiling)
                 .foregroundStyle(finishes ? Color.black : Color.white)
         }
-        .padding(small ? (Gate2ControlSize.marginColumnWidth - Gate2ControlSize.skip) / 2 : 0)
-        .frame(width: Gate2ControlSize.marginColumnWidth, height: Gate2ControlSize.marginColumnWidth)
-        .frame(width: Gate2ControlSize.marginColumnWidth)
-        .frame(maxHeight: .infinity)
+        .frame(width: Gate2ControlSize.capture, height: Gate2ControlSize.capture)
         .contentShape(Rectangle())
     }
 }
@@ -624,33 +587,6 @@ private struct CompactRoundIntentButton: View {
     }
 }
 
-private struct CompactPlayPauseButton: View {
-    let command: String
-    let isPlaying: Bool
-
-    private var size: CGFloat { Gate2ControlSize.play }
-
-    var body: some View {
-        Button(intent: Gate2CompactPlaybackIntent(command: command)) {
-            playPauseLabel
-        }
-        .frame(width: size, height: size)
-        .contentShape(Circle())
-        .accessibilityLabel(Gate2LiveActivityAccessibility.playPauseLabel(isPlaying: isPlaying))
-    }
-
-    private var playPauseLabel: some View {
-        Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-            .font(.title.weight(.bold))
-            .dynamicTypeSize(...Gate2ControlSize.glyphCeiling)
-            .frame(width: size, height: size)
-            .foregroundStyle(.white)
-            .padding(.leading, isPlaying ? 0 : 3)
-            .background(Color(red: 0.27, green: 0.78, blue: 0.43).opacity(0.28))
-            .clipShape(Circle())
-    }
-}
-
 private struct CompactActionIntentButton: View {
     let command: String
     let title: String
@@ -673,22 +609,22 @@ private struct CompactActionIntentButton: View {
 }
 
 /// Sizes of the card's controls (#1940, #3692). They are fixed-size controls, every circle at least the 44 pt touch
-/// target. The five circles total 228 pt, and with four 4 pt gaps 244 pt; the Margin column and its gap take 66 pt, so
-/// 310 pt fits the 311 pt of content on a 375 pt-wide phone (about 327 pt on wider ones). Text inside a control follows
-/// the text size up to a ceiling, because the control does not grow.
+/// target. The row is at most two Skims (92 pt), a 16 pt gap and the two 68 pt circles with 14 pt between them
+/// (150 pt): 258 pt, inside the 311 pt of content on a 375 pt-wide phone. Text inside a control follows the text size
+/// up to a ceiling, because the control does not grow.
 enum Gate2ControlSize {
     static let skim: CGFloat = 44
-    static let skip: CGFloat = 44
-    static let play: CGFloat = 52
+    /// The bookmark and the Margin control. With the header at its tallest the card stays under 160 pt.
+    static let capture: CGFloat = 68
+    static let captureGap: CGFloat = 14
+    static let groupGap: CGFloat = 16
     static let rowSpacing: CGFloat = 4
-    /// The Margin circle's diameter and its tap column's width; the column takes the card's content height (#3692,
-    /// #4764).
-    static let marginColumnWidth: CGFloat = 60
-    static let marginColumnGap: CGFloat = 6
-    static var transportRowWidth: CGFloat { 2 * skim + 2 * skip + play + 4 * rowSpacing }
-    /// 24 pt, not 28: under the state word (about 16 pt) it keeps the header column no taller than the titles (22 + 2 +
-    /// 16 pt), which keeps a paused card with a next chapter under 160 pt (LiveActivityLayoutTests).
+    static var rowWidth: CGFloat { 2 * skim + rowSpacing + groupGap + 2 * capture + captureGap }
+    /// 24 pt, not 28: under the state word (about 16 pt) it keeps the header's trailing column no taller than the titles
+    /// (22 + 2 + 16 pt) (LiveActivityLayoutTests).
     static let nextChipHeight: CGFloat = 24
+    /// The titles and state word stop growing here, so the controls under them stay on the card (#3857).
+    static let headerCeiling: DynamicTypeSize = .xxxLarge
     /// A glyph inside a circle stops growing at this size.
     static let glyphCeiling: DynamicTypeSize = .accessibility1
     /// A skim circle also holds its destination time under the icon, so its contents stop sooner.

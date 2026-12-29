@@ -13,21 +13,18 @@ final class LiveActivityLayoutTests: XCTestCase {
     /// The system may cut off a Lock Screen Live Activity taller than this.
     private static let lockScreenHeightLimit: CGFloat = 160
 
-    private static let transportCommands = [
-        "skimBackward", "skipBack", "togglePlayPause", "skipForward", "skimForward", "beginInterjection",
-    ]
-
     /// The card's own padding around its content.
     private static let horizontalPadding: CGFloat = 16
     private static let verticalPadding: CGFloat = 10
     /// The narrowest Lock Screen's content width.
     private static let narrowestContentWidth: CGFloat = 311
 
-    private static var columnLeft: CGFloat {
-        narrowestCardWidth - horizontalPadding - Gate2ControlSize.marginColumnWidth
-    }
+    private static let radius = Gate2ControlSize.capture / 2
+    /// The Margin circle sits in the card's bottom trailing corner.
+    private static var micCentre: CGFloat { narrowestCardWidth - horizontalPadding - radius }
+    private static var bookmarkCentre: CGFloat { micCentre - Gate2ControlSize.capture - Gate2ControlSize.captureGap }
 
-    private static var columnCentre: CGFloat { columnLeft + Gate2ControlSize.marginColumnWidth / 2 }
+    private static func micMiddle(_ image: UIImage) -> CGFloat { image.size.height - verticalPadding - radius }
 
     private func state(status: String) -> Gate2LiveActivityAttributes.ContentState {
         Gate2LiveActivityAttributes.ContentState(
@@ -40,14 +37,15 @@ final class LiveActivityLayoutTests: XCTestCase {
             phase: "itemPlayback",
             progressPercent: 42,
             isRecording: false,
-            availableCommands: Self.transportCommands,
+            availableCommands: ["skimBackward", "skimForward", "beginInterjection"],
             skimForwardDestinationMs: 3_725_000,
-            skimBackwardDestinationMs: 3_605_000
+            skimBackwardDestinationMs: 3_605_000,
+            offersMark: true
         )
     }
 
     func testTheControlRowFitsTheNarrowestLockScreenAtEveryTextSize() throws {
-        for card in [state(status: "playing"), state(status: "paused")] + lockScreenCards {
+        for card in [state(status: "paused")] + lockScreenCards {
             for size in [DynamicTypeSize.large, .xxxLarge, .accessibility5] {
                 let rendered = try render(card, size: size)
                 XCTAssertLessThanOrEqual(
@@ -58,21 +56,11 @@ final class LiveActivityLayoutTests: XCTestCase {
         }
     }
 
-    func testTheCardFitsTheLockScreenHeightAtTheDefaultTextSize() throws {
-        for card in [state(status: "playing"), state(status: "paused"), recordingState()] + lockScreenCards {
-            let rendered = try render(card, size: .large)
-            XCTAssertLessThanOrEqual(
-                rendered.height, Self.lockScreenHeightLimit,
-                "\(describe(card)) with a next chapter: the system may cut the card off"
-            )
-        }
-    }
-
-    /// Every card keeps its controls through the largest size before the accessibility range. The paused prompt shares
-    /// the chapter line, so a paused card is held to the same limit as a playing one (#3692).
-    func testEveryCardFitsTheLockScreenHeightThroughTheLargestStandardTextSize() throws {
-        for card in [state(status: "playing"), state(status: "paused"), recordingState()] + lockScreenCards {
-            for size in [DynamicTypeSize.xLarge, .xxLarge, .xxxLarge] {
+    /// The controls sit under the titles (#3692), so a card over the limit would lose them. The paused prompt shares the
+    /// chapter line, and the titles stop growing at xxxLarge, so this holds at every text size (#3857).
+    func testEveryCardFitsTheLockScreenHeightAtEveryTextSize() throws {
+        for card in [state(status: "paused")] + lockScreenCards {
+            for size in [DynamicTypeSize.large, .xLarge, .xxLarge, .xxxLarge, .accessibility5] {
                 let rendered = try render(card, size: size)
                 XCTAssertLessThanOrEqual(
                     rendered.height, Self.lockScreenHeightLimit, "\(describe(card)) at \(size): the system may cut the card off"
@@ -81,63 +69,54 @@ final class LiveActivityLayoutTests: XCTestCase {
         }
     }
 
-    /// #3692: the circles and the Margin column share the narrowest Lock Screen, and no circle drops below 44 pt.
-    func testTheCirclesAndTheMarginColumnFitTheNarrowestContentWidth() {
-        XCTAssertLessThanOrEqual(
-            Gate2ControlSize.transportRowWidth + Gate2ControlSize.marginColumnGap + Gate2ControlSize.marginColumnWidth,
-            Self.narrowestContentWidth
-        )
-        for circle in [Gate2ControlSize.skim, Gate2ControlSize.skip, Gate2ControlSize.play] {
-            XCTAssertGreaterThanOrEqual(circle, 44)
-        }
+    /// #3692: the Skims and the two large circles share the narrowest Lock Screen's width.
+    func testTheControlRowFitsTheNarrowestContentWidth() {
+        XCTAssertLessThanOrEqual(Gate2ControlSize.rowWidth, Self.narrowestContentWidth)
+        XCTAssertGreaterThanOrEqual(Gate2ControlSize.skim, 44)
+        XCTAssertGreaterThanOrEqual(Gate2ControlSize.capture, 64)
     }
 
-    /// #4764: the Margin control is a fixed 60 pt circle centred in its column, on every card the Lock Screen really
-    /// gets. The card is often only a header tall, and a pill that took the card's height squashed its caption there.
-    func testTheMarginCircleIsCentredInTheColumn() throws {
-        for card in lockScreenCards {
+    /// #3692: the bookmark and the Margin control are side by side and the same large size, on every card that offers
+    /// them, with or without Skims.
+    func testTheBookmarkSitsBesideTheMarginCircle() throws {
+        for card in [startNoSkims, startWithSkims] {
             let image = try renderImage(card, size: .large)
-            let middle = image.size.height / 2
+            let middle = Self.micMiddle(image)
             let name = describe(card)
-
-            XCTAssertGreaterThanOrEqual(
-                image.size.height - 2 * Self.verticalPadding, Gate2ControlSize.marginColumnWidth, "\(name): the circle is cut"
-            )
-            XCTAssertTrue(try isFilled(image, x: Self.columnCentre, y: middle - 22), "\(name): no circle at the column's middle")
-            XCTAssertFalse(try isFilled(image, x: Self.columnLeft + 3, y: middle - 27), "\(name): a corner is drawn, not a circle")
-            XCTAssertFalse(try isFilled(image, x: Self.columnLeft - 2, y: middle), "\(name): the gap beside it is gone")
+            for centre in [Self.micCentre, Self.bookmarkCentre] {
+                XCTAssertTrue(try isFilled(image, x: centre, y: middle - Self.radius + 8), "\(name): no circle at \(centre)")
+                XCTAssertFalse(
+                    try isFilled(image, x: centre - Self.radius + 3, y: middle - Self.radius + 3),
+                    "\(name): a corner is drawn, not a circle"
+                )
+            }
+            XCTAssertFalse(try isFilled(image, x: Self.micCentre - Self.radius - 3, y: middle), "\(name): the gap is gone")
         }
-        // The tallest real card: a shape that followed the card's height would fill the column's top.
-        let skims = try renderImage(startWithSkims, size: .large)
-        XCTAssertFalse(
-            try isFilled(skims, x: Self.columnCentre, y: Self.verticalPadding + 4), "a pill above the circle: it follows the card's height"
-        )
     }
 
     /// Start and finish must differ without colour (#3692, #4764): a soft fill with a bright ring against a solid white
     /// disc, and the microphone against the checkmark. Both are read as brightness, so the check holds for a red-green
-    /// colourblind listener too.
+    /// colourblind listener too. Both are read at the same place: the control does not move when recording starts.
     func testStartAndFinishDifferByFillAndRing() throws {
         let start = try renderImage(startNoSkims, size: .large)
         let finish = try renderImage(recordingOnLockScreen, size: .large)
-        let startMiddle = start.size.height / 2
-        let finishMiddle = finish.size.height / 2
+        let soft = Self.radius - 8
+        let ring = Self.radius - 1
 
-        XCTAssertLessThan(try red(start, x: Self.columnCentre, y: startMiddle - 22), 0.4, "start should be a soft fill")
-        XCTAssertGreaterThan(try red(finish, x: Self.columnCentre, y: finishMiddle - 22), 0.9, "finish should be solid white")
-        XCTAssertGreaterThan(try red(start, x: Self.columnCentre, y: startMiddle - 29), 0.6, "start should have its ring")
+        XCTAssertLessThan(try red(start, x: Self.micCentre, y: Self.micMiddle(start) - soft), 0.4, "start should be a soft fill")
+        XCTAssertGreaterThan(try red(finish, x: Self.micCentre, y: Self.micMiddle(finish) - soft), 0.9, "finish should be solid white")
+        XCTAssertGreaterThan(try red(start, x: Self.micCentre, y: Self.micMiddle(start) - ring), 0.6, "start should have its ring")
     }
 
-    /// #4764: nothing is written under the glyph. The band is where "Margin" and "Finish" sat; the glyph reaches about
-    /// 13 pt from the centre and the ring starts at 28 pt.
+    /// #4764: nothing is written under the glyph, which reaches about 16 pt from the centre; the ring starts at 32 pt.
     func testNoCaptionUnderTheMarginGlyph() throws {
         for (card, finishes) in [(startNoSkims, false), (recordingOnLockScreen, true)] {
             let image = try renderImage(card, size: .large)
             let pixels = try PixelBuffer(image)
-            let middle = image.size.height / 2
+            let middle = Self.micMiddle(image)
             var marks = 0
-            for y in stride(from: middle + 18, through: middle + 24, by: 0.5) {
-                for x in stride(from: Self.columnCentre - 12, through: Self.columnCentre + 12, by: 0.5) {
+            for y in stride(from: middle + 21, through: middle + 28, by: 0.5) {
+                for x in stride(from: Self.micCentre - 12, through: Self.micCentre + 12, by: 0.5) {
                     let red = pixels.red(x: x, y: y)
                     if finishes ? red < 0.4 : red > 0.6 { marks += 1 }
                 }
@@ -149,18 +128,20 @@ final class LiveActivityLayoutTests: XCTestCase {
     /// #4764: at the largest text size the glyph stops growing at AX1, so it stays inside the ring.
     func testTheMarginGlyphStaysInsideTheRingAtTheLargestTextSize() throws {
         let image = try renderImage(startNoSkims, size: .accessibility5)
-        let middle = image.size.height / 2
-        XCTAssertLessThan(try red(image, x: Self.columnCentre - 24, y: middle), 0.4, "the glyph reaches the ring on the left")
-        XCTAssertLessThan(try red(image, x: Self.columnCentre + 24, y: middle), 0.4, "the glyph reaches the ring on the right")
-        XCTAssertGreaterThan(try red(image, x: Self.columnCentre, y: middle - 29), 0.6, "the ring is gone")
+        let middle = Self.micMiddle(image)
+        XCTAssertLessThan(try red(image, x: Self.micCentre - 27, y: middle), 0.4, "the glyph reaches the ring on the left")
+        XCTAssertLessThan(try red(image, x: Self.micCentre + 27, y: middle), 0.4, "the glyph reaches the ring on the right")
+        XCTAssertGreaterThan(try red(image, x: Self.micCentre, y: middle - Self.radius + 1), 0.6, "the ring is gone")
     }
 
-    /// With no Margin to start, the column's space stays empty.
-    func testNoMarginColumnWhenTheCommandIsUnavailable() throws {
+    /// With no Margin to start, the two circles' space stays empty.
+    func testNoCaptureCirclesWhenTheCommandIsUnavailable() throws {
         var card = state(status: "playing")
         card.availableCommands.removeAll { $0 == "beginInterjection" }
         let image = try renderImage(card, size: .large)
-        XCTAssertFalse(try isFilled(image, x: Self.columnCentre, y: image.size.height / 2))
+        for centre in [Self.micCentre, Self.bookmarkCentre] {
+            XCTAssertFalse(try isFilled(image, x: centre, y: image.size.height - Self.verticalPadding - 22))
+        }
     }
 
     /// A Shared Margin's buttons take the full width: where the gap beside the column would be, Dismiss is drawn.
@@ -168,7 +149,7 @@ final class LiveActivityLayoutTests: XCTestCase {
         var card = state(status: "playing")
         card.sharedMarginSenderLabel = "Sam"
         let image = try renderImage(card, size: .large)
-        XCTAssertTrue(try isFilled(image, x: Self.columnLeft - 2, y: image.size.height - Self.verticalPadding - 19))
+        XCTAssertTrue(try isFilled(image, x: Self.micCentre - Self.radius - 2, y: image.size.height - Self.verticalPadding - 19))
     }
 
     /// #1508: the owner saw the card's progress bar out of step with playback and asked for it to go. If any pixel of
@@ -186,8 +167,8 @@ final class LiveActivityLayoutTests: XCTestCase {
     }
 
     // The cards the Lock Screen really gets. Its policy keeps only start and finish Margin and the two skims, and drops
-    // the skims while recording (`Gate2CompactControlController.swift:108-119, 622-626`), so it never shows the five
-    // transport circles of `state(status:)` (#4764).
+    // the skims while recording (`Gate2CompactControlController.swift:108-119, 637-647`), so it has no play or skip
+    // circles (#4764).
     private var lockScreenCards: [Gate2LiveActivityAttributes.ContentState] {
         [startNoSkims, startWithSkims, recordingOnLockScreen]
     }
@@ -217,13 +198,6 @@ final class LiveActivityLayoutTests: XCTestCase {
 
     private func describe(_ card: Gate2LiveActivityAttributes.ContentState) -> String {
         "\(card.status) [\(card.availableCommands.joined(separator: ", "))]"
-    }
-
-    private func recordingState() -> Gate2LiveActivityAttributes.ContentState {
-        var card = state(status: "recording")
-        card.isRecording = true
-        card.availableCommands = Self.transportCommands.filter { $0 != "beginInterjection" } + ["finishInterjection"]
-        return card
     }
 
     /// The card's background has a red channel of 0.08 and the softest control fill about 0.2.
