@@ -41,6 +41,55 @@ final class SharedMarginReturnAppTests: XCTestCase {
         try super.tearDownWithError()
     }
 
+    // #6913: a reply box open while a friend's voice in a moment ends. The end tried to resume the source, which the open
+    // box refuses, so it retried, gave up and showed "could not resume". Now Save or Cancel of the box plays the source.
+    func testAReplyBoxOpenWhileAFriendsMomentVoiceEndsShowsNoFailureAndSavePlaysTheSource() async throws {
+        let fixture = try await ReturnFixture.make(sourcePlaying: true, voiceSeconds: 3)
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        model.playSharedMarginMoment(SharedMarginRow(interjection: fixture.record, layer: fixture.layer, itemTitle: "Real source"))
+        try await fixture.waitUntil("the friend's voice plays in the moment") { model.marginMomentConductor?.isPlayingVoice == true }
+
+        model.beginWrittenMargin()
+        XCTAssertNotNil(model.writtenMarginDraft, "the box opens over the sounding voice")
+        XCTAssertEqual(model.marginMomentConductor?.isPlayingVoice, true, "precondition: the voice plays on under the box")
+
+        // The voice's end stops it and resumes in one main-actor job, so this wait is the signal.
+        try await fixture.waitUntil("the friend's voice ends") { model.marginMomentConductor?.isPlayingVoice != true }
+        assertTheReturnWaitsForTheBox(fixture)
+
+        model.saveWrittenMargin(text: "An answer")
+        try await fixture.waitUntil("the source plays on") { model.snapshot.status == .playing }
+        XCTAssertNil(model.lastError)
+    }
+
+    // #6913, the same through your own Margin's voice, closed with Cancel.
+    func testAReplyBoxOpenWhileYourOwnMarginEndsShowsNoFailureAndCancelPlaysTheSource() async throws {
+        let fixture = try await ReturnFixture.make(sourcePlaying: true, withFriendRecord: false)
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        let own = try fixture.addOwnMargin(id: "mine", atMediaTimeMs: 100, voiceSeconds: 3)
+        model.toggleInterjectionAudioPlayback(own)
+        XCTAssertEqual(model.snapshot.status, .paused, "precondition: your Margin paused the source")
+        model.beginWrittenMargin()
+        XCTAssertNotNil(model.writtenMarginDraft)
+
+        try await fixture.waitUntil("your Margin ends") { !model.isPlayingInterjectionAudio(own) }
+        assertTheReturnWaitsForTheBox(fixture)
+
+        model.cancelWrittenMargin()
+        try await fixture.waitUntil("the source plays on") { model.snapshot.status == .playing }
+        XCTAssertNil(model.lastError)
+    }
+
+    private func assertTheReturnWaitsForTheBox(_ fixture: ReturnFixture, file: StaticString = #filePath, line: UInt = #line) {
+        let model = fixture.model
+        XCTAssertFalse(Gate1AppModel.marginReturnResume.isRetrying, "nothing tries to resume while the box is open", file: file, line: line)
+        XCTAssertNil(model.lastError, "no failure is shown", file: file, line: line)
+        XCTAssertNotNil(model.writtenMarginDraft, "the box stays open", file: file, line: line)
+        XCTAssertEqual(model.snapshot.status, .paused, file: file, line: line)
+    }
+
     // R01, R03: the offer paused the playing source, so dismissing it brings the source back.
     func testDismissingAPromptThatPausedThePlayingSourceResumesIt() async throws {
         let fixture = try await ReturnFixture.make(sourcePlaying: true)
@@ -616,13 +665,13 @@ struct ReturnFixture {
     /// `senderReadAloud: false` is a written Margin its sender asked not to be read aloud (#3427).
     /// `withFriendRecord: false` leaves the friend's Margin out of the store and the item, for a test about the listener's own
     /// Margins alone (#4938): clearing `sharedMarginRows` is not enough, because `refreshMarginRows()` reloads it from the store.
-    static func make(sourcePlaying: Bool, voiceIsReadable: Bool = true, writtenWords: String? = nil, unplaced: Bool = false, isMuted: Bool = true, senderReadAloud: Bool? = nil, withFriendRecord: Bool = true,
+    static func make(sourcePlaying: Bool, voiceIsReadable: Bool = true, writtenWords: String? = nil, unplaced: Bool = false, isMuted: Bool = true, senderReadAloud: Bool? = nil, withFriendRecord: Bool = true, voiceSeconds: Int = 30,
         friendMarginAtMs: Int = 1_000,
         recordingClient: RecordingClient? = nil, microphonePermissionRequest: (() async -> Bool)? = nil) async throws -> ReturnFixture {
         let root = FileManager.default.temporaryDirectory.appending(path: "margin-return-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let sourceURL = try makeWAV(duration: 30)
-        let voiceURL = try makeWAV(duration: 30)
+        let voiceURL = try makeWAV(duration: TimeInterval(voiceSeconds))
         if !voiceIsReadable { try Data("not audio".utf8).write(to: voiceURL) }
         let db = root.appending(path: "library.sqlite")
         let leftoverMediaRate = UserDefaults.standard.object(forKey: "mediaPlaybackRate")
@@ -654,7 +703,7 @@ struct ReturnFixture {
         let record = ImportedCommentaryInterjection(id: "note", layerId: layer.id, packageScopedId: "note", createdAt: Date(),
             anchorEvidence: PortableAnchorEvidence(anchorType: .media, mediaTimeMs: unplaced ? friendMarginAtMs : nil),
             approvedTranscript: writtenWords ?? "Reviewed words",
-            audioPath: writtenWords == nil ? voiceURL.path : nil, audioDurationMs: writtenWords == nil ? 30_000 : nil,
+            audioPath: writtenWords == nil ? voiceURL.path : nil, audioDurationMs: writtenWords == nil ? voiceSeconds * 1_000 : nil,
             resolution: unplaced
                 ? ImportedAnchorResolution(evidenceClass: .unresolved, localMediaTimeMs: nil, confidence: 0)
                 : ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: friendMarginAtMs, confidence: 1),

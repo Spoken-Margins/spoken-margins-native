@@ -150,6 +150,77 @@ final class MarginReturnResumeTests: XCTestCase {
         XCTAssertEqual(events, [.failed(reason: "SessionKit.SessionKitError#1:invalidCommandForState")])
     }
 
+    /// #6913: a reply box open when the Margin's voice ends. Nothing is tried or reported as refused, and Save or
+    /// Cancel of the written Margin play the episode.
+    func testAWrittenMarginOpenTakesTheReturnAndSaveOrCancelPlaysTheEpisode() async throws {
+        for saves in [true, false] {
+            let (engine, audio) = try pausedForAMargin()
+            let capture = try engine.beginWrittenInterjection()
+            let resumer = make()
+            var events: [MarginReturnResume.Event] = []
+
+            let resumedAtOnce = resumer.resume(
+                stillWaiting: { true },
+                writtenMarginTakesIt: { _ in engine.deferResumeToWrittenCapture() },
+                attempt: { _ = try engine.resumePlayback() },
+                report: { events.append($0) }
+            )
+            await resumer.waitUntilIdle()
+
+            XCTAssertFalse(resumedAtOnce)
+            XCTAssertFalse(resumer.isRetrying)
+            XCTAssertEqual(audio.starts, 0)
+            XCTAssertEqual(events, [.deferredToWrittenMargin(attempts: 0)])
+            if saves {
+                _ = try engine.saveWrittenInterjection(captureId: capture.id, text: "Mine")
+            } else {
+                _ = try engine.cancelWrittenInterjection(captureId: capture.id)
+            }
+            XCTAssertTrue(engine.snapshot.status.isPlaybackActive, saves ? "Save" : "Cancel")
+        }
+    }
+
+    /// #6913: Save swallows a refused start, so the app needs to know a return was handed over to try it again.
+    func testASaveWhoseStartIsRefusedLeavesTheHandedOverReturnForTheCallerToRetry() throws {
+        let (engine, audio) = try pausedForAMargin()
+        let capture = try engine.beginWrittenInterjection()
+        XCTAssertFalse(engine.writtenCaptureWasHandedAResume)
+        XCTAssertTrue(engine.deferResumeToWrittenCapture())
+        XCTAssertTrue(engine.writtenCaptureWasHandedAResume)
+        audio.refusals = 1
+
+        _ = try engine.saveWrittenInterjection(captureId: capture.id, text: "Mine")
+
+        XCTAssertEqual(engine.snapshot.status, .paused)
+        XCTAssertFalse(engine.writtenCaptureWasHandedAResume)
+        _ = try engine.resumePlayback()
+        XCTAssertTrue(engine.snapshot.status.isPlaybackActive)
+    }
+
+    /// #6913: the box opened while the retries of an earlier refusal were still waiting.
+    func testAWrittenMarginOpenedDuringTheRetriesTakesTheReturnInsteadOfGivingUp() async throws {
+        let (engine, audio) = try pausedForAMargin()
+        audio.refusals = 1
+        let gate = AsyncGate()
+        let resumer = MarginReturnResume(retrier: InterruptionResumeRetrier(delaysMs: [10, 20], sleep: { _ in await gate.wait() }))
+        var events: [MarginReturnResume.Event] = []
+        resumer.resume(
+            stillWaiting: { true },
+            writtenMarginTakesIt: { _ in engine.deferResumeToWrittenCapture() },
+            attempt: { _ = try engine.resumePlayback() },
+            report: { events.append($0) }
+        )
+
+        let capture = try engine.beginWrittenInterjection()
+        await gate.open()
+        await resumer.waitUntilIdle()
+
+        XCTAssertEqual(events.last, .deferredToWrittenMargin(attempts: 0))
+        XCTAssertEqual(audio.starts, 0)
+        _ = try engine.cancelWrittenInterjection(captureId: capture.id)
+        XCTAssertTrue(engine.snapshot.status.isPlaybackActive)
+    }
+
     func testTheRecordCarriesTheOutcomeAndErrorTypeButNeverAMessage() {
         struct Leaky: LocalizedError { var errorDescription: String? { "Could not open /Users/someone/My Secret Plans.mp3" } }
         let failed = MarginReturnResume.Event.failed(reason: SafeErrorText.describe(Leaky()))
