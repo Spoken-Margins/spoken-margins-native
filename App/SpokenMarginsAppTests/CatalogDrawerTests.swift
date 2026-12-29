@@ -320,8 +320,8 @@ final class CatalogDrawerTests: XCTestCase {
         log.failing = true
         let entry = try XCTUnwrap(drawer.entries.first)
         drawer.toggleFollow(entry)
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             if case .failed = drawer.state(for: entry) { break }
             try await Task.sleep(for: .milliseconds(20))
         }

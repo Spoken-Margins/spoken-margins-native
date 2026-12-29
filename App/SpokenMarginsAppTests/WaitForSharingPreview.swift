@@ -17,8 +17,8 @@ func waitForSharingPreview(
         if let isDone { return isDone(coordinator) }
         return coordinator.snapshot.previewState == .ready
     }
-    let deadline = ContinuousClock.now + timeout
-    while !finished(), ContinuousClock.now < deadline {
+    let deadline = SuspendingClock.now + timeout
+    while !finished(), SuspendingClock.now < deadline {
         try await Task.sleep(for: .milliseconds(20))
     }
 }

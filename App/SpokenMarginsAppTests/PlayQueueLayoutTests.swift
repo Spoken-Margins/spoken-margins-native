@@ -335,13 +335,13 @@ final class PlayQueueLayoutTests: XCTestCase {
             model.queueAppend(itemId: Self.itemIds(1)[0])
             // Sampled until the entry's row is in the list, then for a second more while it animates.
             let list = empty.view
-            var samplesUntil: ContinuousClock.Instant?
-            let ceiling = ContinuousClock.now + .seconds(30)
-            while ContinuousClock.now < min(samplesUntil ?? ceiling, ceiling) {
+            var samplesUntil: SuspendingClock.Instant?
+            let ceiling = SuspendingClock.now + .seconds(30)
+            while SuspendingClock.now < min(samplesUntil ?? ceiling, ceiling) {
                 try await Task.sleep(for: .milliseconds(8))
                 furthest = max(furthest, abs(Self.drawnTop(of: field, in: mounted.window) - start))
                 let rows = (0..<list.numberOfSections).reduce(0) { $0 + list.numberOfItems(inSection: $1) }
-                if samplesUntil == nil, rows > empty.totalItems { samplesUntil = ContinuousClock.now + .seconds(1) }
+                if samplesUntil == nil, rows > empty.totalItems { samplesUntil = SuspendingClock.now + .seconds(1) }
             }
             let queued = try await settledList(in: mounted) { $0.totalItems > empty.totalItems }
             attachScreenshot(of: mounted, name: "library-first-add-\(size)")
@@ -539,8 +539,8 @@ final class PlayQueueLayoutTests: XCTestCase {
         var last: [CGFloat] = []
         var steady = 0
         var seen: ListState?
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             mounted.window.layoutIfNeeded()
             if let view = Self.collectionView(in: mounted.window) {
                 let paths = (0..<view.numberOfSections).flatMap { section in
@@ -569,8 +569,8 @@ final class PlayQueueLayoutTests: XCTestCase {
     private func bodyRunsOnceTheSheetIsQuiet() async throws -> Int {
         var last = PlayQueueSheetProbe.bodyRuns
         var quiet = 0
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             try await Task.sleep(for: .milliseconds(40))
             let now = PlayQueueSheetProbe.bodyRuns
             quiet = now == last ? quiet + 1 : 0
@@ -585,8 +585,8 @@ final class PlayQueueLayoutTests: XCTestCase {
     private func rowRunsOnceTheRowsAreQuiet() async throws -> Int {
         var last = PlayQueueSheetProbe.rowRuns
         var quiet = 0
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             try await Task.sleep(for: .milliseconds(40))
             let now = PlayQueueSheetProbe.rowRuns
             quiet = now == last ? quiet + 1 : 0
@@ -601,8 +601,8 @@ final class PlayQueueLayoutTests: XCTestCase {
     private func waitForTheRowsToStopAnimating(in list: UICollectionView) async throws {
         var quiet = 0
         var seen: Set<String> = []
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             try await Task.sleep(for: .milliseconds(40))
             seen = Self.animatingLayers(in: list.visibleCells)
             quiet = seen.isEmpty ? quiet + 1 : 0
@@ -657,8 +657,8 @@ final class PlayQueueLayoutTests: XCTestCase {
     /// passes a long one because that is a wait for real work.
     private func editModeHeld(in mounted: Mounted, within limit: Duration) async throws -> UICollectionView? {
         var steady = 0
-        let pollDeadline = ContinuousClock.now + limit
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + limit
+        while SuspendingClock.now < pollDeadline {
             try await Task.sleep(for: .milliseconds(40))
             mounted.window.layoutIfNeeded()
             if PlayQueueSheetProbe.editMode == .active, let list = Self.collectionView(in: mounted.window) {

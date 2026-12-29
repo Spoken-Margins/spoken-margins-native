@@ -194,8 +194,8 @@ final class LiveSessionRedrawTests: XCTestCase {
     /// The presenter has appeared and read its window, so the screen opens in this test's window only, not also in the
     /// test host's (#4091).
     private func waitForWindow(_ seen: LiveSessionWindowProbe.Seen) async throws {
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             if seen.window != nil { return }
             try await Task.sleep(for: .milliseconds(40))
         }
@@ -204,8 +204,8 @@ final class LiveSessionRedrawTests: XCTestCase {
 
     /// The cover has presented once the screen's body has run since `count` was read, before mounting.
     private func waitForFirstRun(_ screen: String, after count: Int) async throws {
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             if ScreenRedrawProbe.count(screen) > count { return }
             try await Task.sleep(for: .milliseconds(40))
         }
@@ -218,8 +218,8 @@ final class LiveSessionRedrawTests: XCTestCase {
     private func waitUntilQuiet(_ screen: String) async throws {
         var last = ScreenRedrawProbe.count(screen)
         var quiet = 0
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             try await Task.sleep(for: .milliseconds(40))
             let now = ScreenRedrawProbe.count(screen)
             quiet = now == last ? quiet + 1 : 0

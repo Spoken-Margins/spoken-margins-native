@@ -59,8 +59,8 @@ final class MarginDestinationSheetOpensRulesTests: XCTestCase {
     }
 
     private func waitUntil(_ what: String, _ condition: @escaping @MainActor () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < deadline {
+        let deadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < deadline {
             if condition() { return }
             try await Task.sleep(for: .milliseconds(40))
         }

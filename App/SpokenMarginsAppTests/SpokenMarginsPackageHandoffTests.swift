@@ -1261,16 +1261,16 @@ final class SpokenMarginsPackageHandoffTests: XCTestCase {
         let importedMargin = try XCTUnwrap(store.loadImportedCommentaryInterjections(layerId: importedLayer.id).first)
         XCTAssertTrue(PodcastTranscriptAnchorResolver.hasUsableContext(importedMargin.anchorEvidence))
         model.podcastLocalAssetDidBecomeReady(itemId: item.id, url: localURL)
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             if await transcriber.fullRequestCount() > 0 { break }
             try await Task.sleep(for: .milliseconds(20))
         }
         let fullRequestCount = await transcriber.fullRequestCount()
         XCTAssertEqual(fullRequestCount, 1)
 
-        let resolvedDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < resolvedDeadline {
+        let resolvedDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < resolvedDeadline {
             if try store.loadImportedCommentaryLayer(packageDigest: digest)?.sourceResolutionStatus == .resolved {
                 break
             }
@@ -1449,8 +1449,8 @@ final class SpokenMarginsPackageHandoffTests: XCTestCase {
         XCTAssertNotEqual(try store.loadImportedCommentaryLayer(packageDigest: digest)?.sourceResolutionStatus, .resolved)
 
         model.endSession()
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             if try store.loadImportedCommentaryLayer(packageDigest: digest)?.sourceResolutionStatus == .resolved { break }
             try await Task.sleep(for: .milliseconds(20))
         }
@@ -1623,8 +1623,8 @@ final class SpokenMarginsPackageHandoffTests: XCTestCase {
 
     @MainActor
     private func waitForImportToFinish(_ model: Gate1AppModel) async throws {
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             if model.spokenMarginsPackageImportReview == nil, !model.isImportingSpokenMarginsPackage {
                 return
             }

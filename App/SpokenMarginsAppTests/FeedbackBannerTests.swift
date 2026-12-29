@@ -378,8 +378,8 @@ final class FeedbackBannerTests: XCTestCase {
     }
 
     private func waitForSummaryFailure(_ model: Gate1AppModel) async throws {
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             if model.diagnostics["lastSummaryMode"] == "apple_foundation_failed" { return }
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -510,8 +510,8 @@ private actor PendingFailingSummaryClient: LocalFoundationModelClient {
     }
 
     func waitUntilRequested() async -> Bool {
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             if pending != nil { return true }
             try? await Task.sleep(for: .milliseconds(10))
         }

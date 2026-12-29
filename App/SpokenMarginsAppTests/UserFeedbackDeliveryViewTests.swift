@@ -239,8 +239,8 @@ final class UserFeedbackDeliveryViewTests: XCTestCase {
         pane.alternate = true // the copied-link card arrives after the banner, as on return to the app
         _ = try await tree.waitForNode("the late Paste") { $0.identifier == "test.keepClear.paste" }
         var frames = (banner: CGRect.null, paste: CGRect.null)
-        let pollDeadline = ContinuousClock.now + .seconds(10)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(10)
+        while SuspendingClock.now < pollDeadline {
             let nodes = tree.nodes()
             let banners = nodes.filter { $0.identifier == "app.feedback.banner" }
             if banners.count == 1, let banner = banners.first,
@@ -298,8 +298,8 @@ final class UserFeedbackDeliveryViewTests: XCTestCase {
 
     private func waitUntil(_ condition: @MainActor () -> Bool,
                            file: StaticString = #filePath, line: UInt = #line) async throws {
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             if condition() { return }
             try await Task.sleep(for: .milliseconds(20))
         }

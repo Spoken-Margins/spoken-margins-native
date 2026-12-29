@@ -35,8 +35,8 @@ final class SpokenNoteNowTranscriptTests: XCTestCase {
 
     /// Waits on the loader's state, with a deadline that is only a ceiling.
     private func wait(_ loader: SpokenNoteNowTranscript, until condition: (SpokenNoteNowTranscript) -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while ContinuousClock.now < deadline, !condition(loader) { try await Task.sleep(for: .milliseconds(10)) }
+        let deadline = SuspendingClock.now + .seconds(10)
+        while SuspendingClock.now < deadline, !condition(loader) { try await Task.sleep(for: .milliseconds(10)) }
     }
 
     func testASpokenNoteLoadsItsWordsForNow() async throws {
