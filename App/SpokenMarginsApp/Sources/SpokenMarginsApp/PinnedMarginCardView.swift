@@ -242,7 +242,7 @@ struct PinnedMarginCardBody: View {
     }
 
     private var capsType: Bool { onItsSide || isTight }
-    private var typeRange: PartialRangeThrough<DynamicTypeSize> { .paneRange(onItsSide: capsType) }
+    private var typeRange: PartialRangeThrough<DynamicTypeSize> { DynamicTypeSize.paneRange(onItsSide: capsType) }
 
     /// The card's padding round its words and buttons.
     static func innerPadding(textSize: DynamicTypeSize, onItsSide: Bool) -> CGFloat {
