@@ -193,10 +193,11 @@ class SelectionTests(unittest.TestCase):
 
 
 def fake_github(branches, ahead=None, fail_open=False, fail_label=False, fail_open_other=False, open_after=None,
-                fail_close=False):
+                fail_close=False, held=None, pr_commits=None, fail_commit_prs=False):
     """A GitHub whose `gh api` answers from `branches` ({name: (ref node, history newest first)}); `ahead` names, per
     branch, the oids not on main (default: all of them). `open_after` is the open PR numbers the head lists after the
-    PR is opened (default: none listed). Returns (gh, calls)."""
+    PR is opened (default: none listed). `held` is {oid: [(open PR number, head branch)]}, `pr_commits`
+    {PR number: oids}. Returns (gh, calls)."""
     calls = []
 
     def run(cmd, input=None, **kwargs):
@@ -230,6 +231,14 @@ def fake_github(branches, ahead=None, fail_open=False, fail_label=False, fail_op
                 answer = {'data': {'repository': repo}, **({'errors': errors} if errors else {})}
                 if errors:
                     return subprocess.CompletedProcess(cmd, 1, json.dumps(answer), 'gh: Could not resolve head ref')
+        elif '/commits/' in args[0]:
+            if fail_commit_prs:
+                return subprocess.CompletedProcess(cmd, 1, '{"message": "Server Error"}', 'gh: Server Error (HTTP 502)\n')
+            oid = args[0].split('/commits/')[1].split('/')[0]
+            answer = [{'number': n, 'head': {'ref': head}} for n, head in (held or {}).get(oid, [])]
+        elif '/commits?' in args[0]:
+            number = int(args[0].split('/pulls/')[1].split('/')[0])
+            answer = [{'sha': oid} for oid in (pr_commits or {}).get(number, [])]
         elif args[0].endswith('/pulls'):
             if fail_open:
                 # As real gh prints a 422 (checked 2026-11-23): the short message on stderr, GitHub's JSON on stdout.
@@ -272,7 +281,7 @@ class EndToEndTests(unittest.TestCase):
         full_queries = [p['query'] for a, p in calls if a[0] == 'graphql' and 'oid message ' in p['query']]
         self.assertEqual(len(full_queries), 1)
         self.assertNotIn('claude/silent', full_queries[0])
-        self.assertFalse([a for a, _ in calls if a[0] != 'graphql'], 'find must only read')
+        self.assertFalse([a for a, _ in calls if '-X' in a], 'find must only read')
 
     def test_a_request_commit_already_on_main_does_not_count(self):
         # Merged PRs leave their request commits on main; a branch cut from main must not look like it asks.
@@ -309,7 +318,7 @@ class EndToEndTests(unittest.TestCase):
 
     def test_queries_ask_for_each_pr_state_and_head(self):
         for query in (ocp.REFS_QUERY, ocp.branches_query(['claude/x'])):
-            self.assertIn('nodes { state headRefOid title }', query)
+            self.assertIn('nodes { number state headRefOid title }', query)
             self.assertIn('oid committedDate', query)
 
     def test_open_creates_the_pr_with_body_footer_and_allowed_labels(self):
@@ -375,7 +384,7 @@ class EndToEndTests(unittest.TestCase):
     def test_the_duplicate_check_reads_only_this_branch_open_prs_into_main(self):
         gh, calls = fake_github(self.BRANCHES, open_after=[900])
         ocp.open_prs(gh, ['claude/asks'], NOW, log=lambda _: None)
-        reads = [a[0] for a, _ in calls if '/pulls?' in a[0]]
+        reads = [a[0] for a, _ in calls if '/pulls?head=' in a[0]]
         self.assertEqual(reads, ['repos/o/r/pulls?head=o:claude/asks&base=main&state=open&per_page=100'])
 
     def test_a_duplicate_that_cannot_be_closed_is_a_failure(self):
@@ -414,6 +423,61 @@ class EndToEndTests(unittest.TestCase):
 
     def test_main_rejects_a_dispatch_input_outside_the_prefix(self):
         self.assertEqual(ocp.main(['find', '--branch', 'main']), 2)
+
+
+class BorrowedRequestTests(unittest.TestCase):
+    """#7142: claude/b starts from claude/a's unmerged branch, so it carries a's request commit (#7111 -> #7141)."""
+
+    A_REQUEST = 'PR: Keep the button still\n\nPart of #6349\n\nPR-Labels: automerge'
+    OWN = 'PR: Keep the cards still\n\nCloses #7112'
+    INHERITED = [work('b2', 'More'), work('merge', 'Merge main'), empty('a-req', A_REQUEST), work('a1', 'Work')]
+
+    def other(self, state):
+        """claude/a as the branch list shows it, with its PR #7111 in `state`."""
+        node = ref('a', prs=[(state, 'a-head')], tip='a-head')
+        node['associatedPullRequests']['nodes'][0].update(number=7111, title='Keep the button still')
+        return (node, [empty('a-req', self.A_REQUEST)])
+
+    def run_both(self, history, state='OPEN', **kwargs):
+        branches = {'claude/a': self.other(state), 'claude/b': (ref('b'), history)}
+        gh, calls = fake_github(branches, **kwargs)
+        picked = ocp.find(gh, NOW)
+        lines = []
+        opened = ocp.open_prs(gh, ['claude/b'], NOW, log=lines.append)
+        titles = [p['title'] for a, p in calls if a[0].endswith('/pulls') and '-X' in a]
+        return picked, opened, titles, lines
+
+    def test_an_open_pr_request_opens_nothing(self):
+        picked, opened, titles, lines = self.run_both(self.INHERITED, held={'a-req': [(7111, 'claude/a')]})
+        self.assertEqual((picked, opened, titles), ([], ([], 0), []))
+        self.assertIn('not opened', lines[0])
+
+    def test_a_squash_merged_pr_request_opens_nothing(self):
+        # GitHub links a commit off main to open PRs only, so this one is found by title and confirmed by its commits.
+        picked, opened, titles, _ = self.run_both(self.INHERITED, 'MERGED', pr_commits={7111: ['a1', 'a-req']})
+        self.assertEqual((picked, titles), ([], []))
+
+    def test_the_same_title_on_an_unrelated_merged_pr_does_not_block(self):
+        picked, _, titles, _ = self.run_both(self.INHERITED, 'MERGED', pr_commits={7111: ['zz']})
+        self.assertEqual((picked, titles), (['claude/b'], ['Keep the button still']))
+
+    def test_its_own_request_above_the_inherited_one_opens(self):
+        picked, _, titles, _ = self.run_both([empty('b-req', self.OWN), *self.INHERITED],
+                                             held={'a-req': [(7111, 'claude/a')]})
+        self.assertEqual((picked, titles), (['claude/b'], ['Keep the cards still']))
+
+    def test_its_own_request_below_a_merged_in_one_opens(self):
+        picked, _, titles, _ = self.run_both([*self.INHERITED, empty('b-req', self.OWN)],
+                                             held={'a-req': [(7111, 'claude/a')]})
+        self.assertEqual((picked, titles), (['claude/b'], ['Keep the cards still']))
+
+    def test_the_branch_own_open_pr_is_not_another_branch(self):
+        _, _, titles, _ = self.run_both([empty('b-req', self.OWN)], held={'b-req': [(9, 'claude/b')]})
+        self.assertEqual(titles, ['Keep the cards still'])
+
+    def test_when_github_cannot_say_nothing_opens_and_the_run_fails(self):
+        picked, opened, titles, _ = self.run_both(self.INHERITED, fail_commit_prs=True)
+        self.assertEqual((picked, opened, titles), (['claude/b'], ([], 1), []))
 
 
 class WorkflowTests(unittest.TestCase):

@@ -29,7 +29,12 @@ commit (`newer_than_earlier_prs`). A squash-merged PR's commits stay ahead of `m
 so its old request commit is below its head and never counts again. A branch restarted from `main` holds no earlier
 head, and anything ahead of `main` on it is new. A rebase or an amend rewrites the old head and request commit, so a
 request whose title an earlier PR on the branch already has never counts either (`branch_request`): a follow-up needs
-a title of its own. A closed or merged PR is never reopened: a new PR is opened. Nothing from the branch is checked out or run: its commits
+a title of its own. A closed or merged PR is never reopened: a new PR is opened.
+
+Another branch's request (#7142): a branch cut from another branch before that one merged carries its request commit,
+and #7141 opened with #7111's title and text that way. So a request commit that is part of another branch's pull request
+is passed over (`Borrowed`): an open one, or one that merged without that commit reaching `main` (squash or rebase). The
+branch is picked once it has a request commit of its own. Nothing from the branch is checked out or run: its commits
 are read as API data (GraphQL `compare` from `main`), and the title and body go to GitHub as JSON strings.
 
 Two modes, two tokens (see the workflow):
@@ -172,32 +177,36 @@ def is_empty(commit: dict) -> bool:
     return commit.get('additions') == 0 and commit.get('deletions') == 0 and not commit.get('changedFilesIfAvailable')
 
 
-def branch_request(ref: dict, history: list[dict]) -> tuple[str, Request] | None:
-    """(oid, request) a branch asks for now: its newest request commit above every earlier PR's head, unless an
-    earlier PR on the branch already has that title (the same request rewritten by a rebase or an amend)."""
-    found = find_request(newer_than_earlier_prs(history, earlier_heads(ref) or set()))
+def branch_request(ref: dict, history: list[dict], borrowed=None) -> tuple[str, Request] | None:
+    """(oid, request) a branch asks for now: its newest request commit above every earlier PR's head that is not
+    another branch's (`borrowed(branch, oid, request)`), unless an earlier PR on the branch already has that title
+    (the same request rewritten by a rebase or an amend)."""
+    name = PREFIX + (ref.get('name') or '')
+    found = find_request(newer_than_earlier_prs(history, earlier_heads(ref) or set()),
+                         lambda oid, request: bool(borrowed and borrowed(name, oid, request)))
     if found and found[1].title in earlier_titles(ref):
         return None
     return found
 
 
-def find_request(history: list[dict]) -> tuple[str, Request] | None:
-    """(oid, request) for the newest request commit among a branch's newest commits ahead of `main` (newest first)."""
+def find_request(history: list[dict], skip=lambda oid, request: False) -> tuple[str, Request] | None:
+    """(oid, request) for the newest request commit among a branch's newest commits ahead of `main` (newest first),
+    passing over those `skip` refuses."""
     for commit in history:
         if not is_empty(commit):
             continue
         request = parse_request(commit.get('message'))
-        if request:
+        if request and not skip(commit.get('oid') or '', request):
             return commit.get('oid') or '', request
     return None
 
 
 def pick(refs: list[dict], histories: dict[str, list[dict]], now: dt.datetime,
-         max_age_days: int = MAX_AGE_DAYS) -> list[str]:
+         max_age_days: int = MAX_AGE_DAYS, borrowed=None) -> list[str]:
     """Branch names that should get a PR, from the ref list and each branch's newest commits ahead of `main`."""
     by_name = {PREFIX + (ref.get('name') or ''): ref for ref in refs}
     return [name for name in recent_candidates(refs, now, max_age_days)
-            if branch_request(by_name[name], histories.get(name) or [])]
+            if branch_request(by_name[name], histories.get(name) or [], borrowed)]
 
 
 def pr_body(request: Request, branch: str, oid: str) -> str:
@@ -211,7 +220,7 @@ def pr_body(request: Request, branch: str, oid: str) -> str:
 # commit and title. A branch with more than PR_PAGE of them is never picked (earlier_heads).
 PR_PAGE = 30
 PR_FIELDS = (f'associatedPullRequests(first: {PR_PAGE}, states: [OPEN, CLOSED, MERGED]) '
-             '{ totalCount nodes { state headRefOid title } }')
+             '{ totalCount nodes { number state headRefOid title } }')
 
 REFS_QUERY = '''query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
@@ -307,6 +316,20 @@ class GitHub:
                           {'title': request.title, 'head': branch, 'base': BASE, 'body': pr_body(request, branch, oid)})
         return answer['number']
 
+    def commit_prs(self, oid: str) -> list[dict]:
+        """PRs GitHub links to a commit. For one not on `main` these are the open PRs whose branch holds it."""
+        return self._gh([f'repos/{self.repo}/commits/{oid}/pulls?per_page=100']) or []
+
+    def pr_commit_oids(self, number: int) -> set[str]:
+        """The commits of one PR, merged or not (GitHub lists at most 250)."""
+        oids: set[str] = set()
+        for page in (1, 2, 3):
+            answer = self._gh([f'repos/{self.repo}/pulls/{number}/commits?per_page=100&page={page}']) or []
+            oids.update(commit['sha'] for commit in answer)
+            if len(answer) < 100:
+                break
+        return oids
+
     def open_pr_numbers(self, branch: str) -> list[int]:
         """Numbers of the open PRs into `main` with this branch as their head, lowest first."""
         query = f'repos/{self.repo}/pulls?head={self.owner}:{branch}&base={BASE}&state=open&per_page=100'
@@ -318,6 +341,37 @@ class GitHub:
 
     def add_labels(self, number: int, labels: tuple[str, ...]) -> None:
         self._gh([f'repos/{self.repo}/issues/{number}/labels', '-X', 'POST', '--input', '-'], {'labels': list(labels)})
+
+
+class Borrowed:
+    """The number of another branch's PR that holds a request commit, or None when the request is this branch's own
+    (#7142). Raises RuntimeError when GitHub can't say, so nothing is opened on a guess.
+
+    GitHub links a commit off `main` to open PRs only, so a squash- or rebase-merged PR is looked for by the title the
+    request gave it, among the `claude/` branches' PRs, and confirmed by that PR's commit list."""
+
+    def __init__(self, gh: 'GitHub', refs: list[dict] | None = None):
+        self.gh, self._refs, self._cache = gh, refs, {}
+
+    def __call__(self, branch: str, oid: str, request: Request) -> int | None:
+        if (branch, oid) not in self._cache:
+            self._cache[branch, oid] = self._holder(branch, oid, request)
+        return self._cache[branch, oid]
+
+    def _holder(self, branch: str, oid: str, request: Request) -> int | None:
+        for pr in self.gh.commit_prs(oid):
+            if (pr.get('head') or {}).get('ref') != branch:
+                return pr['number']
+        if self._refs is None:
+            self._refs = self.gh.claude_refs()
+        for ref in self._refs:
+            if PREFIX + (ref.get('name') or '') == branch:
+                continue
+            for pr in (ref.get('associatedPullRequests') or {}).get('nodes') or []:
+                if (pr and pr.get('state') == 'MERGED' and (pr.get('title') or '')[:TITLE_MAX] == request.title
+                        and oid in self.gh.pr_commit_oids(pr['number'])):
+                    return pr['number']
+        return None
 
 
 def has_request_headline(history: list[dict]) -> bool:
@@ -351,6 +405,7 @@ def find(gh: GitHub, now: dt.datetime, extra: list[str] | None = None) -> list[s
     names = sorted(candidates)
     if not names:
         return []
+    all_refs = refs
     refs, headlines = gh.branches(names, full=False)
     heads = {PREFIX + (ref.get('name') or ''): earlier_heads(ref) or set() for ref in refs}
     asking = [name for name in names
@@ -358,7 +413,23 @@ def find(gh: GitHub, now: dt.datetime, extra: list[str] | None = None) -> list[s
     if not asking:
         return []
     refs, ahead = gh.branches(asking)
-    return pick(refs, ahead, now)
+    borrowed = Borrowed(gh, all_refs)
+
+    def report(branch: str, oid: str, request: Request) -> int | None:
+        number = borrowed(branch, oid, request)
+        if number:  # stderr: stdout is the JSON the workflow reads
+            print(f'{branch}: request commit {oid[:9]} is part of #{number}, not this branch\'s own', file=sys.stderr)
+        return number
+
+    picked = []
+    for name in asking:
+        try:
+            picked += pick([ref for ref in refs if PREFIX + (ref.get('name') or '') == name], ahead, now,
+                           borrowed=report)
+        except RuntimeError as err:  # pass it on: the open job asks again and fails the run if GitHub still can't say
+            print(f'{name}: could not check whose request this is ({err})', file=sys.stderr)
+            picked.append(name)
+    return picked
 
 
 def keep_one_pr(gh: GitHub, branch: str, number: int) -> tuple[int, str]:
@@ -390,8 +461,18 @@ def open_prs(gh: GitHub, names: list[str], now: dt.datetime, log=print) -> tuple
         return opened, failures
     refs, ahead = gh.branches(wanted)
     by_name = {PREFIX + (ref.get('name') or ''): ref for ref in refs}
+    borrowed = Borrowed(gh)
     for name in pick(refs, ahead, now):
-        oid, request = branch_request(by_name[name], ahead[name])
+        try:
+            found = branch_request(by_name[name], ahead[name], borrowed)
+        except RuntimeError as err:
+            log(f'{name}: not opened: could not check whose request this is ({err})')
+            failures += 1
+            continue
+        if not found:
+            log(f"{name}: not opened: its request commit is part of another branch's PR; add one of its own")
+            continue
+        oid, request = found
         try:
             number = gh.open_pr(name, request, oid)
         except RuntimeError as err:

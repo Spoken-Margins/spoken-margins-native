@@ -20,7 +20,9 @@
 # Cost and catch:
 #   1. Cost per run: `find` is about 25 s of free hosted Linux (public repository) and about 10 GraphQL points of the
 #      workflow token (one page per 100 `claude/` branches, then first lines of the recent ones with no PR); no REST
-#      calls, so the 1,000-an-hour REST budget that ran out on 2026-11-22 (#4990) is untouched. `open` runs only when a
+#      calls, except for a branch that asks: one to see whose request commit it is (#7142), plus one per merged PR with
+#      the same title, and `open` then re-reads the branch list once. Few branches ask at once, so the 1,000-an-hour
+#      REST budget that ran out on 2026-11-22 (#4990) is barely touched. `open` runs only when a
 #      branch asked: one App token mint, a GraphQL read, and one or two writes per PR, on the App's own
 #      budget. No Mac minutes, no model tokens, no owner clicks.
 #   2. How often: three scheduled ticks an hour at most, plus one dispatch per cloud PR.
