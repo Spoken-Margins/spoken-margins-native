@@ -133,8 +133,11 @@ class HostedPortableWorkflowTests(unittest.TestCase):
         # merge group (there they are Linux readers of it); on a PR or a dispatch it is skipped at once, so they wait
         # for nothing slow.
         for name in ('mac-rest', 'app-compile'):
-            self.assertEqual(self.slow_needs(jobs[name]), ['mac-group'], name)
+            self.assertEqual(self.slow_needs(jobs[name]), ['mac-group', 'mac-group-again'], name)
         self.assertIn("github.event_name == 'merge_group'", jobs['mac-group']['if'])
+        # #7074: the second ask waits only for the first to be dropped.
+        self.assertEqual(self.slow_needs(jobs['mac-group-again']), ['mac-unplaced'])
+        self.assertEqual(self.slow_needs(jobs['mac-unplaced']), ['mac-group'])
         # Only `scope` (a Linux job of about 20 seconds, #2650) and `guards` may come first; any other need fails the check.
         for allowed in ('scope', ['scope'], ['scope', 'guards']):
             copy = copy_module.deepcopy(jobs['mac-rest'])

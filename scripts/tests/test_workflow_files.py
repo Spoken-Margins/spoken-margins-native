@@ -357,7 +357,7 @@ class GuardsRunBeforeTheMacs(unittest.TestCase):
         macs = [name for name, job in self.jobs.items() if not str(job.get('runs-on', '')).startswith('ubuntu')]
         # app-compile and mac-rest choose their runner by event: a Mac on a dispatch, Linux readers of mac-group in a
         # merge group (#6486, test_merge_group_one_mac).
-        self.assertEqual(sorted(macs), ['app-compile', 'mac-group', 'mac-rest', 'sessionkit'])
+        self.assertEqual(sorted(macs), ['app-compile', 'mac-group', 'mac-group-again', 'mac-rest', 'sessionkit'])
         for name in macs:
             with self.subTest(job=name):
                 job = self.jobs[name]

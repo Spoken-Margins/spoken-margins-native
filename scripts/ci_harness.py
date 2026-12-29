@@ -139,6 +139,7 @@ DURATIONS = {
     # #6486: a merge group's one Mac job, both parts in turn (medians 9.4 and 9.0 minutes, plus set-up). In a merge
     # group the two jobs above are Linux readers of it and take DEFAULT_LINUX.
     ('hosted-portable.yml', 'mac-group'): 30,
+    ('hosted-portable.yml', 'mac-group-again'): 30,
     ('hosted-web.yml', 'changes'): 0.3,
     ('hosted-web.yml', 'web-shard'): 16,
     ('hosted-web.yml', 'web'): 0.2,
@@ -162,6 +163,7 @@ EXTERNAL_DOWNLOADS = {
     ('hosted-portable.yml', 'mac-rest'): 'download.onnxruntime.ai (SwiftPM binary targets), Homebrew casks, Git LFS',
     ('hosted-portable.yml', 'app-compile'): 'download.onnxruntime.ai (SwiftPM binary targets), Git LFS',
     ('hosted-portable.yml', 'mac-group'): 'download.onnxruntime.ai (SwiftPM binary targets), Git LFS',
+    ('hosted-portable.yml', 'mac-group-again'): 'download.onnxruntime.ai (SwiftPM binary targets), Git LFS',
     ('hosted-portable.yml', 'portable'): 'PyPI, github.com (Caddy), Docker Hub (swift image)',
     ('hosted-web.yml', 'web-shard'): 'Playwright CDN, Hugging Face (speech model)',
     ('main-t3.yml', 't3'): 'download.onnxruntime.ai, Homebrew (xcodegen), Git LFS',

@@ -292,7 +292,8 @@ class WorkflowScopeTests(unittest.TestCase):
                 job = self.jobs[name]
                 # And on `guards` (merge groups only), whose red cancels the run (#5281); no guards result skips them.
                 # #6486: `mac-rest` also waits for `mac-group`, whose guard part it reports in a merge group.
-                self.assertEqual(job['needs'], ['scope', 'guards'] + (['mac-group'] if name == 'mac-rest' else []))
+                self.assertEqual(job['needs'], ['scope', 'guards'] + (['mac-group', 'mac-group-again'] if name == 'mac-rest'
+                                                                      else []))
                 self.assertIn("needs.scope.outputs.mac != 'false'", job['if'])
                 # Without a status function GitHub adds success(), so a failed scope job would skip the Mac jobs
                 # (audit on 07cedaa). They run unless the scope job was cancelled, skipped or said mac=false.

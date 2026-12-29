@@ -1,6 +1,7 @@
 """A job GitHub never gave a hosted runner has no result; a job that ran and failed is a failure (#6822)."""
 from __future__ import annotations
 
+import contextlib
 import io
 import sys
 import unittest
@@ -29,6 +30,41 @@ def check(cid, name, conclusion, run=7):
 
 def read(table):
     return lambda cid: table[cid]
+
+
+class DidAMacCome(unittest.TestCase):
+    """`--run --job`, which hosted-portable.yml asks before a merge group asks for a Mac again (#7074)."""
+
+    JOB = 'hosted Mac: merge group (app build, then guards)'
+
+    def ask(self, job=None, notes=LOST, error=None):
+        jobs = [{'id': 1, 'name': 'hosted fast: portable', 'conclusion': 'success', 'runner_name': 'x'}]
+        if job is not None:
+            jobs.append({'id': 2, 'name': self.JOB, 'conclusion': 'cancelled', 'runner_name': '', **job})
+
+        def answer(path):
+            if error:
+                raise error
+            return notes if path.startswith('check-runs/2/') else {'jobs': jobs}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(no_runner.main(['--run', '9', '--job', self.JOB], read=answer, sleep=lambda _: None), 0)
+        return out.getvalue()
+
+    def test_only_a_job_no_runner_took_is_asked_for_again(self):
+        self.assertEqual(self.ask({}), 'again=true\n')
+        for name, args in {'hit its time limit on a Mac': dict(job={'runner_name': 'GitHub Actions 7'}, notes=CANCELLED),
+                           'cancelled before a Mac came': dict(job={}, notes=CANCELLED),
+                           'no annotation': dict(job={}, notes=[]), 'failed': dict(job={'conclusion': 'failure'}, notes=RED),
+                           'no such job': dict(), 'unreadable': dict(job={}, error=OSError('HTTP 500'))}.items():
+            with self.subTest(name):
+                self.assertEqual(self.ask(**args), 'again=false\n')
+
+    def test_a_merge_groups_two_mac_checks_are_gates_only_when_asked_as_a_group(self):
+        checks = [check(1, self.JOB, 'cancelled'), check(2, 'hosted fast: Mac rest', 'failure')]
+        table = read({1: LOST, 2: RED})
+        self.assertEqual(no_runner.never_started(checks, table, no_runner.GROUP_GATES), {1, 2})
+        self.assertEqual(no_runner.never_started(checks, table), {1})
 
 
 class NeverStarted(unittest.TestCase):
