@@ -61,7 +61,6 @@ extension NowRoomCopy {
     /// Tells the room this copy asks for: 0 with no card, and while the pane is still opening and too narrow for one.
     func onRoomChange(_ action: @escaping (CGFloat) -> Void) -> some View {
         onGeometryChange(for: CGFloat.self) { copy in
-            print("COPY room copy \(copy.size)")
             guard copy.size.height > 0.5, copy.size.width >= Self.narrowestPane else { return 0 }
             return NowCardSlotLayout.room(copyHeight: copy.size.height, roomAbovePill: nil)
         } action: { action($0) }
