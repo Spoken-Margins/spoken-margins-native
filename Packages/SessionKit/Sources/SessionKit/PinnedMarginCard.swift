@@ -136,6 +136,9 @@ public struct PinnedMarginCard: Equatable, Sendable {
         /// `placeBack` is the clock of the re-listen's place Play gives back (#5238), nil when none is owed.
         case caughtUp(stillNew: Int, allReplies: Bool, shareText: String, placeBack: String? = nil)
 
+        /// The stage's case without its values, so a countdown or a voice clock ticking is not a new stage.
+        public var kind: String { String(String(describing: self).prefix { $0 != "(" }) }
+
         /// Whether the card's Margin is sounding or about to sound, so on its side at accessibility sizes the card may take
         /// the pane down to Next Margin's room and the Now page under it is hidden (#5490 Design ruling, second amendment,
         /// 2026-12-22). A resting card (a countdown, the last Margin, a saved answer, a silent landing, a catch-up) leaves

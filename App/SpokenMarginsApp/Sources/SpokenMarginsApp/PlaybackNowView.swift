@@ -20,6 +20,26 @@ struct PlaybackNowView: View {
         let map: SpokenNoteCleanMap?
     }
 
+    /// The three summaries with the most characters: the most characters alone may not wrap to the most lines.
+    private var longestSummaries: [String] {
+        model.selectedItem.listeningMapSummarySpans.compactMap(\.summary).sorted { $0.count > $1.count }.prefix(3).map { $0 }
+    }
+
+    private func sceneSummaryBlock(_ summary: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(model.selectedItem.listeningMapFollowsChapters ? "In this chapter" : "In this scene") // #2060
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppColors.watchSecondary)
+                .accessibilityAddTraits(.isHeader)
+            Text(summary)
+                .font(.body)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("playback.now.sceneSummary")
+                .padding(.bottom, 12)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     var body: some View {
         let _ = playbackTick
         let own = model.marginRows
@@ -55,16 +75,17 @@ struct PlaybackNowView: View {
             : nil
 
         VStack(alignment: .leading, spacing: 8) {
-            if let sceneSummary {
-                Text(model.selectedItem.listeningMapFollowsChapters ? "In this chapter" : "In this scene") // #2060
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(AppColors.watchSecondary)
-                    .accessibilityAddTraits(.isHeader)
-                Text(sceneSummary)
-                    .font(.body)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("playback.now.sceneSummary")
-                    .padding(.bottom, 12)
+            // The room of the item's longest summary, so the playhead reaching another scene moves no row (#7112).
+            if isSourceClock, !model.selectedItem.listeningMapSummarySpans.isEmpty {
+                KeepsRoom(alignment: .topLeading) {
+                    ZStack(alignment: .topLeading) {
+                        ForEach(Array(longestSummaries.enumerated()), id: \.offset) { _, text in sceneSummaryBlock(text) }
+                    }
+                } content: {
+                    if let sceneSummary {
+                        sceneSummaryBlock(sceneSummary)
+                    }
+                }
             }
             // A quote link's card (#6376) takes the Nearby Margins slot, above its rows.
             QuoteLinkCardSlot(arrival: model.quoteLink)

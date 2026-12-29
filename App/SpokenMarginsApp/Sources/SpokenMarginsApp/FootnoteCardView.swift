@@ -9,6 +9,7 @@ import SessionKit
 /// no playback tick moves this view: it asks the player twice a second, and only while a note could be playing.
 struct FootnoteCardPinnedView: View {
     @EnvironmentObject private var model: Gate1AppModel
+    @ObservedObject private var closing = FootnoteCardClosing.shared
 
     var body: some View {
         Group {
@@ -18,11 +19,34 @@ struct FootnoteCardPinnedView: View {
                         let button = model.footnoteCardButton
                         FootnoteCardBody(
                             card: card, reading: model.footnoteCardIsReading, button: button,
-                            onButton: { if let button { model.footnoteCardButtonPressed(button) } })
+                            onButton: { if let button { model.footnoteCardButtonPressed(button) } },
+                            onClose: { FootnoteCardClosing.shared.close(card) })
+                            .guardedOnArrival()
                     }
                 }
             }
         }
+    }
+}
+
+/// The note whose card the listener closed (#7112): that card stays away until the note is over; the next note's comes up.
+@MainActor
+final class FootnoteCardClosing: ObservableObject {
+    static let shared = FootnoteCardClosing()
+    /// Not published: `shown` clears it while a view is being drawn, which changes nothing on screen.
+    private var closed: FootnoteCard?
+
+    func close(_ card: FootnoteCard) {
+        objectWillChange.send()
+        closed = card
+    }
+
+    /// `card`, the note due now, unless the listener closed it. Another note, or none, ends the closing.
+    func shown(_ card: FootnoteCard?) -> FootnoteCard? {
+        guard let closed else { return card }
+        if card == closed { return nil }
+        self.closed = nil
+        return card
     }
 }
 
@@ -61,19 +85,16 @@ struct FootnoteCardBody: View {
     let reading: Bool
     var button: FootnoteCardButton?
     var onButton: () -> Void = {}
+    var onClose: () -> Void = {}
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    /// The note's words, up to this many lines; the full note is in the text reader's notes chapter, so there is no
-    /// "More" sheet (Design, Screens). The Design says six. At the accessibility sizes the card gets four instead: the
-    /// header wraps there, and six lines of body plus a wrapped header ran 1.7 pt past the 430 pt budget (half the screen,
-    /// what is left for the title, the transport and the Auto-play row) at accessibility3 on iPhone 17 (#4991). The budget
-    /// is the rule, so the cap moves, not the number; two lines of slack keep a font-metric change from tipping it again.
-    ///
-    /// The chime mode's button (Hear note, Stop note) takes room too, and the budget does not grow for it, so the note gets
-    /// two lines fewer with it: four, and at the accessibility sizes two.
-    static func bodyLineLimit(for size: DynamicTypeSize, hasButton: Bool = false) -> Int {
-        let lines = size.isAccessibilitySize ? 4 : 6
-        return hasButton ? lines - 2 : lines
+    /// The card always shows this many lines of the note and scrolls past them, so the close button and the card's own button
+    /// stay where they are from one note to the next (#7112).
+    static let bodyLines = 3
+
+    private var bodyLine: CGFloat {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(min(dynamicTypeSize, .xxxLarge)))
+        return UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits).lineHeight
     }
 
     private var isLargeText: Bool { dynamicTypeSize >= .xLarge }
@@ -87,6 +108,7 @@ struct FootnoteCardBody: View {
         VStack(alignment: .leading, spacing: 8) {
             // One element that reads "Footnote 3. <the whole note>". It posts no announcement: narration is already reading
             // it. The button, when there is one, is its own element after it: "Hear note, button".
+            HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: "text.append")
@@ -102,20 +124,37 @@ struct FootnoteCardBody: View {
                         .accessibilityIdentifier("footnoteCard.headline")
                     Spacer(minLength: 0)
                 }
-                Text(card.body)
-                    .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.85))
-                    .lineLimit(Self.bodyLineLimit(for: dynamicTypeSize, hasButton: button != nil))
-                    .truncationMode(.tail)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .accessibilityHidden(true)
-                    .accessibilityIdentifier("footnoteCard.body")
+                LinkNoteScroll(line: bodyLine) {
+                    Text(card.body)
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .accessibilityHidden(true)
+                        .accessibilityIdentifier("footnoteCard.body")
+                }
+                // Room for the chevron under the last line.
+                .frame(height: (bodyLine * CGFloat(Self.bodyLines)).rounded(.up) + 8, alignment: .top)
+                .id(card.label)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(card.voiceOverLabel)
             .accessibilityIdentifier("footnoteCard")
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close note card")
+                .accessibilityIdentifier("footnoteCard.close")
+                // The 44 pt target reaches into the card's padding, so the cross sits by the header.
+                .padding(.top, -12)
+                .padding(.trailing, -12)
+            }
             if let button {
                 Button(action: onButton) {
                     Label(button.title, systemImage: button.symbol)
@@ -129,10 +168,6 @@ struct FootnoteCardBody: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
-        .padding(.horizontal, 22)
-        .padding(.vertical, 8)
-        .frame(maxWidth: 620)
-        .frame(maxWidth: .infinity)
-        .background(AppColors.listeningBackground)
+        .cardOverPage()
     }
 }

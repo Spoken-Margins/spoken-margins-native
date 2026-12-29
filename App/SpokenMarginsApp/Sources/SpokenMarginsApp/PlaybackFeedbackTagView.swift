@@ -2,7 +2,7 @@ import SessionKit
 import SwiftUI
 
 /// A summary or transcription failure about what's playing, as one orange line at the top of the playback
-/// screen instead of a banner over the title (#430). The icon's shape tells an error (octagon) from a
+/// screen instead of a banner over the title (#430). It floats above Next Margin's place and moves nothing (#7112). The icon's shape tells an error (octagon) from a
 /// warning (triangle), so orange carries no meaning alone. Retry keeps its name, and the full message
 /// stays on the item.
 struct PlaybackFeedbackTagView: View {
@@ -47,7 +47,8 @@ struct PlaybackFeedbackTagView: View {
 
             Spacer(minLength: 0)
 
-            if tag.isFailure {
+            // Always a way to put it away: it floats over the page (#7112).
+            Group {
                 Button {
                     model.dismissFeedback(id: event.id)
                 } label: {
@@ -58,7 +59,7 @@ struct PlaybackFeedbackTagView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(AppColors.watchSecondary)
-                .accessibilityLabel("Dismiss")
+                .accessibilityLabel(tag.isFailure ? "Dismiss" : "Close")
                 .accessibilityIdentifier("playback.feedbackTag.dismiss")
             }
         }

@@ -1,95 +1,134 @@
 import SwiftUI
 import SessionKit
 
-/// "Finished", then "Follow <show>?" at the end of the item a friend's file or link opened on a first launch (#4672, rule 5). The
-/// decision of when it shows is `FirstLaunchArrival`; this view only draws it. It looks like `SourceFollowSuggestionCard`
-/// but has no "Don't suggest": it shows once.
-///
-/// The card latches once it has appeared, so following (which makes the show no longer followable) turns it into
-/// "Following <show>" instead of making it vanish under the listener's finger.
-struct ArrivalFollowCard: View {
+/// The offer to follow the show of the item a friend's file or link opened on a first launch (#4672, rule 5), once that
+/// item has finished. The decision of when it is due is `FirstLaunchArrival`; `ArrivalFollowWatcher` asks for it and
+/// `ArrivalFollowCard` draws it, wherever the player puts it (#7112).
+@MainActor
+final class ArrivalFollowOffer: ObservableObject {
+    @Published fileprivate(set) var candidate: SourceCandidateEvidence?
+    @Published fileprivate(set) var tappedFollow = false
+    @Published fileprivate(set) var dismissed = false
+
+    /// The card is due. It stays so once it has appeared: following makes the show no longer followable, and turns the card
+    /// into "Following <show>" instead of making it vanish under the listener's finger.
+    var isShowing: Bool { candidate != nil && !dismissed }
+
+    fileprivate func reset() {
+        guard candidate != nil || tappedFollow || dismissed else { return }
+        candidate = nil
+        tappedFollow = false
+        dismissed = false
+    }
+}
+
+/// Asks for the offer. It draws nothing and is always mounted on Now: the watchers used to hang on the "Finished" row, and
+/// on a `Group` whose only child was the hidden card they never ran, so the card never came (#6255).
+struct ArrivalFollowWatcher: View {
     @EnvironmentObject private var model: Gate1AppModel
-    @State private var candidate: SourceCandidateEvidence?
-    @State private var tappedFollow = false
-    @State private var dismissed = false
-    /// What the card offers; the model's arrival rule when nil. A test's own answer, so it can show the card appears.
+    let follow: ArrivalFollowOffer
+    /// Whether the card's place is free. Asking spends the offer, so it waits until the card can be drawn.
+    let placeIsFree: @MainActor () -> Bool
+    /// What is offered; the model's arrival rule when nil. A test's own answer, so it can show the card appears.
     var offer: (@MainActor () async -> SourceCandidateEvidence?)? = nil
 
+    private var isFinished: Bool { model.snapshot.phase == .finished }
+
+    var body: some View {
+        Color.clear.frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+            // Re-asked when the listener's item changes and when discovery lands, never once the card is up.
+            .task(id: "\(model.snapshot.itemId ?? "")|\(model.canManuallyFollowSelectedSource)|\(isFinished)") {
+                guard isFinished, follow.candidate == nil else { return }
+                // A card in the way can leave with nothing published, so the wait looks again each second.
+                while !placeIsFree() {
+                    guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+                }
+                // The offer is spent inside `arrivalFollowCandidateToOffer`, with no await after its last check.
+                let offered = if let offer { await offer() } else { await model.arrivalFollowCandidateToOffer() }
+                guard let offered else { return }
+                follow.candidate = offered
+            }
+            .onChange(of: model.snapshot.itemId) { follow.reset() }
+            // Listening again from the start puts it away, as leaving the finished page did.
+            .onChange(of: isFinished) { _, finished in if !finished { follow.reset() } }
+    }
+}
+
+/// "Follow <show>?", in the look of a friend's card: white on the slot's fill, with Follow in the quiet style Skip has, so
+/// Next Margin's pill stays the one accent (#7112). It looks like `SourceFollowSuggestionCard` in words but has no "Don't
+/// suggest": it shows once.
+struct ArrivalFollowCard: View {
+    @EnvironmentObject private var model: Gate1AppModel
+    @ObservedObject var follow: ArrivalFollowOffer
+
     private var isFollowed: Bool {
-        tappedFollow && !model.isFollowingSelectedSource && !model.canManuallyFollowSelectedSource
+        follow.tappedFollow && !model.isFollowingSelectedSource && !model.canManuallyFollowSelectedSource
     }
 
     var body: some View {
-        // The "Finished" line is the stack's first row, always there while the item is finished, so the watchers below run.
-        // On a `Group` whose only child was the hidden card they never ran, so the card never came (#6255). Spacing 20 is
-        // the Now page's own, so the page looks as it did: the line, then the card when there is one, and no gap without.
-        VStack(alignment: .leading, spacing: 20) {
-            Text("Finished").font(.headline).foregroundStyle(AppColors.listeningAccent)
-            if let candidate, !dismissed {
-                card(for: candidate.displayName)
-            }
-        }
-        // Re-asked when the listener's item changes and when discovery lands, never once the card is up.
-        .task(id: "\(model.snapshot.itemId ?? "")|\(model.canManuallyFollowSelectedSource)") {
-            // The offer is spent inside `arrivalFollowCandidateToOffer`, with no await after its last check.
-            guard candidate == nil else { return }
-            let offered = if let offer { await offer() } else { await model.arrivalFollowCandidateToOffer() }
-            guard let found = offered else { return }
-            candidate = found
-        }
-        .onChange(of: model.snapshot.itemId) {
-            candidate = nil
-            tappedFollow = false
-            dismissed = false
+        if let candidate = follow.candidate, !follow.dismissed {
+            card(for: candidate.displayName).guardedOnArrival()
         }
     }
 
     private func card(for name: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             Label("Follow \(name)?", systemImage: "dot.radiowaves.left.and.right")
                 .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
             Text("New episodes show up in Following.")
-                .font(.subheadline)
-                .foregroundStyle(AppColors.secondaryText)
+                .font(.footnote)
+                .foregroundStyle(.white.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)
             if isFollowed {
                 // A tick and words, never a colour change alone.
                 Label("Following \(name)", systemImage: "checkmark")
                     .font(.body.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: 44)
                     .accessibilityIdentifier("arrival.followCard.following")
             } else {
-                // Stacked, not side by side: at the largest text sizes both labels wrap and stay whole.
-                Button {
-                    tappedFollow = true
-                    model.followSelectedSource()
-                } label: {
-                    Text("Follow \(name)").fixedSize(horizontal: false, vertical: true)
+                // One row where both titles fit on one line, else stacked, where they may wrap and stay whole.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { followButton(name).lineLimit(1); notNowButton.lineLimit(1) }
+                    VStack(alignment: .leading, spacing: 8) { followButton(name); notNowButton }
                 }
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(model.isFollowingSelectedSource)
-                .accessibilityIdentifier("arrival.followCard.follow")
-                Button {
-                    model.declineArrivalFollow()
-                    dismissed = true
-                } label: {
-                    Text("Not now")
-                        .foregroundStyle(AppColors.evergreen)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .minimumTapTarget()
-                }
-                .accessibilityIdentifier("arrival.followCard.notNow")
             }
         }
-        .padding(10)
+        .foregroundStyle(.white)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .foregroundStyle(AppColors.text)
-        .background(AppColors.panel)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColors.border, lineWidth: 1))
+        .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(isFollowed ? "Following \(name)" : "Follow \(name)? New episodes show up in Following.")
         .accessibilityIdentifier("arrival.followCard")
+        .cardOverPage()
+    }
+
+    private func followButton(_ name: String) -> some View {
+        Button {
+            follow.tappedFollow = true
+            model.followSelectedSource()
+        } label: {
+            Text("Follow \(name)").fixedSize(horizontal: false, vertical: true)
+        }
+        .buttonStyle(ListeningSecondaryButtonStyle())
+        .disabled(model.isFollowingSelectedSource)
+        .accessibilityIdentifier("arrival.followCard.follow")
+    }
+
+    private var notNowButton: some View {
+        Button {
+            model.declineArrivalFollow()
+            follow.dismissed = true
+        } label: {
+            Text("Not now")
+                .fixedSize(horizontal: false, vertical: true)
+                .minimumTapTarget()
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white.opacity(0.85))
+        .accessibilityIdentifier("arrival.followCard.notNow")
     }
 }

@@ -88,6 +88,7 @@ final class MarginWayTipController: ObservableObject {
 struct MarginWayTipSlot: View {
     /// The Now pane is showing its full dock and no Back to playing band.
     let allowed: Bool
+    let follow: ArrivalFollowOffer
     @EnvironmentObject private var model: Gate1AppModel
     @ObservedObject private var controller = MarginWayTipController.shared
     @ObservedObject private var speechAsk = SpeechAskController.shared
@@ -96,11 +97,7 @@ struct MarginWayTipSlot: View {
 
     private var isCalm: Bool {
         allowed
-            && !model.recordingNavigationIsLocked
-            && !model.marginCardHoldsSlot
-            && model.footnoteCard == nil
-            && model.draftChanges == nil
-            && !speechAsk.isCardShowing(slotIsFree: true)
+            && model.nowCardQueue(follow: follow).isFreeForWayTip
             && !NextMarginPill.isShowing(model: model)
     }
 
@@ -117,6 +114,7 @@ struct MarginWayTipSlot: View {
                     .padding(.horizontal, 20)
                     .padding(.bottom, 8)
                     .frame(maxWidth: 620)
+                    .guardedOnArrival()
                     .transition(.opacity)
             }
         }

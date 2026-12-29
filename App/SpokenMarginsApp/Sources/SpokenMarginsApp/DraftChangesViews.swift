@@ -93,6 +93,7 @@ struct DraftChangesCardView: View {
                     onNext: { model.nextDraftChange() },
                     onPlayOn: { model.playOnFromDraftChanges() },
                     onWholeDraft: { model.playWholeDraftAfterChanges() })
+                    .guardedOnArrival()
             }
         }
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
@@ -182,11 +183,7 @@ struct DraftChangesCardBody: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
-        .padding(.horizontal, 22)
-        .padding(.vertical, 8)
-        .frame(maxWidth: 620)
-        .frame(maxWidth: .infinity)
-        .background(AppColors.listeningBackground)
+        .cardOverPage()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("now.draftChanges.card")
     }

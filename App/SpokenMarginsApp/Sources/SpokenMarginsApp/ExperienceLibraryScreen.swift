@@ -107,6 +107,9 @@ struct ExperienceLibraryScreen: View {
     @State private var collectionProblem: String?
     /// Select (#4720): whether the rows show tick circles, and which are ticked.
     @State private var isSelecting = false
+    /// The room the list keeps at its end for the copied-link card, from the first time it shows until the Library is left
+    /// (#7112), so the last row scrolls clear of it and nothing jumps when it goes.
+    @State private var clipboardOfferRoom: CGFloat = 0
     @State private var selection = LibrarySelection()
     /// A spoken note opened from its row, here or on a pushed collection's screen: it has its own screen, not the text
     /// item screen (#3108).
@@ -224,6 +227,27 @@ struct ExperienceLibraryScreen: View {
         ContinueInputs(candidate: continueItem?.id, active: model.activePlaybackItemId, rowIDs: Set(model.libraryItems.map(\.id)))
     }
 
+    /// The offer to add a copied link floats above the mini player, or the tab bar when there is none (#7112): as the list's
+    /// first row it pushed the search box, the chips and every item down when it came, and back when it went. Under Select's
+    /// bar it steps aside and comes back after.
+    @ViewBuilder
+    private var clipboardOffer: some View {
+        if clipboardLink.showsCard {
+            ClipboardLinkOfferCard(clipboard: clipboardLink)
+                .feedbackBannerKeepClear() // an "Added …" banner sits above the card, never on its Paste (#6208)
+                .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+                .frame(maxWidth: 620)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { clipboardOfferRoom = max(clipboardOfferRoom, $0) }
+                .modifier(RisesIn())
+                .guardedOnArrival()
+                .opacity(isSelecting ? 0 : 1)
+                .allowsHitTesting(!isSelecting)
+                .accessibilityHidden(isSelecting)
+        }
+    }
+
     /// The item rows Select can tick, in the list's order; collection rows are not ticked.
     private var selectableIDs: [String] { LibrarySelection.selectableIDs(listEntries) }
 
@@ -237,12 +261,6 @@ struct ExperienceLibraryScreen: View {
         NavigationStack {
             ScrollViewReader { proxy in
             List {
-                if clipboardLink.showsCard {
-                    ClipboardLinkOfferCard(clipboard: clipboardLink)
-                        .feedbackBannerKeepClear() // an "Added …" banner sits above the card, never on its Paste (#6208)
-                        .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
-                }
-
                 LiveSessionLiveRows() // a running or quick live session, on top (#2487 slice 1a)
                     .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
 
@@ -354,6 +372,8 @@ struct ExperienceLibraryScreen: View {
             .searchKeyboardDoneBar()
             .motionAnimation(.smooth(duration: 0.24), value: listEntries.map(\.id))
             .accessibilityIdentifier("home.screen")
+            .contentMargins(.bottom, clipboardOfferRoom, for: .scrollContent)
+            .overlay(alignment: .bottom) { clipboardOffer }
             .navigationTitle(isSelecting ? selection.title : "Library")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbarContent }
@@ -380,7 +400,10 @@ struct ExperienceLibraryScreen: View {
             model.loadPlayQueue()
             gettingStartedRows = model.gettingStartedRowsForAppearance(allowsAddingContent: screenState.allowsAddingContent)
         }
-        .onDisappear { isLibraryAppeared = false }
+        .onDisappear {
+            isLibraryAppeared = false
+            clipboardOfferRoom = 0
+        }
         // #5966: a row that ticks during this appearance (a follow made in the catalog drawer over the Library, a count
         // read after the first draw) is drawn ticked now, so it is stored as shown now and is gone from the next
         // appearance. Stored only at `onAppear`, it was shown ticked for one extra visit. This visit's rows stay as they

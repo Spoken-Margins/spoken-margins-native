@@ -142,8 +142,8 @@ struct ClipboardLinkOfferCard: View {
 
     var body: some View {
         ExperienceSurface(tint: AppColors.evergreen.opacity(0.5), padding: 10) {
+            // The note goes above the row, so Paste and the X stay where they are: the card grows upward (#7112).
             VStack(alignment: .leading, spacing: 6) {
-                line
                 if let message {
                     Label(message, systemImage: "exclamationmark.triangle")
                         .font(.subheadline)
@@ -156,6 +156,7 @@ struct ClipboardLinkOfferCard: View {
                     // the import's failure with Open in Safari.
                     SourceLinkImportStatusView(announcesStart: false)
                 }
+                line
             }
         }
         .accessibilityElement(children: .contain)

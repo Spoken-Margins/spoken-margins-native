@@ -1,6 +1,14 @@
 import SessionKit
 import SwiftUI
 
+struct PlaybackTitleStatus {
+    let words: String
+    let voiceOverWords: String
+    let color: Color
+
+    static let finished = PlaybackTitleStatus(words: "Finished", voiceOverWords: "Finished", color: AppColors.listeningAccent)
+}
+
 struct PlaybackSourceTitleView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: String
@@ -17,6 +25,15 @@ struct PlaybackSourceTitleView: View {
     /// under it so the title has the column's whole width. The screen puts it there only when it fits whole
     /// (`PlayerSplitColumnTitle`), so it is never cut off. While a friend's card is pinned it is today's compact line.
     var inSplitColumn = false
+    /// What is new about the item, said at the start of the one-line forms so it takes no row of its own (#7112):
+    /// "Finished", or how the listener's own Margins are being written down.
+    var status: PlaybackTitleStatus?
+
+    /// The one-line forms' words, the status first.
+    private func oneLine(_ line: String) -> Text {
+        guard let status else { return Text(line) }
+        return Text("\(Text(status.words).foregroundStyle(status.color)) · \(line)")
+    }
 
     var body: some View {
         let layout = dynamicTypeSize.isAccessibilitySize || inSplitColumn
@@ -39,7 +56,7 @@ struct PlaybackSourceTitleView: View {
                 case .paneLine:
                     // On its side with the title left out of the column (#5490 Design, 2026-12-20): the item's own title
                     // in one quiet line, so the passage under it keeps three lines. The full title is one tap away.
-                    Text(title)
+                    oneLine(title)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -47,7 +64,7 @@ struct PlaybackSourceTitleView: View {
                         .foregroundStyle(AppColors.watchSecondary)
                         .accessibilityLabel(title)
                 case .compact:
-                    Text(PlaybackTitleMode.compactLine(title: title, sourceName: sourceName))
+                    oneLine(PlaybackTitleMode.compactLine(title: title, sourceName: sourceName))
                         .font(.subheadline)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -59,6 +76,8 @@ struct PlaybackSourceTitleView: View {
             .buttonStyle(.plain)
             .contentShape(Rectangle())
             .frame(maxWidth: .infinity, alignment: .leading)
+            // The label stays the title, so the status is the button's value.
+            .accessibilityValue(mode == .full ? "" : status?.voiceOverWords ?? "")
             .accessibilityHint("Opens details and listening-session history")
             .accessibilityInputLabels(mode.voiceControlNames(title: title, sourceName: sourceName).map { Text($0) })
             .accessibilityIdentifier("playback.itemTitle.button")
