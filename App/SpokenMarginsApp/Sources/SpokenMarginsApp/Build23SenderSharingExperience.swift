@@ -436,14 +436,7 @@ struct Build23SenderSharingExperience: View {
         Button {
             share(.link)
         } label: {
-            if isWorking {
-                HStack(spacing: 8) {
-                    FilledButtonSpinner()
-                    Text("Making link…")
-                }
-            } else {
-                Label("Share link", systemImage: "link")
-            }
+            ShareLinkButtonLabel(isWorking: isWorking)
         }
         .filledActionButton()
         .accessibilityHint("Makes a private link to these Margins and opens the share sheet with it")

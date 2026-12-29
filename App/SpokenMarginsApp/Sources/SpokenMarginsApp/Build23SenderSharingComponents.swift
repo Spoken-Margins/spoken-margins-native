@@ -554,6 +554,28 @@ struct CompactBarLargeContentViewer: ViewModifier {
     }
 }
 
+/// "Share link", or a spinner and "Making link…" while the link is made. Both are always laid out, one of them
+/// invisible, so the button has one size and doesn't grow under the finger (#6905). The spinner is the regular size:
+/// the bar's large control size would make it taller than the words and the button with it.
+struct ShareLinkButtonLabel: View {
+    let isWorking: Bool
+
+    var body: some View {
+        ZStack {
+            Label("Share link", systemImage: "link")
+                .opacity(isWorking ? 0 : 1)
+                .accessibilityHidden(isWorking)
+            HStack(spacing: 8) {
+                FilledButtonSpinner()
+                    .controlSize(.regular)
+                Text("Making link…")
+            }
+            .opacity(isWorking ? 1 : 0)
+            .accessibilityHidden(!isWorking)
+        }
+    }
+}
+
 /// The caption under the button that sends the file (#3800): a friend needs the app to open a file. One view, so a
 /// test can render the real line for each build.
 struct Build23FileNeedsAppCaption: View {

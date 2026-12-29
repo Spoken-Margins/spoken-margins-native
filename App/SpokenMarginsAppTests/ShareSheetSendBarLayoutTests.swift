@@ -44,7 +44,8 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
     }
 
     private func frames(mode: ShareSheetBarLayout.Mode, width: CGFloat, size: DynamicTypeSize,
-                        withStatusLines: Bool = false) async throws -> Frames {
+                        withStatusLines: Bool = false, linkIsWorking: Bool? = nil,
+                        scheme: ColorScheme = .light) async throws -> Frames {
         let frames = Frames()
         let content = VStack(spacing: 0) {
             Build23SenderSendBar(
@@ -63,7 +64,13 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
                     Self.longestStatusLines
                 }
             } primary: {
-                Button {} label: { Label("Share link", systemImage: "link") }
+                Button {} label: {
+                    if let linkIsWorking {
+                        ShareLinkButtonLabel(isWorking: linkIsWorking)
+                    } else {
+                        Label("Share link", systemImage: "link")
+                    }
+                }
                     .filledActionButton()
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.shareLink = $0 }
             } secondary: {
@@ -76,6 +83,7 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
             Spacer(minLength: 0)
         }
         .environment(\.dynamicTypeSize, size)
+        .environment(\.colorScheme, scheme)
 
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
@@ -136,6 +144,34 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
     func testTheBarBefore5335BreaksTheUprightBudgetAtTheLargestTextSize() async throws {
         let frames = try await frames(mode: .standard, width: Self.uprightWidth, size: .accessibility5)
         XCTAssertGreaterThan(frames.bar.height, Self.uprightBudget, "the old bar is only \(frames.bar.height) pt high at AX5")
+    }
+
+    /// #6905: the Share link button grew, from about 90 to 120 px high, while it read "Making link…". The real label in
+    /// the real bar has one frame before and during, and Send as a file stays put, in each layout and text size.
+    func testTheShareLinkButtonKeepsItsFrameWhileTheLinkIsMade() async throws {
+        let cases: [(ShareSheetBarLayout.Mode, CGFloat, DynamicTypeSize)] = [
+            (.standard, Self.uprightWidth, .large),
+            (.standard, Self.uprightWidth, .xxxLarge),
+            (.tallAccessibility, Self.uprightWidth, .accessibility5),
+            (.compactHeight, Self.sidewaysWidth, .large),
+            (.compactHeight, Self.sidewaysWidth, .accessibility5),
+        ]
+        for (mode, width, size) in cases {
+            for scheme in [ColorScheme.light, .dark] {
+                let idle = try await frames(mode: mode, width: width, size: size, linkIsWorking: false, scheme: scheme)
+                let working = try await frames(mode: mode, width: width, size: size, linkIsWorking: true, scheme: scheme)
+                let what = "\(mode) at \(size), \(scheme)"
+                XCTAssertEqual(working.shareLink, idle.shareLink, "\(what): Share link changed while making the link")
+                XCTAssertEqual(working.sendFile, idle.sendFile, "\(what): Send as a file moved")
+            }
+        }
+    }
+
+    /// Making room for the spinner must not make the resting button taller than a plain "Share link" one.
+    func testTheRestingShareLinkButtonIsNoTallerThanAPlainOne() async throws {
+        let plain = try await frames(mode: .standard, width: Self.uprightWidth, size: .large)
+        let resting = try await frames(mode: .standard, width: Self.uprightWidth, size: .large, linkIsWorking: false)
+        XCTAssertEqual(resting.shareLink.height, plain.shareLink.height, accuracy: 0.5)
     }
 
     /// #5411: in a Debug build the "Create recipient test session" bar is pinned under the send bar. At AX5 its label
