@@ -1410,12 +1410,6 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         return zip(bytes(before), bytes(after)).contains { abs(Int($0) - Int($1)) > 48 }
     }
 
-    /// #6352, #5490: on an iPhone on its side at accessibility-large, the speech ask ("Want your Margins as text too?")
-    /// pinned on Now had no cap: it filled the pane and made the whole player taller than the window, so Back, Share and
-    /// ⋯ went above the top edge and the switch and Record below the bottom (Test Desk on 2d259c93c). With the speech ask
-    /// or a friend's card pinned, on an iPhone 17 and an iPhone SE on their side at accessibility1, 3 and 5: Back, Share,
-    /// ⋯, every switch slot, play/pause and Record are whole in the window, the card is no taller than 75% of
-    /// the pane, and its buttons are whole above the switch. Fails on the uncapped speech ask.
     /// #7139: the waits in this class read the screen until it is right, so the player must be mounted as the app mounts
     /// it, already split in its first frame. Mounted bare it drew upright first and slid the controls column up, and a
     /// Mac that slept during a wait left the last read mid-slide, with the controls off screen.
@@ -1431,6 +1425,12 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                        "the player mounted on its side drew the upright layout first: \(probe.drawsSplit)")
     }
 
+    /// #6352, #5490: on an iPhone on its side at accessibility-large, the speech ask ("Want your Margins as text too?")
+    /// pinned on Now had no cap: it filled the pane and made the whole player taller than the window, so Back, Share and
+    /// ⋯ went above the top edge and the switch and Record below the bottom (Test Desk on 2d259c93c). With the speech ask
+    /// or a friend's card pinned, on an iPhone 17 and an iPhone SE on their side at accessibility1, 3 and 5: Back, Share,
+    /// ⋯, every switch slot, play/pause and Record are whole in the window, the card is no taller than 75% of
+    /// the pane, and its buttons are whole above the switch. Fails on the uncapped speech ask.
     func testOnItsSideAtLargeTextAPinnedCardLeavesTheControlsOnScreen() async throws {
         let originalSpeech = SpeechAskController.shared
         let suite = "PlaybackPaneSwitchReachTests-\(UUID().uuidString)"
