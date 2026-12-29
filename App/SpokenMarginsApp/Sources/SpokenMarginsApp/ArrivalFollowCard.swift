@@ -22,7 +22,8 @@ final class ArrivalFollowOffer: ObservableObject {
     }
 }
 
-/// Asks for the offer. It draws nothing and is always mounted on Now: the watchers used to hang on the "Finished" row, and
+/// Asks for the offer. It draws nothing and is mounted on every pane, so an item that changes while Timeline shows puts the
+/// last one's offer away: the watchers used to hang on the "Finished" row, and
 /// on a `Group` whose only child was the hidden card they never ran, so the card never came (#6255).
 struct ArrivalFollowWatcher: View {
     @EnvironmentObject private var model: Gate1AppModel
@@ -83,11 +84,20 @@ struct ArrivalFollowCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             if isFollowed {
                 // A tick and words, never a colour change alone.
-                Label("Following \(name)", systemImage: "checkmark")
-                    .font(.body.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("arrival.followCard.following")
+                HStack(spacing: 8) {
+                    Label("Following \(name)", systemImage: "checkmark")
+                        .font(.body.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .accessibilityIdentifier("arrival.followCard.following")
+                    // It lies over the page now, so it can be put away (#7112).
+                    Button { follow.dismissed = true } label: {
+                        Image(systemName: "xmark").font(.footnote.weight(.semibold)).frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
+                    .accessibilityIdentifier("arrival.followCard.close")
+                }
             } else {
                 // One row where both titles fit on one line, else stacked, where they may wrap and stay whole.
                 ViewThatFits(in: .horizontal) {

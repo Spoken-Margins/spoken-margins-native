@@ -60,14 +60,18 @@ struct NowRoomCopy: View {
 extension EnvironmentValues {
     /// This card is a copy that only takes measurements: it reports nothing to the rest of the app.
     @Entry var measuresOnly = false
+    /// The clock of the place a card is drawn in; nil for a card on its own, which keeps one itself.
+    @Entry var cardTapClock: ArrivalTapClock?
 }
 
 extension Gate1AppModel {
-    /// What stands in line for the card's place on Now, first come `NowPinnedSlot`'s cards.
-    func nowCardQueue(follow: ArrivalFollowOffer) -> NowCardQueue {
+    /// What stands in line for the card's place on Now, first come `NowPinnedSlot`'s cards. On an item with no room for a
+    /// friend's card, one with no button isn't drawn (`mayFloat`), so it holds nothing back.
+    func nowCardQueue(follow: ArrivalFollowOffer, keepsRoom: Bool) -> NowCardQueue {
         let card = pinnedMarginCard.flatMap { $0.subject.floatsOverPane ? nil : $0 }
+        let drawn = card.flatMap { keepsRoom || $0.mayFloat ? $0 : nil }
         return NowCardQueue(
-            marginCard: card.map { $0.isLastMargin ? .lastMargin : .other } ?? .none,
+            marginCard: drawn.map { $0.isLastMargin ? .lastMargin : .other } ?? .none,
             footnoteCardShowing: footnoteCard != nil,
             draftChangesCardShowing: draftChanges.map { $0.run.itemId == snapshot.itemId } ?? false,
             speechAskShowing: SpeechAskController.shared.isCardShowing(slotIsFree: card == nil),
@@ -100,7 +104,7 @@ struct NowPlaceCards: View {
 
     var body: some View {
         let _ = playbackTick
-        let queue = follow.isShowing ? model.nowCardQueue(follow: follow) : NowCardQueue()
+        let queue = follow.isShowing ? model.nowCardQueue(follow: follow, keepsRoom: place == .slot) : NowCardQueue()
         VStack(spacing: 0) {
             PinnedMarginCardView(placement: place, draws: draws, followHoldsLastMargin: queue.followReplacesLastMargin)
             if draws {
@@ -122,6 +126,8 @@ struct NowPlaceCards: View {
 struct CappedCards<Cards: View>: View {
     let cap: CGFloat?
     @ViewBuilder let cards: () -> Cards
+    /// One clock for both variants, so a press that makes the cards start to scroll is still known in the other one (#460).
+    @State private var tapClock = ArrivalTapClock()
 
     var body: some View {
         PinnedSlotHeightCap(maxHeight: cap) {
@@ -137,6 +143,7 @@ struct CappedCards<Cards: View>: View {
                     #endif
             }
         }
+        .environment(\.cardTapClock, tapClock)
     }
 }
 

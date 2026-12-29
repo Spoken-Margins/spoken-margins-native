@@ -2493,6 +2493,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 if let segment = tree.nodes().first(where: { $0.identifier == "playback.marginsOff.segment" })?.frame {
                     XCTAssertFalse(button.intersects(segment), "\(place): the Link note button at \(button) is on \(segment)")
                 }
+                // The friend's card ends above the button: a tap on "1 note" hit the card's Dismiss (#6798).
+                let card = try XCTUnwrap(tree.nodes().first { $0.identifier == "marginCard" }?.frame, "\(place): the friend's card is not up")
+                XCTAssertLessThanOrEqual(card.maxY, button.minY + 0.5, "\(place): the card at \(card) runs onto the button at \(button)")
                 print("#6962 \(place): Link note button \(button), pill \(before)")
                 // On the pill's own bottom line, not placed from the pill's size, so a pill that changes shape can't move it
                 // (#6478). A change of shape can't be staged here: each way to make one also takes the friend's card away.

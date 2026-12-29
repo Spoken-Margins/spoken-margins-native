@@ -22,7 +22,9 @@ struct PinnedMarginCardView: View {
     /// The follow offer has the last-Margin card's place (#7112).
     var followHoldsLastMargin = false
     /// The first half second after a card arrives or changes (`ArrivalTapGuard`).
-    @State private var tapClock = ArrivalTapClock()
+    @State private var ownTapClock = ArrivalTapClock()
+    @Environment(\.cardTapClock) private var placeTapClock
+    private var tapClock: ArrivalTapClock { placeTapClock ?? ownTapClock }
     @State private var playbackTick = 0 // bumped by each progress tick: the countdown follows the playhead (#2074)
     @State private var caughtUpShare: PlainTextShare? // "Let Cole know" on the caught-up card (#4785)
     /// Says a line to VoiceOver. A test's own, so it can show the first card is announced (#6255).
@@ -205,9 +207,16 @@ struct PinnedMarginCardBody: View {
     @State private var buttonsHeight: CGFloat = 0
     /// The tallest the words have been in this stage, so a countdown losing a word doesn't lift the button (#7112, A4).
     @State private var keptWords: (stage: String, height: CGFloat) = ("", 0)
-    /// The stage, the Margin and the text they are kept for.
+    /// The stage, the Margin, the text and the room they are kept for: a height kept in a taller room would make words that
+    /// fit this one scroll.
     private var keptWordsKey: String {
-        "\(card.stage.kind)|\(card.subject)|\(card.position ?? "")|\(dynamicTypeSize)|\(onItsSide)|\(detail == card.detail)"
+        "\(card.stage.kind)|\(card.subject)|\(card.position ?? "")|\(dynamicTypeSize)|\(onItsSide)|\(detail == card.detail)|\(Int(contentCap))"
+    }
+
+    /// Told again when the stage changes and the height doesn't.
+    private struct KeptWords: Equatable, Sendable {
+        let key: String
+        let height: CGFloat
     }
 
     /// The parts VoiceOver or Switch Control can focus, so the tone-only card's timer waits while one has focus (#3720).
@@ -332,9 +341,8 @@ struct PinnedMarginCardBody: View {
             // below (#6771, #6798).
             ViewThatFits(in: .vertical) {
                 words
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                        let key = keptWordsKey
-                        keptWords = (key, keptWords.stage == key ? max(keptWords.height, height) : height)
+                    .onGeometryChange(for: KeptWords.self) { [key = keptWordsKey] in KeptWords(key: key, height: $0.size.height) } action: { now in
+                        keptWords = (now.key, keptWords.stage == now.key ? max(keptWords.height, now.height) : now.height)
                     }
                     .frame(minHeight: keptWords.stage == keptWordsKey ? keptWords.height : nil, alignment: .top)
                 if capsType, headlineStaysPut {

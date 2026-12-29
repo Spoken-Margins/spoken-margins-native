@@ -51,6 +51,10 @@ final class NowCardRoomLayoutTests: XCTestCase {
         try await assertAFriendsCardMovesNothing(size: .accessibility5)
     }
 
+    func testAFriendsCardArrivingChangingOrLeavingMovesNoControlAtAccessibility3() async throws {
+        try await assertAFriendsCardMovesNothing(size: .accessibility3)
+    }
+
     private func assertAFriendsCardMovesNothing(size: DynamicTypeSize) async throws {
         for window in Self.windows {
             let model = try makePodcast(withFriend: true)
@@ -110,13 +114,12 @@ final class NowCardRoomLayoutTests: XCTestCase {
     }
 
     /// The card ends above whatever floats under it, with every one of its buttons whole (#6798): Next Margin or the tall
-    /// pill, "1 note" and the dock.
+    /// pill, and the dock. "1 note" is in `testALinkNotesCardNeverCoversNextMarginUnderAFriendsCard`.
     private func checkCard(in mounted: MountedTree, frames: [String: CGRect], place: String, window: CGSize) {
         guard let card = frames["marginCard"] else { return XCTFail("\(place): no card") }
         // A landscape phone window drawn on another phone reports the card's frame 18 pt high (`standsForThisSimulator`).
         guard window.height > window.width else { return }
-        for id in ["playback.nextMargin.pill", "playback.secondListen.pill", "playback.endShare.pill", "playback.linkNote.due",
-                   "playback.controls"] {
+        for id in ["playback.nextMargin.pill", "playback.secondListen.pill", "playback.endShare.pill", "playback.controls"] {
             if let under = frames[id], card.maxY > under.minY + 0.5 { XCTFail("\(place): the card at \(card) runs onto \(id) at \(under)") }
         }
         for id in ["importedCommentary.listen", "importedCommentary.dismiss"] {

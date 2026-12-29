@@ -88,7 +88,9 @@ final class MarginWayTipController: ObservableObject {
 struct MarginWayTipSlot: View {
     /// The Now pane is showing its full dock and no Back to playing band.
     let allowed: Bool
-    let follow: ArrivalFollowOffer
+    /// The item keeps the friend's card's room (`NowCardRoom`).
+    let keepsRoom: Bool
+    @ObservedObject var follow: ArrivalFollowOffer
     @EnvironmentObject private var model: Gate1AppModel
     @ObservedObject private var controller = MarginWayTipController.shared
     @ObservedObject private var speechAsk = SpeechAskController.shared
@@ -97,7 +99,7 @@ struct MarginWayTipSlot: View {
 
     private var isCalm: Bool {
         allowed
-            && model.nowCardQueue(follow: follow).isFreeForWayTip
+            && model.nowCardQueue(follow: follow, keepsRoom: keepsRoom).isFreeForWayTip
             && !NextMarginPill.isShowing(model: model)
     }
 

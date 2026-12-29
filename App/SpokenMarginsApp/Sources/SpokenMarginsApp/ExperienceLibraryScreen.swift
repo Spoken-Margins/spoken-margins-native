@@ -402,7 +402,8 @@ struct ExperienceLibraryScreen: View {
         }
         .onDisappear {
             isLibraryAppeared = false
-            clipboardOfferRoom = 0
+            // Kept while the offer is up: coming back to it at the same height tells nothing again.
+            if !clipboardLink.showsCard { clipboardOfferRoom = 0 }
         }
         // #5966: a row that ticks during this appearance (a follow made in the catalog drawer over the Library, a count
         // read after the first draw) is drawn ticked now, so it is stored as shown now and is gone from the next
