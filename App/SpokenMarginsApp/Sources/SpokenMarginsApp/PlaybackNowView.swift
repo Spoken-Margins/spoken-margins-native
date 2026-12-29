@@ -94,7 +94,7 @@ struct PlaybackNowView: View {
                             cleanedTranscript: row.interjection.cleanedTranscript, transcript: row.interjection.transcript,
                             transcriptionStatus: row.interjection.transcriptionStatus, captureKind: row.interjection.captureKind),
                             detail: row.placeDescription(), countdown: countdowns[entry.id],
-                            reservedCountdown: reservedCountdown(isApproximate: false),
+                            reservedCountdown: reservedCountdown(isApproximate: false, lengthMs: list.lengthMs),
                             isShared: false, identifier: "playback.now.margin.\(row.id)",
                             canPlay: MarginPlacePresentation.offersPlay(row.interjection),
                             goesTo: SilentMarginWords.ownWrittenGoesTo(row.interjection), sourceNoun: model.sourceNoun,
@@ -104,18 +104,18 @@ struct PlaybackNowView: View {
                             showDetails: { selectedMargin = row }, play: { MarginMomentTap.start(row, model: model) })
                     } else if let note = arrivingNotes.first(where: { $0.id == entry.id }) {
                         QuoteLinkNoteRow(note: note, countdown: countdowns[entry.id],
-                                         reservedCountdown: reservedCountdown(isApproximate: !note.heard),
+                                         reservedCountdown: reservedCountdown(isApproximate: !note.heard, lengthMs: list.lengthMs),
                                          identifier: "playback.now.linkNote.\(note.number)")
                     } else if let row = shared.first(where: { $0.id == entry.id }), QuoteLinkNotes.isLinkNoteLayer(row.layer) {
                         // A quote link's kept note: never read aloud, so its row goes to it rather than offering Play.
                         QuoteLinkNoteRow(note: QuoteLinkNotes.kept(row.interjection), countdown: countdowns[entry.id],
-                                         reservedCountdown: reservedCountdown(isApproximate: approximate.contains(entry.id)),
+                                         reservedCountdown: reservedCountdown(isApproximate: approximate.contains(entry.id), lengthMs: list.lengthMs),
                                          identifier: "playback.now.margin.\(row.id)", goTo: { model.goToSharedMargin(row) })
                     } else if let row = shared.first(where: { $0.id == entry.id }) {
                         PlaybackMarginRowView(title: row.interjection.shownTranscript,
                             detail: SilentMarginWords.detail("\(row.collectionLabel) · \(approximate.contains(entry.id) && row.layer.itemIdentity.itemType != .podcast ? SharedMarginPlacementWording.approximate : row.positionDescription)", goesTo: row.goesToFromList),
                             countdown: countdowns[entry.id],
-                            reservedCountdown: reservedCountdown(isApproximate: approximate.contains(entry.id)),
+                            reservedCountdown: reservedCountdown(isApproximate: approximate.contains(entry.id), lengthMs: list.lengthMs),
                             isShared: true, identifier: "playback.now.margin.\(row.id)",
                             canPlay: row.canPlayFromNearbyList || row.goesToFromList,
                             goesTo: row.goesToFromList, sourceNoun: model.sourceNoun,
@@ -167,6 +167,9 @@ struct PlaybackNowView: View {
         var entries: [NearbyMarginsHold.Entry] = []
         var countdowns: [String: String] = [:]
         var approximate: Set<String> = []
+        /// The longest a countdown here can run: the item's length, or a Margin placed past it (a friend's rough time).
+        /// Nil when the length is unknown.
+        var lengthMs: Int?
         /// When an answered mark still drawn is due to leave.
         var lingerEnds: Date?
     }
@@ -237,12 +240,15 @@ struct PlaybackNowView: View {
         }
         let countdowns = playhead.map { PlaybackNowMargins.countdowns(playhead: $0, margins: margins) } ?? [:]
         let approximate = Set(margins.filter(\.isApproximate).map(\.id))
-        return Listing(entries: listed, countdowns: countdowns, approximate: approximate, lingerEnds: nearby.hold.lingerEnds)
+        let furthestMs = Int((margins.map(\.position).max() ?? 0) * 1_000)
+        return Listing(entries: listed, countdowns: countdowns, approximate: approximate,
+                       lengthMs: model.selectedItem.mediaDurationMs.map { max($0, furthestMs) },
+                       lingerEnds: nearby.hold.lingerEnds)
     }
 
     /// The room every row keeps on its first line for a countdown (#7114).
-    private func reservedCountdown(isApproximate: Bool) -> String {
-        PlaybackNowMargins.widestCountdownSuffix(isApproximate: isApproximate, durationMs: model.selectedItem.mediaDurationMs)
+    private func reservedCountdown(isApproximate: Bool, lengthMs: Int?) -> String {
+        PlaybackNowMargins.widestCountdownSuffix(isApproximate: isApproximate, durationMs: lengthMs)
     }
 
     /// Reads the clock map of the file playing when it is a spoken note's Shorter pauses version. Any other file needs
