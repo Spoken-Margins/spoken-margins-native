@@ -258,11 +258,13 @@ jobs:
       # PR 7001 (2026-12-25) added a SessionKit enum case the Android core did not handle, and main stopped compiling
       # for Android with every check green: nothing built it. In this job, not one of its own, because the merge queue
       # already requires it. Only when the diff can break that half (scripts/android_compile_scope.py).
-      # Cost and catch: free hosted Linux minutes (public repository), no Mac, no tokens. About 3 minutes for the Swift
-      # core (Android/bridge or SessionKit sources), about 6 for the Kotlin app (the rest of Android/), per PR push and
-      # again per merge group. The Swift half fails on PR 7001's break. Waste signal: two months in which neither step
-      # fails a PR or a group, or either passes 10 minutes.
-      - name: The Android core compiles
+      # #7049: the Swift half runs the bridge's tests too. Nothing did, and #6989 (two failing tests) was found by hand.
+      # Cost and catch: free hosted Linux minutes (public repository), no Mac, no tokens. A few minutes for the Swift
+      # core and its tests (Android/bridge or SessionKit sources, or a file the tests read), about 6 for the Kotlin app
+      # (the rest of Android/), per PR push and again per merge group. The Swift half fails on PR 7001's break and on a
+      # bridge test that fails. Waste signal: two months in which neither step fails a PR or a group, or either passes
+      # 10 minutes.
+      - name: The Android core compiles and its tests pass
         if: needs.scope.outputs.android_core != 'false'
         run: >-
           docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src swift:6.4.4-noble
@@ -358,11 +360,11 @@ jobs:
           python3 scripts/android_compile_scope.py "$list" | tee -a "$GITHUB_OUTPUT" || true
           # Docs-only: every changed path is one the old paths-ignore list skipped. No list says false. The Site/
           # folders that hold code with tests are not docs (Site/quiz/, #5048): a change there runs the portable plan,
-          # whose runner tests in the merge group include test_quiz_page.
+          # whose runner tests in the merge group include test_quiz_page. The Android core's tests read the catalog (#7049).
           if [ -s "$list" ] && python3 -c '
           import sys
           docs = ("docs/", "research/", "Design/", "references/", "Site/", "Contracts/docs/")
-          code = ("Site/quiz/",)
+          code = ("Site/quiz/", "Site/onboarding/catalog/")
           paths = [p.strip() for p in open(sys.argv[1]) if p.strip()]
           sys.exit(0 if paths and all(p.endswith(".md") or (p.startswith(docs) and not p.startswith(code)) for p in paths) else 1)
           ' "$list"; then
