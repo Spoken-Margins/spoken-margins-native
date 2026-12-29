@@ -166,7 +166,7 @@ struct NowFloatingSpot<Card: View, Tag: View, Base: View>: View {
     var body: some View {
         FloatingSpotLayout(tagIsLower: stack.lower == .tag, keptHeight: stack.keepsLowerRoom ? keptHeight : 0) {
             VStack(spacing: 0) { card() }
-                .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
+                .shadow(radius: 8, y: 3)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                     cardHeight = height
                     cardHeightChanged(height)
@@ -174,7 +174,7 @@ struct NowFloatingSpot<Card: View, Tag: View, Base: View>: View {
                     if height > 0.5, stack.lower == .card { keptHeight = height }
                 }
             VStack(spacing: 0) { tag() }
-                .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
+                .shadow(radius: 8, y: 3)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                     tagHeightChanged(height)
                     if height > 0.5, stack.lower == .tag { keptHeight = height }

@@ -235,7 +235,7 @@ struct ExperienceLibraryScreen: View {
         if clipboardLink.showsCard {
             ClipboardLinkOfferCard(clipboard: clipboardLink)
                 .feedbackBannerKeepClear() // an "Added …" banner sits above the card, never on its Paste (#6208)
-                .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+                .shadow(radius: 8, y: 3)
                 .frame(maxWidth: 620)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)
