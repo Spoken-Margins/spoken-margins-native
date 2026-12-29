@@ -1326,7 +1326,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             let mounted = try mount(model, size: window.size, textSize: .large)
             defer { mounted.close() }
             let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
-            _ = try await tree.waitForNode("the play button in \(place)") { $0.identifier == "playback.play.button" }
+            // His countdown is up on Now before the mark.
+            try await showNow(tree, place)
             model.markCenter.strip = Self.mark(itemId: model.selectedItem.id)
             _ = try await tree.waitForNode("Undo in \(place)") { $0.identifier == "playback.mark.undo" }
             let deadline = ContinuousClock.now + Self.stateCeiling

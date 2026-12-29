@@ -206,17 +206,25 @@ struct PinnedMarginCardBody: View {
     @State private var headlineHeight: CGFloat = 0
     @State private var buttonsHeight: CGFloat = 0
     /// The tallest the words have been in this stage, so a countdown losing a word doesn't lift the button (#7112, A4).
-    @State private var keptWords: (stage: String, height: CGFloat) = ("", 0)
+    @State private var keptWords = KeptWords(key: "", width: 0, height: 0)
     /// The stage, the Margin, the text and the room they are kept for: a height kept in a taller room would make words that
     /// fit this one scroll.
     private var keptWordsKey: String {
         "\(card.stage.kind)|\(card.subject)|\(card.position ?? "")|\(dynamicTypeSize)|\(onItsSide)|\(detail == card.detail)|\(Int(contentCap))"
     }
 
-    /// Told again when the stage changes and the height doesn't.
+    /// The words' own size, from a hidden copy: told again when the stage changes and the height doesn't. With the width,
+    /// because a narrow moment while the player opens wraps the words into a column, and that height was then kept for good:
+    /// the card was drawn with a gap in it, and the item's room was measured so tall that the page hid (#7112).
     private struct KeptWords: Equatable, Sendable {
         let key: String
+        let width: CGFloat
         let height: CGFloat
+
+        /// The taller of the two while only the words changed; the new one once anything else has.
+        func keeping(_ now: KeptWords) -> KeptWords {
+            key == now.key && abs(width - now.width) < 0.5 && height > now.height ? self : now
+        }
     }
 
     /// The parts VoiceOver or Switch Control can focus, so the tone-only card's timer waits while one has focus (#3720).
@@ -363,10 +371,7 @@ struct PinnedMarginCardBody: View {
             // below (#6771, #6798).
             ViewThatFits(in: .vertical) {
                 words
-                    .onGeometryChange(for: KeptWords.self) { [key = keptWordsKey] in KeptWords(key: key, height: $0.size.height) } action: { now in
-                        keptWords = (now.key, keptWords.stage == now.key ? max(keptWords.height, now.height) : now.height)
-                    }
-                    .frame(minHeight: keptWords.stage == keptWordsKey ? keptWords.height : nil, alignment: .top)
+                    .frame(minHeight: keptWords.key == keptWordsKey ? keptWords.height : nil, alignment: .top)
                 if capsType, headlineStaysPut {
                     VStack(alignment: .leading, spacing: spacing) {
                         headlineRow.fixedSize(horizontal: false, vertical: true).layoutPriority(1)
@@ -387,8 +392,23 @@ struct PinnedMarginCardBody: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { buttonsHeight = $0 }
         }
         .dynamicTypeSize(typeRange)
-        // The headline's whole height, measured from a hidden copy so it never depends on which variant is drawn.
+        // The headline's whole height and the words', measured from hidden copies so they never depend on which variant is
+        // drawn.
         .background(alignment: .topLeading) { headlineMeasure }
+        .background(alignment: .topLeading) { if !measuresOnly { wordsMeasure } }
+    }
+
+    private var wordsMeasure: some View {
+        words
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .dynamicTypeSize(typeRange)
+            .hidden()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onGeometryChange(for: KeptWords.self) { [key = keptWordsKey] in
+                KeptWords(key: key, width: $0.size.width, height: $0.size.height)
+            } action: { keptWords = keptWords.keeping($0) }
     }
 
     private var headlineMeasure: some View {

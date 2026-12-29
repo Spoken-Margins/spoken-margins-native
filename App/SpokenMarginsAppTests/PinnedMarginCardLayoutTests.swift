@@ -546,6 +546,40 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
         }
     }
 
+    /// #7112: while the player opens, its pane is narrow for a moment. The card kept the height its words had then, so it
+    /// was drawn with a gap above its button, and the Now page hid because the room measured from the card was too tall.
+    /// Widened, the card is as tall as one that was never narrow.
+    func testACardThatWasNarrowForAMomentKeepsNoneOfThatHeight() async throws {
+        let card = PinnedMarginCard(
+            subject: .friend("Ben"), stage: .upNext(msRemaining: 120_000, arrival: .toneThenTap), position: "1 of 2",
+            noun: .episode, nextPress: .seekToLeadIn(mediaTimeMs: 60_000))
+        for onItsSide in [false, true] {
+            func settled(_ mounted: MountedTree) async throws -> CGFloat {
+                _ = try await mounted.waitForNode("the card") { $0.identifier == "marginCard" }
+                var last: CGFloat = -1
+                var same = 0
+                let deadline = ContinuousClock.now + .seconds(10)
+                while same < 4, ContinuousClock.now < deadline {
+                    let now = mounted.nodes().first { $0.identifier == "marginCard" }?.frame.height ?? 0
+                    same = now == last ? same + 1 : 0
+                    last = now
+                    try await Task.sleep(for: .milliseconds(40))
+                }
+                return last
+            }
+            let fresh = try mountCard(card, size: .large, width: 393, cap: 294, onItsSide: onItsSide)
+            let expected = try await settled(fresh)
+            fresh.close()
+            let mounted = try mountCard(card, size: .large, width: 150, cap: 294, onItsSide: onItsSide)
+            defer { mounted.close() }
+            let narrow = try await settled(mounted)
+            XCTAssertGreaterThan(narrow, expected + 20, "the narrow card is no taller, so this proves nothing")
+            mounted.window.frame.size.width = 393
+            let widened = try await settled(mounted)
+            XCTAssertEqual(widened, expected, accuracy: 0.5, "on its side \(onItsSide): it was \(narrow) pt tall while narrow")
+        }
+    }
+
     /// The card as the player draws it, in a window as tall as an iPhone SE's.
     private func mountCard(_ card: PinnedMarginCard, size: DynamicTypeSize, width: CGFloat, cap: CGFloat?, onItsSide: Bool) throws -> MountedTree {
         let rests = !card.stage.holdsThePane

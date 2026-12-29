@@ -58,10 +58,10 @@ struct PlaybackScreen: View {
     @State private var cardRoom = NowCardRoom()
     /// The countdown card that room is measured from, chosen when the item loads.
     @State private var roomCard: PinnedMarginCard?
-    /// The kept room as laid out on Now, 0 with none.
-    @State private var pinnedTopHeight: CGFloat = 0
     /// The room an open countdown card would take, from the hidden copy: whether a row of the page fits under it.
     @State private var openCardRoom: CGFloat = 0
+    /// The room a folded one takes, the page's where no row fits under an open one.
+    @State private var foldedCardRoom: CGFloat = 0
     /// The card drawn in the slot, its gaps included; 0 with none. Taller than the room, it is drawn over the page.
     @State private var slotCardHeight: CGFloat = 0
     /// The card floating above Next Margin's place now, and the tallest this item has shown: the page's end keeps that.
@@ -591,6 +591,14 @@ struct PlaybackScreen: View {
     /// The room is drawn on Now only.
     private var showsCardRoom: Bool { keepsCardRoom && selectedPane == .now }
 
+    /// The kept room as `NowCardSlotLayout` lays it out, 0 with none. Worked out from the same measurements, not read back
+    /// from the layout: read back, it stayed at the folded card's 87 pt under an open card's 104 on an iPhone 17 on its side.
+    private var pinnedTopHeight: CGFloat {
+        guard showsCardRoom else { return 0 }
+        let room = pageShowsUnderCard ? openCardRoom : foldedCardRoom
+        return roomAboveTallPill.map { min(room, max(CGFloat($0), 0)) } ?? room
+    }
+
     private func cardRoomItemShown() {
         let id = model.selectedItem.id
         guard cardRoom.itemShown(id: id, hasFriendsMargins: model.hasEnabledImportedCommentary,
@@ -860,6 +868,9 @@ struct PlaybackScreen: View {
                     openCardRoom = $0 > 0.5 ? NowCardSlotLayout.room(copyHeight: $0, roomAbovePill: nil) : 0
                 }
             NowRoomCopy(card: card, folded: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                    foldedCardRoom = $0 > 0.5 ? NowCardSlotLayout.room(copyHeight: $0, roomAbovePill: nil) : 0
+                }
             VStack(spacing: 0) {
                 if selectedPane == .now {
                     CappedCards(cap: pinnedSlotCap) {
@@ -874,7 +885,6 @@ struct PlaybackScreen: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { slotCardHeight = $0 }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedTopHeight = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.paneStackSpace)).minY } action: { pinnedSlotTop = $0 }
         .onChange(of: model.selectedItem.id, initial: true) { cardRoomItemShown() }
         .onChange(of: model.allowsAutomaticMargin(itemId: model.selectedItem.id)) { _, on in cardRoom.marginsTurned(on: on) }

@@ -187,7 +187,7 @@ class DockDynamicTypeTests(unittest.TestCase):
         # The reserve gives way for the whole of an item with a friend's card, so the card keeps Listen and Dismiss in view
         # and the dock never changes height when one comes (#7112).
         self.assertIn("cardShowing: showsCardRoom, reserve: CGFloat(BoundedDockHeight.nowPaneReserve)", controls)
-        self.assertIn("pinnedTopHeight = $0", playback)
+        self.assertIn("private var pinnedTopHeight: CGFloat {", playback)
 
     def test_a_phone_on_its_side_splits_with_the_same_rows(self):
         # #5490: in iPhone landscape the stacked dock left the pane about 130 pt at accessibility-large. The player splits
