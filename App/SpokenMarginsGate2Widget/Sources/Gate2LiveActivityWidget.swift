@@ -266,6 +266,11 @@ struct Gate2LiveActivityView: View {
         state.offersResume(isStale: isStale)
     }
 
+    /// The friend's Margin card has no control row under it, so its text keeps following the listener's size.
+    private var headerSizes: ClosedRange<DynamicTypeSize> {
+        .xSmall ... (state.sharedMarginSenderLabel == nil ? Gate2ControlSize.headerCeiling : .accessibility5)
+    }
+
     private var header: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
@@ -306,7 +311,7 @@ struct Gate2LiveActivityView: View {
         }
         // Its text stops growing below the accessibility sizes: the controls sit under it, and the Lock Screen cuts
         // off a card taller than 160 pt (#3857).
-        .dynamicTypeSize(...Gate2ControlSize.headerCeiling)
+        .dynamicTypeSize(headerSizes)
         // Empty space under the header, where the progress bar used to sit (#1508): the next-chapter chip's
         // tap area grows 16 pt down into it, so it never reaches the control row below.
         .padding(.bottom, 10)
@@ -329,6 +334,9 @@ struct Gate2LiveActivityView: View {
                 }
             }
         }
+        // The same height with or without the two circles: a Skim summary removes and returns them by itself, and the
+        // Skims must not move when it does (#6478).
+        .frame(height: Gate2ControlSize.capture)
     }
 
     @ViewBuilder

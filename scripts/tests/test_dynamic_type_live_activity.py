@@ -86,7 +86,12 @@ class LiveActivityDynamicTypeTests(unittest.TestCase):
         self.assertLess(row.index("markButton"), row.index("recordButton"), "the Margin control is last: it never moves")
         header = _between(text, "private var header", "private var controlRow")
         self.assertIn("nextNavigation", header)
-        self.assertIn(".dynamicTypeSize(...Gate2ControlSize.headerCeiling)", header)
+        # The friend's Margin card keeps the listener's text size: it has no row under it to protect.
+        self.assertIn(".dynamicTypeSize(headerSizes)", header)
+        self.assertIn("state.sharedMarginSenderLabel == nil ? Gate2ControlSize.headerCeiling : .accessibility5",
+                      " ".join(text.split()))
+        # A Skim summary takes the circles away and gives them back by itself: the Skims must not move (#6478).
+        self.assertIn(".frame(height: Gate2ControlSize.capture)", row)
 
     def test_the_next_chip_adds_no_height_and_no_tap_area_over_text(self):
         # The audit on 9e1ce20: a line under the chapter title made a paused card about 173 pt, and its 15 pt hit area

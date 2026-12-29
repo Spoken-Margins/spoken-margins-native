@@ -140,8 +140,27 @@ final class LiveActivityLayoutTests: XCTestCase {
         card.availableCommands.removeAll { $0 == "beginInterjection" }
         let image = try renderImage(card, size: .large)
         for centre in [Self.micCentre, Self.bookmarkCentre] {
-            XCTAssertFalse(try isFilled(image, x: centre, y: image.size.height - Self.verticalPadding - 22))
+            XCTAssertFalse(try isFilled(image, x: centre, y: Self.micMiddle(image)))
         }
+    }
+
+    /// #6478: a Skim summary takes the Margin command away and gives it back with no tap. Nothing else may move.
+    func testSkimsDoNotMoveWhenTheCaptureCirclesComeAndGo() throws {
+        var without = startWithSkims
+        without.availableCommands.removeAll { $0 == "beginInterjection" }
+        let present = try renderImage(startWithSkims, size: .large)
+        let absent = try renderImage(without, size: .large)
+        XCTAssertEqual(present.size.height, absent.size.height, "the card changed height")
+        XCTAssertEqual(
+            try leadingStrip(present).pngData(), try leadingStrip(absent).pngData(), "the Skims or the titles moved"
+        )
+    }
+
+    /// The part of the card holding the two Skims and the start of the titles.
+    private func leadingStrip(_ image: UIImage) throws -> UIImage {
+        let width = Self.horizontalPadding + 2 * Gate2ControlSize.skim + Gate2ControlSize.rowSpacing
+        let rect = CGRect(x: 0, y: 0, width: width * image.scale, height: image.size.height * image.scale)
+        return UIImage(cgImage: try XCTUnwrap(try XCTUnwrap(image.cgImage).cropping(to: rect)))
     }
 
     /// A Shared Margin's buttons take the full width: where the gap beside the column would be, Dismiss is drawn.
