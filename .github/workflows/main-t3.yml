@@ -467,16 +467,21 @@ jobs:
   # One retry only: the retry run carries `retry_of`, and this job never runs in it. And never a cancelled tick: GitHub
   # keeps one pending run per concurrency group and a new one cancels it, so `main_t3.py retry` dispatches nothing when
   # a main-t3 run is already waiting (it decides on head, and the one-`error` rule retries the commit there).
+  # #7042: a suite job no hosted Mac ever took ends `cancelled`, not `failure`, having run nothing. So a `cancelled`
+  # result starts this job too (`always()`, so it does not depend on how GitHub reads `cancelled()` then), and
+  # main_t3.py dispatches only when the job's annotation says it was not acquired: a person's cancel and a replaced run
+  # say otherwise. rerun-cancelled.yml (#6822) does this for PR checks only.
   # Cost and catch (PR body): one extra hosted Mac run per fault.
   retry:
     name: 'retry: one more run after a runner fault'
     needs: [decide, t3]
-    if: ${{ !cancelled() && !inputs.retry_of && needs.decide.outputs.run == 'true' && needs.t3.result == 'failure' && (needs.t3.outputs.state == 'error' || (needs.t3.outputs.state == '' && needs.t3.outputs.started != 'true')) }}
+    if: ${{ always() && !inputs.retry_of && needs.decide.outputs.run == 'true' && (needs.t3.result == 'cancelled' || (!cancelled() && needs.t3.result == 'failure' && (needs.t3.outputs.state == 'error' || (needs.t3.outputs.state == '' && needs.t3.outputs.started != 'true')))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       actions: write  # list main-t3's waiting runs and dispatch one; a workflow_dispatch from GITHUB_TOKEN starts a run
+      checks: read    # the cancelled suite job's annotation (#7042)
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -484,13 +489,14 @@ jobs:
       # The faulted commit itself, not main's head at retry time: the retry re-tests what the fault left unproven.
       SHA: ${{ needs.decide.outputs.sha }}
       FORCE: ${{ inputs.force && '--force' || '' }}
+      T3_RESULT: ${{ needs.t3.result }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ vars.SM_TRUNK || 'main' }}
           persist-credentials: false
       - name: Dispatch one retry unless a run is already waiting
-        run: python3 scripts/main_t3.py retry --sha "$SHA" --run-id "$GITHUB_RUN_ID" --ref "$TRUNK" $FORCE
+        run: python3 scripts/main_t3.py retry --sha "$SHA" --run-id "$GITHUB_RUN_ID" --ref "$TRUNK" --t3-result "$T3_RESULT" $FORCE
 
   # A red main-t3 names the merges since the last green; this job narrows them to one (#4574, plan on #2048). It runs
   # only after `state == failure` (never `error`, never a skipped run), once per red commit, and only the failing test
