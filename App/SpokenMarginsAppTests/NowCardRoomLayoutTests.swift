@@ -64,7 +64,9 @@ final class NowCardRoomLayoutTests: XCTestCase {
             try await showNow(mounted, start)
             let first = try await steady(mounted, start) { $0["marginCard"] != nil && $0["playback.play.button"] != nil }
             if window.size.height > 700, size == .large {
-                for id in Self.page { XCTAssertNotNil(first[id], "\(start): \(id) isn't showing, so nothing is compared with it") }
+                for id in Self.page {
+                    XCTAssertNotNil(first[id], "\(start): \(id) isn't showing, so nothing is compared with it; \(PlayerSplitRoomProbe.line)")
+                }
             }
             checkCard(in: mounted, frames: first, place: start, window: window.size)
 
@@ -105,7 +107,9 @@ final class NowCardRoomLayoutTests: XCTestCase {
                         XCTFail("\(place): \(id) went, from \(old)")
                         continue
                     }
-                    assertSame(old, new, "\(place): \(id) moved from \(old) to \(new)")
+                    // With his Margins gone the Margins tab drops their count, and at the largest size its taller word lifts the
+                    // dock by about a point. That is the tab's own text, not the card.
+                    assertSame(old, new, within: gone && Self.dock.contains(id) ? 2 : 0.5, "\(place): \(id) moved from \(old) to \(new)")
                 }
                 if !gone { checkCard(in: mounted, frames: after, place: place, window: window.size) }
                 before.merge(after) { _, new in new }
@@ -303,8 +307,8 @@ final class NowCardRoomLayoutTests: XCTestCase {
         return try XCTUnwrap(nil, "\(place): never came to rest in that state")
     }
 
-    private func assertSame(_ old: CGRect, _ new: CGRect, _ message: String) {
+    private func assertSame(_ old: CGRect, _ new: CGRect, within tolerance: CGFloat = 0.5, _ message: String) {
         for (a, b) in [(old.minX, new.minX), (old.minY, new.minY), (old.width, new.width), (old.height, new.height)]
-        where abs(a - b) > 0.5 { return XCTFail(message) }
+        where abs(a - b) > tolerance { return XCTFail(message) }
     }
 }

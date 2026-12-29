@@ -282,6 +282,12 @@ struct PinnedMarginCardBody: View {
                         .scrollBounceBehavior(.basedOnSize)
                 }
                 .dynamicTypeSize(typeRange)
+            } else if buttonsLeaveNoLine {
+                ScrollView { wordsAndButtons }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .id(card.stage.kind) // another stage starts at its headline
+                    .dynamicTypeSize(typeRange)
+                    .background(alignment: .topLeading) { headlineMeasure }
             } else {
                 openCard
             }
@@ -289,7 +295,6 @@ struct PinnedMarginCardBody: View {
         .padding(innerPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
-        .background { if surround == .soft { SoftCardBacking() } }
         #if DEBUG
         // Where the card is drawn and what it was offered, for the layout tests (#5490, Test Desk on 0247c02).
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if !measuresOnly { PlayerSplitRoomProbe.cardDrawn = $0 } }
@@ -299,6 +304,8 @@ struct PinnedMarginCardBody: View {
         #endif
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("marginCard")
+        // After the identifier, so VoiceOver's frame for the card is the card's, not its soft edge's.
+        .background { if surround == .soft { SoftCardBacking() } }
         .simultaneousGesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { _ in FeedbackBannerHold.marginCard.setTouched(true) }
@@ -317,8 +324,23 @@ struct PinnedMarginCardBody: View {
     private var wordsAndButtons: some View {
         VStack(alignment: .leading, spacing: spacing) {
             words
-            buttons.fixedSize(horizontal: false, vertical: true)
+            buttons
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { buttonsHeight = $0 }
         }
+    }
+
+    /// `buttonsHeight` keeps the last stage's height where this one has no button row.
+    private var drawsButtons: Bool {
+        !card.buttonArrangements(atAccessibility3OrLarger: dynamicTypeSize >= .accessibility3).isEmpty
+    }
+
+    /// Where the type is capped, the buttons alone would leave no whole line of the headline in the card's room (a long
+    /// name's stacked buttons under the tallest pill on an iPhone SE): the card then scrolls whole, headline first, instead
+    /// of cutting that line (#6771).
+    private var buttonsLeaveNoLine: Bool {
+        guard capsType, drawsButtons, buttonsHeight > 0 else { return false }
+        return lineHeight(.headline) + spacing + buttonsHeight > contentCap + 0.5
     }
 
     /// The stages whose detail line is a Margin's own words, which can be long.
@@ -366,14 +388,16 @@ struct PinnedMarginCardBody: View {
         }
         .dynamicTypeSize(typeRange)
         // The headline's whole height, measured from a hidden copy so it never depends on which variant is drawn.
-        .background(alignment: .topLeading) {
-            headlineRow
-                .dynamicTypeSize(typeRange)
-                .hidden()
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headlineHeight = $0 }
-        }
+        .background(alignment: .topLeading) { headlineMeasure }
+    }
+
+    private var headlineMeasure: some View {
+        headlineRow
+            .dynamicTypeSize(typeRange)
+            .hidden()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headlineHeight = $0 }
     }
 
     /// The headline stays put above the scrolling count and detail only while it and one whole detail line fit in the
@@ -383,7 +407,7 @@ struct PinnedMarginCardBody: View {
     /// measured, it stays put, as before.
     private var headlineStaysPut: Bool {
         guard headlineHeight > 0 else { return true }
-        let buttonsRoom = buttonsHeight > 0 ? buttonsHeight + spacing : 0
+        let buttonsRoom = drawsButtons && buttonsHeight > 0 ? buttonsHeight + spacing : 0
         return headlineHeight + spacing + lineHeight(.footnote) + buttonsRoom <= contentCap + 0.5
     }
 
@@ -417,11 +441,13 @@ struct PinnedMarginCardBody: View {
     }
 
     /// The fold or unfold chevron: a 44 pt hit area at the card's top trailing corner.
-    private func foldButton(folds: Bool, _ fold: PinnedCardFold) -> some View {
+    /// `raised` draws the chevron that much higher in it, level with the headline's first line.
+    private func foldButton(folds: Bool, _ fold: PinnedCardFold, raised: CGFloat = 0) -> some View {
         Button { fold.setFolded(folds) } label: {
             Image(systemName: folds ? "chevron.up" : "chevron.down")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.white)
+                .offset(y: -raised)
                 .minimumTapTarget()
         }
         .buttonStyle(.plain)
@@ -452,6 +478,15 @@ struct PinnedMarginCardBody: View {
 
     /// The icon, the headline and, except on its side at accessibility sizes, the count or Change beside it.
     private var headlineRow: some View {
+        // The fold chevron is beside the row, not on its baseline: there its 44 pt pushed the headline 9 pt down the card.
+        HStack(alignment: .top, spacing: 8) {
+            headlineLine
+            if let fold, fold.offersFold { foldButton(folds: true, fold, raised: 22 - lineHeight(.headline) / 2) }
+        }
+    }
+
+    /// Where the count is under it, the headline has the whole row: no spacer beside it (#6771).
+    private var headlineLine: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             if !dropsPicture {
                 Image(systemName: icon)
@@ -468,9 +503,8 @@ struct PinnedMarginCardBody: View {
                 .numericTextTransition()
                 .accessibilityFocused($focusedPart, equals: .headline)
                 .accessibilityIdentifier(headlineIdentifier)
-                // One gap, not two, before the chevron (#6771).
-                .frame(maxWidth: dropsPicture ? .infinity : nil, alignment: .leading)
-            if !dropsPicture { Spacer(minLength: 8) }
+                .frame(maxWidth: countUnderHeadline ? .infinity : nil, alignment: .leading)
+            if !countUnderHeadline { Spacer(minLength: 8) }
             // The kept card's Change sits where a position would (#5554 Design, Screen 4); under the detail at large sizes.
             if !isLargeText, let change = card.headlineAction { changeButton(change) }
             if !countUnderHeadline, let position = card.trailingPosition {
@@ -479,7 +513,6 @@ struct PinnedMarginCardBody: View {
                     .foregroundStyle(.white.opacity(0.85))
                     .accessibilityIdentifier(positionIdentifier)
             }
-            if let fold, fold.offersFold { foldButton(folds: true, fold) }
         }
     }
 

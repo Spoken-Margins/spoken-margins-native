@@ -75,9 +75,10 @@ struct SoftCardBacking: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: cornerRadius + 6)
+            // Inset outwards, not padded: the backing's own frame stays the card's.
+            RoundedRectangle(cornerRadius: cornerRadius)
+                .inset(by: -6)
                 .fill(AppColors.listeningBackground)
-                .padding(-6)
                 .blur(radius: 3)
             RoundedRectangle(cornerRadius: cornerRadius).fill(AppColors.listeningBackground)
         }

@@ -672,6 +672,7 @@ struct PlaybackScreen: View {
         func n(_ v: CGFloat?) -> String { v.map { "\($0)" } ?? "nil" }
         return "room \(roomAboveCountedPill.map { "\($0)" } ?? "nil") (one-line top \(n(pillTops.oneLine)), tall top \(n(pillTops.tall)), slot top \(pinnedSlotTop), "
             + "counted \(heldCountedPill.map { "\($0)" } ?? "nil"), held for \(countedPill.map { $0.card.stage } ?? "nil")), "
+            + "room kept \(pinnedTopHeight), open card's \(openCardRoom), card \(slotCardHeight), page \(nowPageGivesWayToCard ? "hidden" : "shows"), folded \(cardRoom.isFolded), "
             + "card cap \(n(marginCardCap(slotCap: pinnedSlotCap))), slot cap \(n(pinnedSlotCap)), pane content \(splitPaneContent)"
     }
     #endif
@@ -1028,7 +1029,7 @@ struct PlaybackScreen: View {
         // Behind its own `AnyView`, like the pane's other deep subtrees (#5993).
         .overlay(alignment: .bottom) {
             AnyView(MarkStripSlot(center: model.markCenter, lift: selectedPane == .now && nowBandShowsBackToPlaying ? 56 : 0,
-                                  below: pinnedTopHeight, layout: "\(selectedPane) \(activeSplit != nil)"))
+                                  below: max(pinnedTopHeight, slotCardHeight), layout: "\(selectedPane) \(activeSplit != nil)"))
         }
     }
 

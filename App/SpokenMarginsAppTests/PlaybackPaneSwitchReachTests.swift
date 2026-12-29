@@ -1320,11 +1320,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         for window in [Self.windows[0], (name: "iPhone 17 portrait", size: CGSize(width: 402, height: 874))] {
             let place = "a card arriving under the mark strip, \(window.name)"
             let model = makePodcastModelWithAFriendsCard(saying: String(repeating: "A friend's long words about this part. ", count: 7))
-            let layers = model.selectedItem.importedCommentaryLayers
-            let records = model.selectedItem.importedCommentaryInterjections
+            // The item keeps the friend's room from the start (#7112); his Margin comes up after the mark.
             let prompt = model.pendingImportedCommentary
-            model.selectedItem.importedCommentaryLayers = []
-            model.selectedItem.importedCommentaryInterjections = [:]
             model.pendingImportedCommentary = nil
             let mounted = try mount(model, size: window.size, textSize: .large)
             defer { mounted.close() }
@@ -1344,10 +1341,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             }
             let before = buttons()
 
-            model.selectedItem.importedCommentaryLayers = layers
-            model.selectedItem.importedCommentaryInterjections = records
             model.pendingImportedCommentary = prompt
-            _ = try await tree.waitForNode("the card in \(place)") { $0.identifier == "marginCard" }
+            _ = try await tree.waitForNode("his waiting card in \(place)") { $0.identifier == "importedCommentary.listen" }
             XCTAssertEqual(model.markCenter.heldStripForm, held, "\(place): the form changed when the card arrived")
             XCTAssertEqual(buttons(), before, "\(place): the strip's buttons moved when the card arrived")
         }
@@ -1455,6 +1450,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// In the split with a card pinned on Now (#6352): Share and ⋯ (in Back's row) are inside the window, play/pause and
     /// Record are whole in the column, the card starts inside the window and is no taller than 75% of the pane's content
     /// (or the cap's floor), and the card's buttons are whole above the switch.
+    /// The speech ask floats above Next Margin's place (#7112), so its cap is the room up to the pane's top, not that share.
     private static func pinnedCardProblems(in nodes: [AccessibilityNode], window: CGSize, card identifier: String,
                                            buttons: [String]) -> [String] {
         let bounds = CGRect(origin: .zero, size: window).insetBy(dx: -0.5, dy: -0.5)
@@ -1475,7 +1471,12 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         // The cap never goes under the floor that keeps a headline and two stacked buttons whole.
         let cap = max(paneContent * CGFloat(PlayerSplitLayout.pinnedCardShare),
                       CGFloat(PlayerSplitLayout.pinnedCardFloor + PlayerSplitLayout.pinnedCardPadding))
-        if card.height > cap + 1 {
+        if identifier == "speechAsk.card" {
+            let pills = ["playback.nextMargin.pill", "playback.marginsOff.pill", "playback.secondListen.pill", "playback.endShare.pill"]
+            for pill in nodes where pills.contains(pill.identifier ?? "") && card.maxY > pill.frame.minY + 0.5 {
+                problems.append("the card at \(card) runs onto \(pill.identifier ?? "") at \(pill.frame)")
+            }
+        } else if card.height > cap + 1 {
             problems.append("the card is \(card.height) pt tall, over its \(cap) pt cap (75% of the pane's \(paneContent) pt)")
         }
         // Play/pause and Record whole in the column and the window (#6352: Record was cut off at the bottom edge).
