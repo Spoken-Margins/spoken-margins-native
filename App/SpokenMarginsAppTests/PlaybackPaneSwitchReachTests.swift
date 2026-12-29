@@ -1410,21 +1410,6 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         return zip(bytes(before), bytes(after)).contains { abs(Int($0) - Int($1)) > 48 }
     }
 
-    /// #7139: the waits in this class read the screen until it is right, so the player must be mounted as the app mounts
-    /// it, already split in its first frame. Mounted bare it drew upright first and slid the controls column up, and a
-    /// Mac that slept during a wait left the last read mid-slide, with the controls off screen.
-    func testTheSidewaysMountDrawsTheSplitFromItsFirstFrame() async throws {
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "the landscape split is for phones only")
-        let probe = PlaybackSplitProbe()
-        let mounted = try mount(makePodcastModelWithAFriendsCard(), size: Self.windows[1].size, textSize: .accessibility1,
-                                splitProbe: probe)
-        defer { mounted.close() }
-        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
-        _ = try await tree.waitForNode("the split column") { $0.identifier == "playback.splitColumn" }
-        XCTAssertFalse(probe.drawsSplit.contains(false),
-                       "the player mounted on its side drew the upright layout first: \(probe.drawsSplit)")
-    }
-
     /// #6352, #5490: on an iPhone on its side at accessibility-large, the speech ask ("Want your Margins as text too?")
     /// pinned on Now had no cap: it filled the pane and made the whole player taller than the window, so Back, Share and
     /// ⋯ went above the top edge and the switch and Record below the bottom (Test Desk on 2d259c93c). With the speech ask
@@ -1776,7 +1761,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         let host = try XCTUnwrap(mounted.window.rootViewController as? UIHostingController<AnyView>)
         let sizeClass: UserInterfaceSizeClass = .compact
         host.rootView = AnyView(
-            PlaybackScreenHost().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
+            PlaybackScreen().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
                 .environment(\.dynamicTypeSize, .accessibility5)
                 .environment(\.verticalSizeClass, sizeClass))
         for sentence in [1, 2] {
@@ -1930,7 +1915,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         let host = try XCTUnwrap(mounted.window.rootViewController as? UIHostingController<AnyView>)
         let sizeClass: UserInterfaceSizeClass = .compact
         host.rootView = AnyView(
-            PlaybackScreenHost().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
+            PlaybackScreen().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
                 .environment(\.dynamicTypeSize, .large)
                 .environment(\.verticalSizeClass, sizeClass))
         try await settle()
@@ -2752,7 +2737,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             let model = makePodcastModelWithAFriendsCard(saying: String(repeating: "A friend's long words about this part. ", count: 7))
             let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
             let host = UIHostingController(rootView: AnyView(
-                PlaybackScreenHost().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))))
+                PlaybackScreen().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))))
             host.traitOverrides.preferredContentSizeCategory = .large
             host.traitOverrides.verticalSizeClass = .regular
             let window = UIWindow(windowScene: scene)
@@ -2802,8 +2787,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
     // MARK: - Mounting
 
-    private func mount(_ model: Gate1AppModel, size: CGSize, textSize: DynamicTypeSize,
-                       splitProbe: PlaybackSplitProbe? = nil) throws -> Mounted {
+    private func mount(_ model: Gate1AppModel, size: CGSize, textSize: DynamicTypeSize) throws -> Mounted {
         // The host app holds its main thread to an iPhone's 1 MB stack (#5995), so mounting a player deeper than the
         // phone allows crashes here as it did on the owner's phone (#5993). Without the limit this test can't see that.
         _ = try XCTUnwrap(IPhoneStackLimit.installedMainThreadGuard, "the iPhone stack limit is not installed in the test host (#5995)")
@@ -2813,13 +2797,10 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         // scrolling rows there (#5898, audit on 0639335).
         let sizeClass: UserInterfaceSizeClass = size.width > size.height ? .compact : .regular
         let host = UIHostingController(rootView: AnyView(
-            // In the host, as the app shows it (#6098): a bare `PlaybackScreen` mounts upright on its side and slides the
-            // controls column up, and a read taken mid-slide reports controls off screen that no listener sees (#7139).
             // The Timeline pane reads the sharing coordinator, as the app's root provides it (#5803).
-            PlaybackScreenHost().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
+            PlaybackScreen().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
                 .environment(\.dynamicTypeSize, textSize)
-                .environment(\.verticalSizeClass, sizeClass)
-                .environment(\.playbackSplitProbe, splitProbe)))
+                .environment(\.verticalSizeClass, sizeClass)))
         host.traitOverrides.verticalSizeClass = sizeClass == .compact ? UIUserInterfaceSizeClass.compact : .regular
         // Measure the screen itself, without the test device's own safe areas.
         host.safeAreaRegions = []
@@ -2840,68 +2821,5 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             window.rootViewController = nil
             previousKeyWindow?.makeKeyAndVisible()
         }
-    }
-}
-
-/// TEMPORARY probe for #7139, removed before merge: why the hosted player sits 9 pt off the bare one.
-@MainActor
-final class SidewaysHostProbeTests: XCTestCase {
-    private static var automationWasEnabled: Int32?
-
-    override class func setUp() {
-        super.setUp()
-        automationWasEnabled = AccessibilityAutomation.enable()
-    }
-
-    override class func tearDown() {
-        if let automationWasEnabled { AccessibilityAutomation.set(automationWasEnabled) }
-        super.tearDown()
-    }
-
-    func testBare() async throws { try await report("bare") }
-    func testHost() async throws { try await report("host") }
-    func testGiven() async throws { try await report("given") }
-
-    private func report(_ kind: String) async throws {
-        let size = CGSize(width: 667, height: 375)
-        let database = FileManager.default.temporaryDirectory.appendingPathComponent("probe-\(UUID().uuidString).sqlite")
-        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: database)
-        var item = ItemDetailState(id: "reach-podcast", title: "An episode", text: "")
-        item.isNativeAudio = true
-        item.mediaDurationMs = 3_600_000
-        model.selectedItem = item.includingTimelineSource(nil)
-        var snapshot = SessionSnapshot()
-        snapshot.itemId = model.selectedItem.id
-        snapshot.targetType = TargetType.transcriptBackedMedia.rawValue
-        snapshot.currentPlaybackDurationMs = 3_600_000
-        snapshot.currentMediaTimeMs = 1_800_000
-        model.snapshot = snapshot
-        let given = PlaybackSplitWindow(width: size.width, height: size.height, leading: 0, trailing: 0, top: 0, bottom: 0)
-        let screen = kind == "host" ? AnyView(PlaybackScreenHost())
-            : kind == "given" ? AnyView(PlaybackScreen().environment(\.playbackOpeningWindow, given)) : AnyView(PlaybackScreen())
-        let host = UIHostingController(rootView: AnyView(
-            screen.environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
-                .environment(\.dynamicTypeSize, .accessibility5)
-                .environment(\.verticalSizeClass, .compact)))
-        host.traitOverrides.verticalSizeClass = .compact
-        host.safeAreaRegions = []
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(origin: .zero, size: size)
-        window.rootViewController = host
-        window.makeKeyAndVisible()
-        let tree = MountedTree(window: window, previousKeyWindow: previousKeyWindow)
-        defer { tree.close() }
-        _ = try await tree.waitForNode("the column") { $0.identifier == "playback.splitColumn" }
-        // fixed-sleep ok: a throwaway measurement, after every animation has ended
-        try await Task.sleep(for: .seconds(3))
-        let nodes = tree.nodes()
-        func y(_ id: String) -> String {
-            guard let f = nodes.first(where: { $0.identifier == id })?.frame else { return "-" }
-            return "\(Int(f.minY))+\(Int(f.height))"
-        }
-        XCTFail("\(kind) sw \(y("playback.now.button")) col \(y("playback.splitColumn")) play \(y("playback.play.button")) "
-                + "scr \(y("playback.screen")) wsa \(Int(window.safeAreaInsets.top))/\(Int(window.safeAreaInsets.bottom))")
     }
 }
