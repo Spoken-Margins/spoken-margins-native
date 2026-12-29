@@ -131,16 +131,24 @@ extension Gate1AppModel {
         marginCapture.cardHeldByCapture = HeldMarginCard(marginId: pending.id, style: style)
     }
 
+    /// A line that explains a voice held under a Margin (#6777). Kept, so Refresh Diagnostics, the tap that shows it
+    /// after a failure, doesn't wipe it.
+    func noteHeldVoiceLine(_ key: String, _ value: String) {
+        runtimeDiagnostics.keep(key, value)
+    }
+
     /// What a friend's Margin was when Add a Margin was tapped (#6350 desk step 4b): a card waiting for a tap, a voice
     /// (and its phase), or nothing. A screenshot can't tell a card from a voice that started a moment later.
     func noteFriendMarginAtTap() {
         let at = SharedCardClock.now
         if let pending = pendingImportedCommentary {
-            diagnostics["marginReply.tapState"] = "card:\(pending.id) \(at)"
+            noteHeldVoiceLine("marginReply.tapState", "card:\(pending.id) \(at)")
         } else if let playing = playingImportedCommentary {
-            diagnostics["marginReply.tapState"] = "voice:\(playing.id):\(importedCommentaryPhase) \(at)"
+            noteHeldVoiceLine("marginReply.tapState", "voice:\(playing.id):\(importedCommentaryPhase) \(at)")
+        } else if let held = heldMarginVoice { // a moment's voice or your own, which the two above don't see (#6777)
+            noteHeldVoiceLine("marginReply.tapState", "\(held.kind) \(at)")
         } else {
-            diagnostics["marginReply.tapState"] = "none \(at)"
+            noteHeldVoiceLine("marginReply.tapState", "none \(at)")
         }
     }
 
