@@ -3453,8 +3453,8 @@ private actor GatedInterjectionTranscriber {
 
     /// True once `count` calls have reached the transcriber, false after about two seconds.
     func waitUntilRequested(_ count: Int) async -> Bool {
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             if requestCount >= count { return true }
             try? await Task.sleep(for: .milliseconds(10))
         }

@@ -441,8 +441,8 @@ final class PlaybackDockLayoutTests: XCTestCase {
     }
 
     private func waitForBar(in mounted: Mounted) async throws -> PlaybackBarAccessibilityView {
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             mounted.window.layoutIfNeeded()
             if let bar = Self.find(PlaybackBarAccessibilityView.self, in: mounted.window), bar.bounds.height > 0 {
                 // Let SwiftUI finish any follow-up layout pass before measuring.
