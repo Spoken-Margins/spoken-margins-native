@@ -33,7 +33,8 @@ a title of its own. A closed or merged PR is never reopened: a new PR is opened.
 
 Another branch's request (#7142): a branch cut from another branch before that one merged carries its request commit,
 and #7141 opened with #7111's title and text that way. So a request commit that is part of another branch's pull request
-is passed over (`Borrowed`): an open one, or one that merged without that commit reaching `main` (squash or rebase). The
+is passed over (`Borrowed`): an open one, a closed one, or one that merged without that commit reaching `main` (squash or
+rebase). The
 branch is picked once it has a request commit of its own. Nothing from the branch is checked out or run: its commits
 are read as API data (GraphQL `compare` from `main`), and the title and body go to GitHub as JSON strings.
 
@@ -347,8 +348,8 @@ class Borrowed:
     """The number of another branch's PR that holds a request commit, or None when the request is this branch's own
     (#7142). Raises RuntimeError when GitHub can't say, so nothing is opened on a guess.
 
-    GitHub links a commit off `main` to open PRs only, so a squash- or rebase-merged PR is looked for by the title the
-    request gave it, among the `claude/` branches' PRs, and confirmed by that PR's commit list."""
+    GitHub links a commit off `main` to open PRs only, so a closed or squash- or rebase-merged PR is looked for by the
+    title the request gave it, among the `claude/` branches' PRs, and confirmed by that PR's commit list."""
 
     def __init__(self, gh: 'GitHub', refs: list[dict] | None = None):
         self.gh, self._refs, self._cache = gh, refs, {}
@@ -368,7 +369,7 @@ class Borrowed:
             if PREFIX + (ref.get('name') or '') == branch:
                 continue
             for pr in (ref.get('associatedPullRequests') or {}).get('nodes') or []:
-                if (pr and pr.get('state') == 'MERGED' and (pr.get('title') or '')[:TITLE_MAX] == request.title
+                if (pr and pr.get('state') in ('MERGED', 'CLOSED') and (pr.get('title') or '')[:TITLE_MAX] == request.title
                         and oid in self.gh.pr_commit_oids(pr['number'])):
                     return pr['number']
         return None

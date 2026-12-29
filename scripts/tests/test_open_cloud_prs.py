@@ -457,6 +457,11 @@ class BorrowedRequestTests(unittest.TestCase):
         picked, opened, titles, _ = self.run_both(self.INHERITED, 'MERGED', pr_commits={7111: ['a1', 'a-req']})
         self.assertEqual((picked, titles), ([], []))
 
+    def test_a_closed_pr_request_opens_nothing(self):
+        # Closing the other PR (say this branch supersedes it) must not hand its title and label to this branch.
+        picked, opened, titles, _ = self.run_both(self.INHERITED, 'CLOSED', pr_commits={7111: ['a1', 'a-req']})
+        self.assertEqual((picked, titles), ([], []))
+
     def test_the_same_title_on_an_unrelated_merged_pr_does_not_block(self):
         picked, _, titles, _ = self.run_both(self.INHERITED, 'MERGED', pr_commits={7111: ['zz']})
         self.assertEqual((picked, titles), (['claude/b'], ['Keep the button still']))
