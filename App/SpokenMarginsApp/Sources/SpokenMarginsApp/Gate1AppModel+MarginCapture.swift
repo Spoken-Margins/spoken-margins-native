@@ -653,6 +653,7 @@ extension Gate1AppModel {
         let hadSavedBefore = isOnboardingStepComplete(.firstInterjection) // read before this save marks it (#6809)
         do {
             handItemReturnToHeldVoice(engine) // before the save plays the item under a friend's held voice (#6777)
+            let handedResume = engine.writtenCaptureWasHandedAResume
             snapshot = try engine.saveWrittenInterjection(captureId: draft.capture.id, text: text, asksForSourceWords: true)
             listeningSignals.writtenMargin(itemId: draft.capture.itemId, text: text)
             marginCapture.closeDraft()
@@ -683,6 +684,8 @@ extension Gate1AppModel {
                 // The saved card already says "Your Margin is saved" when it is on screen: no second line on top (#5554).
                 if !savedCardIsOnScreen { reportConfirmation("Written Margin saved.", savesMargin: true) }
             }
+            // The Save's own try was refused: the usual retries and Retry banner (#6913).
+            if handedResume && snapshot.status == .paused { resumePlayback(returningFromMargin: true) }
         } catch {
             marginCapture.setDraftText(text)
             reportFailure(error, context: "Written Margin could not be saved")

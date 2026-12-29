@@ -180,6 +180,23 @@ final class MarginReturnResumeTests: XCTestCase {
         }
     }
 
+    /// #6913: Save swallows a refused start, so the app needs to know a return was handed over to try it again.
+    func testASaveWhoseStartIsRefusedLeavesTheHandedOverReturnForTheCallerToRetry() throws {
+        let (engine, audio) = try pausedForAMargin()
+        let capture = try engine.beginWrittenInterjection()
+        XCTAssertFalse(engine.writtenCaptureWasHandedAResume)
+        XCTAssertTrue(engine.deferResumeToWrittenCapture())
+        XCTAssertTrue(engine.writtenCaptureWasHandedAResume)
+        audio.refusals = 1
+
+        _ = try engine.saveWrittenInterjection(captureId: capture.id, text: "Mine")
+
+        XCTAssertEqual(engine.snapshot.status, .paused)
+        XCTAssertFalse(engine.writtenCaptureWasHandedAResume)
+        _ = try engine.resumePlayback()
+        XCTAssertTrue(engine.snapshot.status.isPlaybackActive)
+    }
+
     /// #6913: the box opened while the retries of an earlier refusal were still waiting.
     func testAWrittenMarginOpenedDuringTheRetriesTakesTheReturnInsteadOfGivingUp() async throws {
         let (engine, audio) = try pausedForAMargin()
