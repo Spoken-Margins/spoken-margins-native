@@ -219,13 +219,6 @@ final class NearbyMarginsHoldTests: XCTestCase {
         XCTAssertEqual(screen.read(510), ["friend"])
     }
 
-    func testMarginsThatLoadLateIntoAnEmptyListAreTheNearestOnes() {
-        var screen = Screen(candidates: [])
-        _ = screen.read(701)
-        screen.candidates = six
-        XCTAssertEqual(screen.read(702), ["c", "d", "e", "f"])
-    }
-
     func testAnAnsweredMarkStillBeingWrittenOutKeepsRoomForItsWords() {
         var screen = Screen(candidates: [Candidate(id: "m", isMark: true, position: 130)])
         _ = screen.read(100)

@@ -225,11 +225,6 @@ public struct NearbyMarginsHold: Sendable {
     }
 
     private mutating func join(from candidates: [Candidate], playhead: Double) {
-        // With no Margin listed, nothing can move: take today's nearest, as at a choice (rows that loaded late).
-        if !entries.contains(where: { !$0.isMark }) {
-            let listed = Set(entries.map(\.id))
-            entries += Self.chosen(from: candidates.filter { !$0.isMark && !listed.contains($0.id) }, playhead: playhead)
-        }
         var listed = Set(entries.map(\.id))
         let nextPosition = candidates.filter { !$0.isMark && $0.position > playhead }.map(\.position).min()
         let latest = entries.filter { !$0.isMark }.map(\.position).max() ?? -.infinity
