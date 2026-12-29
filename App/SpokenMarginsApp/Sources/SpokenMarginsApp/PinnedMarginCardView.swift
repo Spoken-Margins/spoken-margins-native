@@ -272,7 +272,7 @@ struct PinnedMarginCardBody: View {
     static let maxContentHeight: CGFloat = 380
 
     var body: some View {
-        PinnedCardHeightCap(maxHeight: contentCap) {
+        PinnedCardHeightCap(maxHeight: measuresOnly ? nil : contentCap) {
             if card.subject.floatsOverPane && dynamicTypeSize.isAccessibilitySize {
                 // A link note's card at these sizes: its heading and Dismiss filled the card and left the note no room
                 // (#6917). It never folds, and on its side its words take the pane's type cap (#6917 Design, rule 7).
@@ -280,6 +280,12 @@ struct PinnedMarginCardBody: View {
                     .dynamicTypeSize(typeRange)
             } else if let fold, fold.isFolded {
                 foldedRow(fold)
+                    .dynamicTypeSize(typeRange)
+            } else if measuresOnly {
+                // Its natural height at this width: nothing here fills a height it is offered or keeps an old one. Laid out
+                // as the drawn card is, the copy filled its 380 pt cap and the Now page hid under every card (#7112).
+                wordsAndButtons
+                    .fixedSize(horizontal: false, vertical: true)
                     .dynamicTypeSize(typeRange)
             } else if isQuestion && (dynamicTypeSize.isAccessibilitySize || (onItsSide && isLargeText)) {
                 // At the largest sizes the choices alone can fill the card and leave the question no room, so the whole
@@ -395,7 +401,7 @@ struct PinnedMarginCardBody: View {
         // The headline's whole height and the words', measured from hidden copies so they never depend on which variant is
         // drawn.
         .background(alignment: .topLeading) { headlineMeasure }
-        .background(alignment: .topLeading) { if !measuresOnly { wordsMeasure } }
+        .background(alignment: .topLeading) { wordsMeasure }
     }
 
     private var wordsMeasure: some View {

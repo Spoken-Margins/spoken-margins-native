@@ -57,6 +57,19 @@ struct NowRoomCopy: View {
     }
 }
 
+extension NowRoomCopy {
+    /// Tells the room this copy asks for: 0 with no card, and while the pane is still opening and too narrow for one.
+    func onRoomChange(_ action: @escaping (CGFloat) -> Void) -> some View {
+        onGeometryChange(for: CGFloat.self) { copy in
+            guard copy.size.height > 0.5, copy.size.width >= Self.narrowestPane else { return 0 }
+            return NowCardSlotLayout.room(copyHeight: copy.size.height, roomAbovePill: nil)
+        } action: { action($0) }
+    }
+
+    /// Narrower than any pane a card is drawn in: an iPhone SE on its side gives it about 320 pt.
+    private nonisolated static let narrowestPane: CGFloat = 200
+}
+
 extension EnvironmentValues {
     /// This card is a copy that only takes measurements: it reports nothing to the rest of the app.
     @Entry var measuresOnly = false

@@ -864,13 +864,9 @@ struct PlaybackScreen: View {
             keepsRoom: showsCardRoom, pageShows: pageShowsUnderCard, roomAbovePill: roomAboveTallPill.map { CGFloat($0) }, cap: pinnedSlotCap
         ) {
             NowRoomCopy(card: card, folded: false)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                    openCardRoom = $0 > 0.5 ? NowCardSlotLayout.room(copyHeight: $0, roomAbovePill: nil) : 0
-                }
+                .onRoomChange { openCardRoom = $0 }
             NowRoomCopy(card: card, folded: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                    foldedCardRoom = $0 > 0.5 ? NowCardSlotLayout.room(copyHeight: $0, roomAbovePill: nil) : 0
-                }
+                .onRoomChange { foldedCardRoom = $0 }
             VStack(spacing: 0) {
                 if selectedPane == .now {
                     CappedCards(cap: pinnedSlotCap) {

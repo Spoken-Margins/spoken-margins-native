@@ -439,6 +439,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     if folds { problems.append("the last-Margin card offers a fold, though the page already fits") }
                 } else if isLast, window.size.width < 700, size >= .xxxLarge, pageShows || !folds {
                     problems.append("under the tall pill on the SE the page shows or the card offers no fold")
+                } else if !isLast, window.size.width > 700, size == .large, !pageShows {
+                    // A row fits here, so a hidden page means the room was measured too tall (#7112).
+                    problems.append("the page is hidden under the countdown card at the default size; \(PlayerSplitRoomProbe.line)")
                 } else if !pageShows, !folds {
                     problems.append("the page is hidden under the countdown card and the card offers no fold")
                 } else if pageShows, folds {
