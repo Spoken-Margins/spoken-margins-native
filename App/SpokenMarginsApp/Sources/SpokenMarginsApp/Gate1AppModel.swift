@@ -1567,6 +1567,7 @@ final class Gate1AppModel: ObservableObject {
             snapshot = engine.snapshot
         }
         activeItemId = id
+        listenerMoveCount &+= 1 // a finished episode played again starts over: Nearby Margins is chosen afresh (#7114)
         start()
     }
 

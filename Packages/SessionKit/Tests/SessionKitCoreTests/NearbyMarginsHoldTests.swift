@@ -219,6 +219,24 @@ final class NearbyMarginsHoldTests: XCTestCase {
         XCTAssertEqual(screen.read(510), ["friend"])
     }
 
+    func testMarginsThatLoadLateIntoAnEmptyListAreTheNearestOnes() {
+        var screen = Screen(candidates: [])
+        _ = screen.read(701)
+        screen.candidates = six
+        XCTAssertEqual(screen.read(702), ["c", "d", "e", "f"])
+    }
+
+    func testAnAnsweredMarkStillBeingWrittenOutKeepsRoomForItsWords() {
+        var screen = Screen(candidates: [Candidate(id: "m", isMark: true, position: 130)])
+        _ = screen.read(100)
+        screen.candidates = []
+        screen.marks = []
+        screen.margins = ["m"]
+        _ = screen.read(101)
+        screen.candidates = [Candidate(id: "m", position: 130, wordsPending: true)]
+        XCTAssertTrue(screen.entries(102)[0].reservesWords)
+    }
+
     func testTheWidestCountdown() {
         XCTAssertEqual(PlaybackNowMargins.widestCountdownSuffix(isApproximate: false, durationMs: 60_000), " · in 88:88")
         XCTAssertEqual(PlaybackNowMargins.widestCountdownSuffix(isApproximate: true, durationMs: nil),

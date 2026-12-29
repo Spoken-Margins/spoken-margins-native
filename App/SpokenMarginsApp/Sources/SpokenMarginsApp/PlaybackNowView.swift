@@ -216,6 +216,9 @@ struct PlaybackNowView: View {
         }
 
         // What is still held, not what is a candidate: a note's rows are no candidates while its clock is read.
+        // A quote link's notes, before Keep and after: the list is chosen again when they arrive under either.
+        let linkNoteIDs = Set(arrivingNotes.map(\.id))
+            .union(shared.filter { QuoteLinkNotes.isLinkNoteLayer($0.layer) }.map(\.id))
         var held = Set(own.map(\.id))
         held.formUnion(shared.filter { $0.layer.deletedAt == nil }.map(\.id))
         held.formUnion(arrivingNotes.map(\.id))
@@ -225,7 +228,7 @@ struct PlaybackNowView: View {
             let isLoading = !clockRead && SpokenNoteCleanFiles.namesCleanAudio(playingURL)
             let cardBelow = model.isFirstMarginPromptShowing || model.shouldShowGuidedOnboardingCoach
             let reading = NearbyMarginsHold.Reading(
-                source: source, visit: visit, linkNoteIDs: Set(arrivingNotes.map(\.id)), moveCount: model.listenerMoveCount,
+                source: source, visit: visit, linkNoteIDs: linkNoteIDs, moveCount: model.listenerMoveCount,
                 playhead: playhead, now: Date(), isLoading: isLoading, mayGrow: !cardBelow)
             listed = nearby.hold.update(reading, candidates: candidates, margins: held, marks: markIDs,
                                         deleted: model.markCenter.deleted)

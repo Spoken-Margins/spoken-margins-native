@@ -51,6 +51,8 @@ public struct NearbyMarginsHold: Sendable {
         /// It had a photo when it was listed. One that arrives later shows at the next choice.
         public let showsPhoto: Bool
         var missingSince: Date?
+        /// An answered mark whose Margin is not a candidate yet: its words are read when it is.
+        var awaitsMargin = false
 
         init(_ candidate: Candidate) {
             id = candidate.id
@@ -192,7 +194,7 @@ public struct NearbyMarginsHold: Sendable {
             if margins.contains(entry.id) {
                 if entry.isMark { // answered: it keeps its place and is a Margin now
                     entry.isMark = false
-                    entry.reservesWords = false
+                    entry.awaitsMargin = true
                 }
                 entry.missingSince = nil
                 return entry
@@ -214,11 +216,20 @@ public struct NearbyMarginsHold: Sendable {
         for index in entries.indices {
             if let now = candidates.first(where: { $0.id == entries[index].id && $0.isMark == entries[index].isMark }) {
                 entries[index].position = now.position
+                if entries[index].awaitsMargin {
+                    entries[index].reservesWords = now.wordsPending
+                    entries[index].awaitsMargin = false
+                }
             }
         }
     }
 
     private mutating func join(from candidates: [Candidate], playhead: Double) {
+        // With no Margin listed, nothing can move: take today's nearest, as at a choice (rows that loaded late).
+        if !entries.contains(where: { !$0.isMark }) {
+            let listed = Set(entries.map(\.id))
+            entries += Self.chosen(from: candidates.filter { !$0.isMark && !listed.contains($0.id) }, playhead: playhead)
+        }
         var listed = Set(entries.map(\.id))
         let nextPosition = candidates.filter { !$0.isMark && $0.position > playhead }.map(\.position).min()
         let latest = entries.filter { !$0.isMark }.map(\.position).max() ?? -.infinity
