@@ -74,15 +74,32 @@ public enum PlaybackNowMargins {
         let others = usable.filter { $0.position != nextPosition }.sorted(by: nearer)
         let chosen = (upNext + others).prefix(limit)
 
+        let countdowns = countdowns(playhead: playhead, margins: usable)
         return chosen
             .sorted { $0.position == $1.position ? $0.id < $1.id : $0.position < $1.position }
             .map { margin in
-                let countdown = margin.position == nextPosition
-                    ? countdownText(secondsAhead: margin.position - playhead, isApproximate: margin.isApproximate)
-                    : nil
+                let countdown = countdowns[margin.id]
                 return Row(id: margin.id, position: margin.position, origin: margin.origin,
                            isApproximate: margin.isApproximate, countdown: countdown)
             }
+    }
+
+    /// The countdown each Margin at the next position ahead of the playhead shows, by id. Asked of rows that are
+    /// already listed too (`NearbyMarginsHold`), so it moves along them as play passes each Margin.
+    public static func countdowns(playhead: Double, margins: [Margin]) -> [String: String] {
+        guard playhead.isFinite else { return [:] }
+        let ahead = margins.filter { $0.position.isFinite && $0.position > playhead }
+        guard let next = ahead.map(\.position).min() else { return [:] }
+        return Dictionary(ahead.filter { $0.position == next }.map {
+            ($0.id, countdownText(secondsAhead: next - playhead, isApproximate: $0.isApproximate))
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// The widest countdown a row of an item this long can show, with its separator. A row keeps this much room on its
+    /// first line, so it is as tall counting as not (#7114).
+    public static func widestCountdownSuffix(isApproximate: Bool, durationMs: Int?) -> String {
+        let clock = (durationMs ?? Int.max) >= 3_600_000 ? "8:88:88" : "88:88"
+        return " · in \(isApproximate ? "about " : "")\(clock)"
     }
 
     /// "in 1:20", or "in about 1:20" when the position is approximate. Rounds up, so a Margin still ahead never

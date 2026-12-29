@@ -7,6 +7,8 @@ struct MarkRowView: View {
     let mark: Interjection
     /// False on the Margins tab, which the player covers: only one of the two presents the questions.
     var fromPlayer = true
+    /// Keeps room for two lines of words that are not in yet, so their arrival moves no row below (#7114).
+    var reservesWords = false
 
     var body: some View {
         Button { model.openQuestions([mark], countsAsRound: false, fromPlayer: fromPlayer) } label: {
@@ -14,7 +16,7 @@ struct MarkRowView: View {
                 Label("\(MarkText.name(mark.mark?.stance)) · \(MarkText.place(mark))", systemImage: MarkText.glyph(mark.mark?.stance))
                     .font(.caption.weight(.semibold))
                 Text(MarkText.line(mark))
-                    .lineLimit(2)
+                    .lineLimit(2, reservesSpace: reservesWords)
                     .multilineTextAlignment(.leading)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -66,23 +68,6 @@ struct ItemMarksSection: View {
             ForEach(marks, id: \.id) { MarkRowView(mark: $0) }
         }
         .onAppear { model.refreshMarks() }
-    }
-}
-
-/// The marks near the playhead, under Nearby Margins.
-struct NearbyMarks: View {
-    static let reachMs = 120_000
-    static let limit = 2
-
-    @ObservedObject var center: MarkCenter
-    let itemId: String
-    let playheadMs: Int
-
-    var body: some View {
-        let near = center.unanswered
-            .filter { $0.itemId == itemId && abs(($0.anchor.mediaTimeMs ?? Int.max / 2) - playheadMs) <= Self.reachMs }
-            .sorted { abs(($0.anchor.mediaTimeMs ?? 0) - playheadMs) < abs(($1.anchor.mediaTimeMs ?? 0) - playheadMs) }
-        ForEach(near.prefix(Self.limit), id: \.id) { MarkRowView(mark: $0) }
     }
 }
 

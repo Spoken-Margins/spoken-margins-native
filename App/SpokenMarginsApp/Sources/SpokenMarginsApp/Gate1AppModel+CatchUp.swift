@@ -86,7 +86,11 @@ extension Gate1AppModel {
     /// The listener moved the source: a skip, a scrub, a chapter jump, a Skim landing or a tap in the reader. A running
     /// Margin moment hears it as a new place (#1646, #1656), and a caught-up card is put away. One call for both, so a
     /// new transport path can't tell one and forget the other (#4785 audit).
-    func listenerMovedSource() {
+    ///
+    /// `byListener` is false for a move nobody asked for just now (the moment's own seeks, a quote found in the
+    /// background), which Nearby Margins does not choose its list afresh for (#7114).
+    func listenerMovedSource(byListener: Bool = true) {
+        if byListener { listenerMoveCount &+= 1 }
         marginMomentConductor?.sourceMoved()
         noteCatchUp(.scrub)
         dropHeldCatchUpPlace(trigger: "moved") // after the run, a move is the listener's new place (#5238)
@@ -100,6 +104,7 @@ extension Gate1AppModel {
         // Every command from every surface; only a pause keeps a sleep timer's hold (#6391).
         sleepTimerFade.sourceHold.note(.listener(.command(command, pausesPlayback: activePlaybackIsPlaying)))
         if command.movesPlaybackPosition {
+            listenerMoveCount &+= 1
             marginMomentConductor?.sourceMoved()
             dropHeldCatchUpPlace(trigger: "compact_move") // compact skips and seeks skip `listenerMovedSource` (#5238)
         }
