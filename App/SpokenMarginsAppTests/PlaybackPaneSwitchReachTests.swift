@@ -242,29 +242,15 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 if let headline, let card, !card.insetBy(dx: -0.5, dy: -0.5).contains(headline) {
                     problems.append("the card's headline at \(headline) is not whole in the card \(card)")
                 }
-                // Listen and Dismiss stacked one above the other leave an iPhone SE's card too little room for this long
-                // name's whole headline at accessibility2 and up (Test Desk on 9d2f3af: a 85.5 pt headline over 76 pt of
-                // words at accessibility2, 64.5 at accessibility5, under a 179.75 and a 168.5 pt cap). #6771's Design puts
-                // Dismiss beside Listen, which gives back at least 52 pt; the whole-headline check for this case moved
-                // there (#5490 Design thread, 2026-12-22). Until then the words scroll from the top, as the seventh
-                // amendment's rule 3 allows: the headline's first line shows on arrival, whole above the buttons.
-                let buttonRows = Set(nodes.filter { Self.cardButtons.contains($0.identifier ?? "") }.map { ($0.frame.minY / 20).rounded() })
-                let stackedButtonsMovedTo6771 = buttonRows.count > 1
+                // Dismiss sits beside Listen (#6771), so the long name's headline is whole too, at every size.
                 if let headline, let buttonTop, headline.maxY > buttonTop + 0.5 {
-                    if stackedButtonsMovedTo6771 {
-                        // A headline line at xxxLarge, where the card's words stop on its side: 85.5 pt over three lines.
-                        let firstLine: CGFloat = 28.5
-                        // Unscrolled: the headline starts at the card's top, inside its 12 pt padding.
-                        if let card, abs(headline.minY - (card.minY + 12)) > 0.5 {
-                            problems.append("the card's words are scrolled or pushed: its headline starts at y \(headline.minY), "
-                                + "not 12 pt under the card's top at y \(card.minY)")
-                        }
-                        if headline.minY + firstLine > buttonTop + 0.5 {
-                            problems.append("the headline's first line at \(headline) is not whole above the first button at y \(buttonTop)")
-                        }
-                    } else {
-                        problems.append("the card's headline at \(headline) runs under its first button at y \(buttonTop)")
-                    }
+                    problems.append("the card's headline at \(headline) runs under its first button at y \(buttonTop)")
+                }
+                let tops = ["importedCommentary.listen", "importedCommentary.dismiss"].compactMap { id in
+                    nodes.first { $0.identifier == id }?.frame.minY
+                }
+                if tops.count != 2 || abs(tops[0] - tops[1]) > 0.5 {
+                    problems.append("Listen and Dismiss are not side by side: tops at y \(tops)")
                 }
                 // Nothing of the Now page shows under the card (#5490 Design ruling, 2026-12-22): the desk saw "Play Margins
                 // from friends" peek out under Next Margin, cut by the switch.

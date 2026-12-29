@@ -396,8 +396,7 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
     /// cuts its headline or buttons, and it stays above Next Margin. Ben's countdown is checked at xxxLarge and at
     /// accessibility sizes: the headline whole (as tall as with no cap) and above the first button, every button inside
     /// the card, and the card above Next Margin's top as the Test Desk measured it. A failure reports the heights. The
-    /// cards with Listen and Dismiss stacked under a two-line headline (waiting, caught up, a stop trail's silent card)
-    /// need about 254 pt there, more than the room, and are a design question of their own (split out of #6730).
+    /// cards with Listen and Dismiss are in `testOnItsSideOnAnIPhoneSEACardWithDismissKeepsItsButtonsOnOneRowUnderEveryPill`.
     func testOnItsSideOnAnIPhoneSEAFriendsCountdownCardShowsItsWholeHeadline() async throws {
         // The SE on its side: the pane beside the column is 302 pt wide and 293 pt tall under the switch (#5490 Design).
         let paneWidth: CGFloat = 302
@@ -460,6 +459,117 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
                                             "\(context): the count at \(position) is not under the headline at \(headline)")
             }
         } }
+    }
+
+    /// #6771: Dismiss sits beside Listen, so on an iPhone SE on its side a waiting card, a caught-up card and a stop trail's
+    /// silent card fit under each pill that can float there. The rooms are the Design's table: the words and buttons get 181,
+    /// 158 or 132 pt under a one, two or three-line pill, and 168, 143 or 117 at accessibility5. Where a card is too tall
+    /// for its room (a long name, the caught-up card under the tallest pill at accessibility5), its buttons are whole, its
+    /// headline's first line shows and the rest scrolls. The resting cards draw the fold chevron, which takes headline width.
+    func testOnItsSideOnAnIPhoneSEACardWithDismissKeepsItsButtonsOnOneRowUnderEveryPill() async throws {
+        let ben = PinnedMarginCard.Subject.friend("Ben (synthetic test)")
+        func caughtUp(_ name: String, tell: String) -> PinnedMarginCard {
+            PinnedMarginCard(subject: .friend(name), stage: .caughtUp(stillNew: 0, allReplies: false, shareText: tell), noun: .episode)
+        }
+        /// `needs`: the height its words and buttons take with the headline whole, from the Design; nil where only the
+        /// first line is promised.
+        let rows: [(name: String, card: PinnedMarginCard, needs: CGFloat?)] = [
+            ("Ben's waiting card", PinnedMarginCard(subject: ben, stage: .waitingForTap, position: "3 of 3", noun: .episode), 109),
+            ("the caught-up card", caughtUp("Ben (synthetic test)", tell: "Tell Ben"), 130),
+            ("the caught-up card with a long name", caughtUp("Benjamin Oyelaran-Whitfield", tell: "Tell Benjamin"), nil),
+            ("a stop trail's silent card", PinnedMarginCard(
+                subject: ben, stage: .silentHere(words: "A note at this stop", isApproximate: false), position: "2 of 5",
+                noun: .episode, stopTrailNext: "The next stop"), 109),
+        ]
+        for (name, card, needs) in rows { for size in [DynamicTypeSize.xxxLarge, .accessibility2, .accessibility5] {
+            let whole = try await wholeHeadlineHeight(of: card, size: size, width: 302, onItsSide: true)
+            for room in size == .accessibility5 ? [168, 143, 117] as [CGFloat] : [181, 158, 132] {
+                let context = "\(name) on an iPhone SE on its side at \(size), \(Int(room)) pt for its words and buttons"
+                try await checkCapped(card, size: size, width: 302, cap: room, onItsSide: true, wholeHeadline: whole,
+                                      headlineFits: needs.map { $0 <= room } ?? false, context: context)
+            }
+        } }
+    }
+
+    /// #6798: upright at the accessibility sizes the card takes the same type cap and count line as on its side. In the room
+    /// an iPhone SE (375 pt wide, 176 pt for words and buttons) and an iPhone 17 (402 wide, 233 pt) leave it, "Margin from
+    /// Ada" is whole, a long name's first line is, and every button is whole inside the card.
+    func testUprightAtTheAccessibilitySizesTheCardKeepsItsHeadlineAndButtonsInItsRoom() async throws {
+        for (name, isShort) in [("Ada", true), ("Benjamin Oyelaran-Whitfield", false)] {
+            let subject = PinnedMarginCard.Subject.friend(name)
+            func card(_ stage: PinnedMarginCard.Stage, press: NextMarginPress, run: PinnedMarginCard.Run = .none,
+                      startEarlier: Bool = false) -> PinnedMarginCard {
+                PinnedMarginCard(subject: subject, stage: stage, position: "3 of 4", voiceTime: "0:14 of 0:41", noun: .episode,
+                                 nextPress: press, run: run, canStartEarlier: startEarlier)
+            }
+            let seek = NextMarginPress.seekToLeadIn(mediaTimeMs: 60_000)
+            let rows: [(name: String, card: PinnedMarginCard, wholeHeadline: Bool)] = [
+                ("coming up", card(.comingUp(msRemaining: 42_000), press: seek), isShort),
+                ("coming up with Start a minute earlier",
+                 card(.comingUp(msRemaining: 8_000), press: .playMarginNow, run: .review, startEarlier: true), false),
+                ("speaking", card(.speaking, press: .skipVoice), isShort),
+                ("waiting for a tap", card(.waitingForTap, press: .unavailable), isShort),
+                ("between Margins", card(.upNext(msRemaining: 120_000, arrival: .playsByItself), press: seek), isShort),
+            ]
+            for row in rows { for size in [DynamicTypeSize.accessibility1, .accessibility5] {
+                for (width, cap) in [(375, 176), (402, 233)] as [(CGFloat, CGFloat)] {
+                    let context = "\(name)'s card \(row.name) at \(size), \(Int(width)) pt wide, \(Int(cap)) pt for its words and buttons"
+                    let whole = try await wholeHeadlineHeight(of: row.card, size: size, width: width, onItsSide: false)
+                    try await checkCapped(row.card, size: size, width: width, cap: cap, onItsSide: false, wholeHeadline: whole,
+                                          headlineFits: row.wholeHeadline, context: context)
+                }
+            } }
+        }
+    }
+
+    /// The card as the player draws it, in a window as tall as an iPhone SE's.
+    private func mountCard(_ card: PinnedMarginCard, size: DynamicTypeSize, width: CGFloat, cap: CGFloat?, onItsSide: Bool) throws -> MountedTree {
+        let rests = !card.stage.holdsThePane
+        return try mount(
+            PinnedMarginCardBody(card: card, detail: card.detail, isReview: card.run == .review, navigationLocked: false, perform: { _ in })
+                .environment(\.playerSplitPane, onItsSide)
+                .environment(\.pinnedCardCap, cap)
+                .environment(\.pinnedCardFold, PinnedCardFold(offersFold: rests && onItsSide, isFolded: false) { _ in }),
+            size: size, width: width)
+    }
+
+    private func wholeHeadlineHeight(of card: PinnedMarginCard, size: DynamicTypeSize, width: CGFloat, onItsSide: Bool) async throws -> CGFloat {
+        let mounted = try mountCard(card, size: size, width: width, cap: nil, onItsSide: onItsSide)
+        defer { mounted.close() }
+        return try await mounted.waitForNode("the uncapped headline of \"\(card.headline)\"") { Self.isHeadline($0) }.frame.height
+    }
+
+    private func checkCapped(_ card: PinnedMarginCard, size: DynamicTypeSize, width: CGFloat, cap: CGFloat, onItsSide: Bool,
+                             wholeHeadline: CGFloat, headlineFits: Bool, context: String) async throws {
+        let mounted = try mountCard(card, size: size, width: width, cap: cap, onItsSide: onItsSide)
+        defer { mounted.close() }
+        let headline = try await mounted.waitForNode("\(context): the headline") { Self.isHeadline($0) }.frame
+        let nodes = mounted.nodes()
+        let frame = nodes.first { $0.identifier == "marginCard" }?.frame ?? .null
+        let titles = Set(card.shownActions(atAccessibility3OrLarger: size >= .accessibility3).map(\.title))
+        let buttons = nodes.filter { $0.traits.contains(.button) && titles.contains($0.label ?? "") }
+        let measured = "card \(frame); headline \(headline), \(wholeHeadline) pt whole; buttons \(buttons.map { "\($0.label ?? "") \($0.frame)" })"
+        XCTAssertFalse(buttons.isEmpty, "\(context): no button is drawn; \(measured)")
+        XCTAssertLessThanOrEqual(frame.height, cap + 2 * PinnedMarginCardBody.innerPadding(textSize: size, onItsSide: onItsSide) + 0.5,
+                                 "\(context): the card is taller than its room; \(measured)")
+        for button in buttons {
+            XCTAssertTrue(frame.insetBy(dx: -0.5, dy: -0.5).contains(button.frame), "\(context): a button isn't whole in the card; \(measured)")
+            XCTAssertAtLeastPoints(button.frame.height, Self.minimumTap, "\(context): a button is short; \(measured)")
+        }
+        let top = buttons.map(\.frame.minY).min() ?? .infinity
+        // The words stop at xxxLarge, so a headline line is that size's.
+        let line = UIFont.preferredFont(
+            forTextStyle: .headline, compatibleWith: UITraitCollection(preferredContentSizeCategory: .extraExtraExtraLarge)).lineHeight
+        XCTAssertGreaterThanOrEqual(headline.minY, frame.minY - 0.5, "\(context): the headline starts above the card; \(measured)")
+        XCTAssertLessThanOrEqual(headline.minY + line, top + 0.5, "\(context): the headline's first line runs under a button; \(measured)")
+        if headlineFits {
+            XCTAssertLessThanOrEqual(headline.maxY, top + 0.5, "\(context): the headline runs under a button; \(measured)")
+            XCTAssertGreaterThanOrEqual(headline.height, wholeHeadline - 0.5, "\(context): the headline is cut; \(measured)")
+        }
+        if onItsSide, let quiet = buttons.first(where: { $0.label == "Dismiss" }), buttons.count > 1 {
+            XCTAssertEqual(quiet.frame.midY, buttons.first { $0.label != "Dismiss" }?.frame.midY ?? 0, accuracy: 1,
+                           "\(context): Dismiss is not beside the first button; \(measured)")
+        }
     }
 
     /// On an iPhone SE on its side, the room from the pinned slot's top to Next Margin's top: the Test Desk's app tests on
