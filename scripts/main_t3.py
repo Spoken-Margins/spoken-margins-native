@@ -441,7 +441,7 @@ def recent_runs(now: datetime.datetime, floor: datetime.timedelta) -> list:
     for run in listing.get('workflow_runs', []):
         if now - parse_time(run['created_at']) > floor + datetime.timedelta(hours=1):
             continue
-        jobs = json.loads(gh('api', f'repos/{repo()}/actions/runs/{run["id"]}/jobs?per_page=10'))
+        jobs = json.loads(gh('api', f'repos/{repo()}/actions/runs/{run["id"]}/jobs?per_page=30'))
         found.append({'id': run['id'], 'created_at': run['created_at'], 'jobs': jobs.get('jobs', [])})
     return found
 
