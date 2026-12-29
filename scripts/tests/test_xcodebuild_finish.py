@@ -131,7 +131,7 @@ class WrapperTests(Fakes):
         import lane_slots
         with unittest.mock.patch.dict(os.environ, {'SM_LANE_STATE_DIR': self.env['SM_LANE_STATE_DIR']}):
             # Each slot by name: build_slot() takes whichever is free, so a leaked first slot would go unseen.
-            # max_wait=0 tries once and raises TimeoutError, naming the holder, if the slot is held. It reads no
+            # max_wait=0 tries once and raises TimeoutError if the slot is held. It reads no
             # clock difference, which a busy machine rounds up to 0.1 s with the slot free (#7131).
             for index in range(lane_slots.SLOTS):
                 with self.subTest(slot=index), open(os.devnull, 'w') as quiet, \
