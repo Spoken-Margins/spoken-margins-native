@@ -21,7 +21,8 @@ A PR is audited when all of these hold:
     runner classifies files with scripts/test-scope.py, which is wider than the
     list here: #402 and #439 waited on an audit this script never ran; so the audio,
     persistence and packet categories of test-scope.py count as risky too, #4843), or a
-    comment on the PR or its linked issue asks for a Codex audit.
+    comment on the PR or its linked issue asks for a Codex audit, or someone ran the script with `--pr N`. With no
+    lane report on the head, being asked is enough on any PR once its checks have finished green (#7128).
 
 A head that already has an audit is audited again only for one of these (the lane runner already
 reads the newest audit that names the head, so a second audit of the same head needs no change there):
@@ -30,7 +31,7 @@ reads the newest audit that names the head, so a second audit of the same head n
     posted before the marker existed have none and are not re-audited this way. At most
     MAX_DESCRIPTION_REAUDITS such re-audits per head, so editing the description back and forth can't burn tokens;
   * a comment on the PR asks for an audit and is newer than the head's newest audit;
-  * the script runs by hand with `--pr N`.
+  * the script runs with `--pr N` (by hand, or the workflow's PR number).
 A clean audit is never repeated because the description changed.
 
 Small PRs are batched: one Claude call per batch, one comment per PR. The comment opens
@@ -542,7 +543,7 @@ def evaluate(pr: dict, comments: list[dict], files: list[dict] | None,
     `tap_checks_done` (#2052, #4693): the head has no lane report and its checks have finished with none failed,
     which stands in for a lane PASS. An owner-tap PR is never armed, so it gets no lane report; and with the lane
     off for the merge queue (2026-11-20) no PR does. An owner-tap PR is then always audited; any other still has to
-    be risky, build a designed issue in app code, or be asked for.
+    be risky, build a designed issue in app code, or be asked for (a comment, or `force`, #7128).
 
     `designed` (#5676): the issues whose Design the PR builds in app code (design_queue.designed_screen_issues, the
     same answer the merge policy holds the PR on), so a designed screen PR is audited against its Design.
@@ -578,6 +579,8 @@ def evaluate(pr: dict, comments: list[dict], files: list[dict] | None,
         return True, "runner waits on an audit", None
     if audit_requested(comments + (issue_comments or [])):
         return True, "audit requested", None
+    if force:
+        return True, "asked for with --pr", None
     return False, "not risky, no request", None
 
 
@@ -842,6 +845,18 @@ def fetch_comments(number: int) -> list[dict]:
     return comment_trust.trusted_only(gh_json_lines(f"repos/{REPO}/issues/{number}/comments?per_page=100"))
 
 
+def linked_issue_comments(pr: dict, numbers: list[int]) -> list[dict]:
+    """The comments on the PR's linked issues <numbers>, where an audit can be asked for too. An issue that can't be
+    read holds no request here: one bad `#N` in a PR body must not stop the run for every PR."""
+    out: list[dict] = []
+    for number in numbers:
+        try:
+            out += fetch_comments(number)
+        except Exception as exc:  # noqa: BLE001 - see the docstring
+            log(f"#{pr['number']}: could not read #{number}'s comments for an audit request ({str(exc)[:120]})")
+    return out
+
+
 def fetch_files(number: int) -> list[dict]:
     return gh_json_lines(f"repos/{REPO}/pulls/{number}/files?per_page=100")
 
@@ -1042,7 +1057,11 @@ def find_candidates(prs: list[dict], force: bool = False) -> tuple[list[dict], d
                 risky = risky_areas(changed_paths(files))
                 # #5676: a designed screen PR is audited (and held) like a risky one; read only when nothing else is
                 designed = [] if tap or risky else designed_issues(pr, files)
-                if tap or risky or designed:
+                # #7128: asked for is enough too: --pr, a reason to audit an audited head again, or a comment here or on
+                # the linked issue. Without any of them the head's checks are not read.
+                wanted = bool(tap or risky or designed or force) or (
+                    audited_on(comments, pr["headRefOid"]) and reaudit_trigger(pr, comments)[0] is not None)
+                if wanted or audit_requested(comments + linked_issue_comments(pr, linked_issue_numbers(pr))):
                     state, names = head_checks_state(pr["headRefOid"])
                     # waiting: no runner, so no result. Read the head only if GitHub still requires it to merge (#6822).
                     if state == "ok" or (state == "waiting" and owner_tap_alert.no_runner.merge_still_waits(
@@ -1061,8 +1080,7 @@ def find_candidates(prs: list[dict], force: bool = False) -> tuple[list[dict], d
                 issues = linked_issue_numbers(pr)
                 issues += [i for i in designed or [] if i not in issues]  # #5676: the audit reads the Design it holds on
                 if not ok and why == "not risky, no request":
-                    for inum in issues:
-                        issue_comments += fetch_comments(inum)
+                    issue_comments = linked_issue_comments(pr, issues)
                     ok, why, plan = evaluate(pr, comments, files, issue_comments, force=force,
                                              tap_checks_done=tap_checks_done, designed=designed)
                 if ok and failed_count(FAILURES, n, plan["key"] if plan else pr["headRefOid"]) >= MAX_FAILED_AUDITS:
