@@ -32,7 +32,7 @@ class GettingStartedTickWiringTests(unittest.TestCase):
         self.assertIn("recordGettingStartedTicksShown(drawnRows: gettingStartedRows)", body)
         self.assertNotIn("gettingStartedRows =", body,
                          "a tick must not work the visit's rows out again: that dropped a row ticked earlier (#6236 audit)")
-        self.assertRegex(text, r"\.onDisappear\s*\{\s*isLibraryAppeared = false\s*\}")
+        self.assertRegex(text, r"\.onDisappear\s*\{\s*isLibraryAppeared = false\b")
         self.assertRegex(text, r"\.onAppear\s*\{\s*isLibraryAppeared = true")
 
     def test_speech_ask_slot_waits_for_the_guides_done_line(self):

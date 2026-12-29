@@ -86,7 +86,7 @@ struct SoftCardBacking: View {
     }
 }
 
-/// A card over the page fades in with an 8 pt rise; under Reduce Motion it only fades.
+/// A card over the page fades in with an 8 pt rise; under Reduce Motion it is there at once.
 struct RisesIn: ViewModifier {
     var applies = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -96,7 +96,7 @@ struct RisesIn: ViewModifier {
         content
             .opacity(risen || !applies ? 1 : 0)
             .offset(y: risen || !applies || reduceMotion ? 0 : 8)
-            .onAppear { withAnimation(.easeOut(duration: 0.25)) { risen = true } }
+            .onAppear { withMotion(.easeOut(duration: 0.25)) { risen = true } }
     }
 }
 

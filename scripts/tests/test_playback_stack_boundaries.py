@@ -32,7 +32,9 @@ REQUIRED = (
     # #6730: the Now page, the pills over the pane and the pinned stack, each built apart from the pane's modifier chain.
     "AnyView(VStack(alignment: .leading, spacing: Self.nowStackSpacing) {",
     "AnyView(ZStack(alignment: .bottomTrailing) {",
-    "AnyView(VStack(spacing: 0) {\n                // The cards as a whole are held to the card cap",
+    # #7112: the top slot, and the cards and tag floating above Next Margin's place.
+    "AnyView(topCardSlot)",
+    "AnyView(floatingSpot)",
 )
 CALLS = re.compile(r"\b(paneStack\(proxy:|nowPane\(proxy:|splitColumn\(split\)|splitSwitchRow\(split\)|playbackControls\b|dockRows\b)")
 DECLARATION = re.compile(r"private (var|func) (paneStack|nowPane|splitColumn|splitSwitchRow|playbackControls|dockRows)\b")

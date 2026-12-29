@@ -32,9 +32,10 @@ class FloatingCardSlotTests(unittest.TestCase):
         floating = screen.find(".floatingCard(")
         self.assertGreaterEqual(floating, 0, "PlaybackScreen no longer floats a card over the pane")
         self.assertIn("PinnedMarginCardView(placement: .floating)", screen[floating:floating + 400])
-        self.assertIn("PinnedMarginCardView()", screen, "the slot's own copy is gone")
+        self.assertIn("NowPlaceCards(place: .slot", screen, "the slot's own copy is gone")
+        self.assertIn("NowPlaceCards(place: .spot", screen, "the cards of an item with no room (#7112) are gone")
         card = (SOURCES / "PinnedMarginCardView.swift").read_text(encoding="utf-8")
-        self.assertIn("placement == .slot ? model.pinnedMarginCard : model.floatingMarginCard", card)
+        self.assertIn("guard placement != .floating else { return model.floatingMarginCard }", card)
 
     def test_a_floating_card_never_takes_the_slot_cards_place(self):
         """#6849 audit: the link note's landing came first in `pinnedMarginCard`, so it emptied the slot of the
