@@ -13,9 +13,12 @@ import { voiceKey } from './voice-key.ts';
 export interface PlacedImport {
   /** The episode the Margins belong to: the listener's own, or a new one from the packet. */
   episode: Episode;
-  /** True when `episode` must be stored: it is new, or the listener's copy gained the audio address (#4783) or the show's feed (#6545) the packet carries. */
+  /**
+   * True when `episode` must be stored: it is new, or the listener's copy gained the audio address (#4783), the show's
+   * feed (#6545) or, under this sender's holder, a new arrival time (#6546).
+   */
   newEpisode: boolean;
-  /** A new "shared with you" show to store, when the episode is new and that show doesn't exist yet. */
+  /** A "shared with you" show to follow: the episode is new, or sits under an unfollowed holder of this sender's (#6546). */
   show?: Show;
   margins: Margin[];
   /**
@@ -185,6 +188,11 @@ export function placeImport(
   // A copy kept before packets' feeds were kept (or from a packet that named none) learns the feed the packet names, so a
   // moved audio address can be looked up there (#6545). Never replaces one it has.
   const feedLearned = own !== undefined && !own.sourceFeedUrl && read.episode.sourceFeedUrl !== undefined;
+  // A file or link (never a backup) on an episode under this sender's own holder: something of theirs arrived (#6546),
+  // and a holder the listener had unfollowed comes back.
+  const holder = sharedShowFor(read.sender, now);
+  const unfollowedOrMissing = (): boolean => !shows.some((s) => s.id === holder.id && !Object.hasOwn(s, 'unfollowedAt'));
+  const arrivedAgain = own !== undefined && !options.backup && own.showId === holder.id;
   if (own) {
     episode = filled
       ? {
@@ -195,18 +203,22 @@ export function placeImport(
         }
       : own;
     if (feedLearned) episode = { ...episode, sourceFeedUrl: read.episode.sourceFeedUrl as string };
+    if (arrivedAgain) {
+      episode = { ...episode, arrivedAt: now };
+      if (unfollowedOrMissing()) show = holder;
+    }
   } else {
-    const shared = sharedShowFor(read.sender, now);
     // A holder the listener unfollowed counts as missing (#4426): the fresh one is followed through `follow()`, which
     // picks up the stored record, so the sender's row comes back on Following.
-    if (!shows.some((s) => s.id === shared.id && !Object.hasOwn(s, 'unfollowedAt'))) show = shared;
+    if (unfollowedOrMissing()) show = holder;
     const { showTitle, publisher: _publisher, ...fields } = read.episode;
     const realShow = showTitle?.trim();
     episode = {
       ...fields,
       ...(realShow && !isSharedHolderTitle(realShow) && { showTitle: realShow }),
-      id: `${shared.id}#${read.episode.guid ?? read.episode.audioUrl ?? read.episode.pageUrl ?? read.contentDigest}`,
-      showId: shared.id,
+      id: `${holder.id}#${read.episode.guid ?? read.episode.audioUrl ?? read.episode.pageUrl ?? read.contentDigest}`,
+      showId: holder.id,
+      ...(!options.backup && { arrivedAt: now }),
     };
   }
   // Opened as a file or from a share link, a Margin is a friend's even when the sender gave no name: it plays by
@@ -241,7 +253,7 @@ export function placeImport(
   }));
   return {
     episode,
-    newEpisode: !own || filled || feedLearned,
+    newEpisode: !own || filled || feedLearned || arrivedAgain,
     ...(show && { show }),
     margins,
     held,

@@ -109,6 +109,52 @@ final class OwnWrittenMarginSkimAppTests: XCTestCase {
         XCTAssertEqual(ownWrittenPresses(model), 1, "the next press goes past every gathered note: \(skimOutcomes(model))")
     }
 
+    // #7093: another item's page open over the loaded, paused one offered that page's Margin on the Lock Screen, and the press
+    // played it in the loaded item's place. Skim keeps the loaded item's own stops, and a press never switches items.
+    func testAnotherItemsOpenPageLeavesSkimOnTheLoadedItem() async throws {
+        let fixture = try await pausedFixture(atMs: 2_000)
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        defer { model.pause() }
+        try addNote(fixture, id: "note-10", atMs: 10_000)
+        try await pollUntil { model.marginRows.contains { $0.interjection.id == "note-10" } && model.snapshot.canSkimForward }
+
+        let source = try ReturnFixture.makeWAV(duration: 30), voice = try ReturnFixture.makeWAV(duration: 5)
+        addTeardownBlock { for url in [source, voice] { try? FileManager.default.removeItem(at: url) } }
+        let store = try model.requireStore()
+        try store.seed(item: Item(id: "other-source", title: "Other source", mediaType: "audiobook", text: nil,
+            externalReference: source.absoluteString, status: "ready", externalReferenceType: "audiobook",
+            media: ItemMedia(sourceType: .nativeMediaFile, url: source.absoluteString, durationMs: 30_000, nativeMediaId: "other-audio")))
+        let layer = ImportedCommentaryLayer(id: "other-layer", itemId: "other-source", packageDigest: "other", packageId: "other",
+            itemIdentity: SharedItemIdentity(itemType: .other, title: "Other source"), displayLabel: "Ada", importedAt: Date(),
+            sourceResolutionStatus: .resolved, isEnabled: true, isMuted: true, revealMode: .companion)
+        _ = try store.importCommentaryLayer(layer, interjections: [ImportedCommentaryInterjection(
+            id: "other-note", layerId: layer.id, packageScopedId: "other-note", createdAt: Date(),
+            anchorEvidence: PortableAnchorEvidence(anchorType: .media, mediaTimeMs: nil), approvedTranscript: "Their words",
+            audioPath: voice.path, audioDurationMs: 5_000,
+            resolution: ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: 5_000, confidence: 1))])
+        model.openItem(id: "other-source")
+        model.refreshMarginRows()
+        try await pollUntil { model.sharedMarginRows.contains { $0.interjection.id == "other-note" } }
+        XCTAssertEqual(model.selectedItem.id, "other-source", "its page is open")
+        XCTAssertEqual(model.snapshot.itemId, "real-source", "and the first item is still the loaded one")
+
+        XCTAssertEqual(model.skimSource?.itemId, "real-source")
+        XCTAssertTrue(model.snapshot.canSkimForward, "the loaded item's own stop is still offered")
+        model.isSharingInterjectionsPresented = true
+        XCTAssertNil(model.skimStopList, "a Share sheet for the other item keeps its item: no stop to go back for")
+        model.isSharingInterjectionsPresented = false
+        model.skimForward()
+        try await fixture.waitUntil("the loaded item is at its own note, past the other item's 5 s") {
+            abs((model.snapshot.currentMediaTimeMs ?? 0) - 10_000) <= 2_000 && model.snapshot.status == .playing
+        }
+        XCTAssertEqual(model.snapshot.itemId, "real-source", "the press never switches items: \(skimOutcomes(model))")
+        XCTAssertEqual(model.selectedItem.id, "real-source", "and its player is what shows")
+        XCTAssertEqual(skimOutcomes(model).last, "went_to_own_written_margin")
+        XCTAssertNil(model.playingImportedCommentary)
+        XCTAssertNil(model.marginMoment)
+    }
+
     func testSkimForwardOnAnArticleLandsAtAnOwnWrittenMargin() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "own-written-article-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

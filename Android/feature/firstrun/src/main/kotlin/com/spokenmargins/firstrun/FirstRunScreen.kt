@@ -65,6 +65,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.spokenmargins.contracts.Pasted
+import com.spokenmargins.contracts.openClubInvite
 import com.spokenmargins.contracts.EpisodeChoice
 import com.spokenmargins.contracts.GuideState
 import com.spokenmargins.contracts.ImportRequest
@@ -211,9 +213,15 @@ internal fun FirstRunScreen(services: Services, navigator: Navigator, start: Ste
             }
             Step.Article -> ArticleStep(offline, working == null) {
                 choice = null
-                val link = linkIn(pasted(context))
+                val words = pasted(context)
+                val link = linkIn(words)
                 if (link == null) problem = "That wasn’t a link. Copy the page’s address, then paste again."
-                else attempt("Getting the article…") { land(services.importer.import(ImportRequest.Link(link))) }
+                else attempt("Getting the article…") {
+                    when (val found = services.importer.classify(words.orEmpty())) {
+                        is Pasted.ClubInvite -> context.openClubInvite(found.link)
+                        else -> land(services.importer.import(ImportRequest.Link(link)))
+                    }
+                }
             }
             Step.Document -> {
                 val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->

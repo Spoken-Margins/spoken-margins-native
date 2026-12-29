@@ -50,6 +50,8 @@ class WidgetActionActivity : ComponentActivity() {
         if (player.state.value.itemId == null) return openApp()
         when (action) {
             PLAY -> {
+                // Nothing can play under a Margin being recorded: show it, rather than sit unseen over the screen.
+                if (host.widgetServices.recorder.state.value.recording) return openApp()
                 player.resume()
                 val answer = withTimeoutOrNull(START_LIMIT_MS) { player.state.first { it.playing || it.error != null } }
                 if (answer?.playing != true) {

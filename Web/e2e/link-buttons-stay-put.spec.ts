@@ -266,7 +266,10 @@ test('the episode can’t play: the line under Play shows its whole first line o
       const help = el.querySelector('.help-link');
       if (!help) return ['no help link'];
       const h = help.getBoundingClientRect();
-      return [...document.querySelectorAll('button, a, input, [role="slider"]')]
+      // Now Playing's own controls: the tab behind the layer is under all of it and can't be tapped.
+      const layer = el.closest('dialog, [role="dialog"]');
+      if (!layer) return ['no Now Playing layer'];
+      return [...layer.querySelectorAll('button, a, input, [role="slider"]')]
         .filter((c) => c !== help && !help.contains(c) && !c.contains(help))
         .filter((c) => {
           const r = c.getBoundingClientRect();

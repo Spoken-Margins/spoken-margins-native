@@ -156,7 +156,7 @@ class DockDynamicTypeTests(unittest.TestCase):
         # Test Desk on f6c8651 (#5803): the pill follows the clock itself and turned empty before the lane's fade-out.
         dock = _strip((APP / "PlaybackCompactDock.swift").read_text())
         lane = dock[dock.index("struct NextMarginPillLane"):]
-        self.assertIn("NextMarginPill(holdsLastShapeWhileHidden: true)", lane)
+        self.assertIn("NextMarginPill(holdsLastShapeWhileHidden: !returnsToSource", lane)
         pill = _strip((APP / "NextMarginPill.swift").read_text())
         self.assertIn("live == .hidden && holdsLastShapeWhileHidden ? lastShown : live", pill)
         self.assertIn(".allowsHitTesting(state == live)", pill)
@@ -166,7 +166,10 @@ class DockDynamicTypeTests(unittest.TestCase):
         playback = _strip((APP / "PlaybackScreen.swift").read_text())
         controls = playback[playback.index("private var playbackControls"):playback.index("private var marginRow")]
         self.assertIn("playbackTransport(skim: activeSplit != nil, flanks: activeSplit == nil)"
-                      ".dockKeepsInView(activeSplit == nil && !keepsMarginRowInView)", controls)
+                      "\n                .dockKeepsInView(activeSplit == nil && !keepsMarginRowInView, preferred: keepsMarginRowInView)",
+                      controls)
+        # #7062: while her Margin plays, play/pause stays in view too where it fits over Record with her card.
+        self.assertIn("marginRow.dockNeedsInView()", controls)
         # #6157 (Test Desk on 6592e6e, AX5 on Now): while a friend's Margin plays the dock gives way to her card down to
         # one row, and that row is Record and the pencil, so she can be answered; the transport keeps it otherwise.
         self.assertIn("private var keepsMarginRowInView: Bool { activeSplit == nil && model.playingImportedCommentary != nil }",

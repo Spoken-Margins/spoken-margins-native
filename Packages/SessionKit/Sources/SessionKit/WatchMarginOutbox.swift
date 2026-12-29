@@ -1,3 +1,7 @@
+// PARTLY SHIPPED: the phone uses `WatchMarginInbox` and `WatchMarginTransferMetadata` from this file.
+// `WatchMarginOutbox` is used by no app: the Watch keeps its own ledger.
+// The outbox is kept for untethered Watch playback (#75, deferred). Decided as a default on #6528.
+
 #if canImport(Android)
 import Android
 #endif

@@ -24,7 +24,7 @@ final class ExactLocalAudioImportTests: XCTestCase {
         XCTAssertFalse(ExactLocalAudioImport.matches(item(), item(duration: 11_000)))
     }
     func testBoundsAndAnchorTypeCannotBePromotedByMatchingDigest() {
-        for anchor in [PortableAnchorEvidence(anchorType: .media, mediaTimeMs: 10_000), PortableAnchorEvidence(anchorType: .text, mediaTimeMs: 3_000)] {
+        for anchor in [PortableAnchorEvidence(anchorType: .media, mediaTimeMs: 10_001), PortableAnchorEvidence(anchorType: .text, mediaTimeMs: 3_000)] {
             XCTAssertEqual(ExactLocalAudioImport.resolution(anchor: anchor, source: item(), recipient: item()).evidenceClass, .unresolved)
         }
     }
@@ -102,6 +102,37 @@ final class ExactLocalAudioImportTests: XCTestCase {
             XCTAssertEqual(resolution.evidenceClass, .exactEdition, "\(time)")
             XCTAssertEqual(resolution.localMediaTimeMs, time)
         }
+    }
+
+    /// A Margin written on a finished file is at its exact end (#5701): `mediaTimeMs == durationMs`. The sender's and
+    /// recipient's lengths may differ by the quarter second `matches` allows, so the sender's end is also the end here.
+    func testAnAnchorAtTheEndOfTheAudioIsPlacedAndOnePastItIsNot() {
+        let cases: [(sender: Int, recipient: Int, time: Int, placed: Int?)] = [
+            (314_184, 314_184, 314_184, 314_184),
+            (314_184, 314_184, 314_185, nil),
+            (10_200, 10_000, 10_200, 10_000),
+            (10_200, 10_000, 10_100, 10_000),
+            (10_200, 10_000, 10_201, nil),
+            (10_000, 10_200, 10_000, 10_000),
+            (10_000, 10_200, 10_200, 10_200),
+            (10_000, 10_200, 10_201, nil),
+        ]
+        for c in cases {
+            let resolution = ExactLocalAudioImport.resolution(
+                anchor: PortableAnchorEvidence(anchorType: .media, mediaTimeMs: c.time),
+                source: identity(digest: digest, duration: c.sender),
+                recipient: identity(digest: digest, duration: c.recipient)
+            )
+            XCTAssertEqual(resolution.evidenceClass, c.placed == nil ? .unresolved : .exactEdition, "\(c)")
+            XCTAssertEqual(resolution.localMediaTimeMs, c.placed, "\(c)")
+        }
+    }
+
+    func testAPacketWhoseMarginIsAtTheEndResolves() {
+        let record = SharedInterjectionPackageRecord(packageScopedId: "end", createdAt: Date(), anchor: PortableAnchorEvidence(anchorType: .media, mediaTimeMs: 10_000), defaultRepresentationId: "text", representations: [SharedInterjectionRepresentation(id: "text", kind: .textOnly, approvedTranscript: "Question", provenance: .senderApprovedTextOnly)])
+        let result = ImportedItemResolver.resolve(item: item(), interjections: [record], against: item(), itemText: nil)
+        XCTAssertEqual(result.status, .resolved)
+        XCTAssertEqual(result.anchorsByPackageScopedId["end"]?.localMediaTimeMs, 10_000)
     }
 
     func testProjectionRejectsTwoScenesWithTheSameId() {

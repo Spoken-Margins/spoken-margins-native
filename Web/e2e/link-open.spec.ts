@@ -82,7 +82,66 @@ test('a link opens on its arrival page; Play starts the episode at the beginning
 
   await playing.getByRole('button', { name: 'Close Now Playing' }).click();
   await tab(page, 'Following');
-  await expect(page.getByRole('button', { name: /Open Shared by Web fixture/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Open Web fixture, / })).toBeVisible();
+});
+
+test('a friend is a person on Following: never checked like a feed, their Margin on their screen, back after Unfollow (#6546)', async ({ page }, info) => {
+  // The refresh that took the holder for a feed read its empty address, which is the page itself.
+  const selfFetches: string[] = [];
+  const feedFetches: string[] = [];
+  page.on('request', (request) => {
+    if (request.resourceType() !== 'fetch') return;
+    const url = new URL(request.url());
+    if (url.origin === STUB && url.pathname === '/') selfFetches.push(request.url());
+    if (url.origin === FEED_ORIGIN) feedFetches.push(request.url());
+  });
+  await page.goto(`${STUB}/l/vectorvoice01#${KEY}`);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: FIXTURE_EPISODE });
+  await expect(playing.locator('.row-kicker').first()).toHaveText(/^From Web fixture/);
+  await playing.getByRole('button', { name: 'Close Now Playing' }).click();
+
+  await page.goto(`${STUB}/#following`);
+  await page.reload();
+  const row = page.getByRole('button', { name: /^Open Web fixture, .*new Margin/ });
+  await expect(row).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play the latest episode from Web fixture that can play' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check for new episodes' })).toHaveCount(0);
+  await expect(page.getByTestId('refresh-status')).toHaveCount(0);
+  await shot(page, info, '6546-following-friend');
+
+  await row.click();
+  await expect(page.getByRole('heading', { name: 'Web fixture', level: 1 })).toBeVisible();
+  await expect(page.getByText(/^\d+ Margins? on 1 episode$/)).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Episodes from Web fixture' })).toBeVisible();
+  await expect(page.getByRole('button', { name: new RegExp(`^Play ${FIXTURE_EPISODE.replace(/[()]/g, '\\$&')}\\. Web fixture’s Margin: `) })).toBeVisible();
+  await shot(page, info, '6546-friend-screen');
+  await page.evaluate(() => { document.documentElement.style.fontSize = '34px'; });
+  await shot(page, info, '6546-friend-screen-large');
+  await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+
+  await page.getByRole('button', { name: 'Unfollow' }).click();
+  await expect(toast(page, 'Unfollowed Web fixture. What they shared stays in your Library.')).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await pasteLink(page, `${STUB}/l/vectorvoice01#${KEY}`);
+  await expect(playing).toBeVisible();
+  await playing.getByRole('button', { name: 'Close Now Playing' }).click();
+  await tab(page, 'Following');
+  await expect(row).toHaveCount(1);
+  expect(selfFetches).toEqual([]);
+
+  // Beside a followed show the refresh button is back, and it reads that feed only.
+  await page.getByRole('button', { name: 'Follow a show' }).click();
+  await page.getByLabel('Name of a show or episode, or a feed link').fill(FEED);
+  await page.getByRole('button', { name: 'Follow', exact: true }).click();
+  await expect(page.getByRole('list', { name: 'Shows and friends you follow, newest first' }).getByRole('listitem')).toHaveCount(2);
+  const before = feedFetches.length;
+  await page.getByRole('button', { name: 'Check for new episodes' }).click();
+  await expect.poll(() => feedFetches.length).toBeGreaterThan(before);
+  await expect(page.getByTestId('refresh-status')).toHaveText('Checked just now');
+  // A read of the friend's empty address would have failed and been counted here.
+  await expect(page.getByText(/couldn’t be checked/)).toHaveCount(0);
+  expect(selfFetches).toEqual([]);
 });
 
 test('a pasted link opens the same way, and other text is refused plainly', async ({ page }) => {

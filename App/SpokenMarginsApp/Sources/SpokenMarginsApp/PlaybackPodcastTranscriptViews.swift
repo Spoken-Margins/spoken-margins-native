@@ -112,6 +112,7 @@ struct PodcastTranscriptTopRow: View {
             // words in the transcript's scroll view (PodcastTranscriptScrollingStatus), in full.
             if !typeSize.isAccessibilitySize {
                 PodcastTranscriptStatusLine(state: state, lineLimit: 2)
+                    .modifier(FocusesLandedWords(state: state))
             }
             Spacer(minLength: 8)
             if !typeSize.isAccessibilitySize, let action = state.fix {
@@ -127,6 +128,21 @@ struct PodcastTranscriptTopRow: View {
             .accessibilityIdentifier("playback.now.transcriptDone")
         }
         .frame(minHeight: 44)
+    }
+}
+
+/// The line-up landing while the transcript is open (#6826): VoiceOver goes to the status words that say so, once. On
+/// the pinned row's status, and at accessibility sizes on the one that leads the words in the scroll view.
+private struct FocusesLandedWords: ViewModifier {
+    let state: PodcastTranscriptFollow.State
+    @AccessibilityFocusState private var hasFocus: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityFocused($hasFocus)
+            .onChange(of: state) { old, new in
+                if PodcastTranscriptFollow.landedWords(from: old, to: new) != nil { hasFocus = true }
+            }
     }
 }
 
@@ -228,6 +244,7 @@ struct PodcastTranscriptScrollingStatus: View {
         if typeSize.isAccessibilitySize, state.words != nil || state.fix != nil {
             VStack(alignment: .leading, spacing: 10) {
                 PodcastTranscriptStatusLine(state: state, lineLimit: nil)
+                    .modifier(FocusesLandedWords(state: state))
                 if let action = state.fix { PodcastTranscriptFixButton(action: action, fix: fix) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

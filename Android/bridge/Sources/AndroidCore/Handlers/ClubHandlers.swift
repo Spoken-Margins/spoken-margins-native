@@ -54,6 +54,7 @@ enum ClubHandlers {
         let keyLine = ClubWords.keyLine, removeLine = ClubWords.removeLine, hearAllLine = ClubWords.hearAllLine
         let postWarning = ClubWords.postWarning, followRowTitle = ClubWords.followRowTitle
         let followRowNote = ClubWords.followRowFootnote
+        let followPasteLabel = ClubWords.followPasteLabel, followFieldPlaceholder = ClubWords.followFieldPlaceholder
         let startTitle = ClubWords.startTitle, clubNameLabel = ClubWords.clubNameLabel
         let clubNamePlaceholder = ClubWords.clubNamePlaceholder, yourNameLabel = ClubWords.yourNameLabel
         let startButton = ClubWords.startButton, joinEyebrow = ClubWords.joinEyebrow, joinTitle = ClubWords.joinTitle
@@ -109,7 +110,9 @@ final class ClubTransportConfiguration: @unchecked Sendable {
 
     /// The server's origin, or nil on a computer with no test server named: a test never reaches the live one.
     var origin: URL? {
-        #if os(Android)
+        #if os(Android) && SM_CLUB_TEST_SERVER
+        return URL(string: "http://10.0.2.2:8795") // the emulator's name for the computer it runs on
+        #elseif os(Android)
         return URL(string: "https://\(ProductServer.productionHost)")
         #else
         return testServer

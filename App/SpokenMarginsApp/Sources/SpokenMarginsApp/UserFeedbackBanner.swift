@@ -10,7 +10,9 @@ struct UserFeedbackEvent: Identifiable, Equatable {
     let id = UUID()
     let kind: Kind
     /// Settable only for a rewording before the banner is drawn (`reworkBannerJustPosted`, #6406).
-    var message: String
+    var message: String {
+        didSet { wholeSentence = nil }
+    }
     /// Repeats the failed action. Only an error offers it, and the banner then shows Retry. The key names
     /// the action, so trying it again another way can withdraw a stale offer.
     struct Retry {
@@ -48,6 +50,19 @@ struct UserFeedbackEvent: Identifiable, Equatable {
     /// The banner's own SF Symbol in place of the kind's, for an import that was a new draft, the same text or a question
     /// (#5523). Nil for every other banner.
     var symbol: String? = nil
+
+    /// A sentence about an item's title, drawn whole at ordinary text sizes: the banner gives it the full width, puts its
+    /// buttons underneath and sets no line limit (#7026). The title in it is already cut (`bannerMessage`, `naming`).
+    var wholeSentence: String? = nil
+
+    /// This event with its sentence drawn whole, `title` (an item's, a show's or a collection's) cut inside it (#7061).
+    /// Unchanged for a nil title, or when `wholeSentence` is already set.
+    func naming(_ title: String?) -> UserFeedbackEvent {
+        guard let title, wholeSentence == nil else { return self }
+        var event = self
+        event.wholeSentence = AddedToLibraryConfirmation.bannerSentence(message, naming: title)
+        return event
+    }
 
     /// Each event is new, so its id decides equality; the retry action can't be compared.
     static func == (lhs: UserFeedbackEvent, rhs: UserFeedbackEvent) -> Bool {
@@ -161,12 +176,14 @@ struct UserFeedbackBanner: View {
 
     @ViewBuilder
     private var bannerLayout: some View {
-        if largeText {
+        if largeText || feedback.wholeSentence != nil {
             VStack(alignment: .leading, spacing: 8) {
                 messageRow
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) { buttons }
-                    VStack(alignment: .leading, spacing: 4) { buttons }
+                if takesTaps { // no empty row under a banner with no buttons
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) { buttons }
+                        VStack(alignment: .leading, spacing: 4) { buttons }
+                    }
                 }
             }
         } else {
@@ -182,11 +199,13 @@ struct UserFeedbackBanner: View {
             Image(systemName: feedback.symbol ?? iconName)
                 .foregroundStyle(feedback.symbol == nil ? iconColor : AppColors.evergreen)
                 .modifier(DraftBannerIconRise(active: feedback.symbol == "doc.on.doc", id: feedback.id))
-            Text(feedback.message)
+            Text(largeText ? feedback.message : feedback.wholeSentence ?? feedback.message)
                 .font(.subheadline.weight(.semibold))
-                .lineLimit(FeedbackBannerSurroundings.messageLineLimit(kind: feedback.kind, accessibilitySize: largeText))
+                .lineLimit(feedback.wholeSentence != nil ? nil
+                    : FeedbackBannerSurroundings.messageLineLimit(kind: feedback.kind, accessibilitySize: largeText))
                 .truncationMode(.middle) // "Added Losing The Human… Arts to Library." keeps what happened at both ends
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(feedback.message)
             Spacer(minLength: 8)
         }
         .accessibilityElement(children: .combine)

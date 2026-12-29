@@ -6,9 +6,10 @@ import SwiftUI
 struct FirstMarginPromptCard: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.firstRunGuide) private var firstRunGuide
+    var compact: Bool?
 
     var body: some View {
-        FirstMarginPromptCardBody(onTap: model.addFirstMargin) {
+        FirstMarginPromptCardBody(compact: compact, onTap: model.addFirstMargin) {
             model.dismissFirstMarginPrompt()
             firstRunGuide?.promptDismissed()
         }
@@ -23,6 +24,8 @@ struct FirstMarginPromptCard: View {
 /// on 2d259c93c). The disc and "It stays pinned to this moment." stay at every other size; VoiceOver hears both lines
 /// at every size.
 struct FirstMarginPromptCardBody: View {
+    /// The one-line form, when the caller has decided it; nil follows the text size the card is drawn at.
+    var compact: Bool?
     let onTap: () -> Void
     let onDismiss: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -36,7 +39,7 @@ struct FirstMarginPromptCardBody: View {
     /// lines on the narrowest iPhone, and the page keeps its room. In the page (audio) it follows the listener's size.
     static let largestPinnedTypeSize: DynamicTypeSize = .accessibility1
 
-    private var isCompact: Bool { dynamicTypeSize.isAccessibilitySize }
+    private var isCompact: Bool { compact ?? dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
         HStack(spacing: 4) {
@@ -94,6 +97,30 @@ struct FirstMarginPromptCardBody: View {
         .opacity(risen ? 1 : 0)
         .offset(y: risen || reduceMotion ? 0 : 10)
         .onAppear { withMotion(.easeOut(duration: 0.45)) { risen = true } }
+    }
+}
+
+/// The pinned card at the largest text size whose words fit whole in the height offered (#7080). On its side on an
+/// iPhone SE the pane is narrow and short: at `largestPinnedTypeSize` the headline took three lines and the cap hid the
+/// third. Only when even the smallest doesn't fit does the card scroll. A listener at an accessibility size keeps the
+/// one-line form at every step: a smaller size alone would bring the microphone disc and the second line back.
+struct PinnedFirstMarginPromptFit<Card: View>: View {
+    @ViewBuilder let card: (_ compact: Bool) -> Card
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            sized(FirstMarginPromptCardBody.largestPinnedTypeSize)
+            sized(.xxxLarge)
+            sized(.xLarge)
+            sized(.large)
+            ScrollView { sized(.large) }
+                .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private func sized(_ largest: DynamicTypeSize) -> some View {
+        card(dynamicTypeSize.isAccessibilitySize).dynamicTypeSize(...largest)
     }
 }
 

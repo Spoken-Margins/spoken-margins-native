@@ -986,6 +986,123 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         return problems
     }
 
+    /// #6349: the owner reached for Add a Margin as a friend's Margin started, Return to Source came in under it and
+    /// pushed it, and he hit the wrong button. From the card being offered, through her voice, to it being gone, Add a
+    /// Margin and the pencil keep their place and size, on Now and on the compact dock, upright and on its side.
+    func testAFriendsMarginStartingAndEndingMovesNeitherAddAMarginNorThePencil() async throws {
+        let windows: [(name: String, size: CGSize)] = [
+            Self.windows[0], Self.windows[1], ("iPhone 17 portrait", CGSize(width: 402, height: 874)),
+            ("iPhone 17 landscape", CGSize(width: 874, height: 402)),
+        ]
+        // Speed sits beside Mark complete on its side, so it shows whether that row slid.
+        let buttons = ["playback.interject.button", "playback.write.button", "playback.rate.button"]
+        for window in windows {
+            for size in [DynamicTypeSize.large, .accessibility5] {
+                for pane in Self.slots {
+                    // Not covered: an iPhone SE upright on Now at the largest size. The dock is one row high under the
+                    // card there: play/pause until her voice starts (#5483), Add a Margin while it plays (#6157).
+                    if window.size.height == 667, size.isAccessibilitySize, pane == "playback.now.button" { continue }
+                    let place = "\(pane), \(window.name), \(size)"
+                    let model = makePodcastModelWithAFriendsCard(
+                        saying: String(repeating: "A friend's long words about this part. ", count: 7))
+                    defer { model.stopInterjectionAudioPlayback() }
+                    // Past three quarters, so Mark complete is due and its comings and goings are seen too.
+                    model.libraryItems = [LibraryItemRow(id: model.selectedItem.id, title: model.selectedItem.title,
+                                                         status: "Ready", canDelete: true)]
+                    model.snapshot.currentMediaTimeMs = 3_000_000
+                    let mounted = try mount(model, size: window.size, textSize: size)
+                    defer { mounted.close() }
+                    let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                    if pane == "playback.now.button" {
+                        try await showNow(tree, place)
+                    } else {
+                        // The screen picks its opening pane in a task, and a waiting card holds Now, so one early tap is
+                        // undone (branch-t3 on e1e8a61 read Now's dock as this pane's): tap until the compact dock is
+                        // there twice, 300 ms apart.
+                        _ = try await tree.waitForNode("the switch in \(place)") { $0.identifier == pane }
+                        let deadline = ContinuousClock.now + Self.stateCeiling
+                        var seen = 0
+                        while seen < 2, ContinuousClock.now < deadline {
+                            if tree.nodes().contains(where: { $0.identifier == "playback.compactDock" }) {
+                                seen += 1
+                            } else {
+                                seen = 0
+                                _ = tree.activate { $0.identifier == pane }
+                            }
+                            try await Task.sleep(for: .milliseconds(300))
+                        }
+                        XCTAssertEqual(seen, 2, "\(place): the compact dock never showed")
+                    }
+                    func frames() -> [CGRect?] {
+                        let nodes = tree.nodes()
+                        return buttons.map { id in nodes.first { $0.identifier == id }?.frame }
+                    }
+                    // Read once both are drawn and two reads 300 ms apart agree: the dock animates, and the column
+                    // settles its plan over a few turns.
+                    func settled() async throws -> [CGRect?] {
+                        let deadline = ContinuousClock.now + Self.stateCeiling
+                        var last = frames()
+                        repeat {
+                            try await Task.sleep(for: .milliseconds(300))
+                            let now = frames()
+                            if now[0] != nil, now == last { return now }
+                            last = now
+                        } while ContinuousClock.now < deadline
+                        return last
+                    }
+                    // Where everything identified sits, so a failure says what moved around the button.
+                    func layout() -> String {
+                        tree.nodes().compactMap { node in
+                            node.identifier.map { "\($0) \(Int(node.frame.minY))-\(Int(node.frame.maxY))" }
+                        }.joined(separator: ", ")
+                    }
+                    var earlier = ""
+                    func compare(_ old: [CGRect?], _ new: [CGRect?], _ moment: String) {
+                        let now = layout()
+                        if old.first != new.first { print("Add a Margin moved: \(place), \(moment)\n  was: \(earlier)\n  now: \(now)") }
+                        for (id, pair) in zip(buttons, zip(old, new)) {
+                            // Speed is not drawn on every pane.
+                            if id == "playback.rate.button", pair.0 == nil, pair.1 == nil { continue }
+                            guard let before = pair.0, let after = pair.1 else {
+                                XCTFail("\(place), \(moment): \(id) is not in the accessibility tree")
+                                continue
+                            }
+                            for (a, b) in [(before.minX, after.minX), (before.minY, after.minY),
+                                           (before.width, after.width), (before.height, after.height)] {
+                                XCTAssertEqual(a, b, accuracy: 0.5, "\(place), \(moment): \(id) moved from \(before) to \(after)")
+                            }
+                        }
+                    }
+                    let offered = try await settled()
+                    earlier = layout()
+                    model.listenToPendingImportedCommentary()
+                    try await pollUntil { model.playingImportedCommentary != nil }
+                    model.setImportedCommentaryPaused(true)
+                    _ = try await tree.waitForNode("Return to Source in \(place)") {
+                        $0.identifier == "importedCommentary.returnToSource"
+                    }
+                    let playing = try await settled()
+                    let back = try XCTUnwrap(tree.nodes().first { $0.identifier == "importedCommentary.returnToSource" }).frame
+                    // Upright on Now it may be a scroll down at the largest size (#7062); elsewhere it is in view.
+                    if !size.isAccessibilitySize || pane != "playback.now.button" {
+                        XCTAssertTrue(CGRect(origin: .zero, size: window.size).insetBy(dx: -0.5, dy: -0.5).contains(back),
+                                      "\(place): Return to Source at \(back) is not in view")
+                    }
+                    compare(offered, playing, "her voice starting")
+                    earlier = layout()
+                    model.returnToSourceFromImportedCommentary()
+                    try await pollUntil { model.playingImportedCommentary == nil }
+                    // #7118, on main too: on an iPhone SE on its side at the largest size the column's dock shifts
+                    // 8 pt on Timeline and Margins once the friend's card has gone. Only that moment is left out.
+                    let cardLeavingShifts = window.size.height == 375 && size == .accessibility5
+                        && pane != "playback.now.button"
+                    let gone = try await settled()
+                    if !cardLeavingShifts { compare(playing, gone, "back to the source") }
+                }
+            }
+        }
+    }
+
     /// #5483 (audit on cdc3dc4): a friend's card pinned over the panes keeps all of its height above the dock, so its
     /// Listen and Dismiss are never drawn under it, even where play/pause then needs a scroll.
     ///
@@ -1063,6 +1180,62 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 } while ContinuousClock.now < pollDeadline
                 if let problem { XCTFail("\(place): \(problem)") }
             }
+        }
+    }
+
+    /// #7062: on an iPhone 17 at accessibility5, while a friend's Margin played the dock kept only Record in view, so
+    /// Return to Source arriving under it slid play/pause half under the time line (Test Desk on a1bfd38). Play/pause and
+    /// Record must rest whole between the times and the switch, and Skip this Margin whole on the card above the dock.
+    /// Run at the whole screen's height and at the height left under the status and navigation bars.
+    func testWhileAFriendsMarginPlaysOnAnIPhone17AtAccessibility5PlayAndSkipAreBothInView() async throws {
+        for size in [CGSize(width: 402, height: 874), CGSize(width: 402, height: 724)] {
+            let place = "a friend's Margin playing, a \(Int(size.width))x\(Int(size.height)) window, accessibility5"
+            // Long words, then paused, so her Margin is still on at every look.
+            let model = makePodcastModelWithAFriendsCard(
+                saying: String(repeating: "A friend's long words about this part. ", count: 7))
+            model.listenToPendingImportedCommentary()
+            defer { model.stopInterjectionAudioPlayback() }
+            // A written Margin's reading is rendered first, so the first window waits for it; later ones find it made.
+            try await pollUntil { model.playingImportedCommentary != nil }
+            model.setImportedCommentaryPaused(true)
+            XCTAssertNotNil(model.playingImportedCommentary, "\(place): her Margin must be on, or this proves nothing")
+            let mounted = try mount(model, size: size, textSize: .accessibility5)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            _ = try await tree.waitForNode("Return to Source in \(place)") { $0.identifier == "importedCommentary.returnToSource" }
+            var problems: [String] = []
+            let pollDeadline = ContinuousClock.now + Self.stateCeiling
+            repeat {
+                let nodes = tree.nodes()
+                problems = []
+                let switchTop = Self.slots.compactMap { id in nodes.first(where: { $0.identifier == id })?.frame.minY }.min()
+                let timesBottom = Self.progressLabelFrames(in: nodes).map(\.maxY).max()
+                let play = nodes.first { $0.identifier == "playback.play.button" }?.frame
+                let record = nodes.first { $0.identifier == "playback.interject.button" }?.frame
+                let skip = nodes.first { $0.label == "Skip this Margin" }?.frame
+                let dock = nodes.first { $0.identifier == "playback.controls" }?.frame
+                if let switchTop, let timesBottom, let play, let record, let skip, let dock {
+                    // On the whole screen's height everything from play/pause down fits; shorter, Return to Source
+                    // may be a scroll down.
+                    let back = size.height > 800
+                        ? nodes.first { $0.identifier == "importedCommentary.returnToSource" }?.frame : nil
+                    for (name, frame) in [("play/pause", play), ("Record", record)] + (back.map { [("Return to Source", $0)] } ?? [])
+                    where frame.minY < timesBottom - 0.5 || frame.maxY > switchTop + 0.5 {
+                        problems.append("\(name) at \(frame) is not whole between the times' bottom at y \(timesBottom) "
+                            + "and the switch's top at y \(switchTop)")
+                    }
+                    if skip.minY < 0 || skip.maxY > dock.minY + 0.5 {
+                        problems.append("Skip this Margin at \(skip) is not whole above the dock's top at y \(dock.minY)")
+                    }
+                } else {
+                    problems = ["not all in the accessibility tree: switch \(String(describing: switchTop)), "
+                        + "times \(String(describing: timesBottom)), play \(String(describing: play)), record "
+                        + "\(String(describing: record)), skip \(String(describing: skip)), dock \(String(describing: dock))"]
+                }
+                if problems.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < pollDeadline
+            for problem in problems { XCTFail("\(place): \(problem)") }
         }
     }
 
@@ -1378,6 +1551,56 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
+    /// #7073: upright at accessibility-large the chapter title rested half under the pinned progress bar. The title is
+    /// whole at rest at the default size (iPhone SE and iPhone 17) and at accessibility-large on an iPhone 17. Elsewhere
+    /// it may rest wholly out of view, never half drawn, and scrolling the dock shows it whole.
+    func testTheChapterTitleRestsWholeOrOutOfViewUnderThePinnedProgressBar() async throws {
+        let phone17 = Self.linkNoteWindows[3]
+        let kinds: [(name: String, build: () -> Gate1AppModel)] = [("podcast", makePodcastModel), ("article", makeArticleModel)]
+        for window in [Self.windows[0], phone17] {
+            for size in [DynamicTypeSize.large, .accessibility2, .accessibility5] {
+                for kind in kinds {
+                    let place = "\(kind.name), \(window.name), \(size)"
+                    let mounted = try mount(kind.build(), size: window.size, textSize: size)
+                    defer { mounted.close() }
+                    let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                    let ready: ([String: CGRect]) -> Bool = {
+                        $0["playback.dock.chapter.button"] != nil && $0["playback.play.button"] != nil
+                    }
+                    let rested = try await waitForSteadyFrames(tree, place, until: ready)
+                    let title = try XCTUnwrap(rested["playback.dock.chapter.button"])
+                    let play = try XCTUnwrap(rested["playback.play.button"])
+                    XCTAssertLessThanOrEqual(title.maxY, play.minY + 0.5, "\(place): the title at \(title) is over play/pause at \(play)")
+                    // The default size bounds no dock and scrolls nothing: the title only has to be on screen.
+                    guard size.isAccessibilitySize else {
+                        XCTAssertTrue(CGRect(origin: .zero, size: window.size).contains(title), "\(place): the title at \(title)")
+                        continue
+                    }
+                    let dock = try XCTUnwrap(Self.scrollViews(in: mounted.window)
+                        .filter { $0.convert($0.bounds, to: mounted.window).contains(CGPoint(x: play.midX, y: play.midY)) }
+                        .min { $0.bounds.height < $1.bounds.height }, "\(place): the dock's scroll is not on screen")
+                    let scroll = dock.convert(dock.bounds, to: mounted.window)
+                    let shown = max(min(title.maxY, scroll.maxY) - max(title.minY, scroll.minY), 0)
+                    XCTAssertTrue(shown <= 1 || shown >= title.height - 1,
+                                  "\(place): \(shown) pt of the chapter title at \(title) shows in the dock's scroll \(scroll)")
+                    if window.name == phone17.name, size == .accessibility2 {
+                        XCTAssertGreaterThanOrEqual(shown, title.height - 1, "\(place): the title at \(title) is not in \(scroll)")
+                    }
+                    guard shown < title.height - 1 else { continue }
+                    dock.setContentOffset(.zero, animated: false)
+                    _ = try await waitForSteadyFrames(tree, "\(place), scrolled up") {
+                        guard let title = $0["playback.dock.chapter.button"] else { return false }
+                        return title.minY >= scroll.minY - 1 && title.maxY <= scroll.maxY + 1
+                    }
+                }
+            }
+        }
+    }
+
+    private static func scrollViews(in view: UIView) -> [UIScrollView] {
+        [view as? UIScrollView].compactMap { $0 } + view.subviews.flatMap { scrollViews(in: $0) }
+    }
+
     /// #5970: upright on an iPhone SE at accessibility5, near the end of a 4-hour episode, Mark complete sat under the
     /// pane switch at rest and the scroll that showed it hid play/pause under the pinned bar (Test Desk on 4c2b791): the
     /// times took a line each and "Mark complete" wrapped to two lines. With the times capped at accessibility3 and the
@@ -1491,15 +1714,122 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// passage are in view at the top of the article. When the column keeps the title (its plan may, now that the times
     /// are capped, #5970), the pane starts with the passage and this holds all the more.
     func testOnItsSideAtAccessibility5NowShowsThreeLinesOfPassage() async throws {
-        let window = CGSize(width: 874, height: 402)
-        let place = "article, iPhone 17 on its side, accessibility5"
+        // The iPhone SE too, with no card (#5490 Design ruling, 2026-12-21): no lane takes the pane's room.
+        try await assertThreePassageLines(window: CGSize(width: 874, height: 402), name: "iPhone 17")
+        try await assertThreePassageLines(window: Self.windows[1].size, name: "iPhone SE")
+        // Without `WholeAtPaneTopOrGone` this fails on an iPhone SE simulator only; an iPhone 17's rests elsewhere (#6772).
+        // The Test Desk's case on fb442ee: a short first sentence, as in the built-in welcome text, which the reading line
+        // a third of the way down scrolled up until the pane's title line was cut in half by the pane's top edge (#6772).
+        let welcome = Self.welcomeText
+        try await assertThreePassageLines(
+            window: Self.windows[1].size, name: "iPhone SE, a short first sentence", title: "Welcome to Spoken Margins",
+            text: welcome)
+        // And after the page has followed the voice on to later sentences (#5490 Design ruling, 2026-12-22).
+        for sentence in [1, 2, 3, 12] { // 12: well past the first screen, where the header scrolls away whole
+            let start = welcome.range(of: "Sentence number \(sentence) ").map { welcome.distance(from: welcome.startIndex, to: $0.lowerBound) }
+            try await assertThreePassageLines(
+                window: Self.windows[1].size, name: "iPhone SE, followed on to sentence \(sentence + 1)",
+                title: "Welcome to Spoken Margins", text: welcome, followTo: start)
+        }
+    }
+
+    /// The pane's title line is cut once its top passes where the page starts to show: the window's edge, or the bottom of
+    /// a bar pinned over the page (audits on 07c8d49 and 825c946).
+    func testTheTitleLineIsCutOnceItsTopPassesWhereThePageStartsToShow() {
+        let rows: [(top: CGFloat, visibleTop: CGFloat, cut: Bool)] = [
+            (28, 10, false), (10, 10, false), (9.6, 10, false), (9, 10, true), (-90, 10, true),
+            (110, 92, false), (92, 92, false), (70, 92, true),
+        ]
+        for row in rows {
+            XCTAssertEqual(WholeAtPaneTopOrGone.isCut(top: row.top, visibleTop: row.visibleTop), row.cut, "\(row)")
+        }
+    }
+
+    /// Audit on b056643: the header stops growing at accessibility3 in its one-line form, so a change from accessibility3
+    /// to accessibility5 didn't count as measured at the new size. After that change, following on must still leave the
+    /// title line whole or gone.
+    func testOnItsSideAfterTheTextSizeRisesFromAccessibility3TheTitleIsWholeOrGone() async throws {
+        let window = Self.windows[1].size
+        let text = Self.welcomeText
         let model = makeArticleModel()
-        model.selectedItem.title = "A long article title that wraps over several lines at the largest text size"
+        model.selectedItem = ItemDetailState(id: "reach-article", title: "Welcome to Spoken Margins", text: text).includingTimelineSource(nil)
+        model.snapshot.currentTextStart = 0
+        let mounted = try mount(model, size: window, textSize: .accessibility3)
+        defer { mounted.close() }
+        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+        _ = try await tree.waitForNode("a passage sentence") { $0.identifier?.hasPrefix("playback.now.passage.sentence.") == true }
+        let host = try XCTUnwrap(mounted.window.rootViewController as? UIHostingController<AnyView>)
+        let sizeClass: UserInterfaceSizeClass = .compact
+        host.rootView = AnyView(
+            PlaybackScreen().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
+                .environment(\.dynamicTypeSize, .accessibility5)
+                .environment(\.verticalSizeClass, sizeClass))
+        for sentence in [1, 2] {
+            let start = try XCTUnwrap(text.range(of: "Sentence number \(sentence) ")).lowerBound
+            model.snapshot.currentTextStart = text.distance(from: text.startIndex, to: start)
+            let title = try await Self.titleAtRest(in: tree)
+            // The pane's top is the window's on its side.
+            if let title, title.minY < -0.5, title.maxY > 0.5 {
+                XCTAssertEqual(try Self.drawnPixels(in: title, of: mounted.window), 0,
+                               "after following on to sentence \(sentence + 1), the title at \(title) is drawn cut by the pane's top edge")
+            }
+        }
+    }
+
+    private static let welcomeText = "Welcome to Spoken Margins. "
+        + (1...40).map { "Sentence number \($0) of a long article that keeps going." }.joined(separator: " ")
+
+    /// The pane title's frame once it holds still, nil once the header has left the tree.
+    private static func titleAtRest(in tree: MountedTree) async throws -> CGRect? {
+        var last: CGRect?
+        let deadline = ContinuousClock.now + stateCeiling
+        repeat {
+            try await Task.sleep(for: .milliseconds(250))
+            let now = tree.nodes().first { $0.identifier == "playback.itemTitle.button" }?.frame
+            if now == last { break }
+            last = now
+        } while ContinuousClock.now < deadline
+        return last
+    }
+
+    /// The pixels in `rect` that stand out from the colour most of it is: the header's words, none where it isn't drawn.
+    private static func drawnPixels(in rect: CGRect, of window: UIWindow) throws -> Int {
+        let area = rect.intersection(window.bounds).integral
+        let part = try XCTUnwrap(try pixels(of: window).cropping(to: area), "nothing to read in \(rect)")
+        var data = [UInt8](repeating: 0, count: part.width * part.height * 4)
+        data.withUnsafeMutableBytes { buffer in
+            CGContext(data: buffer.baseAddress, width: part.width, height: part.height, bitsPerComponent: 8,
+                      bytesPerRow: part.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+                .draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
+        }
+        let colors = stride(from: 0, to: data.count, by: 4).map { [data[$0], data[$0 + 1], data[$0 + 2]] }
+        let usual = Dictionary(grouping: colors, by: { $0 }).max { $0.value.count < $1.value.count }?.key ?? [0, 0, 0]
+        return colors.filter { color in zip(color, usual).contains { abs(Int($0) - Int($1)) > 48 } }.count
+    }
+
+    private func assertThreePassageLines(
+        window: CGSize, name: String,
+        title: String = "A long article title that wraps over several lines at the largest text size", text: String? = nil,
+        followTo: Int? = nil
+    ) async throws {
+        let place = "article, \(name) on its side, accessibility5"
+        let model = makeArticleModel()
+        if let text {
+            model.selectedItem = ItemDetailState(id: "reach-article", title: title, text: text).includingTimelineSource(nil)
+        }
+        model.selectedItem.title = title
         model.snapshot.currentTextStart = 0 // the top of the article, where the header heads the pane
         let mounted = try mount(model, size: window, textSize: .accessibility5)
         defer { mounted.close() }
         let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
         _ = try await tree.waitForNode("the play button in \(place)") { $0.identifier == "playback.play.button" }
+        if let followTo {
+            // The voice moves on: the page follows the lit sentence, then comes to rest.
+            _ = try await tree.waitForNode("a passage sentence in \(place)") { $0.identifier?.hasPrefix("playback.now.passage.sentence.") == true }
+            model.snapshot.currentTextStart = followTo
+            _ = try await Self.titleAtRest(in: tree)
+        }
         let body = UIFont.preferredFont(
             forTextStyle: .body,
             compatibleWith: UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge))
@@ -1525,8 +1855,20 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     if title.minX >= column.maxX - 0.5, title.height > 60 {
                         problems.append("the pane's title at \(title) is more than one quiet line")
                     }
-                } else {
+                    // At rest the pane's title line is whole or not drawn: the Test Desk on fb442ee saw it half above the
+                    // pane's top edge on an iPhone SE.
+                    if title.minX >= column.maxX - 0.5, title.maxY > pane.minY + 0.5, title.minY < pane.minY - 0.5,
+                       try Self.drawnPixels(in: title.intersection(pane), of: mounted.window) > 0 {
+                        problems.append("the pane's title at \(title) is drawn cut by the pane's top edge at y \(pane.minY)")
+                    }
+                } else if followTo == nil { // after following, the header may have scrolled away whole
                     problems.append("the item's title is not in the accessibility tree")
+                }
+                // After following, the sentence the voice reached is in the pane (audit on 8b9b583).
+                if let followTo, let text {
+                    let reached = text[text.index(text.startIndex, offsetBy: followTo)...].prefix(18)
+                    let shown = sentences.contains { ($0.label ?? "").contains(reached) && !$0.frame.intersection(pane).isNull }
+                    if !shown { problems.append("the sentence the voice reached (\"\(reached)…\") is not in the pane \(pane)") }
                 }
                 if sentences.isEmpty {
                     problems.append("no passage sentences are in the accessibility tree")
@@ -1911,7 +2253,10 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
         let capTop = window.height - window.height * CGFloat(BoundedDockHeight.maxFraction)
         let pastCapForTheTransport = play.minY - headerBottom <= switchToPlayWhenPastCap
-        if dockTop < capTop - 0.5, !pastCapForTheTransport {
+        // A dock may also pass its cap to show the chapter title row whole where the screen above has room (#7073).
+        let titleIsWhole = nodes.first { $0.identifier == "playback.dock.chapter.button" }
+            .map { $0.frame.minY >= headerBottom - 0.5 && $0.frame.maxY <= play.minY + 0.5 } ?? false
+        if dockTop < capTop - 0.5, !pastCapForTheTransport, !titleIsWhole {
             problems.append("the dock starts at y \(dockTop), above its cap at \(capTop), with \(play.minY - headerBottom) pt "
                             + "of rows between its pinned top and play/pause: the dock is taller than its cap")
         }
@@ -2087,6 +2432,226 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         return model
     }
 
+    private static let linkNoteWindows: [(name: String, size: CGSize)] = [
+        windows[0], windows[1], windows[2], ("iPhone 17 portrait", CGSize(width: 402, height: 874)),
+        ("iPhone 17 landscape", CGSize(width: 874, height: 402)),
+    ]
+
+    /// #6962: under a friend's card, a quote link's floating note card never covers Next Margin, at the default size,
+    /// xLarge, xxxLarge and accessibility5, and its arriving moves no pill. Where the room above the pill is too small for the card, a
+    /// "1 note" button (#7057) stands in for it upright, and a mark on the split's Margins tab on its side. Either opens
+    /// Margins.
+    func testALinkNotesCardNeverCoversNextMarginUnderAFriendsCard() async throws {
+        let note = QuoteLinkNotes.Note(
+            id: QuoteLinkNotes.arrivingId(2), number: 2, note: "The counterpoint", quote: nil, timeMs: 1_200_000, heard: false)
+        var drawn = 0
+        var stoodIn = 0
+        for window in Self.linkNoteWindows {
+            // Frames are compared with pixels, so a landscape phone window runs only on the phone it stands for.
+            guard Self.standsForThisSimulator(window.size) else { continue }
+            for size in [DynamicTypeSize.large, .xLarge, .xxxLarge, .accessibility5] {
+                let place = "a link note under a friend's card, \(window.name), \(size)"
+                let model = makePodcastModelWithMargins()
+                let landing = try XCTUnwrap(QuoteLinkNotes.landing(note, itemId: model.selectedItem.id))
+                let mounted = try mount(model, size: window.size, textSize: size)
+                defer { mounted.close() }
+                let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                try await showNow(tree, place)
+                func pill() -> CGRect? { tree.nodes().first { $0.identifier == "playback.nextMargin.pill" }?.frame }
+                // Settled: two reads 300 ms apart agree.
+                func settledPill() async throws -> CGRect? {
+                    let deadline = ContinuousClock.now + Self.stateCeiling
+                    var last = pill()
+                    repeat {
+                        try await Task.sleep(for: .milliseconds(300))
+                        let now = pill()
+                        if now != nil, now == last { return now }
+                        last = now
+                    } while ContinuousClock.now < deadline
+                    return last
+                }
+                let settled = try await settledPill()
+                let before = try XCTUnwrap(settled, "\(place): Next Margin must show first, or this proves nothing")
+                let pixelsBefore = try Self.pixels(of: mounted.window)
+
+                model.silentMarginLanding = landing
+                XCTAssertNotNil(model.floatingMarginCard, "\(place): no link note card to float")
+                XCTAssertEqual(model.pinnedMarginCard?.subject.floatsOverPane, false, "\(place): the friend's card holds the slot")
+
+                // Either the card draws, or what stands in for it: one of them must.
+                let onItsSide = window.size.width > window.size.height
+                let shown = try await tree.waitForNode("the link note's card or sign in \(place)") {
+                    $0.identifier == "marginCard.silent.dismiss" || $0.identifier == "playback.linkNote.due"
+                        || Self.marksALinkNoteDue($0)
+                }
+                let after = try await settledPill()
+                XCTAssertEqual(after, before, "\(place): Next Margin moved")
+                let pixelsAfter = try Self.pixels(of: mounted.window)
+                XCTAssertFalse(Self.differs(pixelsBefore, pixelsAfter, in: before.insetBy(dx: 4, dy: 8)),
+                               "\(place): the link note covers Next Margin at \(before)")
+                if shown.identifier == "marginCard.silent.dismiss" {
+                    drawn += 1
+                    continue
+                }
+                if onItsSide {
+                    XCTAssertTrue(Self.marksALinkNoteDue(shown), "\(place): the pill's line holds a Link note button")
+                    continue
+                }
+                stoodIn += 1
+                let button = shown.frame
+                XCTAssertTrue(CGRect(origin: .zero, size: window.size).insetBy(dx: -0.5, dy: -0.5).contains(button),
+                              "\(place): the Link note button at \(button) is off the screen")
+                XCTAssertGreaterThanOrEqual(button.height, 43.5, "\(place): the Link note button at \(button)")
+                XCTAssertFalse(button.intersects(before), "\(place): the Link note button at \(button) is on Next Margin")
+                // The pill's other half, "Turn Margins off", stays clear too.
+                if let segment = tree.nodes().first(where: { $0.identifier == "playback.marginsOff.segment" })?.frame {
+                    XCTAssertFalse(button.intersects(segment), "\(place): the Link note button at \(button) is on \(segment)")
+                }
+                print("#6962 \(place): Link note button \(button), pill \(before)")
+                // On the pill's own bottom line, not placed from the pill's size, so a pill that changes shape can't move it
+                // (#6478). A change of shape can't be staged here: each way to make one also takes the friend's card away.
+                XCTAssertEqual(button.maxY, before.maxY, accuracy: 0.5, "\(place): the Link note button left the pill's line")
+                XCTAssertTrue(tree.activate { $0.identifier == "playback.linkNote.due" }, "\(place): the button takes no tap")
+                _ = try await tree.waitForNode("Margins after the Link note button in \(place)") { $0.identifier == "margins.screen" }
+            }
+        }
+        XCTAssertGreaterThan(drawn, 0, "the link note's card never drew, so nothing was compared with it")
+        XCTAssertGreaterThan(stoodIn, 0, "the button never stood in for the card, so it was never checked")
+    }
+
+    /// #7057: upright on Now every shape the pill takes starts past the "1 note" button's corner, note or no note, so none
+    /// can reach it: the countdown at 2 minutes, 59:59 and 100:00, and the tall pill at the item's end.
+    func testUprightEveryShapeOfThePillLeavesTheNoteButtonsCorner() async throws {
+        let window = Self.windows[0]
+        let corner = CGFloat(NextMarginPillCorner.pillLeading)
+        for size in [DynamicTypeSize.large, .accessibility5] {
+            for ahead in [100_000, 3_599_000, 6_000_000] {
+                let place = "\(window.name), a Margin \(ahead / 1000) s ahead, \(size)"
+                let model = makePodcastModelWithMargins(firstFriendMs: 1_200_000 + ahead)
+                model.snapshot.currentPlaybackDurationMs = 9_000_000
+                for (layer, records) in model.selectedItem.importedCommentaryInterjections {
+                    model.selectedItem.importedCommentaryInterjections[layer] = Array(records.prefix(1))
+                }
+                let mounted = try mount(model, size: window.size, textSize: size)
+                defer { mounted.close() }
+                let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                try await showNow(tree, place)
+                _ = try await tree.waitForNode("Next Margin in \(place)") { $0.identifier == "playback.nextMargin.pill" }
+                for node in tree.nodes() where Self.floatingPills.contains(node.identifier ?? "") {
+                    XCTAssertGreaterThanOrEqual(node.frame.minX, corner - 0.5, "\(place): \(node.identifier ?? "") at \(node.frame)")
+                    XCTAssertLessThanOrEqual(node.frame.maxX, window.size.width - 15.5, "\(place): \(node.identifier ?? "") at \(node.frame)")
+                }
+            }
+            guard let last = restingCardModels().first(where: { $0.name.contains("last") }) else { return XCTFail("no last-Margin model") }
+            let place = "\(window.name), the end of the item after Ben's last Margin, \(size)"
+            let model = last.make()
+            let mounted = try mount(model, size: window.size, textSize: size)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            try await showNow(tree, place)
+            model.snapshot.currentMediaTimeMs = 3_600_000
+            model.snapshot.currentPlaybackProgressPercent = 100
+            let pill = try await tree.waitForNode("the tall pill in \(place)") {
+                $0.identifier == "playback.secondListen.pill" || $0.identifier == "playback.endShare.pill"
+            }
+            XCTAssertGreaterThanOrEqual(pill.frame.minX, corner - 0.5, "\(place): the pill at \(pill.frame)")
+        }
+    }
+
+    /// #6962 on its side: the countdown pill covered the "Note" button, and a tap on the button's place turned Margins
+    /// off (Test Desk on febac557, iPhone SE). A due link note with no card is "1 note" on the switch's Margins tab
+    /// (#7057), clear of every pill, moving no tab, and choosing it leaves Margins on.
+    func testOnItsSideADueLinkNoteIsNeverUnderAPill() async throws {
+        let note = QuoteLinkNotes.Note(
+            id: QuoteLinkNotes.arrivingId(2), number: 2, note: "The counterpoint", quote: nil, timeMs: 1_200_000, heard: false)
+        var marked = 0
+        for window in Self.restingWindows { for size in [DynamicTypeSize.large, .xxxLarge, .accessibility5] {
+            let place = "a due link note, \(window.name), \(size)"
+            let model = makePodcastModelWithMargins(friendLabel: "Ben (synthetic test)", friendRecorded: true)
+            let mounted = try mount(model, size: window.size, textSize: size)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            try await showNow(tree, place)
+            func tabs() -> [CGRect] {
+                PlaybackPane.allCases.compactMap { pane in tree.nodes().first { $0.identifier == pane.accessibilityIdentifier }?.frame }
+            }
+            let tabsBefore = tabs()
+            model.silentMarginLanding = try XCTUnwrap(QuoteLinkNotes.landing(note, itemId: model.selectedItem.id))
+            let sign = try await tree.waitForNode("a sign of the due link note in \(place)") {
+                $0.identifier == "marginCard.silent.dismiss" || $0.identifier == "playback.linkNote.due"
+                    || Self.marksALinkNoteDue($0)
+            }
+            if sign.identifier == "marginCard.silent.dismiss" { continue }
+            XCTAssertTrue(Self.marksALinkNoteDue(sign), "\(place): a Link note button at \(sign.frame), on the pill's line")
+            marked += 1
+            XCTAssertEqual(tabs(), tabsBefore, "\(place): the note moved the switch's tabs")
+            for pill in tree.nodes() where Self.floatingPills.contains(pill.identifier ?? "") {
+                XCTAssertFalse(sign.frame.intersects(pill.frame),
+                               "\(place): the Margins tab at \(sign.frame) is under \(pill.identifier ?? "") at \(pill.frame)")
+            }
+            XCTAssertTrue(tree.activate { $0.identifier == sign.identifier }, "\(place): the sign takes no tap")
+            _ = try await tree.waitForNode("Margins after the sign in \(place)") { $0.identifier == "margins.screen" }
+            XCTAssertFalse(model.isQuietListen(itemId: model.selectedItem.id), "\(place): opening the note turned Margins off")
+        } }
+        XCTAssertGreaterThan(marked, 0, "the Margins tab was never marked, so it was never checked")
+    }
+
+    /// #7057: tapping "1 note" before Keep shows the note itself, in its row above the Margins. A kept note further down
+    /// is a separate fault: nothing here checks that the list scrolls.
+    func testOpeningADueArrivingLinkNoteShowsTheNoteItselfInMargins() async throws {
+        let words = "The counterpoint worth hearing"
+        let note = words.replacingOccurrences(of: " ", with: "+")
+        guard case .success(let link) = QuoteLink.parse(
+            fragment: "episode=https%3A%2F%2Fa.example%2Fep.mp3&by=Claude&at=00:30&note=Opening&at2=20:00&note2=\(note)")
+        else { return XCTFail("parse refused") }
+        var opened = 0
+        for window in Self.linkNoteWindows {
+            guard Self.standsForThisSimulator(window.size) else { continue }
+            for size in [DynamicTypeSize.large, .accessibility5] {
+                let place = "the arriving note, \(window.name), \(size)"
+                let model = makePodcastModelWithMargins()
+                let itemId = model.selectedItem.id
+                model.quoteLink.show(QuoteLinkArrival.Card(
+                    link: link, itemId: itemId, estimateMs: 30_000,
+                    state: QuoteLinkCardState(link: link, finding: .aboutHere(atMs: 30_000), isKept: false)))
+                let due = try XCTUnwrap(model.linkNotes(itemId: itemId).first { $0.note == words }, place)
+                let mounted = try mount(model, size: window.size, textSize: size)
+                defer { mounted.close() }
+                let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                try await showNow(tree, place)
+                model.silentMarginLanding = try XCTUnwrap(QuoteLinkNotes.landing(due, itemId: itemId))
+                let sign = try await tree.waitForNode("a sign of the due link note, \(place)") {
+                    $0.identifier == "marginCard.silent.dismiss" || $0.identifier == "playback.linkNote.due"
+                        || Self.marksALinkNoteDue($0)
+                }
+                // Where the note's own card has room it draws instead, words and all.
+                if sign.identifier == "marginCard.silent.dismiss" { continue }
+                XCTAssertTrue(tree.activate { $0.identifier == sign.identifier }, "\(place): the sign takes no tap")
+                let onItsSide = window.size.width > window.size.height
+                let shown = try await tree.waitForNode("the note's words in view, \(place)") { node in
+                    guard node.label?.contains(words) == true,
+                          node.identifier?.hasPrefix("margins.") == true, node.identifier != "margins.screen"
+                    else { return false }
+                    let bottom = onItsSide ? window.size.height
+                        : tree.nodes().first { $0.identifier == "playback.margins.button" }?.frame.minY ?? 0
+                    return node.frame.minY >= -0.5 && node.frame.minY <= bottom - 24
+                }
+                print("#7057 \(place): \(shown.identifier ?? "") at \(shown.frame)")
+                opened += 1
+            }
+        }
+        XCTAssertGreaterThan(opened, 0, "no sign was ever tapped, so nothing was checked")
+    }
+
+    private static func marksALinkNoteDue(_ node: AccessibilityNode) -> Bool {
+        node.identifier == "playback.margins.button" && node.label?.hasSuffix("link note due") == true
+    }
+
+    private static let floatingPills: Set<String> = [
+        "playback.nextMargin.pill", "playback.marginsOff.segment", "playback.marginsOff.pill", "playback.secondListen.pill",
+        "playback.endShare.pill",
+    ]
+
     /// The podcast with a friend's Margin waiting for a tap, so its card (with Listen and Dismiss) is pinned on Now.
     /// The friend's card's buttons, by identifier (`PinnedMarginCardBody.identifier`).
     private static let cardButtons: Set<String> = [
@@ -2154,6 +2719,70 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         model.selectedItem.importedCommentaryLayers = [layer]
         model.selectedItem.importedCommentaryInterjections = [layer.id: records]
         return model
+    }
+
+    // MARK: - Changing the text size on a mounted player
+
+    /// #6910: with a friend's card up, changing the text size to the largest hung the player on an iPhone 17. The card and
+    /// the dock together asked for more than the window, the pane grew to hold them, and their caps were counted again from
+    /// the grown pane, round and round. The room Next Margin is given (#6490) has since kept that from going round for ever
+    /// in the cases tried, but the pane still grew past the window at these heights, and that growth is the fault: held to
+    /// its room, the pane can't feed the caps. The other tests here mount at a fixed size; this one changes the size on a
+    /// mounted player, as iOS does.
+    func testChangingTheTextSizeWithALongFriendsCardUpNeverMakesThePlayerTallerThanTheWindow() async throws {
+        _ = try XCTUnwrap(IPhoneStackLimit.installedMainThreadGuard, "the iPhone stack limit is not installed in the test host (#5995)")
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        // 680, 824 and 840 are where the pane grew without the fix; 874 is the iPhone 17 the hang was seen on.
+        for height in [680, 824, 840, 874] as [CGFloat] {
+            let model = makePodcastModelWithAFriendsCard(saying: String(repeating: "A friend's long words about this part. ", count: 7))
+            let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+            let host = UIHostingController(rootView: AnyView(
+                PlaybackScreen().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))))
+            host.traitOverrides.preferredContentSizeCategory = .large
+            host.traitOverrides.verticalSizeClass = .regular
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 402, height: height)
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            let tree = MountedTree(window: window, previousKeyWindow: previousKeyWindow)
+            defer { tree.close() }
+            _ = try await waitForSteadyFrames(tree, "\(height) pt, opened") { $0["marginCard"] != nil && $0["playback.now.button"] != nil }
+            for size in [.accessibilityExtraExtraExtraLarge, .accessibilityLarge, .large, .accessibilityExtraExtraExtraLarge] as [UIContentSizeCategory] {
+                let place = "\(height) pt, changed to \(size.rawValue)"
+                let before = frames(tree)
+                PlayerSplitRoomProbe.tallestScreen = 0
+                // A main thread that never comes back prints where it is stuck.
+                let stall = MainThreadStallWatch(label: place, after: 15)
+                defer { stall.finish() }
+                host.traitOverrides.preferredContentSizeCategory = size
+                let after = try await waitForSteadyFrames(tree, place) { $0["playback.play.button"] != nil && $0 != before }
+                XCTAssertLessThanOrEqual(PlayerSplitRoomProbe.tallestScreen, height + 0.5,
+                    "\(place): the player grew taller than its window, so the caps are counted from the wrong height")
+                let play = try XCTUnwrap(after["playback.play.button"])
+                XCTAssertLessThanOrEqual(play.maxY, height, "\(place): play/pause is below the window")
+                XCTAssertGreaterThanOrEqual(try XCTUnwrap(after["marginCard"]).minY, 0, "\(place): the card is above the window")
+            }
+        }
+    }
+
+    private func frames(_ tree: MountedTree) -> [String: CGRect] {
+        Dictionary(tree.nodes().compactMap { node in node.identifier.map { ($0, node.frame.integral) } }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// The screen's frames once `ready` holds and they are the same five looks running.
+    private func waitForSteadyFrames(_ tree: MountedTree, _ place: String,
+                                     until ready: ([String: CGRect]) -> Bool) async throws -> [String: CGRect] {
+        let deadline = ContinuousClock.now + Self.stateCeiling
+        var last: [String: CGRect] = [:]
+        var same = 0
+        while ContinuousClock.now < deadline {
+            let now = frames(tree)
+            same = ready(now) && now == last ? same + 1 : 0
+            if same >= 4 { return now }
+            last = now
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return try XCTUnwrap(nil, "\(place): the screen never came to rest")
     }
 
     // MARK: - Mounting

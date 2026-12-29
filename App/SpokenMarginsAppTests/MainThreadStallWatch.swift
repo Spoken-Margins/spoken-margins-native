@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import SessionKit
 @testable import SpokenMarginsApp
 
 /// Prints the main thread's stack every half second until `finish()` is called, at most four times (#2195). `after` delays

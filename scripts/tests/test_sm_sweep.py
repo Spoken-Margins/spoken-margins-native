@@ -743,8 +743,8 @@ class MergedFixStillReady(unittest.TestCase):
     MERGED = '2026-10-14T12:00:00Z'
 
     def build(self, labels=('ready', 'found-on-phone', 'area: groundwork'), pulls=(), open_pr=None, comments=(),
-              issue_comments=(), pr_comments=()):
-        router = world(ready=[issue(70, labels, title='Phone bug')], comments=list(comments))
+              issue_comments=(), pr_comments=(), title='Phone bug'):
+        router = world(ready=[issue(70, labels, title=title)], comments=list(comments))
         router.on(r'^pulls\?state=closed', list(pulls))
         router.on(r'^issues/70/comments$', list(issue_comments))     # the proof reader's full read
         router.on(r'^issues/70/timeline$', [])
@@ -862,6 +862,17 @@ class MergedFixStillReady(unittest.TestCase):
         router, rows = self.build(labels=listener, pulls=[waived])
         self.apply(router, rows)
         self.assertIn(('PATCH', 'issues/70', {'state': 'closed', 'state_reason': 'completed'}), router.writes)
+
+    def test_a_proof_on_the_app_sample_closes_only_the_samples_own_issue(self):
+        record = PROOF_RECORD.replace('the real share link copied from the Podcasts app', "the app's own sample paper")
+        for title, closes in (("The sample paper's Timeline is wrong", True), ('My PDF loses its figures', False)):
+            with self.subTest(title=title):
+                router, rows = self.build(labels=('ready', 'bug', 'area: get it in'), title=title,
+                                          pulls=[merged_pull(800, 'Closes #70', self.MERGED)],
+                                          issue_comments=[note(70, record, '2026-10-14T13:00:00Z')])
+                self.apply(router, rows)
+                patch = ('PATCH', 'issues/70', {'state': 'closed', 'state_reason': 'completed'})
+                self.assertEqual(patch in router.writes, closes)
 
     def test_an_unreadable_proof_record_never_closes(self):
         router, rows = self.build(labels=('ready', 'bug', 'area: pass it on'),
@@ -2153,6 +2164,52 @@ class HoldLifted(unittest.TestCase):
         self.assertIn('waits on `next`', found[0]['detail'])
         plain = gql_comment('Next step: the Next Margin button waits for the owner.', '2026-10-15T23:00:26Z')
         self.assertEqual(drift_actions(self.router([plain], lookup={}), self.NOW), [])
+
+
+class DriftWithoutGraphQL(unittest.TestCase):
+    """#7028: a cloud session is refused GraphQL, so rules 9 to 14 read the same facts over REST."""
+    NOW = dt.datetime(2026, 11, 4, 12, 0, tzinfo=dt.timezone.utc)
+    REFUSED = sm_status.GitHubError('HTTP 403 GitHub GraphQL is not available from Claude Code sessions')
+
+    def router(self, rows, extra=()):
+        router = world()
+        router.gql = {'issues': self.REFUSED, 'lookup': self.REFUSED}
+        router.on(r'^issues\?state=open&sort=created', rows)
+        for pattern, value in extra:
+            router.on(pattern, value)
+        return router
+
+    def row(self, number, labels=(), comments=0, **more):
+        return dict(issue(number, labels, created='2026-11-11T00:00:00Z'), comments=comments, user={'login': 'cole',
+                    'type': 'User'}, author_association='OWNER', body='', **more)
+
+    def comment(self, body, when='2026-10-15T23:00:00Z'):
+        return {'body': body, 'created_at': when, 'author_association': 'OWNER', 'user': {'login': 'cole',
+                'type': 'User'}}
+
+    def test_a_hold_on_a_merged_pr_is_found_without_graphql(self):
+        pull = {'merged_at': '2026-10-20T00:00:00Z', 'base': {'ref': 'main'}, 'title': 't', 'head': {'ref': 'b'}}
+        router = self.router([self.row(5, comments=1)], [
+            (r'^issues/5/comments$', [self.comment('Blocked on #40.')]), (r'^pulls/40$', pull)])
+        found = drift_actions(router, self.NOW)
+        self.assertEqual([(a['rule'], a['issues'], a['prs']) for a in found], [('hold-lifted', [5], [40])])
+
+    def test_a_number_that_is_not_a_pr_is_left_out_and_other_failures_raise(self):
+        router = self.router([], [(r'^pulls/7$', sm_status.GitHubError('GET pulls/7: HTTP 404'))])
+        self.assertEqual(sweep.lookup_pulls(router, [7]), {})
+        router.on(r'^pulls/7$', sm_status.GitHubError('GET pulls/7: HTTP 502'))
+        with self.assertRaises(sm_status.GitHubError):
+            sweep.lookup_pulls(router, [7])
+
+    def test_reopen_and_design_label_times_come_from_events_only_where_read(self):
+        events = [{'event': 'labeled', 'label': {'name': 'needs-design'}, 'created_at': '2026-10-02T00:00:00Z'},
+                  {'event': 'reopened', 'created_at': '2026-10-03T00:00:00Z'}]
+        router = self.router([self.row(5, ['needs-design']), self.row(6, state_reason='reopened'), self.row(8)], [
+            (r'^issues/(5|6)/events$', events)])
+        rows = {r['number']: r for r in sweep.open_issues(router)}
+        self.assertEqual((rows[5]['design_since'], rows[6]['reopened_at']),
+                         ('2026-10-02T00:00:00Z', '2026-10-03T00:00:00Z'))
+        self.assertNotIn('issues/8/events', router.reads)
 
 
 class DriftReadBudget(unittest.TestCase):

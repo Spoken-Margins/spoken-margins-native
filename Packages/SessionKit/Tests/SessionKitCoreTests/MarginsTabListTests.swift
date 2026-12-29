@@ -158,3 +158,31 @@ final class MarginsTabListTests: XCTestCase {
         XCTAssertEqual(MarginsControlCenter.Autoplay.allCases.map(\.shortTitle), ["Unheard", "All", "Off"])
     }
 }
+
+/// #6962: the "Link note" button opens the Margins tab at the note that is due.
+final class LinkNoteScrollTargetTests: XCTestCase {
+    private func thread(_ id: String, atMs: Int) -> MarginsTabList.Thread {
+        var row = MarginsControlCenter.Row(
+            reference: .imported(id), depth: 0, senderLabel: "AI", hearing: .unheard, words: .coming,
+            leadIn: nil, timeMs: atMs, isStarred: false, note: nil)
+        row.isLinkNote = true
+        return MarginsTabList.threads([row])[0]
+    }
+
+    func testTheRequestedNoteIsFoundBeforeAndAfterKeep() {
+        let threads = [thread("stop-a", atMs: 60_000), thread("stop-b", atMs: 1_865_000)]
+        func target(_ requested: QuoteLinkNotes.Requested?) -> String? {
+            QuoteLinkNotes.scrollTarget(arriving: [], threads: threads, requested: requested)
+        }
+        XCTAssertEqual(target(.init(id: "stop-b", atMs: 1_865_000)), "imported-stop-b", "a kept note by its id")
+        XCTAssertEqual(target(.init(id: QuoteLinkNotes.arrivingId(2), atMs: 1_865_000)), "imported-stop-b",
+                       "asked for before Keep, scrolled to after it")
+        XCTAssertEqual(target(nil), "imported-stop-a", "the card's More line: the first link note")
+
+        let arriving = [QuoteLinkNotes.Note(
+            id: QuoteLinkNotes.arrivingId(2), number: 2, note: "The counterpoint", quote: nil, timeMs: 1_865_000, heard: false)]
+        XCTAssertEqual(QuoteLinkNotes.scrollTarget(
+            arriving: arriving, threads: threads, requested: .init(id: QuoteLinkNotes.arrivingId(2), atMs: 1_865_000)),
+            QuoteLinkNotes.arrivingId(2), "still arriving: its own row")
+    }
+}

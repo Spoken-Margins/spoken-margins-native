@@ -923,8 +923,48 @@
    "distinct_because": "the record button's first-run teaching card"
   },
   {
+   "id": "first-run-journeys",
+   "name": "Four ink pictures: the first screen",
+   "job": "see what this is for, and start on mine",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [],
+   "before": "c.cold",
+   "after": "c.cold",
+   "entry": {
+    "screen": "FirstRunPickScreen",
+    "taps_from_launch": 0,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/FirstRunPictureScreens.swift:60"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "which path was picked",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "first-run-pick",
+    "assignment-keep-together",
+    "margin-destination-sheet"
+   ],
+   "fed_by": [],
+   "siblings": [],
+   "origin": {
+    "issue": "#6008",
+    "kind": "owner",
+    "designed": true,
+    "design_ref": "#6008 Design 2026-12-23"
+   },
+   "status": "shipped",
+   "notes": "Grow your notes and Keep in touch go to the second screen (first-run-pick); Write your essay and Give feedback open Files; Just listen is the second screen with no path. Each path owes one ending after the first Margin that fits. A friend sees the same four after hearing what they were sent; Help's See what it does replays them.",
+   "role": "step"
+  },
+  {
    "id": "first-run-pick",
-   "name": "What do you want to hear first? (four tiles + Skip)",
+   "name": "The first screen: something to hear (after the four pictures)",
    "job": "hear something on first launch",
    "use_cases": [
     "all"
@@ -936,8 +976,8 @@
    "after": "c.first_sound",
    "entry": {
     "screen": "FirstRunPickScreen",
-    "taps_from_launch": 0,
-    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/FirstRunPickScreen.swift:92"
+    "taps_from_launch": 1,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/FirstRunPickScreen.swift:95"
    },
    "output": {
     "kind": "in_app",
@@ -952,6 +992,7 @@
     "save-from-safari-coach"
    ],
    "fed_by": [
+    "first-run-journeys",
     "share-extension-and-safari"
    ],
    "siblings": [
@@ -964,7 +1005,7 @@
     "design_ref": "#5602 Design 2026-12-01"
    },
    "status": "shipped",
-   "notes": "Overlay over the root (Gate1RootView.swift:64); owed only to a truly new install (FirstRunGuide.swift:15-31). A friend's file comes first. Skip lands on the Library with the tour card. Something shared before the first launch opens the pick on it (\"You sent this\"), #5626. #6005: 'An article' sheet lists the eight pack tasters under Paste and Save pages from Safari (\"Or hear a good part\"), hidden offline.",
+   "notes": "Overlay over the root (Gate1RootView.swift:64); owed only to a truly new install (FirstRunGuide.swift:15-31). A friend's file comes first. Skip lands on the Library with the tour card. Something shared before the first launch opens the pick on it (\"You sent this\"), #5626. #6005: 'An article' sheet lists the eight pack tasters under Paste and Save pages from Safari (\"Or hear a good part\"), hidden offline. #6008: now the second screen, after the four pictures, with two good parts on top.",
    "role": "step"
   },
   {
@@ -1191,7 +1232,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Friend row on Following (flow-map s021, ExperienceSourcesScreen.swift:387 at map commit); pushed list only when the friend sent Margins on more than one item. J13 covers it.",
+   "notes": "Friend row on Following (flow-map s021, ExperienceSourcesScreen.swift:387 at map commit); pushed list only when the friend sent Margins on more than one item. J13 covers it. The web has the same row since #6546: a round initial, the last item sent, new Margins; their screen shows one Margin per item.",
    "role": "step",
    "distinct_because": "later and ongoing: a friend's new Margins, not the first arrival"
   },
@@ -5689,7 +5730,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Link opens app.spokenmargins.com (flow-map WebArrivalOpening Arrival.tsx:286); listen-here card for articles/PDFs (#5265, ArrivalListen.tsx:252); Report this link on every arrival (s039). On an audience link (#6012, server header X-SM-Link-Audience) every answer composer says the creator and Spoken Margins hear the answer before Send. #6417: a tapped start whose Margin placement finds behind the playhead plays it at once, never moving the playhead. Guess: issue that created the web listener predates the shallow git history.",
+   "notes": "Link opens app.spokenmargins.com (flow-map WebArrivalOpening Arrival.tsx:286); listen-here card for articles/PDFs (#5265, ArrivalListen.tsx:252); Report this link on every arrival (s039). On an audience link (#6012, server header X-SM-Link-Audience) every answer composer says the creator and Spoken Margins hear the answer before Send. #6417: a tapped start whose Margin placement finds behind the playhead plays it at once, never moving the playhead. After Play the sender is a person on the web Following tab, never a followed show (#6546). Guess: issue that created the web listener predates the shallow git history.",
    "role": "step",
    "distinct_because": "a friend with no app, in a browser"
   },
@@ -6377,6 +6418,49 @@
    "notes": "https://spokenmargins.com/t/#pack=<pack id> (SessionKit TasterLink). The link names a catalog pack, never an address. First PR: the app route (Gate1AppModel+Tasters.swift openTasterLink) and the no-app page Site/t/; nothing points at /t/ yet. Second PR switches #6490's web 'Read from that part' href to it and adds /t/* to the association file, once testers' oldest build carries the route.",
    "role": "step",
    "distinct_because": "the friend at the end of a send on the web, who has the app; the drawer is a newcomer browsing in the app"
+  },
+  {
+   "id": "podcast-transcript",
+   "name": "A podcast's transcript on Now (card and follow-along words)",
+   "job": "read along with a podcast",
+   "use_cases": [
+    "podcasts"
+   ],
+   "stage": "familiar",
+   "shown_from": "new",
+   "needs": [
+    "pod.listening"
+   ],
+   "before": "pod.listening",
+   "after": "pod.listening",
+   "entry": {
+    "screen": "PlaybackScreen",
+    "taps_from_launch": 2,
+    "cite": "PlaybackScreen.swift:204"
+   },
+   "output": {
+    "kind": "none",
+    "what": "the episode's words on Now, lit and followed once they have times",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "now-playing-player"
+   ],
+   "fed_by": [
+    "now-playing-player"
+   ],
+   "siblings": [],
+   "origin": {
+    "issue": "#6800",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#6800 Design 2026-12-22"
+   },
+   "status": "merged-unproven",
+   "notes": "Guess: taps_from_launch. Every episode's Now has the card (PodcastTranscriptCard); Done or the Now segment closes it (#6826). Stage as the #6800 Design says. The card is on every podcast episode from the first (shown_from new), so flow_audit F2 reports it for a design pass to rule on. A control: it is used while listening and moves nobody on.",
+   "role": "control",
+   "distinct_because": "the only place a podcast's words are shown with the audio"
   }
  ],
  "new_listener_path": {

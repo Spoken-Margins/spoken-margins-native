@@ -80,6 +80,13 @@ struct PlaybackScreen: View {
     @State private var splitWindow = PlaybackSplitWindow.unknown
     /// The window the split is decided from: the host's, known in the first frame (#6098), else the measured one.
     private var layoutWindow: PlaybackSplitWindow { openingWindow.isMeasured ? openingWindow : splitWindow }
+
+    private func windowMeasured(_ window: PlaybackSplitWindow) {
+        splitWindow = window
+        #if DEBUG
+        PlayerSplitRoomProbe.tallestScreen = max(PlayerSplitRoomProbe.tallestScreen, window.height)
+        #endif
+    }
     /// The split's controls column as drawn, the height of its rows, and of the guided-start line at its top: the room the
     /// title has above the rows (#5490).
     @State private var splitColumnHeight: CGFloat = 0
@@ -88,6 +95,9 @@ struct PlaybackScreen: View {
     @State private var splitEyebrowHeight: CGFloat = 0
     @State private var splitBackRowHeight: CGFloat = 0
     @State private var splitSwitchRowHeight: CGFloat = 0
+    /// Where the Now page's visible part begins, in the window (#6772): below every bar pinned over its top, which the
+    /// page scrolls under. The header's title line is cut by that edge.
+    @State private var nowPageVisibleTop: CGFloat = 0
     /// The column's dock rows alone, without the Next Margin pill's lane above them (#5623), so no input to the column's
     /// plan depends on whether the lane shows.
     @State private var splitDockHeight: CGFloat = 0
@@ -182,6 +192,16 @@ struct PlaybackScreen: View {
 
     /// The podcast's transcript fills Now (#6800).
     private var showsPodcastTranscript: Bool { podcastTranscriptOpen && nowLayout == .audio }
+
+    /// The pane switch's selection. A tap on Now while the podcast's transcript fills it closes it, as Done does (#6826).
+    private var paneSelection: Binding<PlaybackPane> {
+        Binding(
+            get: { selectedPane },
+            set: { pane in
+                if pane == .now, selectedPane == .now { podcastTranscriptOpen = false }
+                selectedPane = pane
+            })
+    }
 
     /// The Transcript card on a podcast's Now (#6800): its room is there for every episode, from the first draw.
     private var podcastTranscriptCard: some View {
@@ -332,11 +352,7 @@ struct PlaybackScreen: View {
         VStack(spacing: 0) {
             if model.isFirstMarginPromptShowing, firstMarginPromptPlacement == .pinnedAbovePage {
                 PinnedSlotHeightCap(maxHeight: pinnedFirstMarginPromptCap) {
-                    ViewThatFits(in: .vertical) {
-                        pinnedFirstMarginPromptCard
-                        ScrollView { pinnedFirstMarginPromptCard }
-                            .scrollBounceBehavior(.basedOnSize)
-                    }
+                    PinnedFirstMarginPromptFit { compact in pinnedFirstMarginPromptCard(compact: compact) }
                 }
                 .frame(maxWidth: .infinity)
                 .background(AppColors.listeningBackground)
@@ -346,9 +362,8 @@ struct PlaybackScreen: View {
         .motionAnimation(.smooth(duration: 0.2), value: model.isFirstMarginPromptShowing)
     }
 
-    private var pinnedFirstMarginPromptCard: some View {
-        FirstMarginPromptCard()
-            .dynamicTypeSize(...FirstMarginPromptCardBody.largestPinnedTypeSize)
+    private func pinnedFirstMarginPromptCard(compact: Bool) -> some View {
+        FirstMarginPromptCard(compact: compact)
             .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
             .padding(.top, 10)
             .padding(.bottom, 8)
@@ -420,7 +435,7 @@ struct PlaybackScreen: View {
         }
         // The sentences on screen, and the listener's own scrolling (a drag or a fling; a scroll the
         // view makes itself reports `.animating`), which stops the scene following playback (#4453).
-        .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.1) { nowScene.sentencesOnScreen($0) }
+        .reportsPage(to: nowScene)
         .onScrollPhaseChange { _, phase in
             // Only a finger still on the screen can pull past the bottom into Timeline (#4816).
             timelinePull.tracker.dragChanged(isDragging: phase == .interacting)
@@ -447,6 +462,12 @@ struct PlaybackScreen: View {
             // counts: scrolling to the bottom of Now must not change the tab (#4816).
             if timelinePull.tracker.overscrollChanged(distance) { openTimeline() }
         }
+            // Nothing, as the innermost top inset: SwiftUI stacks it under every other one, this pane's and its parents',
+            // so where it sits is where the page starts to show (#6772). It must stay the first of these.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Color.clear.frame(height: 0)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { nowPageVisibleTop = $0 }
+            }
             // The first-Margin prompt in a text scene: above the page, where following the text can't move it (#5694).
             .safeAreaInset(edge: .top, spacing: 0) { pinnedFirstMarginPrompt }
             // A podcast's open transcript keeps its status and Done above the page, so a scroll to the lit sentence never
@@ -754,13 +775,59 @@ struct PlaybackScreen: View {
     }
 
     /// Where the floating card goes under the pinned slot: whether it is drawn, the tallest it may be, and the cap on its
-    /// words and buttons. At the accessibility sizes it gets only the room the slot leaves (#6917); below them, and
-    /// before the player is measured, the slot's cap as it is.
+    /// words and buttons. It gets only the room the slot leaves above the floating pill (#6962), and at the accessibility
+    /// sizes within the slot's cap (#6917). Before the player is measured, the slot's cap as it is.
     private var floatingCardRoom: (draws: Bool, maxHeight: CGFloat?, cardCap: CGFloat?) {
-        guard dynamicTypeSize.isAccessibilitySize, let slotCap = pinnedSlotCap else { return (true, pinnedSlotCap, pinnedCardCap) }
-        guard let room = PlayerSplitLayout.floatingCardMaxHeight(slotCap: Double(slotCap), slotHeight: Double(pinnedTopHeight))
-        else { return (false, nil, nil) }
-        return (true, CGFloat(room), CGFloat(room - PlayerSplitLayout.pinnedCardPadding))
+        guard let slotCap = pinnedSlotCap else { return (true, nil, pinnedCardCap) }
+        guard let room = PlayerSplitLayout.floatingCardMaxHeight(
+            slotCap: Double(slotCap), slotHeight: Double(pinnedTopHeight), roomAbovePill: floatingRoomAbovePill,
+            accessibilitySize: dynamicTypeSize.isAccessibilitySize) else { return (false, nil, nil) }
+        let padding = CGFloat(PlayerSplitLayout.pinnedCardPadding)
+        return (true, CGFloat(room), pinnedCardCap.map { min($0, CGFloat(room) - padding) })
+    }
+
+    /// The link note that is due on Now while its card has no room to draw (#6962); nil otherwise, and while Back to
+    /// playing holds the bottom band, where the pill steps aside too.
+    private var dueLinkNoteWithoutCard: QuoteLinkNotes.Requested? {
+        guard selectedPane == .now, !nowBandShowsBackToPlaying, !floatingCardRoom.draws,
+              case .linkNote(let atMs) = model.floatingMarginCard?.subject,
+              let id = model.shownSilentMarginLanding?.marginId else { return nil }
+        return QuoteLinkNotes.Requested(id: id, atMs: atMs)
+    }
+
+    /// On its side the pane is narrow and the pill runs across it: a button under the pill was covered, and a tap on it
+    /// turned Margins off (Test Desk on febac557, iPhone SE, accessibility5; hosted run on 43dcea1, default size). The
+    /// sign is on the switch's Margins tab at every text size there, which nothing covers. Decided by the layout alone.
+    private var linkNoteSignsOnSwitch: Bool { activeSplit != nil }
+
+    /// The corner the floating pill leaves the "1 note" button (#7057): upright on Now only, due or not.
+    private var noteButtonCorner: NextMarginPillCorner? {
+        selectedPane == .now && activeSplit == nil ? NextMarginPillCorner(windowWidth: Double(layoutWindow.width)) : nil
+    }
+
+    /// The due link note the split's switch marks its Margins tab for.
+    private var linkNoteDueOnSwitch: QuoteLinkNotes.Requested? { linkNoteSignsOnSwitch ? dueLinkNoteWithoutCard : nil }
+
+    /// The split's switch: choosing a marked Margins tab opens Margins at that note, as the button does.
+    private var splitPaneSelection: Binding<PlaybackPane> {
+        Binding(get: { selectedPane }, set: { pane in
+            if pane == .margins, let due = linkNoteDueOnSwitch { model.quoteLink.showLinkNotes(due) }
+            paneSelection.wrappedValue = pane // and Now still closes the transcript (#6826)
+        })
+    }
+
+    /// From the pinned slot's top to the floating pill's top, shown or not, so the floating card's size never follows the
+    /// pill coming and going (#6478). Nil where no pill floats over the pane. On its side, under a friend's card, the pill
+    /// that card counts; else the tall pill where its measuring copy sits. Upright, the pill's room above the dock.
+    private var floatingRoomAbovePill: Double? {
+        guard pillFloatsOverPane else { return nil }
+        if activeSplit != nil {
+            if !model.marginCardHoldsSlot, let top = pillTops.tall { return Double(top - pinnedSlotTop) }
+            return splitRoomAbovePill
+        }
+        let dock = timelineDock.hidesDock ? 0 : dockHeight
+        let pill = dynamicTypeSize.isAccessibilitySize ? PlayerSplitLayout.pinnedCardPillRoom : PlayerSplitLayout.splitPillRoom
+        return Double(paneAreaHeight - dock) - pill
     }
 
     /// The Now, Timeline or Margins pane, with Next Margin over it and the cards pinned above it: the same in the stacked
@@ -801,11 +868,23 @@ struct PlaybackScreen: View {
             AnyView(ZStack(alignment: .bottomTrailing) {
                 // The pills' measuring copies on its side: the slot's room (`splitRoomAbovePill`).
                 if activeSplit != nil { pillMeasures }
+                // Upright, where a due link note's card has no room, a small "1 note" button says so at the bottom left
+                // and opens the note in Margins (#6962, #7057). The pill always leaves it that corner, so no shape it
+                // takes reaches the button and the button coming or going moves nothing (#6478). On its side the switch's Margins tab
+                // says so instead (`linkNoteDueOnSwitch`).
+                if let due = dueLinkNoteWithoutCard, !linkNoteSignsOnSwitch {
+                    LinkNoteDueButton {
+                        model.quoteLink.showLinkNotes(due)
+                    }
+                    .hiddenUnderMarkStrip(model.markCenter)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 if pillDrawnOverPane {
-                    NextMarginPill(offersEndTaster: true) // "A good part next" at a friend's item's end (#6490)
+                    NextMarginPill(offersEndTaster: true, corner: noteButtonCorner) // taster: #6490
                         .hiddenUnderMarkStrip(model.markCenter)
                 }
-            })
+            }
+            .motionAnimation(LinkNoteDueSign.fade, value: dueLinkNoteWithoutCard != nil))
         }
         .onChange(of: model.pinnedMarginCard?.phase, initial: true) { chooseCountedPill() }
         #if DEBUG
@@ -973,11 +1052,10 @@ struct PlaybackScreen: View {
                                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
                                 }
                             }
-                            // On its side the pane is exactly as tall as its room beside the column (#6352): content
-                            // that asked for more made the whole row taller than the window, and Back, the switch and
-                            // Record went off the screen. Upright the pane keeps its own sizing.
+                            // The pane is exactly as tall as its room, on its side (#6352) and upright (#6910): the
+                            // card's and the dock's caps are counted from this height, so it never follows them.
                             .coordinateSpace(.named(Self.paneStackSpace))
-                            .modifier(SplitPaneHeightBound(bounded: activeSplit != nil))
+                            .modifier(PaneHeightBound())
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paneAreaHeight = $0 }
                             .frame(width: activeSplit.map { CGFloat($0.paneWidth) })
                             // VoiceOver reads the pane and the switch under it before the column (#5490 Design, #5803).
@@ -998,7 +1076,7 @@ struct PlaybackScreen: View {
                 // fallback where the player is mounted without the host.
                 .onGeometryChange(for: PlaybackSplitWindow.self) { geometry in
                     PlaybackSplitWindow(size: geometry.size, safeArea: geometry.safeAreaInsets)
-                } action: { splitWindow = $0 }
+                } action: { windowMeasured($0) }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("playback.screen")
                 .announcesScreenChange()
@@ -1230,6 +1308,12 @@ struct PlaybackScreen: View {
 
     private var dockIsCompact: Bool { dockForm == .compact }
 
+    /// Return to Source away from the rows: above the compact dock upright, and in Back's row on its side (#6349).
+    private var returnsToSourceAboveDock: Bool {
+        PlayerDockMarginRows.returnsToSourceAboveDock(
+            friendMarginPlaying: model.playingImportedCommentary != nil, compact: dockIsCompact || activeSplit != nil)
+    }
+
     /// Where the Next Margin pill sits (#5623): in its lane over the compact dock upright (`NextMarginPillLane`, #5803);
     /// on its side, on Timeline and Margins, where the column's plan puts it; and otherwise floating over the pane's
     /// bottom right. Nil (no pill) for the main-loop turn a new key waits for the column's heights.
@@ -1316,7 +1400,7 @@ struct PlaybackScreen: View {
     /// under the full dock's scroll at accessibility sizes, so a listener with large text can always reach Timeline and
     /// Margins (#5458), and joins the scroll as its last row only while the dock gives way to a card (#5483).
     private var dockPaneSwitch: some View {
-        PlaybackPaneSwitchView(selection: $selectedPane, friends: friendMargins)
+        PlaybackPaneSwitchView(selection: paneSelection, friends: friendMargins)
             .id("playback.timeline")
             .padding(.top, CGFloat(PlayerDockLayout.marginRowToSwitch))
     }
@@ -1327,7 +1411,9 @@ struct PlaybackScreen: View {
     /// throughout, and the transport moving and shrinking between the two (`transportNamespace`).
     private var playbackControls: some View {
         VStack(spacing: 0) {
-            if dockIsCompact, NextMarginPill.isShowing(model: model) { NextMarginPillLane() }
+            if dockIsCompact, returnsToSourceAboveDock || NextMarginPill.isShowing(model: model) {
+                NextMarginPillLane(returnsToSource: returnsToSourceAboveDock)
+            }
             dockBody
                 // The compact dock's progress line spans the whole width, so its rows keep their own sides.
                 .padding(.horizontal, dockIsCompact ? 0 : 22)
@@ -1352,6 +1438,7 @@ struct PlaybackScreen: View {
         // The Next Margin pill's lane fades in and out with no slide (#5803 Design); without an animation of its own the
         // lane and the list's bottom snapped in one step whenever the pill came or went.
         .motionAnimation(.easeInOut(duration: 0.2), value: dockIsCompact && NextMarginPill.isShowing(model: model))
+        .motionAnimation(.easeInOut(duration: 0.2), value: returnsToSourceAboveDock)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback.controls")
     }
@@ -1466,8 +1553,11 @@ struct PlaybackScreen: View {
             // Share and ⋯ are at the top right, and Export and Share come in with Mark complete under Add a Margin.
             // While a friend's Margin plays, the Margin row is the kept one instead (#6157, Test Desk on 6592e6e at AX5):
             // the dock gives way to her card (#5483) down to one row's height, and that row must be the way to answer
-            // her. Her card's Skip this Margin stops her voice meanwhile; the transport is a scroll up.
-            playbackTransport(skim: activeSplit != nil, flanks: activeSplit == nil).dockKeepsInView(activeSplit == nil && !keepsMarginRowInView)
+            // her. Her card's Skip this Margin stops her voice meanwhile. Where play/pause and that row both fit with the
+            // card, play/pause stays in view over it (#7062); in a shorter window the transport is a scroll up.
+            playbackTransport(skim: activeSplit != nil, flanks: activeSplit == nil)
+                .dockKeepsInView(activeSplit == nil && !keepsMarginRowInView, preferred: keepsMarginRowInView)
+                .dockRowStartsHere()
             if activeSplit != nil, !nowRowFolded {
                 splitNowRow
             }
@@ -1493,7 +1583,13 @@ struct PlaybackScreen: View {
         PlaybackSecondaryControlsRow(spacing: 20) {
             playbackRateButton
             playbackExportButton(words: true)
-            if markCompleteOffered { PlaybackMarkCompleteButton(presence: model.playbackCompletionPresence) }
+            if markCompleteOffered {
+                PlaybackMarkCompleteButton(presence: model.playbackCompletionPresence)
+            } else if markCompleteRoomHeld {
+                // A friend's Margin takes Mark complete away for its length; its room stays, so speed and Export
+                // don't slide along the centred row (#6349).
+                PlaybackMarkCompleteButton(presence: .offered).hidden()
+            }
         }
         .foregroundStyle(.white)
         .buttonStyle(.plain)
@@ -1519,8 +1615,14 @@ struct PlaybackScreen: View {
     /// Whether Mark complete is offered where it is drawn on its own (Now's row, the ⋯): never once finished, while a
     /// friend's Margin plays, or on the Skim bridge, as the upright dock's Margin rows decide (#5623 review).
     private var markCompleteOffered: Bool {
-        model.snapshot.phase != .finished && model.playingImportedCommentary == nil
-            && model.snapshot.skimBridgeState == nil && model.playbackCompletionPresence == .offered
+        model.playingImportedCommentary == nil && markCompleteDue
+    }
+
+    private var markCompleteRoomHeld: Bool { model.playingImportedCommentary != nil && markCompleteDue }
+
+    private var markCompleteDue: Bool {
+        model.snapshot.phase != .finished && model.snapshot.skimBridgeState == nil
+            && model.playbackCompletionPresence == .offered
     }
 
     /// On its side, the chapter row's waiting text ("Preparing voice…", or why a start gave up, #5905), drawn by the
@@ -1531,7 +1633,7 @@ struct PlaybackScreen: View {
     }
 
     /// Add a Margin with the pencil, and under it on Now the end line (Mark complete, Export, Share; #6166), or Return to
-    /// Source while a friend's Margin plays. The row stays while a friend's Margin plays, so the listener can answer it
+    /// Source in that line's room while a friend's Margin plays (#6349: a row of its own pushed Add a Margin). The row stays while a friend's Margin plays, so the listener can answer it
     /// (#6157, the owner's 2026-10-25 call that a Margin made then is a reply); only Skim, which refuses Margins, puts
     /// Return to Source in the row's place. The compact dock draws the same rows without the end line, whose controls
     /// are in its ⋯ (#5803); the diagnostics stay mounted (#2968). `PlayerDockMarginRows` decides the rows.
@@ -1561,20 +1663,13 @@ struct PlaybackScreen: View {
             } else {
                 // #142: once finished, the same spoken + written row as during playback, so the flow is finish, add a
                 // recap Margin, then Export or Share on the end line under it (#6166).
-                marginRow
-                if model.snapshot.phase == .finished, !compact { nowEndLineSlot(nowEndLine(completion: .notYet)) }
+                marginRow.dockNeedsInView()
+                if rows.contains(.returnToSourceLine) {
+                    nowEndLineSlot(nowEndLine(completion: .notYet), returnsToSource: true)
+                } else if model.snapshot.phase == .finished, !compact {
+                    nowEndLineSlot(nowEndLine(completion: .notYet))
+                }
             }
-        }
-        if rows.contains(.returnToSourceLine) {
-            // Smaller than the row above it, in the place Mark complete takes on Now, which is hidden meanwhile.
-            Button(action: model.returnToSourceFromImportedCommentary) {
-                Label("Return to Source", systemImage: "arrow.uturn.backward").minimumTapTarget()
-            }
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(.white)
-            .buttonStyle(.plain)
-            .accessibilityHint("Stops this Margin and plays on from where you were")
-            .accessibilityIdentifier("importedCommentary.returnToSource")
         }
     }
 
@@ -1607,11 +1702,19 @@ struct PlaybackScreen: View {
     /// The line keeps the room of all three from the first moment of the item (#6479): Mark complete arriving at three
     /// quarters, with Export and Share, rose Add a Margin and the pencil a row under the listener's finger mid-listen. Now
     /// the room is empty until then and nothing above it moves; a dock taller by one quiet row is the cost.
-    private func nowEndLineSlot(_ line: PlayerNowControls.EndLine) -> some View {
+    private func nowEndLineSlot(_ line: PlayerNowControls.EndLine, returnsToSource: Bool = false) -> some View {
         KeepsRoom {
             nowEndLineView(.fullRoom)
         } content: {
-            nowEndLineView(line)
+            if returnsToSource {
+                // One line at the end line's own size cap, so it is never taller than the room.
+                ReturnToSourceButton(
+                    largestTextSize: dynamicTypeSize <= .large
+                        ? PlaybackSecondaryControlsRow<EmptyView>.largestTypeSize : endLineTextSize.size,
+                    lineLimit: 1)
+            } else {
+                nowEndLineView(line)
+            }
         }
     }
 
@@ -2116,6 +2219,20 @@ struct PlaybackScreen: View {
             HStack(spacing: 0) {
                 libraryExitButton()
                 Spacer(minLength: 0)
+                // Return to Source on its side, on every pane: in Back's row it is never scrolled away and moves
+                // nothing (#6349). Where one line doesn't fit, the words take two, capped so the row stays its own
+                // height, then drop the arrow and a size more, which fits the narrowest column (an SE, or any phone with
+                // side insets). The arrow alone is the last resort.
+                if returnsToSourceAboveDock {
+                    ViewThatFits(in: .horizontal) {
+                        ReturnToSourceButton(largestTextSize: .accessibility1, lineLimit: 1).fixedSize()
+                        ReturnToSourceButton(largestTextSize: .xxxLarge, lineLimit: 2, wordsOnTwoLines: true).fixedSize()
+                        ReturnToSourceButton(largestTextSize: .xLarge, lineLimit: 2, wordsOnTwoLines: true, showsArrow: false)
+                            .fixedSize()
+                        ReturnToSourceButton(largestTextSize: .accessibility1, lineLimit: 1, arrowOnly: true)
+                    }
+                    Spacer(minLength: 0)
+                }
                 HStack(spacing: 4) { paneTopRightButtons }
             }
             .frame(minHeight: CGFloat(PlayerSplitLayout.switchRowHeight), alignment: .leading)
@@ -2176,7 +2293,8 @@ struct PlaybackScreen: View {
     /// it never moves as Timeline's Find comes and goes. Words where they fit, icons at accessibility sizes, as in the dock.
     private func splitSwitchRow(_ split: PlayerSplitLayout.Split) -> some View {
         HStack(spacing: 0) {
-            PlaybackPaneSwitchView(selection: $selectedPane, friends: friendMargins)
+            PlaybackPaneSwitchView(selection: splitPaneSelection, friends: friendMargins,
+                                   linkNoteDue: linkNoteDueOnSwitch != nil)
                 .frame(width: CGFloat(split.switchWidth))
                 .id("playback.timeline")
             Spacer(minLength: 0)
@@ -2314,6 +2432,9 @@ struct PlaybackScreen: View {
             sleepTimerNoun: model.sleepTimerNoun,
             showItem: model.openCurrentPlaybackItem
         )
+        // The title line leads the pane there: cut by the pane's top edge, it isn't drawn (#6772). The rows under it
+        // scroll as they always did.
+        .modifier(WholeAtPaneTopOrGone(applies: titleMode == .paneLine, visibleTop: nowPageVisibleTop))
 
         // The compact title already is the show name, so the show appears once while a friend's card is up (#3598).
         if titleMode.showsSeparateShowLine, model.selectedItem.isNativeAudio,
@@ -3830,6 +3951,9 @@ enum PlayerSplitRoomProbe {
     static var slotInsets = ""
     static var card = ""
     static var cardDrawn: CGRect = .null
+    /// The tallest the player's own content has measured since a test set this to 0. Taller than the window means the pane
+    /// grew past its room (#6910).
+    static var tallestScreen: CGFloat = 0
     static var line: String { [room, offered, slot, slotInsets, card].joined(separator: "; ") }
 }
 #endif

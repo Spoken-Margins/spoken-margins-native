@@ -41,7 +41,7 @@ const showTitles = (page: Page) => showList(page).locator('.row-title');
 const more = (page: Page, title: string) => page.getByRole('button', { name: `More for ${title}`, exact: true });
 const sheet = (page: Page, title: string) => page.getByRole('dialog', { name: title });
 const openShowButton = (page: Page) => page.getByRole('button', { name: new RegExp(`^Open ${SHOW}`) });
-// A toast with Undo keeps its words in their own span, so they match exactly; a plain toast's paragraph starts with its mark.
+// A toast's words are in their own span, so they match exactly; its paragraph starts with the mark.
 const toastText = (page: Page, text: string) => page.getByText(text, { exact: true });
 const plainToast = (page: Page, text: string) => page.locator('.toast').filter({ hasText: text });
 

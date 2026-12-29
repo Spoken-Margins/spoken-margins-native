@@ -19,13 +19,16 @@ def fake(used, limit=1000, issues=(), comments=(), runs=(), fail=()):
 
     def run(cmd, **kwargs):
         path = cmd[2]
+        if '-i' in cmd:
+            refused = used >= limit
+            head = (f'HTTP/2.0 {403 if refused else 200}\r\nX-Ratelimit-Limit: {limit}\r\nX-Ratelimit-Used: {used}\r\n'
+                    f'x-ratelimit-reset: {RESET}\r\n\r\n{{"x": "X-Ratelimit-Used: 1"}}')
+            return subprocess.CompletedProcess(cmd, int(refused), '' if path in fail else head, '')
         if any(word in path for word in fail):
             return subprocess.CompletedProcess(cmd, 1, '', 'HTTP 403')
         if '-X' in cmd:
             posted.append((path, [a for a in cmd if a.startswith(('title=', 'body='))]))
             answer = {'number': 77}
-        elif path == 'rate_limit':
-            answer = {'resources': {'core': {'used': used, 'limit': limit, 'reset': RESET}}}
         elif '/comments' in path:
             answer = list(comments)
         elif '/actions/runs' in path:
@@ -52,21 +55,33 @@ class ThresholdTests(unittest.TestCase):
 class CallsTests(unittest.TestCase):
     """The job must not spend the budget it watches: these pin its calls per run."""
 
-    def test_below_the_threshold_only_the_free_read_is_made(self):
+    def test_below_the_threshold_one_call_is_made(self):
         github, posted = fake(used=400)
         line = watch.watch(github, NOW)
-        self.assertEqual(github.calls, ['rate_limit'])
+        self.assertEqual(github.calls, ['repos/o/r'])
         self.assertEqual(posted, [])
         self.assertEqual(line, 'API budget: 400 of 1000 calls used (40%), resets in 25 minutes.')
 
-    def test_the_first_warning_of_a_window_is_four_counted_calls(self):
+    def test_a_spent_budget_is_still_logged_when_the_later_calls_are_refused(self):
+        github, posted = fake(used=1000, fail=('/issues',))
+        line = watch.watch(github, NOW)
+        self.assertTrue(line.startswith('API budget: 1000 of 1000 calls used (100%), resets in 25 minutes. Could not warn'),
+                        line)
+        self.assertEqual(posted, [])
+
+    def test_an_answer_with_no_headers_is_an_error_not_a_zero(self):
+        for answer in ('', '{}', 'HTTP/2.0 502\r\n\r\n', 'X-Ratelimit-Used: many\r\nX-Ratelimit-Limit: 1\r\n'):
+            with self.assertRaises(RuntimeError, msg=answer):
+                watch.budget_from_headers(answer)
+
+    def test_the_first_warning_of_a_window_is_the_read_and_four_more(self):
         github, posted = fake(used=750, issues=[STANDING], runs=RUNS)
         line = watch.watch(github, NOW)
         self.assertEqual(len(github.calls) - 1, 4, github.calls)  # issues, comments, runs, the post
         self.assertEqual(posted[0][0], 'repos/o/r/issues/50/comments')
         self.assertIn('Warned on #50', line)
 
-    def test_a_later_run_in_the_window_is_two_counted_calls_and_posts_nothing(self):
+    def test_a_later_run_in_the_window_is_the_read_and_two_more_and_posts_nothing(self):
         said = {'user': BOT, 'body': 'text\n' + watch.window_marker(RESET)}
         github, posted = fake(used=900, issues=[STANDING], comments=[said], runs=RUNS)
         line = watch.watch(github, NOW)
@@ -74,7 +89,7 @@ class CallsTests(unittest.TestCase):
         self.assertEqual(posted, [])
         self.assertIn('Already said on #50', line)
 
-    def test_with_no_standing_issue_one_is_opened_still_four_counted_calls(self):
+    def test_with_no_standing_issue_one_is_opened_still_the_read_and_four_more(self):
         github, posted = fake(used=750, runs=RUNS)
         watch.watch(github, NOW)
         self.assertEqual(len(github.calls) - 1, 4, github.calls)  # issues, runs, the new issue, the post
@@ -123,7 +138,7 @@ class MessageTests(unittest.TestCase):
 
 class JobTests(unittest.TestCase):
     def test_a_failure_never_fails_the_job(self):
-        github, _ = fake(used=750, fail=('rate_limit',))
+        github, _ = fake(used=750, fail=('repos/o/r',))
         self.assertEqual(watch.main(['--repo', 'o/r'], github=github), 0)
 
     def test_a_crash_inside_the_watch_never_fails_the_job_either(self):

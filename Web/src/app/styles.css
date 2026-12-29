@@ -22,6 +22,9 @@
   /* Recording an answer (#5802). */
   --coral: #b24533;
   --on-tint: #ffffff;
+  /* A friend (#6546): the app's plum, and the letter on it. */
+  --plum: #633d7a;
+  --on-plum: #ffffff;
   /* Status: what is playing, where to resume. */
   --status: #0b5cad;
   --status-soft: #e3eefa;
@@ -55,6 +58,8 @@
     --tint-soft: #2e4033;
     --coral: #ff917a;
     --on-tint: #121714;
+    --plum: #c79ee0;
+    --on-plum: #141a14;
     --status: #6aaef5;
     --status-soft: #16314f;
     --orange-mark: #f0b852;
@@ -287,6 +292,70 @@ button:disabled {
   width: auto;
 }
 
+/* At large text "In Library" or Add drops under the row instead of squeezing the title (#6546). */
+.rows > li.show-episode {
+  flex-wrap: wrap;
+}
+
+.show-episode > .episode-row {
+  flex: 1 1 12em;
+}
+
+.rows > li.show-episode:has(.person-margin) {
+  row-gap: 0;
+}
+
+.show-episode:has(.person-margin) > .episode-row {
+  padding-bottom: 4px;
+}
+
+/* One of a friend's Margins under the episode it is on (#6546), from the title's left edge to the card's padding. */
+.person-margin {
+  display: block;
+  flex: 1 0 calc(100% - 52px);
+  max-width: calc(100% - 52px);
+  min-height: 44px;
+  margin: 4px 0 14px 52px;
+  padding: 7px 10px;
+  border: 0;
+  border-left: 3px solid var(--orange-mark);
+  border-radius: 4px 10px 10px 4px;
+  background: var(--orange-soft);
+  color: var(--ink);
+  font-family: var(--note);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  container-type: inline-size;
+}
+
+/* Two lines, all of them at large text. The span clamps, so the button's padding never shows a third. */
+.person-margin > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+/* rem follows the listener's text size, so a box this narrow in rem means large text. */
+@container (max-width: 12.5rem) {
+  .person-margin > span {
+    -webkit-line-clamp: none;
+  }
+}
+
+/* Room for the tag, so hearing the last new Margin doesn't move the rows below (#6478). */
+.person-row .row-meta {
+  min-height: calc(1.3125rem + 2px);
+}
+
+.person-row .row-sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .library-state {
   flex: none;
   white-space: nowrap;
@@ -484,7 +553,14 @@ button:disabled {
   place-items: center;
   color: var(--tint);
   font-weight: 750;
-  font-size: 1.25rem;
+  /* The letter stops growing before it leaves the picture (#6546). */
+  font-size: min(1.25rem, 24px);
+}
+
+.person-face {
+  border-radius: 50%;
+  background: var(--plum);
+  color: var(--on-plum);
 }
 
 .show-head {
@@ -500,6 +576,14 @@ button:disabled {
   border-radius: 14px;
 }
 
+.show-head .artwork-letter {
+  font-size: min(1.75rem, 34px);
+}
+
+.show-head .person-face {
+  border-radius: 50%;
+}
+
 .show-head h1 {
   font-family: var(--display);
   font-size: 1.625rem;
@@ -509,8 +593,7 @@ button:disabled {
 .show-actions {
   display: flex;
   gap: 12px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--rule);
+  padding-bottom: 16px;
 }
 
 .back-button {
@@ -1818,10 +1901,23 @@ button:disabled {
   text-decoration: underline;
 }
 
-/* An info toast with a button (Undo) takes taps, so the listener can reach it. */
-.toast-with-action {
+/* An info toast takes taps: it has a ✕, and a tap on it must not press a button hidden under it (#7136). */
+.toast-info {
   pointer-events: auto;
   align-items: center;
+}
+
+.toast-dismiss {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -10px -12px -10px -2px;
+  border-radius: 10px;
+}
+
+/* The page's ring colour is nearly the note's own. */
+.toast-info :focus-visible {
+  outline-color: currentColor;
 }
 
 .toast-action {
@@ -1832,11 +1928,6 @@ button:disabled {
   border-radius: 10px;
   font-weight: 700;
   text-decoration: underline;
-}
-
-/* Inside Now Playing there is no mini player or tab bar, so toasts sit at the bottom. */
-body:has(.now-playing) .toasts {
-  bottom: calc(16px + env(safe-area-inset-bottom));
 }
 
 body:not(:has(.mini-player)) .toasts {
@@ -1922,6 +2013,24 @@ body:not(:has(.mini-player)) .toasts {
     border-left: 1px solid var(--rule);
     box-shadow: var(--shadow);
     padding: 12px 28px 28px;
+  }
+}
+
+/* Inside Now Playing the bottom is Play, Write and Record, so notes sit at the top, over the header's label and the
+   title, beside its close button (#7136). Lower, they hid the Margins tab's filter. After the `bottom` rules above,
+   which would otherwise win. */
+body:has(.now-playing) .toasts {
+  top: calc(4px + env(safe-area-inset-top));
+  bottom: auto;
+  padding-left: 64px;
+}
+
+@media (min-width: 900px) {
+  body:has(.now-playing) .toasts {
+    top: calc(12px + env(safe-area-inset-top));
+    left: auto;
+    width: 480px;
+    padding: 0 28px 0 80px;
   }
 }
 

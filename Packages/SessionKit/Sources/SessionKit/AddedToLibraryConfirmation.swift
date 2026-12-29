@@ -80,6 +80,36 @@ public struct AddedToLibraryConfirmation: Equatable, Sendable {
         }
     }
 
+    /// The longest title a banner's sentence carries at ordinary text sizes (#7026).
+    public static let bannerTitleLimit = 32
+
+    /// A long title cut in its own middle ("Losing The Human… Arts"), so the sentence around it stays whole (#7026).
+    public static func bannerTitle(_ title: String) -> String {
+        guard title.count > bannerTitleLimit else { return title }
+        let tail = (bannerTitleLimit - 1) / 3
+        let head = bannerTitleLimit - 1 - tail
+        return title.prefix(head).trimmingCharacters(in: .whitespacesAndNewlines) + "…"
+            + title.suffix(tail).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// A sentence that names an item, a show or a collection, as the banner draws it whole at ordinary text sizes: a long
+    /// name is cut in its own middle (#7061). A sentence whose builder already shortened the name comes back unchanged.
+    public static func bannerSentence(_ sentence: String, naming title: String) -> String {
+        title.isEmpty ? sentence : sentence.replacingOccurrences(of: title, with: bannerTitle(title))
+    }
+
+    /// `message(for:)` with each title cut by `bannerTitle`: what the banner draws whole, with no line limit, at ordinary
+    /// text sizes (#7026). VoiceOver, the status line and accessibility sizes keep the full message.
+    public static func bannerMessage(
+        for outcome: ImportOutcome, title: String, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current
+    ) -> String? {
+        var outcome = outcome
+        if case .askedSimilar(let id, let otherTitle) = outcome {
+            outcome = .askedSimilar(otherItemId: id, otherTitle: bannerTitle(otherTitle))
+        }
+        return message(for: outcome, title: bannerTitle(title), now: now, calendar: calendar, locale: locale)
+    }
+
     /// The banner's button for an outcome: Keep separate for a new draft, Open for the other two, none for `.added`.
     public enum OutcomeAction: Equatable, Sendable {
         case keepSeparate

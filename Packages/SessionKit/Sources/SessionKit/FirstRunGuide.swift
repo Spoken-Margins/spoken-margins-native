@@ -21,8 +21,12 @@ public enum FirstRunPickPolicy {
         pickSeen: Bool,
         drawerSeen: Bool,
         heldBackByFriendFile: Bool,
-        owedAfterFailure: Bool
+        owedAfterFailure: Bool,
+        picturesOwed: Bool = false
     ) -> Bool {
+        // #6008: once a launch decided this listener is new, the four stay owed until used, skipped or closed, even
+        // though that launch seeded the Welcome sample and may have accepted Terms.
+        if picturesOwed, !pickSeen { return true }
         guard !pickSeen, !drawerSeen, !hasRunBefore, followedSourceCount == 0 else { return false }
         if owedAfterFailure {
             return !libraryItemIds.isEmpty && libraryItemIds.allSatisfy(seededItemIds.contains)

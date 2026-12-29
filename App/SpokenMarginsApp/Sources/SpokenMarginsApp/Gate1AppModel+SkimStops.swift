@@ -10,7 +10,10 @@ import SessionKit
 extension Gate1AppModel {
     /// The playing item's stops, or nil when Skim has no source (a recording, no store, not a media or text item).
     var skimStopList: SkimStops? {
-        guard let source = skimSource, selectedItem.id == source.itemId else { return nil }
+        guard let source = skimSource, let page = skimPage(source.itemId) else { return nil }
+        // A share or reply sheet for another item holds it in `selectedItem`; a press must not swap that out from under the
+        // sheet, or the packet could name the wrong source (#5050).
+        guard selectedItem.id == source.itemId || !isSharingInterjectionsPresented else { return nil }
         let itemId = source.itemId
         let usesText = source.usesTextPositions
         let unit: SkimStops.PositionUnit = usesText
@@ -28,13 +31,13 @@ extension Gate1AppModel {
         // Margins off for this listen (#5689): Skim keeps its chapters and scenes and leaves every Margin stop out.
         guard allowsAutomaticMargin(itemId: itemId) else {
             return SkimStopRouting.stops(
-                textChapters: selectedItem.chapters,
-                mediaChapters: playingMediaChaptersOrScenes,
+                textChapters: page.chapters,
+                mediaChapters: mediaChaptersOrScenes(of: page),
                 ownMargins: [], sharedMargins: [], silentSharedMargins: stopLayerStops, silentOwnMargins: [], unit: unit,
                 sharedClock: sharedClock, prefersMarginStops: prefersStops)
         }
         // A written-over text's missing passages are no stop; a moved one's stop is at its new place (#5523).
-        let own = selectedItem.drafts.placedForPositions(
+        let own = page.drafts.placedForPositions(
             marginRows.map(\.interjection).filter { $0.itemId == itemId && $0.isSpokenItemMargin })
         var layerIsEligible: [String: Bool] = [:] // once per layer, not once per Margin
         // A friend's Margin that is never read aloud is a stop too: Skim goes to its place and plays on, with nothing spoken (#4934).
@@ -46,13 +49,13 @@ extension Gate1AppModel {
             guard row.layer.itemId == itemId, SharedMarginAudio.canOffer(row.interjection) else { return false }
             if let known = layerIsEligible[row.layer.id] { return known }
             let eligible = Self.isImportedCommentaryLayerPlaybackEligible(
-                row.layer, records: selectedItem.importedCommentaryInterjections[row.layer.id] ?? [])
+                row.layer, records: page.importedCommentaryInterjections[row.layer.id] ?? [])
             layerIsEligible[row.layer.id] = eligible
             return eligible
         }.map(\.interjection)
         return SkimStopRouting.stops(
-            textChapters: selectedItem.chapters,
-            mediaChapters: playingMediaChaptersOrScenes,
+            textChapters: page.chapters,
+            mediaChapters: mediaChaptersOrScenes(of: page),
             ownMargins: own, sharedMargins: shared, silentSharedMargins: silent,
             // The listener's own written Margins are silent stops too: a Mark, a Siri note, a live-session note (#4938).
             silentOwnMargins: ownWrittenSkimMargins(itemId: itemId), unit: unit, sharedClock: sharedClock,
@@ -61,7 +64,7 @@ extension Gate1AppModel {
 
     /// The open item's own written Margins that are Skim stops (`SilentMarginWords.ownWrittenGoesTo`, #4938).
     func ownWrittenSkimMargins(itemId: String) -> [Interjection] {
-        selectedItem.drafts.placedForPositions(
+        (skimPage(itemId)?.drafts ?? DraftDetail()).placedForPositions(
             marginRows.map(\.interjection).filter { $0.itemId == itemId && SilentMarginWords.ownWrittenGoesTo($0) })
     }
 
@@ -101,6 +104,10 @@ extension Gate1AppModel {
 
     func skimGo(to target: SkimStops.Target) {
         guard let itemId = skimSource?.itemId else { return }
+        // The jumps and Margin playback below act on the open page: from another item's page, the press first goes back to
+        // the loaded item's player, so it never starts the other item (#7093).
+        if selectedItem.id != itemId { openPlayback() }
+        guard selectedItem.id == itemId else { return }
         // A press that lands on a stop ends the card for a silent Margin the listener went to (#4934). Only a press runs this, never
         // a view's read, so it may write. The next change reads `silentMarginLanding` in `skimStopChoice` first, so it clears after that.
         // The landing is kept for the voiced branch: a seek to a note can land a second short of it, and the press has passed every

@@ -13,6 +13,9 @@ extension CoreDispatchSuites.CoreDispatchTests {
             .appendingPathComponent("Contracts/fixtures/web-packets")
     }
 
+    /// Real audio: a Mac decodes every voice file while reading a packet, so made-up bytes pass on Linux only (#6989).
+    private var recordedVoice: URL { fixtures.appendingPathComponent("audio/voice-apple.m4a") }
+
     private func reply(_ method: String, _ input: [String: Any]) async throws -> Any {
         let data = await CoreDispatch.call(method, try JSONSerialization.data(withJSONObject: input))
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -87,7 +90,7 @@ extension CoreDispatchSuites.CoreDispatchTests {
     @Test func whatAndroidSendsOpensOnAnotherPhoneAndRepliesFindTheirWay() async throws {
         let root = try await freshLibrary()
         let voice = root.appendingPathComponent("files/voice.m4a")
-        try Data("\u{0}\u{0}\u{0}\u{18}ftypM4A not really audio, carried byte for byte".utf8).write(to: voice)
+        try FileManager.default.copyItem(at: recordedVoice, to: voice)
         try addItem("mine", text: sea)
         try addMargin("m1", item: "mine", words: "I don't buy this.", voice: voice)
         try addMargin("m2", item: "mine", words: nil, voice: voice)
@@ -380,7 +383,7 @@ extension CoreDispatchSuites.CoreDispatchTests {
     @Test func aBackupComesBackAsTheListenersOwn() async throws {
         let root = try await freshLibrary()
         let voice = root.appendingPathComponent("files/voice.m4a")
-        try Data("\u{0}\u{0}\u{0}\u{18}ftypM4A not really audio, carried byte for byte".utf8).write(to: voice)
+        try FileManager.default.copyItem(at: recordedVoice, to: voice)
         let text = "🌊🌊 " + sea
         try addItem("mine", text: text)
         let start = try #require(text.range(of: "sea", options: .caseInsensitive)).lowerBound.utf16Offset(in: text)

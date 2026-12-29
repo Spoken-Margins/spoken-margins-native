@@ -1,6 +1,7 @@
 // Ordering and grouping for the Library, Following and Margins tabs. Plain TypeScript with no DOM, so
 // `npm run test:web` covers it (library.test.ts).
 import type { Episode, Margin, PlaybackPosition, Show } from '../../shared/model.ts';
+import { personOf, showSearchTexts, type Person } from './person-show.ts';
 import { matchesSearch } from './search.ts';
 
 /** Seconds from the end at which an episode counts as finished. */
@@ -80,14 +81,26 @@ export interface FollowingRow {
   newCount: number;
   /** The show's episodes `listed` left out (dismissed, #4426). 0 with no predicate. */
   dismissedCount: number;
+  /** Set on a friend's row (#6546): `episodes` and `newest` are then in the order they were sent, not published. */
+  person?: Person;
 }
 
-/** One row per show, the show with the newest episode first (Four tabs: "sorted by newest"). */
+/** The friends among the shows (`personIds`), with the Margins their rows count. */
+export interface Friends {
+  ids: ReadonlySet<string>;
+  margins: readonly Margin[];
+}
+
+/**
+ * One row per show and friend, newest first (Four tabs: "sorted by newest"): a show by its newest episode, a friend by
+ * when something from them last arrived (#6546).
+ */
 export function followingRows(
   shows: readonly Show[],
   episodes: readonly Episode[],
   positions: readonly PlaybackPosition[],
   listed?: (episode: Episode) => boolean,
+  friends?: Friends,
 ): FollowingRow[] {
   const started = new Set(positions.filter((p) => p.seconds > 0).map((p) => p.episodeId));
   // Grouped once, so a long feed costs one pass rather than one per show.
@@ -99,11 +112,14 @@ export function followingRows(
   }
   const rows = shows.map((show) => {
     const all = byShow.get(show.id) ?? [];
-    const own = newestFirst(listed ? all.filter(listed) : all);
-    return { show, newest: own[0], episodes: own, newCount: own.filter((e) => !started.has(e.id)).length, dismissedCount: all.length - own.length };
+    const shown = listed ? all.filter(listed) : all;
+    const person = friends?.ids.has(show.id) ? personOf(show, shown, friends.margins) : undefined;
+    const own = person ? person.episodes : newestFirst(shown);
+    return { show, newest: own[0], episodes: own, newCount: own.filter((e) => !started.has(e.id)).length, dismissedCount: all.length - own.length, ...(person && { person }) };
   });
+  const at = (row: FollowingRow) => (row.person ? row.person.arrivedAt : time(row.newest?.publishedAt));
   return rows.sort((a, b) => {
-    const d = time(b.newest?.publishedAt) - time(a.newest?.publishedAt);
+    const d = at(b) - at(a);
     if (d !== 0 && !Number.isNaN(d)) return d;
     return a.show.title.localeCompare(b.show.title);
   });
@@ -116,13 +132,21 @@ export interface FollowingMatches {
 }
 
 /**
- * A Following search (#4427 Design, 2026-11-22). A show matches on its title or its author. An episode matches on its own
+ * A Following search (#4427 Design, 2026-11-22). A show matches on its title or its author, a friend on their name, "From
+ * Ana", the real shows they sent from and the stored title (#6546). An episode matches on its own
  * title only, so searching a show's name lists the show and not every one of its episodes. Episodes come from every row,
  * each once. A blank query keeps every show and lists no episodes.
  */
 export function followingMatches(query: string, rows: readonly FollowingRow[]): FollowingMatches {
   if (query.trim() === '') return { shows: [...rows], episodes: [] };
-  const shows = rows.filter((row) => matchesSearch(query, [row.show.title, row.show.author]));
+  const shows = rows.filter((row) =>
+    matchesSearch(
+      query,
+      row.person
+        ? [...showSearchTexts(row.show, undefined, new Set([row.show.id])), ...row.episodes.map((e) => e.showTitle)]
+        : [row.show.title, row.show.author],
+    ),
+  );
   const seen = new Set<string>();
   const episodes: Episode[] = [];
   for (const row of rows) {
@@ -186,12 +210,12 @@ export interface MarginGroupMatch {
 export function marginMatches(
   query: string,
   groups: readonly MarginGroup[],
-  showTitle: (showId: string | undefined) => string | undefined,
+  showTitle: (showId: string | undefined, episode?: Episode) => string | undefined | (string | undefined)[],
 ): MarginGroupMatch[] {
   if (query.trim() === '') return groups.map((group) => ({ group, margins: group.margins, byTitle: false }));
   const found: MarginGroupMatch[] = [];
   for (const group of groups) {
-    if (matchesSearch(query, [group.episode?.title, showTitle(group.episode?.showId)])) {
+    if (matchesSearch(query, [group.episode?.title, ...[showTitle(group.episode?.showId, group.episode)].flat()])) {
       found.push({ group, margins: group.margins, byTitle: true });
       continue;
     }
@@ -250,9 +274,14 @@ export function timelinePosts(margins: readonly Margin[], durationSeconds: numbe
  * Whether a Library row answers a search (#4422): the query is in the episode's title, its show or publication, or the
  * name of someone who left a Margin on it, so a friend's items are found by the friend's name. Same rules as the app's.
  */
-export function libraryRowMatches(query: string, row: LibraryRow, authors: ReadonlyMap<string, readonly string[]>): boolean {
+export function libraryRowMatches(
+  query: string,
+  row: LibraryRow,
+  authors: ReadonlyMap<string, readonly string[]>,
+  persons: ReadonlySet<string> = new Set(),
+): boolean {
   if (query.trim() === '') return true;
-  return matchesSearch(query, [row.episode.title, row.show?.title, row.show?.author, ...(authors.get(row.episode.id) ?? [])]);
+  return matchesSearch(query, [row.episode.title, ...showSearchTexts(row.show, row.episode, persons), ...(authors.get(row.episode.id) ?? [])]);
 }
 
 /** The names on each episode's Margins, by episode id: built once per change of Margins, not once per row per keystroke. */

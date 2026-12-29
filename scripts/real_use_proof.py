@@ -50,6 +50,7 @@ MARKER = '<!-- real-use-proof-sweep -->'
 REPRO_FIELDS = ('tried', 'result')
 FUTURE = '9999-12-31T23:59:59Z'   # an unmerged PR's body: the newest thing there is
 GRACE = dt.timedelta(minutes=30)   # the sweep leaves an issue alone this long after it closes: the proof may be a minute behind
+SWEEP_COMMENT_WITHIN = dt.timedelta(minutes=2)   # the sweep reopens, then comments
 SHIPPED_AREAS = ('App/', 'Packages/', 'Contracts/')   # notes under these ship in the app, so they are not just notes
 
 START = re.compile(r'^[ \t#*_-]*real[- ]use proof[ \t*_]*:?[ \t*_]*$', re.I)
@@ -325,7 +326,111 @@ def _names_real_input(value: str, labels: frozenset = frozenset()) -> bool:
     return bool(_names_real_link(rest) or _names_real_file(rest) or _names_screen(rest))
 
 
-def _fixture_problem(value: str, labels: Optional[frozenset] = None) -> bool:
+# The app ships a sample paper and a sample page, and an issue can be about one of them (#6902, a fault in the sample
+# paper's Timeline): the sample is then the real thing to run. Two things must both hold (#6998):
+#   - the issue's title starts with that sample ("The sample paper's ...", "The sample page ..."), or it
+#     says the app itself froze or crashed while the listener scrolled, read or played one of the sample's own views
+#     ("The app froze while scrolling the sample paper's Timeline", #7063). Only that shape: "Importing a PDF opens the
+#     sample paper's Timeline" is about the listener's own input, as is any title or body that only mentions it; and
+#   - the Real input says it is the app's: "the app's own sample paper" (or "built-in", "bundled" after "the app's").
+#     "The built-in sample paper" alone does not: another app has one too.
+# Only those words are taken out, so "a sample paper I wrote", another app's sample, the other kind of sample and any
+# other fixture word on the line still count.
+SHIPPED_SAMPLE_TITLE = re.compile(r'^\W*the (?:app[\'\u2019]s (?:own )?)?(?:(?:built-in|bundled) )?sample (paper|page)(?![\w-])', re.I)
+SAMPLE_VIEW_TITLE = re.compile(r'^\W*the app (?:froze|freezes|hung|hangs|crashed|crashes|stalled|stalls) (?:while|when) '
+                               r'(?:scrolling|reading|playing) the sample (paper|page)[\'\u2019]s (?:own )?'
+                               r'(?:Timeline|Now|Margins|reader|player)\W*$', re.I)
+SHIPPED_SAMPLE = r"\bthe app['\u2019]s(?: own)?(?: built-in| bundled)? sample {kind}(?![\w-])"
+
+
+def _without_shipped_sample(value: str, title: str) -> str:
+    title = title or ''
+    about = SHIPPED_SAMPLE_TITLE.match(title) or SAMPLE_VIEW_TITLE.match(title)
+    if not about:
+        return value
+    return re.sub(SHIPPED_SAMPLE.format(kind=about.group(1).lower()), _blank, value, flags=re.I)
+
+
+# A test word is also tolerated in two places, and only beside another real input (#7084): the sample beside a real
+# link, and "synthetic" inside a file's own title. Repeated audits showed that reading free prose for signs that an input
+# was not used cannot be closed with more words to look for, so these exceptions read no prose at all. They apply only
+# to a line that is only a list of inputs (_states_only_inputs): links, file names, a title right after a link or the
+# sample, PLAIN_WORDS, lengths and sizes. No quoted span may hold a word of doubt (a negation, a failure, "made" and its
+# kin, "test"). A line that says anything else, an error code included, is judged as before. Not caught: a failure
+# written as the link's own title.
+#   - "the app's own sample paper" (or page) written right beside a real link, with "and" or "plus" between them ("the
+#     live article https://… ("title"), and the app's own sample paper"). The link is not in double quotes and not to
+#     this project's repository. #7055's run.
+#   - "synthetic" inside a quoted or `code` file name of a document or a recording (never a packet or a zip) whose own
+#     source link is written right after it ('"name.pdf" from https://…' or '"name.pdf" (https://…)'). A file someone
+#     downloaded has one; a file a session made does not. No rule reads the name for what kind of file it is.
+PLAIN_WORDS = frozenset("""a an the and plus also live real public article page link paper pdf pdfs file files recording
+    episode in from on of its own app app's built-in bundled sample about one long scene h min kb mb""".split())
+BARE_LINK = r'https?://[^\s,()"\u201c\u201d`]+'
+ASIDE = r'(?:\s*(?:\([^()\n]*\)|"[^"\n]*"|\u201c[^\u201d\n]*\u201d))?'   # the title after a link or the sample
+LINK_THEN = re.compile(rf'({BARE_LINK})`?{ASIDE}\s*,?\s*\b(?:and|plus)\s+(?:also\s+)?$', re.I)
+SOURCE_LINK = re.compile(rf'\s*(?:\(\s*|,?\s*from\s+)`?({BARE_LINK})', re.I)
+THEN_LINK = re.compile(
+    rf'{ASIDE}\s*,?\s*(?:and|plus)\s+(?:also\s+)?(?:(?:the|a) )?(?:(?:live|real) )?(?:(?:article|page|link) )?`?({BARE_LINK})', re.I)
+NAMED_FILE = re.compile(r'[^/\n]*\.(?:pdf|epub|docx?|txt|md|rtf|mp3|m4a|m4b|aac|wav|mp4|mov)', re.I)
+DOUBT = re.compile(
+    r'\b(?:not|no|never|none|neither|nor|nothing|without|instead|rather|but|however|except|could|would|\w+n[\'\u2019]t|cannot|'
+    r'fail\w*|broken|error\w*|unreachable|refused|offline|timed? out|404|'
+    r'make|made|generated?|created?|renamed|written|wrote|produced|built(?!-in)|printed|exported|saved|hand-?made|dummy|placeholder|'
+    r'stand-?in|test(?:s|ing)?)\b', re.I)
+
+
+
+
+TITLE_SLOT = re.compile(rf'(?:{BARE_LINK}(?<![;:.])|\bsample (?:paper|page))\s*\(?\s*$', re.I)
+AMOUNT = re.compile(r'\b[1-9][\d.]*\s*(?:h|min|kb|mb)\b', re.I)   # "about 1 h 20 min": any other number may be an error code
+LIST_CHARS = re.compile(r"[a-z\s,;:.()'\-\u2013\u2014]*", re.I)
+
+
+def _listener_link(value: str, match: re.Match) -> bool:
+    """Whether the link <match> found in <value> (its group 1) is one a listener has."""
+    link, start = match.group(1), match.start(1)
+    quoted = any(q.start() < start < q.end() for q in DOUBLE_QUOTED.finditer(value))
+    return _names_real_link(link) and 'spoken-margins' not in link.lower() and not quoted
+
+
+def _states_only_inputs(value: str) -> bool:
+    """Whether <value> holds nothing but a list of inputs. Every quoted span is a link, a file name or the title right
+    after a link or the sample; every other character is a plain word, list punctuation or a length or size."""
+    for span in QUOTED.finditer(value):
+        inner = span.group(0)[1:-1]
+        named = re.fullmatch(BARE_LINK, inner) or NAMED_FILE.fullmatch(inner)
+        if DOUBT.search(inner) or not (named or TITLE_SLOT.search(value[:span.start()])):
+            return False
+    rest = AMOUNT.sub(' ', re.sub(BARE_LINK, ' ', QUOTED.sub(' ', value))).replace('\u2019', "'")
+    if not LIST_CHARS.fullmatch(rest):
+        return False
+    return all(word.strip("'-").casefold() in PLAIN_WORDS for word in re.findall(r"[a-z][a-z'-]*", rest, re.I))
+
+
+def _without_sample_beside_a_link(value: str) -> str:
+    def drop(match: re.Match) -> str:
+        before = LINK_THEN.search(value[:match.start()])
+        after = THEN_LINK.match(value, match.end())
+        if any(m and _listener_link(value, m) for m in (before, after)):
+            return _blank(match)
+        return match.group(0)
+    return re.sub(SHIPPED_SAMPLE.format(kind='(?:paper|page)'), drop, value, flags=re.I)
+
+
+def _without_synthetic_in_titles(value: str) -> str:
+    # Whole quoted spans only, so the closing quote of one phrase never opens a "file name" of the prose after it.
+    for m in [m for m in QUOTED.finditer(value) if NAMED_FILE.fullmatch(m.group(0)[1:-1])]:
+        source = SOURCE_LINK.match(value, m.end())
+        if source and _listener_link(value, source):
+            name = re.sub(r'\bsynthetic\b', _blank, m.group(0), flags=re.I)
+            value = value[:m.start()] + name + value[m.end():]
+    return value
+
+
+def _fixture_problem(value: str, labels: Optional[frozenset] = None, title: str = '') -> bool:
+    stated = value
+    value = _without_shipped_sample(value, title)
     if FIXTURE.search(value):
         labels = app_labels() if labels is None else labels
         # Whether the line names a real link or file is read before the kit's own words come out (a kit packet is a
@@ -333,6 +438,8 @@ def _fixture_problem(value: str, labels: Optional[frozenset] = None) -> bool:
         if labels and _names_real_input(value, labels):
             value = _drop_app_labels(value, labels)
     value = _without_kit_packet(value)
+    if _states_only_inputs(stated):
+        value = _without_synthetic_in_titles(_without_sample_beside_a_link(value))
     for match in FIXTURE.finditer(value):
         if not NEGATION.search(value[:match.start()]):
             return True
@@ -345,8 +452,8 @@ def commit_of(value: str) -> str:
     return match.group(1).lower() if match else ''
 
 
-def problems_of(fields: dict, repeated: Optional[list] = None) -> list[str]:
-    """Why a proof record does not count, or [] when it does."""
+def problems_of(fields: dict, repeated: Optional[list] = None, title: str = '') -> list[str]:
+    """Why a proof record does not count, or [] when it does. <title> is the title of the issue it speaks for."""
     found = [f'its `{_label(name)}:` line appears twice; keep one value, or start a new record' for name in repeated or []]
     for name in FIELDS:
         if name not in fields:
@@ -356,8 +463,12 @@ def problems_of(fields: dict, repeated: Optional[list] = None) -> list[str]:
         elif ANGLE.search(QUOTED.sub('', fields[name])):
             found.append(f'its `{_label(name)}:` line still has a template slot like `<...>` to fill in')
     real = fields.get('real input', '')
-    if real and _fixture_problem(real):
-        found.append('its Real input is a fixture, a mock, a sample or made-up data; use the real link, file or screen')
+    if real and _fixture_problem(real, title=title):
+        hint = ''
+        if re.search(r'\btest[- ]kit\b', real, re.I):
+            hint = (' (for a docs/sharing-test-kit packet, name its file, such as `kit-1-episode-a.spokenmargins`, '
+                    'and leave out "synthetic friend")')
+        found.append('its Real input is a fixture, a mock, a sample or made-up data; use the real link, file or screen' + hint)
     result = fields.get('result', '').strip().lstrip('`*_ ')
     if result and not _empty(result):
         if re.match(r'^fail', result, re.I):
@@ -380,7 +491,7 @@ def waiver_problem(reason: str) -> Optional[str]:
     return None
 
 
-def judge(entries: list[Entry]) -> Verdict:
+def judge(entries: list[Entry], title: str = '') -> Verdict:
     """The newest record decides: a later FAIL undoes an earlier PASS, and a later waiver stands in for both. An
     `Owner PASS on phone pass` comment (the daily phone plan's close comment) is the owner's own run and proves it."""
     if not entries:
@@ -391,7 +502,7 @@ def judge(entries: list[Entry]) -> Verdict:
         return Verdict('invalid', [problem]) if problem else Verdict('waived')
     if last.kind == 'owner_pass':
         return Verdict('proved')
-    found = problems_of(last.fields, last.repeated)
+    found = problems_of(last.fields, last.repeated, title)
     if found:
         return Verdict('invalid', found)
     return Verdict('proved', commit=commit_of(last.fields['commit']))
@@ -503,19 +614,20 @@ def message(number: int, area: str, verdict: Verdict) -> str:
 
 
 def verdict_for(number: int, issue_comments: list, pr_sources: list, events: list, several: bool = False,
-                allow_owner_pass: bool = True) -> Verdict:
+                allow_owner_pass: bool = True, title: str = '') -> Verdict:
     """The one place that decides whether issue <number> has real-use proof; merge policy, the sweep and `--issue` all
     call it, so they cannot disagree. <issue_comments> are the issue's trusted comments; <pr_sources> are
     (pull, trusted comments, closes) for each PR that speaks for it; <events> is the issue's timeline, whose last
-    `reopened` event ends every record written before it. A PR in merge policy can't be cleared by an Owner PASS
-    (<allow_owner_pass> False): it proves a build already on main, not the PR's commits."""
+    `reopened` event (other than the sweep's own) ends every record written before it. A PR in merge policy can't be cleared by an Owner PASS
+    (<allow_owner_pass> False): it proves a build already on main, not the PR's commits. <title> is the issue's title,
+    which says whether the app's own sample is the thing it is about."""
     items = issue_items(issue_comments)
     for pull, comments, closes in pr_sources:
         items += timed_items(pull, comments, closes)
-    entries = entries_for(items, number, several, not_before=last_reopened(events))
+    entries = entries_for(items, number, several, not_before=last_reopened(events, issue_comments))
     if not allow_owner_pass:
         entries = [e for e in entries if e.kind != 'owner_pass']
-    return judge(entries)
+    return judge(entries, title)
 
 
 def pr_blockers(api, number: int, pull: dict, comments: list, own_commits: Callable[[], list],
@@ -531,7 +643,7 @@ def pr_blockers(api, number: int, pull: dict, comments: list, own_commits: Calla
     reasons = []
     for target, issue in targets:
         verdict = verdict_for(target, api.issue_comments(target), [(pull, comments, True)], api.issue_timeline(target),
-                              several=len(targets) > 1, allow_owner_pass=False)
+                              several=len(targets) > 1, allow_owner_pass=False, title=issue.get('title') or '')
         if verdict.status == 'proved' and verdict.commit:
             stale = stale_after(verdict.commit, own_commits(), paths_after)
             if stale:
@@ -631,9 +743,18 @@ def pr_source(gh, pull: dict, number: int, message: str = '') -> Optional[tuple]
     return pull, comments, via == 'closes'
 
 
-def last_reopened(events: list) -> str:
-    """When the issue was last reopened ('' if never): earlier proofs belong to a build that has since regressed."""
-    return max([e.get('created_at') or '' for e in events if e.get('event') == 'reopened'] or [''])
+def _stamp(when: str) -> dt.datetime:
+    return dt.datetime.fromisoformat((when or '1970-01-01T00:00:00Z').replace('Z', '+00:00'))
+
+
+def last_reopened(events: list, comments: list = ()) -> str:
+    """When the issue was last reopened ('' if never): earlier proofs belong to a build that has since regressed.
+    The sweep's own reopening is not one (#7063): it says the check found no proof, not that anything broke, so a
+    record the check has since learned to read still counts. It is known by the sweep's comment, which starts with
+    MARKER and follows the reopening at once."""
+    marks = [_stamp(c.get('created_at')) for c in comments if (c.get('body') or '').startswith(MARKER)]
+    times = [e.get('created_at') or '' for e in events if e.get('event') == 'reopened']
+    return max([t for t in times if not any(dt.timedelta(0) <= m - _stamp(t) <= SWEEP_COMMENT_WITHIN for m in marks)] or [''])
 
 
 def closing_sources(gh, number: int, events: list) -> list[tuple]:
@@ -683,9 +804,10 @@ def sweep(gh, since: dt.datetime, apply: bool = False, now: Optional[dt.datetime
         try:
             comments = gh.issue_comments(number)
             events = gh.api(f'issues/{number}/timeline?per_page=100', paginate=True)
-            verdict = verdict_for(number, comments, [], events)
+            title = issue.get('title') or ''
+            verdict = verdict_for(number, comments, [], events, title=title)
             if not verdict.ok:   # the proof may sit on the PR that closed it
-                verdict = verdict_for(number, comments, closing_sources(gh, number, events), events)
+                verdict = verdict_for(number, comments, closing_sources(gh, number, events), events, title=title)
             if verdict.status == 'proved':
                 report['proved'] += 1
             elif verdict.status == 'waived':
@@ -745,7 +867,8 @@ def main(argv=None) -> int:
             if args.pr:
                 source = pr_source(gh, gh.api(f'pulls/{args.pr}'), args.issue)
                 sources = [source] if source else []
-            verdict = verdict_for(args.issue, gh.issue_comments(args.issue), sources, gh.issue_timeline(args.issue))
+            verdict = verdict_for(args.issue, gh.issue_comments(args.issue), sources, gh.issue_timeline(args.issue),
+                                  title=issue.get('title') or '')
             print(f'#{args.issue}: {verdict.status}' + (': ' + '; '.join(verdict.problems) if verdict.problems else ''))
             return 0 if verdict.ok else 1
         if args.sweep:

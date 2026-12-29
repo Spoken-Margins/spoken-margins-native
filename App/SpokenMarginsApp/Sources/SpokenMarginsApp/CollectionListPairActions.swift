@@ -47,7 +47,7 @@ extension Gate1AppModel {
             collectionsChanged()
             if banner {
                 reportConfirmation(LibraryBulkAction.collectionBanner(
-                    added: Set(itemIDs).count, selected: Set(itemIDs).count, name: list.name, isNew: true))
+                    added: Set(itemIDs).count, selected: Set(itemIDs).count, name: list.name, isNew: true), naming: list.name)
             }
             return nil
         case .needsName: return ItemCollectionEditing.Wording.nameRequired
@@ -133,7 +133,7 @@ extension Gate1AppModel {
         let outcome = await CollectionPairSteps.delete(following: following, library: library)
         if let collection, outcome == .done {
             collectionsChanged()
-            if !quiet { reportConfirmation("Deleted “\(collection.name)”. Everything in it is still in your Library.") }
+            if !quiet { reportConfirmation("Deleted “\(collection.name)”. Everything in it is still in your Library.", naming: collection.name) }
         }
         if case .failed(let line) = outcome { return line }
         return nil

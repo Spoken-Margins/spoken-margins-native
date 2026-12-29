@@ -10,8 +10,12 @@ from the VPS every 15 minutes, so it adds no workflow run and is sampled most of
 spent. A 15-minute `schedule:` of its own would not do: GitHub ran 4 of 96 such ticks on a busy day (#4866).
 
 Each run:
-  * reads `rate_limit`, which GitHub does not count against the budget, and writes one line to the step summary;
-  * below WARN_AT of the limit it stops there: no counted call at all;
+  * makes one small read of the repository and takes the budget from that answer's `x-ratelimit-*` headers, then
+    writes one line to the step summary. It used to read the free `rate_limit` endpoint, which GitHub's docs say can
+    differ from the headers: on 2026-12-28, 19:35 to 20:25 UTC, workflow calls were refused with "API rate limit
+    exceeded" while this step's `rate_limit` reading showed a few percent used of 5,000 (#4990). A refused read
+    carries the headers too, so the line still says what GitHub is enforcing;
+  * below WARN_AT of the limit it stops there: that one counted call;
   * at or above it, it posts one comment that @mentions the owner on the standing issue (opened on first need), from
     the project's bot, because a comment under the owner's own account notifies nobody (scripts/owner_tap_alert.py).
     One comment per budget window: the comment carries the window's reset time and a later run in that window sees it.
@@ -90,11 +94,29 @@ def find_issue(issues: list[dict]) -> int | None:
     return None
 
 
+def budget_from_headers(answer: str) -> tuple[int, int, int]:
+    """(used, limit, reset) from the head of a `gh api -i` answer. Header names come in any case."""
+    head = answer.replace('\r\n', '\n').split('\n\n', 1)[0]
+    headers = {name.strip().lower(): value.strip()
+               for name, colon, value in (line.partition(':') for line in head.split('\n')) if colon}
+    try:
+        return tuple(int(headers[f'x-ratelimit-{key}']) for key in ('used', 'limit', 'reset'))
+    except (KeyError, ValueError):
+        raise RuntimeError('no x-ratelimit headers in the answer') from None
+
+
 class GitHub:
     """`gh api`, counted. run is injected in tests."""
 
     def __init__(self, repo: str, run=subprocess.run):
         self.repo, self.run, self.calls = repo, run, []
+
+    def budget(self) -> tuple[int, int, int]:
+        """What GitHub enforces, read off one counted call. A refused call exits non-zero but still has the headers."""
+        path = f'repos/{self.repo}'
+        self.calls.append(path)
+        done = self.run(['gh', 'api', path, '-i'], capture_output=True, text=True, timeout=60)
+        return budget_from_headers(done.stdout or '')
 
     def api(self, path: str, *args: str):
         self.calls.append(path)
@@ -106,11 +128,17 @@ class GitHub:
 
 def watch(github: GitHub, now: float, out=print, dry_run: bool = False) -> str:
     """One run. Returns the reading line (for the step summary), with what was done about it."""
-    core = github.api('rate_limit')['resources']['core']
-    used, limit, reset = int(core['used']), int(core['limit']), int(core['reset'])
+    used, limit, reset = github.budget()
     line = reading_line(used, limit, reset, now)
     if not should_warn(used, limit):
         return line
+    try:
+        return warn(github, now, used, limit, reset, line, out, dry_run)
+    except Exception as error:  # noqa: BLE001 - at 100% these calls are refused too; the reading must still be logged
+        return line + f' Could not warn ({str(error)[:200]}).'
+
+
+def warn(github: GitHub, now: float, used: int, limit: int, reset: int, line: str, out, dry_run: bool) -> str:
     repo = github.repo
     number = find_issue(github.api(f'repos/{repo}/issues?state=open&creator={BOT.replace("[", "%5B").replace("]", "%5D")}&per_page=100'))
     if number is not None:

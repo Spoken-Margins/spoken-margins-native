@@ -11,6 +11,7 @@ import { episodeVoice } from '../logic/playability.ts';
 import { isFollowed } from '../logic/follow-state.ts';
 import { followsAShow, libraryEpisodes, stillMovedOut } from '../logic/library-membership.ts';
 import { libraryRows, libraryRowMatches, marginAuthors, type LibraryRow } from '../logic/library.ts';
+import { personIds, showLine } from '../logic/person-show.ts';
 import { usePlayer } from '../player.tsx';
 import { useUi } from '../ui.tsx';
 import { libraryMatchLine, lookToFollowLabel, noMatchLine, SEARCH_LABELS } from '../logic/search-words.ts';
@@ -42,7 +43,8 @@ export function Library({
     [data.episodes, data.library, data.migrated, data.shows, data.positions],
   );
   const authors = useMemo(() => marginAuthors(data.margins), [data.margins]);
-  const rows = useMemo(() => allRows.filter((row) => libraryRowMatches(query, row, authors)), [allRows, authors, query]);
+  const persons = useMemo(() => personIds(data.shows, data.margins), [data.shows, data.margins]);
+  const rows = useMemo(() => allRows.filter((row) => libraryRowMatches(query, row, authors, persons)), [allRows, authors, persons, query]);
   // What the one-time move left on Following that the listener hasn't since added, played or removed (#4425).
   const movedOutCount = data.migrated ? stillMovedOut(data.settings.libraryMovedOut, data.episodes, data.library, data.shows).length : 0;
   // The ⋯ button of each row, by episode id: after a Remove, focus moves to a neighbour's (#4424).
@@ -64,7 +66,7 @@ export function Library({
     try {
       const previous = await data.removeFromLibrary(id);
       pendingFocus.current = { gone: id, order };
-      toast(removedLine(title, hasMargins, row.show), 'info', {
+      toast(removedLine(title, hasMargins, row.show, persons), 'info', {
         label: 'Undo',
         run: () =>
           data.putBackInLibrary(id, previous).then(
@@ -190,7 +192,7 @@ export function Library({
                   {current && player.playing ? <PauseIcon size={20} /> : <PlayIcon size={20} />}
                 </span>
                 <span className="row-main">
-                  <span className="row-kicker">{row.show?.title}</span>
+                  <span className="row-kicker">{showLine(row.show, row.episode, persons)}</span>
                   <span className="row-title">{row.episode.title}</span>
                   <span className="row-meta">
                     {current ? <span className="tag tag-status">{player.playing ? 'Playing' : 'Paused'}</span> : <StateTag row={row} />}
@@ -234,11 +236,12 @@ export function Library({
  * The Remove toast. A Margin on the episode wins, since the Margins tab still reaches it; an episode of a show the
  * listener unfollowed says how to find it again (#4426), since no show screen lists it now.
  */
-export function removedLine(title: string, hasMargins: boolean, show: Show | undefined): string {
+export function removedLine(title: string, hasMargins: boolean, show: Show | undefined, persons: ReadonlySet<string>): string {
   if (hasMargins) return `Removed “${title}” from your Library. Its Margins stay in the Margins tab.`;
   // A show stored only because one of its episodes was played from search (#5510) was never followed.
   if (show && show.followedAt === '') return `Removed “${title}” from your Library. Search for it to hear it again.`;
-  if (show && !isFollowed(show)) return `Removed “${title}” from your Library. Follow ${show.title} again to find it.`;
+  // A friend can't be followed by hand: their next link brings them back (#6546).
+  if (show && !isFollowed(show) && !persons.has(show.id)) return `Removed “${title}” from your Library. Follow ${show.title} again to find it.`;
   return `Removed “${title}” from your Library.`;
 }
 

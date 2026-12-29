@@ -1,6 +1,7 @@
 package com.spokenmargins.data.importing
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import com.spokenmargins.bridge.SwiftCore
 import com.spokenmargins.bridge.SwiftCoreException
 import com.spokenmargins.contracts.EpisodeChoice
@@ -8,6 +9,7 @@ import com.spokenmargins.contracts.ImportRequest
 import com.spokenmargins.contracts.ImportResult
 import com.spokenmargins.contracts.Importer
 import com.spokenmargins.contracts.LinkList
+import com.spokenmargins.contracts.CLUB_INVITE_NOT_HERE
 import com.spokenmargins.contracts.Pasted
 import com.spokenmargins.contracts.Show
 import com.spokenmargins.contracts.StoreChanges
@@ -52,6 +54,10 @@ class SwiftImporter internal constructor(
         return when (found.kind) {
             "link", "shareLink" -> Pasted.Link(found.url.orEmpty())
             "text" -> Pasted.Text(found.title.orEmpty(), found.body.orEmpty())
+            // Clubs are only in debug builds.
+            "clubInvite" ->
+                if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) Pasted.ClubInvite(found.url.orEmpty())
+                else Pasted.Unusable(CLUB_INVITE_NOT_HERE)
             else -> Pasted.Unusable(found.message.orEmpty())
         }
     }

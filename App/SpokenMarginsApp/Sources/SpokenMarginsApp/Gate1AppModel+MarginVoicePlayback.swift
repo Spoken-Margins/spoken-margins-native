@@ -277,7 +277,7 @@ extension Gate1AppModel {
     func stopImportedCommentaryPlayback(resumeSource: Bool, file: StaticString = #fileID, line: UInt = #line) {
         // Who stopped a friend's voice, and the item's state then (#6777): a voice gone from the card can be traced to one call.
         if let playing = playingImportedCommentary {
-            diagnostics["sharedVoice.stopped"] = "\(playing.id) by \(file):\(line) source:\(snapshot.status.rawValue) \(SharedCardClock.now)"
+            noteHeldVoiceLine("sharedVoice.stopped", "\(playing.id) by \(file):\(line) source:\(snapshot.status.rawValue) \(SharedCardClock.now)")
         }
         if marginVoiceHeldForRecording?.kind == .shared { marginVoiceHeldForRecording = nil } // nothing is held once the voice is gone (#1672)
         marginCapture.voiceHeldForWriting = nil // nor kept for after a written Margin (#6777)
@@ -392,6 +392,21 @@ extension Gate1AppModel {
                 }
             }
         }
+    }
+
+    /// The friend Margins that can play now: the open page's, and only while that page is the loaded item. Every playback
+    /// control that picks the next Margin reads this (the crossing, the Lock Screen's "Next Margin", the pinned card, Skim).
+    /// An import or a tap can open another item's page over the loaded one, and its Margin then played over that item's
+    /// clock and counted as heard (#5701). A "Listen" tap on one Margin's card doesn't come through here: the listener
+    /// asked for that voice.
+    func importedCommentaryPrompts(includeAnnounced: Bool) -> [ImportedCommentaryPrompt] {
+        guard SharedMarginPrompts.playsOnLoadedSession(openItemId: selectedItem.id, loadedItemId: snapshot.itemId) else { return [] }
+        return SharedMarginPrompts.prompts(
+            layers: selectedItem.importedCommentaryLayers,
+            recordsByLayerID: selectedItem.importedCommentaryInterjections,
+            announcedIDs: includeAnnounced ? [] : sharedMarginOffers.announcedIDs, // nextOffer's autoclosure runs inside its modify of sharedMarginOffers
+            includeAnnounced: includeAnnounced, durationMs: selectedItem.mediaDurationMs
+        )
     }
 
     func jumpToImportedCommentary(interjectionID: String) -> Bool {
@@ -587,7 +602,7 @@ extension Gate1AppModel: MarginVoicePlayerHost {
     }
 
     func marginVoiceSharedPlaybackEnded() {
-        diagnostics["sharedVoice.endedAt"] = "\(marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)" // #6777
+        noteHeldVoiceLine("sharedVoice.endedAt", "\(marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)") // #6777
         stopImportedCommentaryPlayback(resumeSource: true)
         offerNextMarginWaitingForTheEnd()
     }
@@ -750,6 +765,7 @@ extension Gate1AppModel {
         guard route == .textPassage || passageOnNarration else {
             let outcome = startSharedMarginMoment(row)
             recordMarginTap(.shared, outcome)
+            if marginMoment != nil { hearStopAfterGoingToIt(row) } // an "About here" podcast stop is listened for (#6505)
             return marginMoment != nil // what Skim asked before #6425
         }
         let outcome = startSharedMarginAtPassage(row)

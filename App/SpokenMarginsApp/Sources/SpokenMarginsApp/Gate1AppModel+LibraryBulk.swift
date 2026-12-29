@@ -162,7 +162,7 @@ extension Gate1AppModel {
         case .success(let added):
             collectionsChanged()
             reportConfirmation(LibraryBulkAction.collectionBanner(
-                added: added, selected: Set(itemIds).count, name: collection.name, isNew: false))
+                added: added, selected: Set(itemIds).count, name: collection.name, isNew: false), naming: collection.name)
             return true
         case .failure(let error):
             reportFailure(error, context: "Collection change failed")
@@ -180,7 +180,7 @@ extension Gate1AppModel {
             collectionsChanged()
             let trimmed = ItemCollectionEditing.normalizedName(name) ?? name
             reportConfirmation(LibraryBulkAction.collectionBanner(
-                added: Set(itemIds).count, selected: Set(itemIds).count, name: trimmed, isNew: true))
+                added: Set(itemIds).count, selected: Set(itemIds).count, name: trimmed, isNew: true), naming: trimmed)
             return nil
         case .needsName: return ItemCollectionEditing.Wording.nameRequired
         case .nameTaken: return ItemCollectionEditing.Wording.nameTaken
@@ -201,7 +201,7 @@ extension Gate1AppModel {
         case .success(let removed):
             collectionsChanged()
             // The banner counts the rows the listener picked, not the drafts behind them.
-            reportConfirmation(LibraryBulkAction.removeFromCollection.banner(count: min(removed, itemIds.count), collectionName: collection.name))
+            reportConfirmation(LibraryBulkAction.removeFromCollection.banner(count: min(removed, itemIds.count), collectionName: collection.name), naming: collection.name)
         case .failure(let error):
             reportFailure(error, context: "Collection change failed")
         }

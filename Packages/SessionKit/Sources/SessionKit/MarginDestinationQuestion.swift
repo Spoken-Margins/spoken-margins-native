@@ -256,6 +256,23 @@ public final class MarginDestinationQuestion {
         defaults.set(Self.skippedValue, forKey: Self.answerKey)
     }
 
+    // MARK: A first-screen path's ending (#6008)
+
+    /// A path's ending has shown in place of this question: it counts as asked, so it never rises afterwards. Give
+    /// feedback shows nothing of its own and records no answer; Keep in touch records "A person" as its step opens, so
+    /// Settings says what is true; Grow your notes records nothing until its step is finished (`completeStep`).
+    public func answeredByPath(_ path: FirstRunPath) {
+        markPresented()
+        if path == .touch { record(.person) }
+    }
+
+    /// The Grow your notes ending opened on "Your note" with no question: hold "My notes" until a place is added.
+    public func beginNotesStep(notesPlaces: Set<String>) {
+        answeredThisSheet = true
+        pendingAnswer = .notes
+        notesPlacesAtAnswer = notesPlaces
+    }
+
     // MARK: What was chosen
 
     /// Nil for skipped, never asked or a value this build doesn't know.

@@ -41,6 +41,11 @@ public enum SharedMarginPlacementPlan: Equatable, Sendable {
 }
 
 public enum SharedMarginPrompts {
+    /// Whether the open page's Margins may play on the loaded session: it is the same item, or nothing is loaded (#5701).
+    public static func playsOnLoadedSession(openItemId: String, loadedItemId: String?) -> Bool {
+        loadedItemId == nil || loadedItemId == openItemId
+    }
+
     public static func isLayerPlaybackEligible(
         _ layer: ImportedCommentaryLayer,
         records: [ImportedCommentaryInterjection]

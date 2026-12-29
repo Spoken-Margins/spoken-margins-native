@@ -298,7 +298,7 @@ final class PaperSourcesState: ObservableObject {
             return .problem(line)
         case .alreadyFollowing(let record):
             await reload(store: store)
-            model.reportConfirmation("You already follow \(record.title).")
+            model.reportConfirmation("You already follow \(record.title).", naming: record.title)
             return .followed
         case .followed(let record):
             await reload(store: store)
@@ -346,7 +346,7 @@ final class PaperSourcesState: ObservableObject {
                     Task { await self.unfollow(id: id, model: model, offerUndo: false) }
                 }
             )
-        ))
+        ).naming(record.title))
     }
 
     // MARK: The list's own screen
@@ -388,7 +388,7 @@ final class PaperSourcesState: ObservableObject {
                     }
                 }
             )
-        ))
+        ).naming(removed.title))
     }
 
     /// The Library's DOI and address index, built off the main thread when a list's screen opens.
@@ -460,7 +460,7 @@ final class PaperSourcesState: ObservableObject {
             case .pdf(let url):
                 if let itemId = try? await model.importRemotePDFInBackground(url: url, onboardingSteps: [.addedOwnSource], fallbackTitle: entry.title, bibliography: citation) {
                     added[entry.id] = itemId
-                    model.reportConfirmation(PaperAddMessage.added(title: entry.title))
+                    model.reportConfirmation(PaperAddMessage.added(title: entry.title), naming: entry.title)
                     return
                 }
                 pdfFailedFirst = true
@@ -472,7 +472,7 @@ final class PaperSourcesState: ObservableObject {
             case .storedPDF(let attachmentKey):
                 if let itemId = await addStoredPDF(entry: entry, attachmentKey: attachmentKey, citation: citation, model: model) {
                     added[entry.id] = itemId
-                    model.reportConfirmation(PaperAddMessage.added(title: entry.title))
+                    model.reportConfirmation(PaperAddMessage.added(title: entry.title), naming: entry.title)
                     return
                 }
                 pdfFailedFirst = true
@@ -485,7 +485,7 @@ final class PaperSourcesState: ObservableObject {
                 added[entry.id] = itemId
                 model.reportConfirmation(pdfFailedFirst
                     ? PaperAddMessage.abstractAddedAfterPDFFailed(provider: entry.provider, probed: probed)
-                    : PaperAddMessage.added(title: entry.title))
+                    : PaperAddMessage.added(title: entry.title), naming: entry.title)
                 return
             case .open:
                 if pdfFailedFirst {

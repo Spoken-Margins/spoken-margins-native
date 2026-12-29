@@ -458,6 +458,68 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual(len([c for c in world.comments if 'Taken out of the merge queue' in c['body']]), 1)
 
 
+class OlderMembershipEventTests(unittest.TestCase):
+    """#7031: an unarmed PR set to merge is judged on events the latest 50 may no longer hold."""
+
+    NOISE = [labeled('docs', f'2026-12-18T11:{i:02d}:00Z') for i in range(50)]
+    ENABLED = {'__typename': 'AutoMergeEnabledEvent', 'createdAt': ARMED_AT}
+
+    def sweep(self, older, labels=(), enqueued_at=None, newest=None):
+        """One sweep of a queued PR whose PR query holds `newest` (NOISE) and whose older page holds `older`.
+        Returns (whether it is still queued, the pages asked for)."""
+        world = World(labels=labels, timeline=self.NOISE if newest is None else newest)
+        world.auto, world.queued = True, True
+        if enqueued_at:
+            LabelRemovedTests.queued_as_github_shows_it(world, enqueued_at)
+        pages = []
+
+        class Paging(BridgeSide):
+            def pull(self, number):
+                pr = self.w.pr()
+                pr['timelineItems']['pageInfo'] = {'hasPreviousPage': True, 'startCursor': 'c1'}
+                return pr
+
+            def timeline_page(self, number, before=None):
+                pages.append(before)
+                return {'nodes': list(older), 'pageInfo': {'hasPreviousPage': False}}
+        bridge.main(['--repo', 'o/r', '--sweep'], github=Paging(world), out=io.StringIO())
+        return world.queued, pages
+
+    def test_a_merge_tap_after_an_old_hand_off_stays(self):
+        for label in bridge.HANDOFF_LABELS:
+            with self.subTest(label=label):
+                older = [labeled(label, '2026-12-18T08:00:00Z')]
+                self.assertEqual(self.sweep(older, labels=(label,)), (True, ['c1']))
+
+    def test_an_old_hand_off_after_the_merge_was_set_still_takes_it_out(self):
+        older = [labeled('needs-mac', '2026-12-18T09:30:00Z')]
+        self.assertEqual(self.sweep(older, labels=('needs-mac',)), (False, ['c1']))
+
+    def test_a_hand_off_on_no_page_is_still_a_stop(self):
+        self.assertEqual(self.sweep([], labels=('needs-mac',)), (False, ['c1']))
+
+    def test_an_old_label_removal_after_the_merge_was_set_takes_it_out(self):
+        older = [labeled('automerge', '2026-12-18T09:30:00Z', 'UnlabeledEvent')]
+        self.assertEqual(self.sweep(older), (False, ['c1']))
+
+    def test_an_old_merge_set_is_read_before_comparing_a_queued_pr(self):
+        # Queued at 12:00, but set to merge at 09:00: the label came off in between, all before the latest events.
+        older = [self.ENABLED, labeled('automerge', '2026-12-18T09:30:00Z', 'UnlabeledEvent')]
+        self.assertEqual(self.sweep(older, enqueued_at='2026-12-18T12:00:00Z'), (False, ['c1']))
+
+    def test_the_newer_of_two_hand_offs_counts(self):
+        # One before the merge was set, one after: whichever label it is, the later one stops it.
+        for first, second in (bridge.HANDOFF_LABELS, bridge.HANDOFF_LABELS[::-1]):
+            with self.subTest(second=second):
+                older = [labeled(first, '2026-12-18T08:00:00Z'), labeled(second, '2026-12-18T09:30:00Z')]
+                self.assertEqual(self.sweep(older, labels=bridge.HANDOFF_LABELS), (False, ['c1']))
+
+    def test_no_older_page_is_read_when_the_latest_events_already_answer(self):
+        newest = [labeled('docs', '2026-12-18T08:00:00Z'), labeled('needs-mac', '2026-12-18T08:30:00Z')]
+        self.assertEqual(self.sweep([], labels=('needs-mac',), newest=newest), (True, []))
+        self.assertEqual(self.sweep([], labels=('automerge',)), (True, []))
+
+
 class ReviewTests(unittest.TestCase):
     """The review of #6485."""
 

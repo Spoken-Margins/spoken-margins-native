@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.spokenmargins.contracts.openClubInvite
 import com.spokenmargins.contracts.ImportRequest
 import com.spokenmargins.contracts.Navigator
 import com.spokenmargins.contracts.Services
@@ -84,6 +85,13 @@ fun AddScreen(services: Services, navigator: Navigator) {
         state.packet?.let {
             model.packetOpened()
             navigator.openPacket(it)
+        }
+    }
+
+    LaunchedEffect(state.invite) {
+        state.invite?.let {
+            model.inviteOpened()
+            context.openClubInvite(it)
         }
     }
 

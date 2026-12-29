@@ -22,14 +22,15 @@ public enum PlaybackMarginsTabLabel {
 
     /// What VoiceOver reads: the tab name, then how many a friend sent and whose, spelled out and uncapped, with whole
     /// names: "Margins, 4 from Ada" (#5706). The tab draws only a friends glyph, so the words say whose.
-    public static func accessibilityLabel(friends: FriendMargins) -> String {
-        guard friends.count > 0 else { return "Margins" }
-        return "Margins, \(friends.count) from \(friends.whoSpoken)"
+    /// A due link note is said after them: the "1 note" tag on the tab is hidden from VoiceOver (#7057).
+    public static func accessibilityLabel(friends: FriendMargins, linkNoteDue: Bool = false) -> String {
+        let label = friends.count > 0 ? "Margins, \(friends.count) from \(friends.whoSpoken)" : "Margins"
+        return linkNoteDue ? label + ", link note due" : label
     }
 
     /// What a long press shows at accessibility sizes, where the tab is icons only: "Margins · 4 from Ada".
-    public static func largeContentTitle(friends: FriendMargins) -> String {
-        guard let count = countText(receivedCount: friends.count) else { return "Margins" }
-        return "Margins · \(count) from \(friends.who)"
+    public static func largeContentTitle(friends: FriendMargins, linkNoteDue: Bool = false) -> String {
+        let title = countText(receivedCount: friends.count).map { "Margins · \($0) from \(friends.who)" } ?? "Margins"
+        return linkNoteDue ? title + " · link note due" : title
     }
 }

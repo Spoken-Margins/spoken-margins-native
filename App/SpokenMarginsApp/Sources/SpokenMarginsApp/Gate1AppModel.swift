@@ -236,7 +236,7 @@ final class Gate1AppModel: ObservableObject {
             else if oldValue.id == snapshot.itemId { activePlaybackDetail = oldValue }
             if oldValue.id != selectedItem.id { selectedListeningEdition = try? ListeningEditionStore.application().load(itemID: selectedItem.id) }
             backgroundRefresh.selectionWasAssigned()
-            skimBridge.itemDetailChanged(from: SkimResourceKey(oldValue), to: SkimResourceKey(selectedItem)); selectedItemStreamFlag.invalidate(); if selectedItem.id == skimSource?.itemId, selectedItem.skimStopInputsDiffer(from: oldValue) { updateSkimAvailability(refreshResources: false) } // Skim's stops are read from the playing item's detail, so only its changes count (#4447)
+            skimBridge.itemDetailChanged(from: SkimResourceKey(oldValue), to: SkimResourceKey(selectedItem)); selectedItemStreamFlag.invalidate(); if [oldValue.id, selectedItem.id].contains(snapshot.itemId ?? activeItemId), selectedItem.skimStopInputsDiffer(from: oldValue) { updateSkimAvailability(refreshResources: false) } // Skim's stops are read from the loaded item's page, so only its changes count (#4447, #7093)
             prepareLeveledMargins(from: oldValue)
             writeOutFriendMarginWords(in: selectedItem) // a friend's voice Margin with no words gets this phone's (#6155)
             if oldValue.id != selectedItem.id || oldValue.externalReference != selectedItem.externalReference {
@@ -1291,7 +1291,7 @@ final class Gate1AppModel: ObservableObject {
                 startItem(id: importedItemId)
             } else {
                 screen = .item
-                reportConfirmation("Imported browser text from \(handoff.source.title).")
+                reportConfirmation("Imported browser text from \(handoff.source.title).", naming: handoff.source.title)
             }
             return importedItemId
         } catch {
@@ -1652,13 +1652,13 @@ final class Gate1AppModel: ObservableObject {
             let store = try requireStore()
             guard let item = try store.loadItemSummary(id: id) else { throw SessionKitError.missingFixture("item:\(id)") }
             if libraryItems.first(where: { $0.id == id })?.offlineState == .readyOffline {
-                reportConfirmation("\(item.title) is already available offline.")
+                reportConfirmation("\(item.title) is already available offline.", naming: item.title)
                 return
             }
 
             switch item.media?.sourceType {
             case .some(.nativeMediaFile):
-                reportConfirmation("\(item.title) is already available offline.")
+                reportConfirmation("\(item.title) is already available offline.", naming: item.title)
             case .some(.remoteStream):
                 guard let rawURL = item.media?.url, let remoteURL = URL(string: rawURL) else {
                     reportFailure("This audio does not have a downloadable source.")
@@ -1667,7 +1667,7 @@ final class Gate1AppModel: ObservableObject {
                 if podcastDownloadCoordinator?.downloadNow(itemId: id) != true {
                     podcastDownloadCoordinator?.register(itemId: id, remoteURL: remoteURL, userInitiated: true)
                 }
-                reportConfirmation("Prioritized \(item.title) for download.")
+                reportConfirmation("Prioritized \(item.title) for download.", naming: item.title)
             case .some(.browserOwnedMedia):
                 reportFailure("Browser-owned audio cannot be downloaded by Spoken Margins.")
             case .none, .some(.generatedTTSRealtime), .some(.generatedTTSPrerendered):
@@ -1829,15 +1829,6 @@ final class Gate1AppModel: ObservableObject {
         diagnostics["pendingAutoPlayTurnId"] = pendingAutoPlayQueue.first
         diagnostics["pendingAutoPlayQueue"] = "\(pendingAutoPlayQueue.count)"
         diagnostics["pendingAutoPlayReason"] = reason
-    }
-
-    func importedCommentaryPrompts(includeAnnounced: Bool) -> [ImportedCommentaryPrompt] {
-        SharedMarginPrompts.prompts(
-            layers: selectedItem.importedCommentaryLayers,
-            recordsByLayerID: selectedItem.importedCommentaryInterjections,
-            announcedIDs: includeAnnounced ? [] : sharedMarginOffers.announcedIDs, // nextOffer's autoclosure runs inside its modify of sharedMarginOffers
-            includeAnnounced: includeAnnounced, durationMs: selectedItem.mediaDurationMs
-        )
     }
 
     nonisolated static func isPlayableImportedCommentaryResolution(_ resolution: ImportedAnchorResolution) -> Bool {

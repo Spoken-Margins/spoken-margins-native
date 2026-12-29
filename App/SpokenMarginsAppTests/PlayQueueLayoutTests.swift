@@ -33,6 +33,7 @@ final class PlayQueueLayoutTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        ListSwipeState.isSwipedForTests = nil
         PlayQueueController.update(Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())) { $0.clear() }
         try await super.tearDown()
     }
@@ -83,8 +84,10 @@ final class PlayQueueLayoutTests: XCTestCase {
             let withEntry = try firstRowHeight(in: queued)
             attachScreenshot(of: mounted, name: "library-with-queue-\(size)")
             model.clearPlayQueue()
-            // The entry is part of the list's first row, so the row is shorter by the entry once it goes.
-            let cleared = try await settledList(in: mounted) { (try? self.firstRowHeight(in: $0)) != withEntry }
+            // The entry's words go at once; its room goes after the wait a swiped row needs (#5360).
+            let cleared = try await settledList(in: mounted) {
+                (try? self.firstRowHeight(in: $0)).map { withEntry - $0 > Self.leastEntryHeight } == true
+            }
             let withoutEntry = try firstRowHeight(in: cleared)
             XCTAssertEqual(cleared.totalItems, queued.totalItems, "\(size): clearing the queue should add or remove no row")
             XCTAssertGreaterThan(withEntry - withoutEntry, Self.leastEntryHeight,
@@ -267,6 +270,8 @@ final class PlayQueueLayoutTests: XCTestCase {
         var before = try await scrollPartWayDown(to: topIndex, in: mounted, from: list)
         attachScreenshot(of: mounted, name: "library-scrolled-before-queue")
         model.queueAppend(itemId: Self.itemIds(1)[0])
+        // The entry comes after its wait, off screen, where nothing shows it arrive; going back up sooner would find none.
+        try await Task.sleep(for: QueueEntryReveal.settleDelay) // fixed-sleep ok: the view's own wait, with no state to watch
         list = try await listAfterAChangeOffScreen(in: mounted)
         attachScreenshot(of: mounted, name: "library-scrolled-after-queue")
         let afterAdding = try offsetFromTop(of: topIndex, in: list)
@@ -346,6 +351,76 @@ final class PlayQueueLayoutTests: XCTestCase {
             model.clearPlayQueue()
             _ = try await settledList(in: mounted) { $0.totalItems == empty.totalItems }
         }
+    }
+
+    /// A second row swiped open when the entry arrived broke apart: its title moved onto the row above while its
+    /// buttons slid on their own. No row may arrive while one is swiped, nor until UIKit is done with it after.
+    func testNoEntryArrivesWhileARowIsSwiped() async throws {
+        var swiped = true
+        ListSwipeState.isSwipedForTests = { swiped }
+        let model = try makeModel(itemCount: 6)
+        let mounted = try mount(libraryScreen(model), size: .large)
+        defer { mounted.close() }
+        let empty = try await settledList(in: mounted) { $0.totalItems >= 6 }
+
+        model.queueAppend(itemId: Self.itemIds(1)[0])
+        // fixed-sleep ok: what is asserted is that nothing arrives, well past when it would have
+        try await Task.sleep(for: QueueEntryReveal.settleDelay + .seconds(1))
+        let held = try await settledList(in: mounted) { _ in true }
+        XCTAssertEqual(held.totalItems, empty.totalItems, "the entry's row arrived while a row was swiped")
+
+        swiped = false
+        let closed = ContinuousClock.now
+        _ = try await settledList(in: mounted) { $0.totalItems == empty.totalItems + 1 }
+        XCTAssertGreaterThanOrEqual(ContinuousClock.now - closed, QueueEntryReveal.settleDelay,
+                                    "UIKit is not done with a row the moment it closes")
+    }
+
+    /// Taking the last item out by a row's swipe removed the entry's row at once, and the swiped row drew blank while it
+    /// moved up. The entry's row must stay until no row is swiped.
+    func testTheEntrysRoomStaysWhileARowIsSwiped() async throws {
+        let model = try makeModel(itemCount: 6)
+        let mounted = try mount(libraryScreen(model), size: .large)
+        defer { mounted.close() }
+        let empty = try await settledList(in: mounted) { $0.totalItems >= 6 }
+        model.queueAppend(itemId: Self.itemIds(1)[0])
+        _ = try await settledList(in: mounted) { $0.totalItems == empty.totalItems + 1 }
+
+        var swiped = true
+        ListSwipeState.isSwipedForTests = { swiped }
+        model.removeFromQueue(itemId: Self.itemIds(1)[0])
+        // fixed-sleep ok: what is asserted is that nothing leaves, well past when it would have
+        try await Task.sleep(for: QueueEntryReveal.settleDelay + .seconds(1))
+        let held = try await settledList(in: mounted) { _ in true }
+        XCTAssertEqual(held.totalItems, empty.totalItems + 1, "the entry's row left while a row was swiped")
+
+        swiped = false
+        _ = try await settledList(in: mounted) { $0.totalItems == empty.totalItems }
+    }
+
+    /// Scrolled just past the search box and chips, the entry's own row is still on screen, so it keeps its room there too.
+    func testTheEntrysRoomStaysWhenOnlyTheTopRowHasScrolledAway() async throws {
+        let model = try makeModel(itemCount: 40)
+        let mounted = try mount(libraryScreen(model), size: .large)
+        defer { mounted.close() }
+        let empty = try await settledList(in: mounted) { $0.totalItems >= 40 && $0.view.contentSize.height > 2_000 }
+        model.queueAppend(itemId: Self.itemIds(1)[0])
+        var list = try await settledList(in: mounted) { $0.totalItems == empty.totalItems + 1 }
+        let own = try XCTUnwrap(list.view.layoutAttributesForItem(at: list.paths[1])?.frame)
+        list.view.setContentOffset(CGPoint(x: 0, y: own.minY + 4 - list.view.adjustedContentInset.top), animated: false)
+        list = try await settledList(in: mounted) { _ in true }
+
+        var swiped = true
+        ListSwipeState.isSwipedForTests = { swiped }
+        model.removeFromQueue(itemId: Self.itemIds(1)[0])
+        // fixed-sleep ok: what is asserted is that nothing leaves, well past when it would have
+        try await Task.sleep(for: QueueEntryReveal.settleDelay + .seconds(1))
+        list = try await settledList(in: mounted) { _ in true }
+        let held = try XCTUnwrap(list.view.layoutAttributesForItem(at: list.paths[1])?.frame)
+        XCTAssertEqual(held.height, own.height, accuracy: 1, "the entry's room went while a row was swiped")
+
+        swiped = false
+        _ = try await settledList(in: mounted) { $0.totalItems == empty.totalItems }
     }
 
     /// An entry that has its own row, emptied while the listener is partway down, must not move the rows under them.

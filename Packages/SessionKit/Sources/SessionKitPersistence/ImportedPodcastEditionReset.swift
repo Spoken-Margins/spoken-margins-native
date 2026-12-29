@@ -15,8 +15,8 @@ extension SQLiteSessionStore {
         for var layer in try loadImportedCommentaryLayers(itemId: itemId)
         where layer.deletedAt == nil && layer.itemIdentity.itemType == .podcast
             && layer.resolvedRecipientEditionSHA256 != digest
-            // A podcast taster's stop is placed by its own time, not by an edition's transcript (#6491).
-            && !PodcastTasterStops.isTimePlaced(layer) {
+            // A stop set isn't placed by an edition pass, so a reset would only drop its times (#6491, #6505).
+            && !layer.isStopLayer {
             layer.sourceResolutionStatus = .pending
             layer.resolvedRecipientEditionSHA256 = nil
             try saveImportedCommentaryLayer(layer)

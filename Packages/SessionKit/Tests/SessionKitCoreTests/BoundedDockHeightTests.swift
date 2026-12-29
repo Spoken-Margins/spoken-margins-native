@@ -196,4 +196,56 @@ final class BoundedDockHeightTests: XCTestCase {
         XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 420, container: 852, pinned: 82, floor: floor,
                                                          reserve: BoundedDockHeight.nowPaneReserve, keepClear: 120), 344, accuracy: 0.001)
     }
+
+    /// #7062: while a friend's Margin plays, play/pause stays in view over Record where both fit with her card.
+    func testPlayStaysInViewOverRecordWhereBothFitWithTheCard() {
+        func floor(_ available: Double, content: Double = 300, top: Double? = 50, needed: Double? = 230) -> Double? {
+            BoundedDockHeight.preferredFloor(
+                content: content, preferredTop: top, neededBottom: needed, available: available, pinned: 200)
+        }
+        XCTAssertEqual(floor(724), 250, "everything from play/pause down fits")
+        XCTAssertEqual(floor(640), 200, "play/pause and Record fit, and the row under them is a scroll down")
+        XCTAssertEqual(floor(620), 180, "exactly play/pause through Record")
+        XCTAssertNil(floor(619), "a shorter window keeps Record alone (#6157)")
+        XCTAssertNil(floor(0), "nothing measured yet")
+        XCTAssertNil(floor(724, top: nil), "no friend's Margin is playing")
+        XCTAssertNil(floor(724, needed: nil))
+        XCTAssertNil(floor(724, top: 0), "an unmeasured top")
+        XCTAssertNil(floor(724, top: 300))
+        XCTAssertNil(floor(724, needed: 40), "a stale bottom above the top")
+    }
+
+    // #7073: the chapter title rested half under the pinned progress bar. Rows: chapter title 0..100, its arrows at
+    // 104, the transport at 152, 260 pt in all.
+    private func whole(_ height: Double, container: Double, content: Double = 260, rowStarts: [Double] = [104, 152]) -> Double {
+        BoundedDockHeight.wholeRowsHeight(height: height, content: content, rowStarts: rowStarts,
+                                          container: container, pinned: 180)
+    }
+
+    func testRowsThatFitTheCapAreLeftAlone() {
+        XCTAssertEqual(whole(260, container: 900), 260)
+    }
+
+    func testEveryRowShowsWhereTheScreenAboveKeepsItsCardRoom() {
+        XCTAssertEqual(whole(225, container: 180 + 260 + BoundedDockHeight.playingCardRoom), 260)
+    }
+
+    func testATitleThatWouldBeHalfShownIsCutAtItsArrows() {
+        XCTAssertEqual(whole(225, container: 600), 156)
+    }
+
+    func testArrowsThatWouldBeHalfShownAreCutAtTheTransport() {
+        XCTAssertEqual(whole(130, container: 600), 108)
+    }
+
+    func testNothingIsCutWhereNoRowStartFits() {
+        XCTAssertEqual(whole(100, container: 500), 100)
+        XCTAssertEqual(whole(225, container: 600, rowStarts: []), 225)
+        XCTAssertEqual(whole(225, container: 600, rowStarts: [0, 200]), 225) // below the floor, or the first row
+    }
+
+    func testAnUnmeasuredDockIsLeftAlone() {
+        XCTAssertEqual(whole(225, container: 0), 225)
+        XCTAssertEqual(whole(225, container: 600, content: 0), 225)
+    }
 }

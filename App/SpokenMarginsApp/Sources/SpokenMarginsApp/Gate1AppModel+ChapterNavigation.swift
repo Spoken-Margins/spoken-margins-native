@@ -24,20 +24,24 @@ extension Gate1AppModel {
     /// The open item's time-placed chapters as its media target plays them (#6278): the chapters placed in the publisher's
     /// recording while an article plays it, else the item's own media chapters. The voice playing never hides them.
     var playingMediaChapters: [MediaTimelineChapter] {
-        PlayingMediaChapters.chapters(itemMediaChapters: selectedItem.mediaChapters, recordingChapters: publisherRecordingChapters)
+        PlayingMediaChapters.chapters(
+            itemMediaChapters: selectedItem.mediaChapters, recordingChapters: publisherRecordingChapters(itemId: selectedItem.id))
     }
 
     /// `playingMediaChapters`, else the Listening Map's scenes: what Next chapter and Skim go through on a media target.
-    var playingMediaChaptersOrScenes: [MediaTimelineChapter] {
+    var playingMediaChaptersOrScenes: [MediaTimelineChapter] { mediaChaptersOrScenes(of: selectedItem) }
+
+    /// `playingMediaChaptersOrScenes` for a page that may not be the open one: Skim reads the loaded item's (#7093).
+    func mediaChaptersOrScenes(of page: ItemDetailState) -> [MediaTimelineChapter] {
         PlayingMediaChapters.chaptersOrScenes(
-            itemMediaChapters: selectedItem.mediaChapters, recordingChapters: publisherRecordingChapters,
-            scenes: selectedItem.listeningMapScenes)
+            itemMediaChapters: page.mediaChapters, recordingChapters: publisherRecordingChapters(itemId: page.id),
+            scenes: page.listeningMapScenes)
     }
 
-    /// Empty unless the open item is the one playing its publisher's recording now (`snapshot.publisherAudioSource`).
-    private var publisherRecordingChapters: [MediaTimelineChapter] {
-        guard snapshot.publisherAudioSource != nil, snapshot.itemId == selectedItem.id else { return [] }
-        return engine?.publisherRecordingChapters(itemId: selectedItem.id) ?? []
+    /// Empty unless the item is the one playing its publisher's recording now (`snapshot.publisherAudioSource`).
+    private func publisherRecordingChapters(itemId: String) -> [MediaTimelineChapter] {
+        guard snapshot.publisherAudioSource != nil, snapshot.itemId == itemId else { return [] }
+        return engine?.publisherRecordingChapters(itemId: itemId) ?? []
     }
 
     func jumpToChapter(_ chapter: Chapter, fromTimeline: Bool = false) {

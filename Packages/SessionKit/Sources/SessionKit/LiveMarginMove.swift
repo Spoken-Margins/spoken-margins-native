@@ -144,7 +144,7 @@ public enum LiveMarginMove {
             let position = isNote
                 ? SpokenNoteCleanClock.recordedMs(playingMs: place.positionMs, mediaURL: place.mediaURL)
                 : place.positionMs
-            guard position >= 0, position < durationMs else { return PlannedMargin(margin: margin, positionMs: nil, placeSource: nil) }
+            guard position >= 0, position <= durationMs else { return PlannedMargin(margin: margin, positionMs: nil, placeSource: nil) }
             return PlannedMargin(margin: margin, positionMs: position, placeSource: place.source)
         }
         return Plan(
