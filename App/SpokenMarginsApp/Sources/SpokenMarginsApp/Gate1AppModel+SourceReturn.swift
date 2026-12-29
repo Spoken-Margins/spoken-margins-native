@@ -69,6 +69,7 @@ extension Gate1AppModel {
     /// with the interruption retrier's waits while the source is still paused where it was, and, when every retry is
     /// refused or the retry window has passed with the source still paused, shown as a banner with a Retry button.
     /// Nothing is shown for a refusal a retry cures.
+    /// While a written Margin is open nothing is tried or shown: its Save or Cancel play the source (#6913).
     func resumeSourceAfterMargin() -> Bool {
         guard engine != nil else { return false }
         let sessionId = snapshot.sessionId
@@ -81,8 +82,14 @@ extension Gate1AppModel {
             self?.sourceIsStillOwedAfterMargin(sessionId: sessionId, targetId: targetId, pausedAtMs: pausedAtMs,
                                          pausedAtText: pausedAtText, pausedAtPercent: pausedAtPercent) ?? false
         }
+        let refusedPlace = engine.map { InterruptionRetryPlace(snapshot: snapshot, engine: $0) }
         let resumedAtOnce = Self.marginReturnResume.resume(
             stillWaiting: sourceIsStillOwed,
+            writtenMarginTakesIt: { [weak self] retrying in
+                guard let self, let engine = self.engine else { return false }
+                if retrying, refusedPlace?.mayHandOverToWrittenCapture(snapshot) != true { return false }
+                return engine.deferResumeToWrittenCapture()
+            },
             attempt: { [weak self] in
                 guard let self, let engine = self.engine else { throw SessionKitError.invalidCommandForState("resumePlayback") } // read now: the engine can be replaced while a retry waits
                 try hangTelemetry.labels.scoped(Self.engineRunLabel(caller: "resumeSourceAfterMargin")) {
@@ -102,7 +109,7 @@ extension Gate1AppModel {
                     // Either the listener took over, or the app was suspended while it waited (the likely locked phone).
                     // Only the second leaves the source paused where it was, so only then is the listener told.
                     if sourceIsStillOwed() { reportPausedAfterMargin() }
-                case .failed, .retryFailed:
+                case .failed, .retryFailed, .deferredToWrittenMargin:
                     break
                 }
             }
