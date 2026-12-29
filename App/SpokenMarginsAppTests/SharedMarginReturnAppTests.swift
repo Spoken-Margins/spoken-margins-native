@@ -617,6 +617,7 @@ struct ReturnFixture {
     /// `withFriendRecord: false` leaves the friend's Margin out of the store and the item, for a test about the listener's own
     /// Margins alone (#4938): clearing `sharedMarginRows` is not enough, because `refreshMarginRows()` reloads it from the store.
     static func make(sourcePlaying: Bool, voiceIsReadable: Bool = true, writtenWords: String? = nil, unplaced: Bool = false, isMuted: Bool = true, senderReadAloud: Bool? = nil, withFriendRecord: Bool = true,
+        friendMarginAtMs: Int = 1_000,
         recordingClient: RecordingClient? = nil, microphonePermissionRequest: (() async -> Bool)? = nil) async throws -> ReturnFixture {
         let root = FileManager.default.temporaryDirectory.appending(path: "margin-return-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -651,12 +652,12 @@ struct ReturnFixture {
             displayLabel: "Reviewer", importedAt: Date(), sourceResolutionStatus: .resolved,
             isEnabled: true, isMuted: isMuted, revealMode: .companion)
         let record = ImportedCommentaryInterjection(id: "note", layerId: layer.id, packageScopedId: "note", createdAt: Date(),
-            anchorEvidence: PortableAnchorEvidence(anchorType: .media, mediaTimeMs: unplaced ? 1_000 : nil),
+            anchorEvidence: PortableAnchorEvidence(anchorType: .media, mediaTimeMs: unplaced ? friendMarginAtMs : nil),
             approvedTranscript: writtenWords ?? "Reviewed words",
             audioPath: writtenWords == nil ? voiceURL.path : nil, audioDurationMs: writtenWords == nil ? 30_000 : nil,
             resolution: unplaced
                 ? ImportedAnchorResolution(evidenceClass: .unresolved, localMediaTimeMs: nil, confidence: 0)
-                : ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: 1_000, confidence: 1),
+                : ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: friendMarginAtMs, confidence: 1),
             senderReadAloud: senderReadAloud) // the sender's choice, when a test is about a Margin the sender asked not to be read (#4934)
         // In the store, not only on the model: pause, seek and every transport call refresh the selected item
         // from the store, which would otherwise empty its Margins and make Listen and jump find nothing.
