@@ -986,6 +986,123 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         return problems
     }
 
+    /// #6349: the owner reached for Add a Margin as a friend's Margin started, Return to Source came in under it and
+    /// pushed it, and he hit the wrong button. From the card being offered, through her voice, to it being gone, Add a
+    /// Margin and the pencil keep their place and size, on Now and on the compact dock, upright and on its side.
+    func testAFriendsMarginStartingAndEndingMovesNeitherAddAMarginNorThePencil() async throws {
+        let windows: [(name: String, size: CGSize)] = [
+            Self.windows[0], Self.windows[1], ("iPhone 17 portrait", CGSize(width: 402, height: 874)),
+            ("iPhone 17 landscape", CGSize(width: 874, height: 402)),
+        ]
+        // Speed sits beside Mark complete on its side, so it shows whether that row slid.
+        let buttons = ["playback.interject.button", "playback.write.button", "playback.rate.button"]
+        for window in windows {
+            for size in [DynamicTypeSize.large, .accessibility5] {
+                for pane in Self.slots {
+                    // Not covered: an iPhone SE upright on Now at the largest size. The dock is one row high under the
+                    // card there: play/pause until her voice starts (#5483), Add a Margin while it plays (#6157).
+                    if window.size.height == 667, size.isAccessibilitySize, pane == "playback.now.button" { continue }
+                    let place = "\(pane), \(window.name), \(size)"
+                    let model = makePodcastModelWithAFriendsCard(
+                        saying: String(repeating: "A friend's long words about this part. ", count: 7))
+                    defer { model.stopInterjectionAudioPlayback() }
+                    // Past three quarters, so Mark complete is due and its comings and goings are seen too.
+                    model.libraryItems = [LibraryItemRow(id: model.selectedItem.id, title: model.selectedItem.title,
+                                                         status: "Ready", canDelete: true)]
+                    model.snapshot.currentMediaTimeMs = 3_000_000
+                    let mounted = try mount(model, size: window.size, textSize: size)
+                    defer { mounted.close() }
+                    let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                    if pane == "playback.now.button" {
+                        try await showNow(tree, place)
+                    } else {
+                        // The screen picks its opening pane in a task, and a waiting card holds Now, so one early tap is
+                        // undone (branch-t3 on e1e8a61 read Now's dock as this pane's): tap until the compact dock is
+                        // there twice, 300 ms apart.
+                        _ = try await tree.waitForNode("the switch in \(place)") { $0.identifier == pane }
+                        let deadline = ContinuousClock.now + Self.stateCeiling
+                        var seen = 0
+                        while seen < 2, ContinuousClock.now < deadline {
+                            if tree.nodes().contains(where: { $0.identifier == "playback.compactDock" }) {
+                                seen += 1
+                            } else {
+                                seen = 0
+                                _ = tree.activate { $0.identifier == pane }
+                            }
+                            try await Task.sleep(for: .milliseconds(300))
+                        }
+                        XCTAssertEqual(seen, 2, "\(place): the compact dock never showed")
+                    }
+                    func frames() -> [CGRect?] {
+                        let nodes = tree.nodes()
+                        return buttons.map { id in nodes.first { $0.identifier == id }?.frame }
+                    }
+                    // Read once both are drawn and two reads 300 ms apart agree: the dock animates, and the column
+                    // settles its plan over a few turns.
+                    func settled() async throws -> [CGRect?] {
+                        let deadline = ContinuousClock.now + Self.stateCeiling
+                        var last = frames()
+                        repeat {
+                            try await Task.sleep(for: .milliseconds(300))
+                            let now = frames()
+                            if now[0] != nil, now == last { return now }
+                            last = now
+                        } while ContinuousClock.now < deadline
+                        return last
+                    }
+                    // Where everything identified sits, so a failure says what moved around the button.
+                    func layout() -> String {
+                        tree.nodes().compactMap { node in
+                            node.identifier.map { "\($0) \(Int(node.frame.minY))-\(Int(node.frame.maxY))" }
+                        }.joined(separator: ", ")
+                    }
+                    var earlier = ""
+                    func compare(_ old: [CGRect?], _ new: [CGRect?], _ moment: String) {
+                        let now = layout()
+                        if old.first != new.first { print("Add a Margin moved: \(place), \(moment)\n  was: \(earlier)\n  now: \(now)") }
+                        for (id, pair) in zip(buttons, zip(old, new)) {
+                            // Speed is not drawn on every pane.
+                            if id == "playback.rate.button", pair.0 == nil, pair.1 == nil { continue }
+                            guard let before = pair.0, let after = pair.1 else {
+                                XCTFail("\(place), \(moment): \(id) is not in the accessibility tree")
+                                continue
+                            }
+                            for (a, b) in [(before.minX, after.minX), (before.minY, after.minY),
+                                           (before.width, after.width), (before.height, after.height)] {
+                                XCTAssertEqual(a, b, accuracy: 0.5, "\(place), \(moment): \(id) moved from \(before) to \(after)")
+                            }
+                        }
+                    }
+                    let offered = try await settled()
+                    earlier = layout()
+                    model.listenToPendingImportedCommentary()
+                    try await pollUntil { model.playingImportedCommentary != nil }
+                    model.setImportedCommentaryPaused(true)
+                    _ = try await tree.waitForNode("Return to Source in \(place)") {
+                        $0.identifier == "importedCommentary.returnToSource"
+                    }
+                    let playing = try await settled()
+                    let back = try XCTUnwrap(tree.nodes().first { $0.identifier == "importedCommentary.returnToSource" }).frame
+                    // Upright on Now it may be a scroll down at the largest size (#7062); elsewhere it is in view.
+                    if !size.isAccessibilitySize || pane != "playback.now.button" {
+                        XCTAssertTrue(CGRect(origin: .zero, size: window.size).insetBy(dx: -0.5, dy: -0.5).contains(back),
+                                      "\(place): Return to Source at \(back) is not in view")
+                    }
+                    compare(offered, playing, "her voice starting")
+                    earlier = layout()
+                    model.returnToSourceFromImportedCommentary()
+                    try await pollUntil { model.playingImportedCommentary == nil }
+                    // #7118, on main too: on an iPhone SE on its side at the largest size the column's dock shifts
+                    // 8 pt on Timeline and Margins once the friend's card has gone. Only that moment is left out.
+                    let cardLeavingShifts = window.size.height == 375 && size == .accessibility5
+                        && pane != "playback.now.button"
+                    let gone = try await settled()
+                    if !cardLeavingShifts { compare(playing, gone, "back to the source") }
+                }
+            }
+        }
+    }
+
     /// #5483 (audit on cdc3dc4): a friend's card pinned over the panes keeps all of its height above the dock, so its
     /// Listen and Dismiss are never drawn under it, even where play/pause then needs a scroll.
     ///

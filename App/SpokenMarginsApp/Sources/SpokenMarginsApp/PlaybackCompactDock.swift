@@ -179,13 +179,25 @@ struct PlaybackCompactProgressLine: View {
 /// above it and it never covers a row's Play or star (#5775).
 struct NextMarginPillLane: View {
     @EnvironmentObject private var model: Gate1AppModel
+    /// Return to Source on a row of its own above the pill's while a friend's Margin plays (#6349): side by side they
+    /// cut the pill's countdown. The pill keeps its place and its full width.
+    var returnsToSource = false
 
     var body: some View {
-        HStack(spacing: 0) {
-            Spacer(minLength: 0)
-            // Keeps its last shape while the lane fades out, so the pill fades with it.
-            NextMarginPill(holdsLastShapeWhileHidden: true)
-                .hiddenUnderMarkStrip(model.markCenter)
+        VStack(alignment: .leading, spacing: 0) {
+            if returnsToSource {
+                ReturnToSourceButton(largestTextSize: .accessibility1, lineLimit: 2)
+                    .padding(.leading, 22)
+            }
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                // Keeps its last shape while the lane fades out, so the pill fades with it. Not under Return to Source,
+                // which holds the lane open by itself: a pill with nothing to say would stay there.
+                NextMarginPill(holdsLastShapeWhileHidden: !returnsToSource)
+                    .hiddenUnderMarkStrip(model.markCenter)
+            }
+            // Its room stays while Return to Source is above it, so a pill coming or going doesn't move that button.
+            .frame(minHeight: returnsToSource ? 50 : nil, alignment: .bottom)
         }
         .padding(.top, 6)
         // Opaque, so a row scrolling under the lane never shows behind the pill (#5775).
@@ -213,5 +225,42 @@ struct NextMarginPillColumnLane: View {
         .motionTransition(.opacity)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback.columnPillLane")
+    }
+}
+
+/// "Return to Source" while a friend's Margin plays, smaller than Add a Margin beside it. `PlayerDockMarginRows` says
+/// where it goes so that it moves nothing (#6349).
+struct ReturnToSourceButton: View {
+    @EnvironmentObject private var model: Gate1AppModel
+    let largestTextSize: DynamicTypeSize
+    let lineLimit: Int
+    var arrowOnly = false
+    var wordsOnTwoLines = false
+    var showsArrow = true
+
+    var body: some View {
+        Button(action: model.returnToSourceFromImportedCommentary) {
+            if arrowOnly {
+                Image(systemName: "arrow.uturn.backward")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            } else if !showsArrow {
+                Text("Return to\nSource").minimumTapTarget()
+            } else {
+                Label(wordsOnTwoLines ? "Return to\nSource" : "Return to Source", systemImage: "arrow.uturn.backward")
+                    .minimumTapTarget()
+            }
+        }
+        .accessibilityLabel("Return to Source")
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(.white)
+        .buttonStyle(.plain)
+        .lineLimit(lineLimit)
+        .minimumScaleFactor(0.7)
+        .multilineTextAlignment(.leading)
+        .dynamicTypeSize(...largestTextSize)
+        .accessibilityHint("Stops this Margin and plays on from where you were")
+        .accessibilityIdentifier("importedCommentary.returnToSource")
+        .accessibilityShowsLargeContentViewer { Label("Return to Source", systemImage: "arrow.uturn.backward") }
     }
 }
