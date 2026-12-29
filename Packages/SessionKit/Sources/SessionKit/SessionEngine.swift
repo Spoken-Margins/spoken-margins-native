@@ -519,6 +519,10 @@ public final class SessionEngine {
         return true
     }
 
+    /// A resume was handed to the open written Margin and Save or Cancel will try it. Read it before Save: a Save whose
+    /// start is refused only leaves the source paused, so the caller retries it (#6913).
+    public var writtenCaptureWasHandedAResume: Bool { resumeWhenWrittenCaptureCloses }
+
     /// Whether the source plays on once the written Margin that just closed is saved or cancelled.
     private func takeResumeWhenWrittenCaptureCloses(_ capture: WrittenInterjectionCapture) -> Bool {
         defer { resumeWhenWrittenCaptureCloses = false; writtenCaptureClosesPaused = false }

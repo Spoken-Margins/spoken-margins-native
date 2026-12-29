@@ -1901,10 +1901,23 @@ button:disabled {
   text-decoration: underline;
 }
 
-/* An info toast with a button (Undo) takes taps, so the listener can reach it. */
-.toast-with-action {
+/* An info toast takes taps: it has a ✕, and a tap on it must not press a button hidden under it (#7136). */
+.toast-info {
   pointer-events: auto;
   align-items: center;
+}
+
+.toast-dismiss {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -10px -12px -10px -2px;
+  border-radius: 10px;
+}
+
+/* The page's ring colour is nearly the note's own. */
+.toast-info :focus-visible {
+  outline-color: currentColor;
 }
 
 .toast-action {
@@ -1915,11 +1928,6 @@ button:disabled {
   border-radius: 10px;
   font-weight: 700;
   text-decoration: underline;
-}
-
-/* Inside Now Playing there is no mini player or tab bar, so toasts sit at the bottom. */
-body:has(.now-playing) .toasts {
-  bottom: calc(16px + env(safe-area-inset-bottom));
 }
 
 body:not(:has(.mini-player)) .toasts {
@@ -2005,6 +2013,24 @@ body:not(:has(.mini-player)) .toasts {
     border-left: 1px solid var(--rule);
     box-shadow: var(--shadow);
     padding: 12px 28px 28px;
+  }
+}
+
+/* Inside Now Playing the bottom is Play, Write and Record, so notes sit at the top, over the header's label and the
+   title, beside its close button (#7136). Lower, they hid the Margins tab's filter. After the `bottom` rules above,
+   which would otherwise win. */
+body:has(.now-playing) .toasts {
+  top: calc(4px + env(safe-area-inset-top));
+  bottom: auto;
+  padding-left: 64px;
+}
+
+@media (min-width: 900px) {
+  body:has(.now-playing) .toasts {
+    top: calc(12px + env(safe-area-inset-top));
+    left: auto;
+    width: 480px;
+    padding: 0 28px 0 80px;
   }
 }
 

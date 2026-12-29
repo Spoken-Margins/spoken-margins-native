@@ -26,8 +26,11 @@ struct FollowingListCards: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let text = ListChangeCard.text(links: linksState.links, lists: listsState.lists) {
-                changeCard(text)
+            // The change card arrives on their own (a list's links change): one that comes while Following shows
+            // waits for the next visit, so it never pushes the rows under it (#6512).
+            let changeText = ListChangeCard.text(links: linksState.links, lists: listsState.lists)
+            HoldsArrival(key: "following.changeCard", isPresent: changeText != nil) {
+                if let changeText { changeCard(changeText) }
             }
         }
     }

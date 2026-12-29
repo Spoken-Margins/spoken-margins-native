@@ -132,6 +132,17 @@ public struct EssayPage: Equatable, Sendable {
 
     // MARK: - Passages and places
 
+    /// The sentence one Margin sits on, whether or not it has words yet; empty when it has none.
+    public static func passage(of margin: Interjection, in source: Source) -> String {
+        passages(for: source, margins: [margin])[margin.id]?.text ?? ""
+    }
+
+    /// What stands where the words would be when there will be none (#6008).
+    public static func hearLabel(mediaTimeMs: Int?) -> String {
+        guard let ms = mediaTimeMs, ms >= 0 else { return "Hear this Margin" }
+        return "Hear this Margin, \(clock(ms / 1000))"
+    }
+
     private static func passages(for source: Source, margins: [Interjection]) -> [String: (text: String, locator: Locator)] {
         var found: [String: (String, Locator)] = [:]
         if let structured = source.structured {

@@ -12,6 +12,7 @@ struct HelpScreen: View {
                 if model.isFirstSessionEligible {
                     // A new install (#5873): one way to learn the app, then the Library's open Getting started rows.
                     howItWorksSection
+                    Section { seeWhatItDoesRow }
                     let open = model.gettingStartedOpenRows
                     if !open.isEmpty {
                         Section("Getting started") {
@@ -57,6 +58,7 @@ struct HelpScreen: View {
                             action: model.startGuidedOnboarding
                         )
                         .accessibilityIdentifier("help.onboarding.start.button")
+                        seeWhatItDoesRow
                         if model.isOnboardingCardDismissed && !model.hasCompletedCoreOnboarding {
                             Button("Show Progress in the Library", action: model.restoreOnboardingCard)
                                 .accessibilityIdentifier("help.onboarding.restoreCard.button")
@@ -188,6 +190,15 @@ struct HelpScreen: View {
 }
 
 extension HelpScreen {
+    /// #6008: the four pictures again. Help closes first; the root raises them.
+    fileprivate var seeWhatItDoesRow: some View {
+        Button(FirstRunReplayRequest.title) {
+            HelpScrollRequest.shared.afterHelpDismiss = { FirstRunReplayRequest.shared.request += 1 }
+            model.isHelpPresented = false
+        }
+        .accessibilityIdentifier("help.seeWhatItDoes")
+    }
+
     /// #5873: Help's first row for a new install starts the same welcome as the Library's "Try it" and the pick's
     /// How it works tile: one way to learn the app.
     fileprivate var howItWorksSection: some View {

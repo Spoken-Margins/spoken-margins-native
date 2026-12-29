@@ -1,5 +1,6 @@
 // Small shared UI: the toast, the relay consent pop-up, and `useRelay`, which wraps any feed read so a
 // feed the browser can't read asks the listener once before anything goes through the server.
+import { CloseIcon } from './icons.tsx';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useData } from './data.tsx';
 import { useRestoreFocus } from './focus.ts';
@@ -146,8 +147,9 @@ export function UiProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * One info toast with its own timer: 6 s, fixed, for a plain note; 10 s for one with a button, paused while keyboard
- * focus or the pointer is inside it (#4424, WCAG 2.2.1). The action runs once and closes the toast.
+ * One info toast with its own timer: 6 s for a plain note; 10 s for one with a button (#4424). Every one has a ✕
+ * (#7136: what covers a button can be put away), and its timer waits while keyboard focus or the pointer is inside it
+ * (WCAG 2.2.1). The action runs once and closes the toast.
  */
 function InfoToast({ text, action, onDone }: { text: string; action?: ToastAction; onDone: () => void }) {
   const hasAction = action !== undefined;
@@ -157,7 +159,7 @@ function InfoToast({ text, action, onDone }: { text: string; action?: ToastActio
   const ran = useRef(false);
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
-  const paused = hasAction && (focused || hovered);
+  const paused = focused || hovered;
 
   useEffect(() => {
     timer.current = paused ? pause(timer.current, performance.now()) : resume(timer.current, performance.now());
@@ -181,20 +183,33 @@ function InfoToast({ text, action, onDone }: { text: string; action?: ToastActio
   return (
     <p
       className={hasAction ? 'toast toast-info toast-with-action' : 'toast toast-info'}
-      onPointerEnter={hasAction ? () => setHovered(true) : undefined}
-      onPointerLeave={hasAction ? () => setHovered(false) : undefined}
-      onFocus={hasAction ? () => setFocused(true) : undefined}
-      onBlur={hasAction ? () => setFocused(false) : undefined}
+      // A mouse only: a finger that taps the note "enters" it and may never leave, which would keep it up.
+      onPointerEnter={(e) => e.pointerType === 'mouse' && setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
     >
       <span className="toast-mark" aria-hidden="true">
         i
       </span>
-      {hasAction ? <span>{text}</span> : text}
+      <span>{text}</span>
       {action && (
         <button type="button" className="toast-action" onClick={onAction}>
           {action.label}
         </button>
       )}
+      <button
+        type="button"
+        className="toast-dismiss"
+        aria-label="Close"
+        onClick={() => {
+          // The button goes with the note: in the player, focus goes to its own close button, not to the page (2.4.3).
+          document.querySelector<HTMLElement>('.now-playing .np-header button')?.focus();
+          onDone();
+        }}
+      >
+        <CloseIcon />
+      </button>
     </p>
   );
 }

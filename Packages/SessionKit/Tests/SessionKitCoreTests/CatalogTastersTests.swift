@@ -120,6 +120,16 @@ final class CatalogTastersTests: XCTestCase {
         XCTAssertNotNil(try Self.validatedPack(taster: Self.with("startPercent", 100)).taster)
     }
 
+    /// #6008: the first screen's good parts were built from `listings`, which holds no episodes, so no row showed.
+    func testTheFirstScreensGoodPartsLeadWithTheCatalogsEpisodes() throws {
+        let published = try JSONDecoder().decode(SourceCatalog.self, from: Data(contentsOf: TestInputs.url(.site, "onboarding/catalog/v1/catalog.json")))
+        let validated = try SourceCatalogValidator.validated(published)
+        let rows = CatalogTasters.firstRunListings(in: validated, notForMe: .empty)
+        XCTAssertEqual(rows.prefix(2).map(\.isEpisode), [true, true], "the two rows shown before See all")
+        XCTAssertEqual(rows.filter(\.isEpisode).count, validated.packs?.filter { $0.podcastTaster != nil }.count)
+        XCTAssertEqual(rows.filter { !$0.isEpisode }.map(\.id), CatalogTasters.listings(in: validated, notForMe: .empty).map(\.id))
+    }
+
     func testTheFixtureAndTheBundledCatalogCarryTasters() throws {
         let fixture = try JSONDecoder().decode(SourceCatalog.self, from: Data(contentsOf: TestInputs.url(.contracts, "fixtures/source-catalog/packs-small.json")))
         XCTAssertNotNil(try SourceCatalogValidator.validated(fixture).packs?.first?.taster)

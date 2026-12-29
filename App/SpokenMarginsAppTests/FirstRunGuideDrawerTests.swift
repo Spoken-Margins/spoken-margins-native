@@ -118,7 +118,7 @@ final class FirstRunGuideDrawerTests: XCTestCase {
         XCTAssertEqual(guide.guide.step, .done)
     }
 
-    func testAFriendsItemSpendsThePick() throws {
+    func testAFriendsItemHoldsThePickUntilItsMarginsAreHeard() throws {
         let defaults = try freshDefaults()
         let guide = FirstRunGuideModel(defaults: defaults)
         let drawer = try makeDrawer(defaults: defaults, guide: guide, plays: true)
@@ -127,9 +127,19 @@ final class FirstRunGuideDrawerTests: XCTestCase {
         drawer.settleFirstRun(at: .library)
         XCTAssertFalse(guide.showsPick, "a friend's file comes first")
         drawer.friendItemOpened("friend-item")
-        XCTAssertTrue(guide.pickSeen)
+        // #6008: the four stay owed for when the friend has heard what they were sent.
+        XCTAssertFalse(guide.pickSeen)
+        XCTAssertTrue(FirstRunPathStore(defaults: defaults).picturesOwed)
+        XCTAssertEqual(FirstRunPathStore(defaults: defaults).friendItemId, "friend-item")
         drawer.listenerMoved(to: .library)
         XCTAssertFalse(guide.showsPick, "the pick doesn't come back once the friend's item opened")
+
+        // Nor does the next launch open it: it waits for the friend's Margins.
+        let next = FirstRunGuideModel(defaults: defaults)
+        let relaunched = try makeDrawer(defaults: defaults, guide: next, plays: true)
+        relaunched.noteLaunch(of: newListenersModel())
+        relaunched.settleFirstRun(at: .library)
+        XCTAssertFalse(next.showsPick)
     }
 
     func testListenPlaysTheNewestEpisodeFollowsNothingAndClosesWithoutMarkingTheDrawerSeen() async throws {

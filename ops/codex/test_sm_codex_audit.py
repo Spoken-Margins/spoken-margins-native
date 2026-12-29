@@ -1515,7 +1515,7 @@ class DesignedScreenPrAudit(unittest.TestCase):
                 cands, skips, reads = self.find(files, comments, body)
                 self.assertEqual((cands, skips), ([], {"no lane report": 1}))
                 if files is self.TESTS_ONLY:
-                    self.assertEqual(reads, [])
+                    self.assertEqual(reads, [3658])  # once, for an audit request (#7128); never for a Design
 
     def test_an_issue_it_cannot_read_counts_as_designed(self):
         # The policy holds a PR whose issue it can't read; skipping the audit then would leave the PR waiting.
@@ -1983,6 +1983,77 @@ class StrangerComments(unittest.TestCase):
     def test_a_strangers_accepted_finding_record_never_reaches_the_review_history(self):
         record = dict(self.STRANGER, created_at="2026-09-30T16:00:00Z", body="**Accepted audit finding:** x")
         self.assertEqual(self.fetched([record]), [])
+
+
+class RequestedAuditWithNoLaneReport(unittest.TestCase):
+    """#7128: with the lane off no PR has a lane report, and finished checks stood in only for owner-tap, risky and
+    designed-screen PRs, so asking for an audit of any other PR did nothing (#7122 merged without one)."""
+    PLAIN = [{"filename": "docs/x.md", "additions": 3, "deletions": 1}]
+
+    def find(self, pr_comments=(), issue_comments=(), state="ok", force=False, body="Part of #7"):
+        reads = []
+
+        def comments(number):
+            if number == 366:
+                return list(pr_comments)
+            if isinstance(issue_comments, Exception):
+                raise issue_comments
+            return list(issue_comments)
+
+        def checks(head):
+            reads.append(head)
+            return state, []
+        with patch.object(A, "fetch_comments", side_effect=comments), \
+             patch.object(A, "fetch_files", return_value=self.PLAIN), \
+             patch.object(A, "head_checks_state", side_effect=checks), patch.object(A, "FAILURES", {}), \
+             patch.object(A, "log"):
+            cands, skips, _ = A.find_candidates([pr(body=body)], force=force)
+        return [c["reason"] for c in cands], skips, reads
+
+    ASK = {"body": "/claude audit", "created_at": "2026-12-29T00:15:00Z", "author_association": "OWNER",
+           "user": {"login": "owner"}}
+
+    def test_a_request_on_the_pr_or_its_issue_makes_it_a_candidate_once_checks_are_green(self):
+        for where in ({"pr_comments": [self.ASK]}, {"issue_comments": [self.ASK]}):
+            with self.subTest(where=list(where)):
+                self.assertEqual(self.find(**where)[:2], (["audit requested"], {}))
+                for state in ("failed", "pending"):
+                    self.assertEqual(self.find(**where, state=state)[:2], ([], {f"checks {state}": 1}))
+
+    def test_pr_number_makes_it_a_candidate(self):
+        self.assertEqual(self.find(force=True)[:2], (["asked for with --pr"], {}))
+        self.assertEqual(self.find(force=True, state="failed")[:2], ([], {"checks failed": 1}))
+
+    def test_a_request_audits_an_audited_head_again(self):
+        audit = {**self.ASK, "body": f"**Claude audit on `{HEAD[:7]}`**\n\nNo blocking findings.",
+                 "created_at": "2026-12-28T00:00:00Z"}
+        self.assertEqual(self.find([audit, self.ASK])[0], ["re-audit: asked for after the head's audit"])
+        self.assertEqual(self.find([self.ASK, {**audit, "created_at": "2026-12-29T01:00:00Z"}]),
+                         ([], {"audited": 1}, []))
+
+    def test_one_unreadable_linked_issue_does_not_stop_the_run(self):
+        def comments(number):
+            if number == 999999:
+                raise RuntimeError("HTTP 404")
+            return [self.ASK] if number == 7 else []
+        with patch.object(A, "fetch_comments", side_effect=comments), patch.object(A, "FAILURES", {}), \
+             patch.object(A, "fetch_files", return_value=self.PLAIN), patch.object(A, "log"), \
+             patch.object(A, "head_checks_state", return_value=("ok", [])):
+            cands, _, _ = A.find_candidates([pr(body="Closes #999999, part of #7")])
+        self.assertEqual([c["reason"] for c in cands], ["audit requested"])
+
+    def test_without_a_request_the_checks_are_not_read(self):
+        for name, kw in (("nothing", {}), ("chatter", {"pr_comments": [{**self.ASK, "body": "looks fine"}]}),
+                         ("unreadable issue", {"issue_comments": RuntimeError("HTTP 404")})):
+            with self.subTest(name):
+                self.assertEqual(self.find(**kw), ([], {"no lane report": 1}, []))
+
+    def test_a_strangers_request_starts_nothing(self):
+        stranger = {**self.ASK, "author_association": "NONE", "user": {"login": "mallory"}}
+        with patch.object(A, "gh_json_lines", return_value=[stranger]), patch.object(A, "FAILURES", {}), \
+             patch.object(A, "fetch_files", return_value=self.PLAIN), patch.object(A, "head_checks_state") as checks:
+            self.assertEqual(A.find_candidates([pr(body="Part of #7")])[0], [])
+        checks.assert_not_called()
 
 
 if __name__ == "__main__":

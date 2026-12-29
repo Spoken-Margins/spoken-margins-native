@@ -107,6 +107,7 @@
 		E3274F151D1933E8743EA4CE /* popup.html in Resources */ = {isa = PBXBuildFile; fileRef = 968283859946C995CD8FA20C /* popup.html */; };
 		E4762968FD947B368A68C263 /* CompactCommandInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FCE0AD069AAE865F7860A7D /* CompactCommandInbox.swift */; };
 		E7CEE322949FF588F91ED916 /* KokoroPipeline in Frameworks */ = {isa = PBXBuildFile; productRef = 54900B4C14FBCE4EEBA05420 /* KokoroPipeline */; };
+		E8057433D2188119B5449BDF /* InkJourneys in Resources */ = {isa = PBXBuildFile; fileRef = DFC2048DF8A50D7B22092308 /* InkJourneys */; };
 		EA3D13B4259566F793F4E0F9 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = BF9501739D9C1D8AAED60132 /* manifest.json */; };
 		EA749D1E3C580CCE4713612F /* pdf-outline-collected-stories.pdf in Resources */ = {isa = PBXBuildFile; fileRef = FB45D701E0D00156BD56A177 /* pdf-outline-collected-stories.pdf */; };
 		EDDCF26F9D6C48C4A0082CFC /* ListenerErrorText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 554AB90C8F67E25771B27AE9 /* ListenerErrorText.swift */; };
@@ -271,6 +272,7 @@
 		D4496EC29B7D27207827F29D /* TranscriptHandoffFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptHandoffFolder.swift; sourceTree = "<group>"; };
 		D8F75089EB72A10C4E2E79E1 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		DCF082C6D01456C6743B188A /* ClipboardIntakeClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardIntakeClassifier.swift; sourceTree = "<group>"; };
+		DFC2048DF8A50D7B22092308 /* InkJourneys */ = {isa = PBXFileReference; lastKnownFileType = folder; name = InkJourneys; path = App/SpokenMarginsApp/Resources/InkJourneys; sourceTree = SOURCE_ROOT; };
 		E0ABF1D829406CA5F06567CD /* maps */ = {isa = PBXFileReference; lastKnownFileType = folder; name = maps; path = Contracts/fixtures/maps; sourceTree = SOURCE_ROOT; };
 		E253416A15B5108380F819E8 /* Legal */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Legal; path = App/SpokenMarginsApp/Resources/Legal; sourceTree = SOURCE_ROOT; };
 		E27FC6FB39AAC1CB4DA4C07C /* LiveSessionActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSessionActivityWidget.swift; sourceTree = "<group>"; };
@@ -465,6 +467,7 @@
 			isa = PBXGroup;
 			children = (
 				24A38466A3585C2A50A7F79A /* capabilities */,
+				DFC2048DF8A50D7B22092308 /* InkJourneys */,
 				C715B5A788ED6FA76A27C38E /* items */,
 				79C73610A77492D5B579839B /* Kitten */,
 				8F3CB8553EF550E6A50DC56F /* Kokoro */,
@@ -1002,6 +1005,7 @@
 			files = (
 				1D558A9DAF393C1C59BA86EE /* BundledJavaScript-NOTICES.txt in Resources */,
 				2822AE6642EE5669F2F33F4C /* Defuddle-LICENSE.txt in Resources */,
+				E8057433D2188119B5449BDF /* InkJourneys in Resources */,
 				D73691C7F952FC9D27760936 /* Kitten in Resources */,
 				813ECE74F243D82C1C573696 /* Kokoro in Resources */,
 				E1A30C458CE0DA8DB0031D9C /* Legal in Resources */,

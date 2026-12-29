@@ -16,6 +16,8 @@ final class MarginDestinationPresenter: ObservableObject {
     /// The question for the sheet that is up: a new one per sheet, so its burst guard is per sheet.
     private(set) var question: MarginDestinationQuestion
     private(set) var context = MarginDestinationQuestion.Context()
+    /// #6008: the first-screen path whose ending the sheet that is up shows, instead of the question.
+    private(set) var pathEnding: FirstRunPath?
     /// What the sheet asked the root to open once it has gone.
     var pendingAction: MarginDestinationAction?
     private var calmSince: Date?
@@ -58,6 +60,11 @@ final class MarginDestinationPresenter: ObservableObject {
     /// Whether the sheet is still owed at all. Cheap: a few UserDefaults reads and the model's stored progress.
     func isOwed(model: Gate1AppModel) -> Bool {
         guard !isSuppressed() else { return false }
+        // #6008: while a path's ending is owed it stands in for the question, and waits for a Margin that fits.
+        if let path = FirstRunPathStore(defaults: defaults).owedPath {
+            // Give feedback raises nothing here.
+            return path != .feedback && model.firstRunPathHeardMargin(for: path) != nil
+        }
         return model.marginDestinationOwedByFirstRun
             && MarginDestinationQuestion(defaults: defaults).shouldPresent(
                 firstMarginHeardColdInstall: true, appActive: true, somethingPresented: false,
@@ -69,17 +76,23 @@ final class MarginDestinationPresenter: ObservableObject {
     func check(model: Gate1AppModel, appActive: Bool, drawerShowing: Bool, liveCoverShowing: Bool, keyboardShowing: Bool,
                now: Date = Date()) {
         guard !isPresented, isOwed(model: model) else { calmSince = nil; return }
-        let calm = MarginDestinationQuestion(defaults: defaults).shouldPresent(
-            firstMarginHeardColdInstall: true,
-            appActive: appActive,
-            somethingPresented: model.marginDestinationScreenIsBusy(
-                drawerShowing: drawerShowing, liveCoverShowing: liveCoverShowing, keyboardShowing: keyboardShowing,
-                uiKitPresentation: uiKitPresentation()),
-            recording: model.marginDestinationRecording,
-            speechAskOutstanding: SpeechAskController.shared.holdsOtherAsks,
-            friendShareCardShowing: model.friendAnswerSavedCard != nil,
-            grownNotesConnected: Self.grownNotesConnected(model)
-        )
+        let busy = model.marginDestinationScreenIsBusy(
+            drawerShowing: drawerShowing, liveCoverShowing: liveCoverShowing, keyboardShowing: keyboardShowing,
+            uiKitPresentation: uiKitPresentation())
+        let paths = FirstRunPathStore(defaults: defaults)
+        let path = paths.owedPath
+        // A path's ending keeps the same calm conditions; only "asked before" doesn't apply to it.
+        let calm = path != nil
+            ? appActive && !busy && !model.marginDestinationRecording && !SpeechAskController.shared.holdsOtherAsks
+                && model.friendAnswerSavedCard == nil
+            : MarginDestinationQuestion(defaults: defaults).shouldPresent(
+                firstMarginHeardColdInstall: true,
+                appActive: appActive,
+                somethingPresented: busy,
+                recording: model.marginDestinationRecording,
+                speechAskOutstanding: SpeechAskController.shared.holdsOtherAsks,
+                friendShareCardShowing: model.friendAnswerSavedCard != nil,
+                grownNotesConnected: Self.grownNotesConnected(model))
         guard calm else { calmSince = nil; return }
         guard let since = calmSince else { calmSince = now; return }
         guard now.timeIntervalSince(since) >= Self.calmDelay else { return }
@@ -88,12 +101,27 @@ final class MarginDestinationPresenter: ObservableObject {
         context = model.marginDestinationContext(fromSettings: false)
         pendingAction = nil
         question.markPresented() // shown counts as asked (Default taken 4)
+        pathEnding = path
+        if let path {
+            paths.markShown(path) // shown once, however it is closed (#6008)
+            question.answeredByPath(path)
+            if path == .notes { question.beginNotesStep(notesPlaces: model.marginOutput.notesPlaces) }
+        }
         isPresented = true
     }
 
     /// Swipe-down records "skipped"; after an answer `skip` changes nothing. With nothing handed to the root but In the
     /// app, and the Margins left in the app, the card (or a banner) says where they are kept (#5554 Design, Screen 3).
     func dismissed(model: Gate1AppModel, drawer: CatalogDrawerModel, offer: (NewMarginsOfferRequest) -> Void) {
+        // The essay's and Keep in touch's endings say nothing when closed; Grow your notes says what My notes does.
+        let ending = pathEnding
+        pathEnding = nil
+        if ending != nil { FirstRunPathStore(defaults: defaults).clearHeardMargin() }
+        if ending == .essay || ending == .touch {
+            if let action = pendingAction { model.runMarginDestinationAction(action, drawer: drawer, offer: offer) }
+            pendingAction = nil
+            return
+        }
         // A step left unfinished records nothing (#6339); My notes counts once a notes place was added in it.
         question.settleStep(notesPlaces: model.marginOutput.notesPlaces)
         question.skip(context: context)
@@ -146,13 +174,18 @@ struct MarginDestinationQuestionPresentation: ViewModifier {
             .trackedSheet(isPresented: $presenter.isPresented, onDismiss: {
                 presenter.dismissed(model: model, drawer: catalogDrawer) { pendingNewMarginsOffer = $0 }
             }) {
-                MarginDestinationSheet(
-                    question: presenter.question,
-                    context: presenter.context,
-                    model: model,
-                    marginOutput: model.marginOutput,
-                    open: { presenter.pendingAction = $0 }
-                )
+                if presenter.pathEnding == .essay {
+                    EssayPageBegunSheet(model: model)
+                } else {
+                    MarginDestinationSheet(
+                        question: presenter.question,
+                        context: presenter.context,
+                        model: model,
+                        marginOutput: model.marginOutput,
+                        startAt: presenter.pathEnding == .notes ? .note : presenter.pathEnding == .touch ? .person : .question,
+                        open: { presenter.pendingAction = $0 }
+                    )
+                }
             }
             .newMarginsOffer($pendingNewMarginsOffer)
             .modifier(MarginDestinationSettingsPresentation(model: model, sheet: changeSheet, followsGrowNotesRequests: false))
@@ -322,8 +355,10 @@ struct MarginDestinationSheet: View {
     /// Hands the root a screen to open after the sheet has gone.
     let open: (MarginDestinationAction) -> Void
     /// `.note` opens on "Your note" (#6004): #6008's Grow your notes and Settings' notes folder buttons, never asking.
-    enum StartAt { case question, note }
+    /// `.person` opens on "Send it to someone" with "Send this Margin" (#6008, Keep in touch's ending).
+    enum StartAt { case question, note, person }
     private let opensOnNotes: Bool
+    private let opensOnPerson: Bool
 
     init(question: MarginDestinationQuestion, context: MarginDestinationQuestion.Context, model: Gate1AppModel,
          marginOutput: MarginOutputCoordinator, startAt: StartAt = .question, open: @escaping (MarginDestinationAction) -> Void) {
@@ -335,7 +370,9 @@ struct MarginDestinationSheet: View {
         // Connected first, then the first Margin heard: the sheet rises once with no question (#6004).
         let landed = !context.fromSettings && marginOutput.everyMarginFolders.contains { $0.isEnabled }
         opensOnNotes = startAt == .note || landed
-        _path = State(initialValue: opensOnNotes ? [.notes] : [])
+        opensOnPerson = startAt == .person
+        _path = State(initialValue: opensOnNotes ? [.notes]
+            : opensOnPerson ? [.person(sendThisMargin: true, findSomething: false, note: nil)] : [])
         _detent = State(initialValue: opensOnNotes ? .large : .fraction(0.62))
     }
 
@@ -421,7 +458,8 @@ struct MarginDestinationSheet: View {
                     MarginDestinationPersonStep(
                         sendThisMargin: send, findSomething: findSomething, note: note,
                         // "A person" is recorded once the share opens (`runMarginDestinationAction`, #6339).
-                        send: { if let margin = model.marginDestinationMargin { hand(.sendMargin(margin)) } }
+                        send: { if let margin = model.marginDestinationMargin { hand(.sendMargin(margin)) } },
+                        close: opensOnPerson ? { dismiss() } : nil
                     )
                 }
             }
@@ -592,6 +630,8 @@ struct MarginDestinationPersonStep: View {
     let findSomething: Bool
     let note: PersonNote?
     let send: () -> Void
+    /// Set when this step is the whole sheet (#6008): a Close button stands where Back would be.
+    var close: (() -> Void)? = nil
 
     var body: some View {
         List {
@@ -608,6 +648,16 @@ struct MarginDestinationPersonStep: View {
         }
         .navigationTitle("Send it to someone")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(close != nil)
+        .toolbar {
+            if let close {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: close) { Image(systemName: "xmark") }
+                        .accessibilityLabel("Close")
+                        .accessibilityIdentifier("marginDestination.person.close")
+                }
+            }
+        }
     }
 
     static func words(for note: PersonNote) -> String {
