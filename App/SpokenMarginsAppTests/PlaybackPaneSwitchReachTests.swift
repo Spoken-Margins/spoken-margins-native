@@ -2842,3 +2842,66 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 }
+
+/// TEMPORARY probe for #7139, removed before merge: why the hosted player sits 9 pt off the bare one.
+@MainActor
+final class SidewaysHostProbeTests: XCTestCase {
+    private static var automationWasEnabled: Int32?
+
+    override class func setUp() {
+        super.setUp()
+        automationWasEnabled = AccessibilityAutomation.enable()
+    }
+
+    override class func tearDown() {
+        if let automationWasEnabled { AccessibilityAutomation.set(automationWasEnabled) }
+        super.tearDown()
+    }
+
+    func testBare() async throws { try await report("bare") }
+    func testHost() async throws { try await report("host") }
+    func testGiven() async throws { try await report("given") }
+
+    private func report(_ kind: String) async throws {
+        let size = CGSize(width: 667, height: 375)
+        let database = FileManager.default.temporaryDirectory.appendingPathComponent("probe-\(UUID().uuidString).sqlite")
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: database)
+        var item = ItemDetailState(id: "reach-podcast", title: "An episode", text: "")
+        item.isNativeAudio = true
+        item.mediaDurationMs = 3_600_000
+        model.selectedItem = item.includingTimelineSource(nil)
+        var snapshot = SessionSnapshot()
+        snapshot.itemId = model.selectedItem.id
+        snapshot.targetType = TargetType.transcriptBackedMedia.rawValue
+        snapshot.currentPlaybackDurationMs = 3_600_000
+        snapshot.currentMediaTimeMs = 1_800_000
+        model.snapshot = snapshot
+        let given = PlaybackSplitWindow(width: size.width, height: size.height, leading: 0, trailing: 0, top: 0, bottom: 0)
+        let screen = kind == "host" ? AnyView(PlaybackScreenHost())
+            : kind == "given" ? AnyView(PlaybackScreen().environment(\.playbackOpeningWindow, given)) : AnyView(PlaybackScreen())
+        let host = UIHostingController(rootView: AnyView(
+            screen.environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
+                .environment(\.dynamicTypeSize, .accessibility5)
+                .environment(\.verticalSizeClass, .compact)))
+        host.traitOverrides.verticalSizeClass = .compact
+        host.safeAreaRegions = []
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: size)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        let tree = MountedTree(window: window, previousKeyWindow: previousKeyWindow)
+        defer { tree.close() }
+        _ = try await tree.waitForNode("the column") { $0.identifier == "playback.splitColumn" }
+        // fixed-sleep ok: a throwaway measurement, after every animation has ended
+        try await Task.sleep(for: .seconds(3))
+        let nodes = tree.nodes()
+        func y(_ id: String) -> String {
+            guard let f = nodes.first(where: { $0.identifier == id })?.frame else { return "-" }
+            return "\(Int(f.minY))+\(Int(f.height))"
+        }
+        XCTFail("\(kind) sw \(y("playback.now.button")) col \(y("playback.splitColumn")) play \(y("playback.play.button")) "
+                + "scr \(y("playback.screen")) wsa \(Int(window.safeAreaInsets.top))/\(Int(window.safeAreaInsets.bottom))")
+    }
+}
