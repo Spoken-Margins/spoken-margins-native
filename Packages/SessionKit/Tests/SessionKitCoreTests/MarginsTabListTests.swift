@@ -208,6 +208,12 @@ final class LinkNoteScrollTargetTests: XCTestCase {
         let threads = [thread("other:stop-1", atMs: 60_000), thread("other:stop-3", atMs: 1_865_000)]
         XCTAssertNil(QuoteLinkNotes.scrollTarget(
             arriving: [], threads: threads, requested: .init(id: "gone:stop-2", atMs: 1_865_000)))
+        // Another link's second stop at the same place, and with no time.
+        for atMs in [1_865_000, nil] as [Int?] {
+            XCTAssertNil(QuoteLinkNotes.scrollTarget(
+                arriving: [], threads: [thread("other:stop-2", atMs: 1_865_000)],
+                requested: .init(id: "gone:stop-2", atMs: atMs)), "asked at \(String(describing: atMs))")
+        }
     }
 
     func testMoreAsksForTheFirstNoteAfterTheCueByName() throws {

@@ -98,7 +98,8 @@ public enum QuoteLinkNotes {
         if let own = rows.first(where: { $0.row.id == "imported-\(requested.id)" }) {
             return ScrollTarget(scrollID: own.thread, rowID: own.row.id)
         }
-        guard let number = stopNumber(of: requested.id) else { return nil }
+        // Only an id from before Keep can have become another: a kept id that is gone was removed.
+        guard isArrivingId(requested.id), let number = stopNumber(of: requested.id) else { return nil }
         func age(_ row: MarginsControlCenter.Row) -> Int {
             linkLayers.firstIndex { row.id.hasPrefix("imported-\($0):") } ?? linkLayers.count
         }
