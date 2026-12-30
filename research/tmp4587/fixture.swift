@@ -9,10 +9,11 @@ let info = [kCGPDFContextTitle as String: "Two pictures without labels"] as CFDi
 let context = CGContext(url as CFURL, mediaBox: &box, info)!
 let font = CTFontCreateWithName("Times-Roman" as CFString, 12, nil)
 
-func line(_ text: String, _ y: CGFloat) {
+func line(_ text: String, _ y: CGFloat, justified: Bool = false) {
     let attributed = NSAttributedString(string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
     context.textPosition = CGPoint(x: 72, y: y)
-    CTLineDraw(CTLineCreateWithAttributedString(attributed), context)
+    let set = CTLineCreateWithAttributedString(attributed)
+    CTLineDraw(justified ? (CTLineCreateJustifiedLine(set, 1, 468) ?? set) : set, context)
 }
 
 let sentences = [
@@ -27,7 +28,7 @@ let sentences = [
 ]
 
 func paragraph(from top: CGFloat, lines count: Int, offset: Int) {
-    for index in 0..<count { line(sentences[(index + offset) % sentences.count], top - CGFloat(index) * 16) }
+    for index in 0..<count { line(sentences[(index + offset) % sentences.count], top - CGFloat(index) * 16, justified: true) }
 }
 
 func picture(_ rect: CGRect) {
@@ -51,7 +52,7 @@ context.endPDFPage()
 context.beginPDFPage(nil)
 paragraph(from: 720, lines: 20, offset: 3)
 line("Figure 2. The cards used to prompt each telling.", 370)
-picture(CGRect(x: 72, y: 72, width: 468, height: 270))
+picture(CGRect(x: 72, y: 100, width: 468, height: 240))
 context.endPDFPage()
 
 // Two pages of text, which give the document its text area.

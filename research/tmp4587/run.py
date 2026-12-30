@@ -56,7 +56,7 @@ try:
             subprocess.run(['sips', '-Z', '700', '-s', 'format', 'jpeg', str(png), '--out', str(small)], stdout=log, stderr=log)
             b64(small, f'{pid}-{small.name}')
     # Import time: this branch against main, 5 runs each.
-    sh('git worktree add -f /tmp/main4587 origin/main && /tmp/main4587/research/C1/mac/sync-app-sources.sh && swift build --package-path /tmp/main4587/research/C1/mac -c release')
+    sh('git worktree add -f /tmp/main4587 origin/main && cp research/C1/mac/sync-app-sources.sh /tmp/main4587/research/C1/mac/ && /tmp/main4587/research/C1/mac/sync-app-sources.sh && swift build --package-path /tmp/main4587/research/C1/mac -c release')
     main_tool = '/tmp/main4587/research/C1/mac/.build/release/c1-extract'
     timed = chosen + ([textonly] if textonly else [])
     times = {}
