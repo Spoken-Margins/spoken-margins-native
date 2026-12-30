@@ -33,7 +33,7 @@ cp "$wrappedHeading" "$out/PDFWrappedHeading.swift"
 cp "$wordSpacing" "$out/PDFWordSpacing.swift"
 cp "$itemTitle" "$out/PDFItemTitle.swift"
 for name in RenderedSpeechChunker NarrationChunkPlanner PDFMathSpeech PDFSmallRunClassifier PDFCitationStyle PDFStrayMarkerLine \
-    PDFCaptionFloatBuilder PDFClipAnchors PDFCellRunRole PDFClipLocator PDFFigureCaptionLocator FootnoteAnchors \
+    PDFCaptionFloatBuilder PDFClipAnchors PDFCellRunRole PDFClipLocator PDFFigureCaptionLocator PDFClipGeometry PDFClipBlankCheck FootnoteAnchors \
     FootnoteDisplayText FootnoteMode; do
     cp "$repo/Packages/SessionKit/Sources/SessionKit/$name.swift" "$out/$name.swift"
 done

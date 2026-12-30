@@ -110,6 +110,43 @@ final class PDFClipRendererTests: XCTestCase {
         XCTAssertEqual(PDFClipRenderer.clips(for: floats, in: document).count, PDFClipLocator.maximumFloatsPerDocument)
     }
 
+    /// A picture-only figure's float names no text segment (#4587). Its box can come out empty, and then there is no
+    /// picture. A float made from printed text is not checked.
+    func testAPictureOnlyFigureOverBarePaperGetsNoClipAndATextFloatThereStillDoes() throws {
+        let document = try pageWithBlackBlock()
+        var empty = float("caption-empty", left: 110, top: 300, width: 300, height: 200)
+        empty.textSegmentId = nil
+        var filled = float("caption-filled", left: 110, top: 110, width: 180, height: 80)
+        filled.textSegmentId = nil
+
+        let clips = PDFClipRenderer.clips(
+            for: [empty, filled, float("text-empty", left: 110, top: 300, width: 300, height: 200)], in: document)
+
+        XCTAssertEqual(Set(clips.keys), ["caption-filled", "text-empty"])
+    }
+
+    /// A chart of thin lines and no words, on a page that draws no background, is a picture.
+    func testAPictureOnlyFigureOfThinPlotLinesKeepsItsClip() throws {
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight))
+        let data = renderer.pdfData { context in
+            context.beginPage()
+            let path = UIBezierPath()
+            path.move(to: CGPoint(x: 120, y: 120))
+            path.addLine(to: CGPoint(x: 120, y: 380))
+            path.addLine(to: CGPoint(x: 480, y: 380))
+            path.move(to: CGPoint(x: 120, y: 360))
+            path.addLine(to: CGPoint(x: 260, y: 240))
+            path.addLine(to: CGPoint(x: 470, y: 150))
+            path.lineWidth = 0.5
+            UIColor.black.setStroke()
+            path.stroke()
+        }
+        var chart = float("chart", left: 110, top: 110, width: 390, height: 290)
+        chart.textSegmentId = nil
+
+        XCTAssertEqual(Set(PDFClipRenderer.clips(for: [chart], in: try XCTUnwrap(PDFDocument(data: data))).keys), ["chart"])
+    }
+
     /// The import itself: whatever regions the extractor puts in the document of a PDF with a captioned table, each has
     /// a picture and no other id does. (Which lines make a table is the extractor's own tests' business.)
     func testExtractionCutsOneClipForEachFloatItPutInTheDocument() throws {
