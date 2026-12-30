@@ -22,7 +22,7 @@ public enum FreeOpening {
     public static func getTheRestAccessibilityLabel(title: String) -> String { "\(getTheRest) of \(title)" }
 
     /// The closing part as it is appended to the text a play speaks.
-    static let spokenSuffix = "\n\n" + spokenEnding
+    public static let spokenSuffix = "\n\n" + spokenEnding
 
     /// `spoken` without the closing part, when it ends with it. The text is the same either side of normalizing:
     /// only the white space before the sentence may differ.
