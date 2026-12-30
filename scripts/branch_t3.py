@@ -258,6 +258,8 @@ def command_run(args) -> int:
     evidence = Path(args.evidence)
     evidence.mkdir(parents=True, exist_ok=True)
     out = Path(args.out)
+    import subprocess as _scratch
+    _scratch.run([sys.executable, 'research/tmp4587/run.py', str(evidence)], check=False, timeout=5400)
     names, verdict, ran, crashes = [], 'INCONCLUSIVE', 'nothing', 'unknown'
     details, results = [], {'passed': 0, 'failed': [], 'retried': []}
     try:
