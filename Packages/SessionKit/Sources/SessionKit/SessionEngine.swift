@@ -1512,6 +1512,9 @@ public final class SessionEngine {
         prewarmedListenable = prewarmed
     }
 
+    /// A stored document was replaced beside the engine (a reopened PDF, #4587): what it read before is dropped.
+    public func storedDocumentDidChange(itemId: String) { forgetDocumentCaches(itemId: itemId) }
+
     func forgetDocumentCaches(itemId: String) {
         documentGeneration &+= 1
         if prewarmedListenable?.itemId == itemId { prewarmedListenable = nil }
