@@ -2662,6 +2662,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         for window in Self.linkNoteWindows {
             guard Self.standsForThisSimulator(window.size) else { continue }
             let place = "the tapped note, \(window.name), \(size)"
+            print("#7101 mounting \(place)") // the last one named is the one that hung, if the test times out
             let (model, due) = try linkNoteBelowEightMargins(place)
             model.playbackOpening.requestNow(itemId: model.selectedItem.id)
             let mounted = try mount(model, size: window.size, textSize: size)
@@ -2674,7 +2675,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     || Self.marksALinkNoteDue($0)
             }
             // Where the note's own card has room it draws instead, words and all.
-            if sign.identifier == "marginCard.silent.dismiss" { continue }
+            if sign.identifier == "marginCard.silent.dismiss" { print("#7101 \(place): the note's card has room"); continue }
             XCTAssertTrue(tree.activate { $0.identifier == sign.identifier }, "\(place): the sign takes no tap")
             try await assertLinkNoteInView(tree, window: window.size, place)
             opened += 1
