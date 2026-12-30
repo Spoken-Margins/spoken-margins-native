@@ -282,8 +282,7 @@ struct PinnedMarginCardBody: View {
                 foldedRow(fold)
                     .dynamicTypeSize(typeRange)
             } else if measuresOnly {
-                // Its natural height at this width: nothing here fills a height it is offered or keeps an old one. Laid out
-                // as the drawn card is, the copy filled its 380 pt cap and the Now page hid under every card (#7112).
+                // Its natural height at this width: nothing here fills a height it is offered or keeps an old one.
                 wordsAndButtons
                     .fixedSize(horizontal: false, vertical: true)
                     .dynamicTypeSize(typeRange)
@@ -409,7 +408,7 @@ struct PinnedMarginCardBody: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .dynamicTypeSize(typeRange)
-            .hidden()
+            .opacity(0) // not `.hidden()`, which measures short (`NowRoomCopy`)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onGeometryChange(for: KeptWords.self) { [key = keptWordsKey] in
@@ -420,7 +419,7 @@ struct PinnedMarginCardBody: View {
     private var headlineMeasure: some View {
         headlineRow
             .dynamicTypeSize(typeRange)
-            .hidden()
+            .opacity(0) // not `.hidden()`, which measures short (`NowRoomCopy`)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headlineHeight = $0 }

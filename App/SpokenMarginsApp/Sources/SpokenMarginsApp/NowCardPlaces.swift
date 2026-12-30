@@ -37,7 +37,8 @@ struct NowCardSlotLayout: Layout {
 }
 
 /// One of the copies the room is measured from: the countdown card at its longest, open or folded. Laid out, never drawn,
-/// heard or tapped.
+/// heard or tapped. Clear, not `.hidden()`: hidden, the same card's 44 pt button measured 10 and its room came out 41 pt
+/// short, or filled the card's whole cap where its words could scroll (#7112, hosted run 52655782360).
 struct NowRoomCopy: View {
     let card: PinnedMarginCard?
     let folded: Bool
@@ -51,7 +52,7 @@ struct NowRoomCopy: View {
                     .environment(\.measuresOnly, true)
             }
         }
-        .hidden()
+        .opacity(0)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
