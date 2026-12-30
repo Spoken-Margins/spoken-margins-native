@@ -2691,11 +2691,23 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         try await assertAskingWithMarginsOpenShowsTheNote(at: .accessibility5)
     }
 
-    private func assertAskingWithMarginsOpenShowsTheNote(at size: DynamicTypeSize) async throws {
+    /// The quote card's "More" line asks by the card's own id; after Keep the note has a new one.
+    func testTheCardsMoreLineShowsItsNoteAfterKeep() async throws {
+        try await assertAskingWithMarginsOpenShowsTheNote(at: .large, byMoreLine: true)
+    }
+
+    /// A note not kept yet has its own row above the Margins.
+    func testAskingForAnUnkeptLinkNoteShowsItsRow() async throws {
+        try await assertAskingWithMarginsOpenShowsTheNote(at: .large, kept: false)
+    }
+
+    private func assertAskingWithMarginsOpenShowsTheNote(
+        at size: DynamicTypeSize, kept: Bool = true, byMoreLine: Bool = false
+    ) async throws {
         for window in Self.linkNoteWindows {
             guard Self.standsForThisSimulator(window.size) else { continue }
-            let place = "the already open Margins, \(window.name), \(size)"
-            let (model, due) = try linkNoteBelowEightMargins(place)
+            let place = "the already open Margins, \(window.name), \(size), kept \(kept), More \(byMoreLine)"
+            let (model, due) = try linkNoteBelowEightMargins(place, kept: kept)
             model.playbackOpening.requestNow(itemId: model.selectedItem.id)
             let mounted = try mount(model, size: window.size, textSize: size)
             defer { mounted.close() }
@@ -2703,7 +2715,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             try await showNow(tree, place)
             XCTAssertTrue(tree.activate { $0.identifier == "playback.margins.button" }, "\(place): no Margins tab")
             _ = try await tree.waitForNode("Margins, \(place)") { $0.identifier == "margins.screen" }
-            model.quoteLink.showLinkNotes(QuoteLinkNotes.Requested(id: due.id, atMs: due.timeMs))
+            let asked = byMoreLine ? QuoteLinkNotes.firstMore(link: try Self.askedLink(place))
+                : QuoteLinkNotes.Requested(id: due.id, atMs: due.timeMs)
+            model.quoteLink.showLinkNotes(try XCTUnwrap(asked, place))
             try await assertLinkNoteInView(tree, window: window.size, place)
         }
     }
@@ -2711,7 +2725,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     private static let askedNoteWords = "The counterpoint worth hearing"
 
     /// A podcast with eight early Margins and a kept quote link whose second note sits at 20:00, below them all.
-    private func linkNoteBelowEightMargins(_ place: String) throws -> (Gate1AppModel, QuoteLinkNotes.Note) {
+    private static func askedLink(_ place: String) throws -> QuoteLink {
         let note = Self.askedNoteWords.replacingOccurrences(of: " ", with: "+")
         guard case .success(let link) = QuoteLink.parse(
             fragment: "episode=https%3A%2F%2Fa.example%2Fep.mp3&by=Claude&at=00:30&note=Opening&at2=20:00&note2=\(note)")
@@ -2719,6 +2733,13 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             XCTFail("\(place): parse refused")
             throw CancellationError()
         }
+        return link
+    }
+
+    private func linkNoteBelowEightMargins(
+        _ place: String, kept: Bool = true
+    ) throws -> (Gate1AppModel, QuoteLinkNotes.Note) {
+        let link = try Self.askedLink(place)
         let model = makePodcastModelWithMargins()
         let itemId = model.selectedItem.id
         let own = try XCTUnwrap(model.selectedItem.interjections.first)
@@ -2732,11 +2753,17 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 transcript: "Early thought \(index).", cleanedTranscript: nil, displayText: nil,
                 status: "active", captureKind: .written)
         }
-        let made = QuoteLinkStops.records(
-            link: link, itemId: itemId, identity: SharedItemIdentity(itemType: .podcast, title: "An episode"),
-            first: QuoteLinkStops.Place(mediaTimeMs: 30_000, heard: false), layerId: "reach-link", now: Date())
-        model.selectedItem.importedCommentaryLayers.append(made.layer)
-        model.selectedItem.importedCommentaryInterjections[made.layer.id] = made.stops
+        if kept {
+            let made = QuoteLinkStops.records(
+                link: link, itemId: itemId, identity: SharedItemIdentity(itemType: .podcast, title: "An episode"),
+                first: QuoteLinkStops.Place(mediaTimeMs: 30_000, heard: false), layerId: "reach-link", now: Date())
+            model.selectedItem.importedCommentaryLayers.append(made.layer)
+            model.selectedItem.importedCommentaryInterjections[made.layer.id] = made.stops
+        } else {
+            model.quoteLink.show(QuoteLinkArrival.Card(
+                link: link, itemId: itemId, estimateMs: 30_000,
+                state: QuoteLinkCardState(link: link, finding: .aboutHere(atMs: 30_000), isKept: false)))
+        }
         let due = try XCTUnwrap(model.linkNotes(itemId: itemId).first { $0.note == Self.askedNoteWords }, place)
         return (model, due)
     }
@@ -2752,6 +2779,13 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             return node.frame.minY >= -0.5 && node.frame.minY <= bottom - 24
         }
         print("#7101 \(place): \(shown.identifier ?? "") at \(shown.frame)")
+        let id = shown.identifier ?? ""
+        XCTAssertTrue(id.contains("stop-2") || id == "margins.linkNote.2", "\(place): another row, \(id)")
+        // The note is one line at default text: an open row shows "See less" only where two lines would cut it.
+        if tree.nodes().contains(where: { $0.identifier == "margins.screen" }), place.contains("large,") {
+            XCTAssertFalse(tree.nodes().contains { $0.identifier?.hasPrefix("margins.more.") == true && $0.identifier?.contains("stop-2") == true },
+                           "\(place): See less under a note that fits")
+        }
     }
 
     private static func marksALinkNoteDue(_ node: AccessibilityNode) -> Bool {
