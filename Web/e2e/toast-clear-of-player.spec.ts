@@ -44,3 +44,18 @@ for (const [width, height] of [[375, 667], [375, 812], [1280, 800]] as const) {
     await expect(page.getByRole('button', { name: 'Close Now Playing' })).toBeFocused();
   });
 }
+
+// #7160: at very large text the same note was tall enough to lie over Write and Record until it was closed.
+test('at 320×568 with 200% text the opened-file note leaves Write and Record clear', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('./');
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  await page.getByTestId('margin-file').setInputFiles(KIT);
+  const note = page.locator('.toast-info');
+  await expect(note).toContainText('Opened 4 Margins');
+  await note.hover({ force: true });
+  await page.getByRole('tab', { name: /^Now/ }).click();
+  await note.hover({ force: true });
+  await shot(page, info, '7160-opened-320x568');
+  expect((await covered(page)).filter((name) => /a Margin$/.test(name))).toEqual([]);
+});

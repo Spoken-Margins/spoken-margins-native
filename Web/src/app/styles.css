@@ -1839,11 +1839,14 @@ button:disabled {
   justify-items: center;
   gap: 8px;
   padding: 0 var(--gutter);
+  /* minmax(0, …): a long file name wraps inside the note instead of widening it past the screen (#7160). */
+  grid-template-columns: minmax(0, 1fr);
   pointer-events: none;
 }
 
 .toasts > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 8px;
 }
@@ -1859,6 +1862,14 @@ button:disabled {
   color: var(--page);
   box-shadow: var(--shadow);
   font-weight: 550;
+  /* On a narrow screen very large text stops growing here, so the whole note and its ✕ stay on screen (#7160).
+     6vw is above 16px from a 267px-wide screen, so the default text size is never touched. */
+  font-size: min(1rem, 6vw);
+}
+
+.toast > span:not(.toast-mark) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .toast-mark {
@@ -2023,6 +2034,12 @@ body:has(.now-playing) .toasts {
   top: calc(4px + env(safe-area-inset-top));
   bottom: auto;
   padding-left: 64px;
+}
+
+/* A very long note at very large text scrolls its words rather than reach down over Write and Record (#7160). */
+body:has(.now-playing) .toast > span:not(.toast-mark) {
+  max-height: 45dvh;
+  overflow-y: auto;
 }
 
 @media (min-width: 900px) {
@@ -2496,17 +2513,17 @@ body:has(.now-playing) .toasts {
   max-width: 560px;
   width: 100%;
   margin: 0 auto;
-  flex-wrap: nowrap;
 }
 
+/* Side by side while each has 5.5em; on a small phone at very large text they stack, whole words each (#7160). */
 .np-dock-actions .button-margin {
-  flex: 1 1 0;
+  flex: 1 1 5.5em;
   min-width: 0;
   min-height: 48px;
   padding: 4px 6px;
   font-size: 0.9375rem;
-  /* One line at the default text size (#6682); a large text size wraps inside the button rather than overlap. */
-  overflow-wrap: anywhere;
+  /* One line at the default text size (#6682). Only a word wider than the whole button may break. */
+  overflow-wrap: break-word;
 }
 
 .np-on-margins .np-dock {
@@ -2627,6 +2644,17 @@ body:has(.now-playing) .toasts {
   color: #fff;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
   transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+/* On a small phone at very large text the pill's words stop growing, and may take a second line inside the lane, so
+   its countdown stays readable whatever the font (#7160). At the default text size they fit on one line. */
+.mc-pill {
+  font-size: min(1rem, 7.8vw);
+}
+
+.mc-pill > .mc-next {
+  white-space: normal;
+  line-height: 1.15;
 }
 
 /* Dark pills on a dark dock (dark scheme, the Margins tab): a ring so they stand clear of it. */
