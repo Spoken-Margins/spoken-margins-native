@@ -194,9 +194,9 @@ public struct StructuredDocumentLine: Equatable, Sendable {
     /// Outline chapters that start at this line without a printed heading (#355).
     public var outlineEntries: [OutlineEntry]
     /// Where the line sits on its page, as a fraction of the page's crop box with the origin at the bottom
-    /// left (PDF space). Set by the extractor for table and figure text only, and only when it is sure of it:
-    /// a rotated page has none (#3895). Once it is set on every line, picture-only figures are found from their
-    /// captions (#4587); with any line on a page unplaced, that page gets none.
+    /// left (PDF space). Set by the PDF extractor on every line it reads, and only when it is sure of it:
+    /// a rotated page has none (#3895). Table and figure text rectangles give the clips of #3895; picture-only
+    /// figures are found from their captions (#4587), and a page with any line unplaced gets none of those.
     public var bounds: PDFNormalizedRect?
     /// The role that decides the line break before and after this line, when it isn't `role`. A line relabelled to
     /// keep it unread keeps the text it had, so nothing anchored in an earlier import moves (#6902).
@@ -269,7 +269,18 @@ public enum StructuredDocumentBuilder {
             }
             superscriptContinues = line.role == .body && superscriptRunIsOpen(in: line.text, superscripts: superscripts)
             let cleaned = SpeechTextNormalizer.normalizeImportedTextWithSourceOffsets(line.text)
-            guard !cleaned.text.isEmpty else { continue }
+            guard !cleaned.text.isEmpty else {
+                // Nothing to read (a bare web address), but still printed: a figure's box must stop at it (#4587).
+                if let pageIndex = line.pageIndex {
+                    if let bounds = line.bounds {
+                        locatedLines.append(.init(segmentId: segments.last?.id ?? "", text: "", role: line.role,
+                                                  pageIndex: pageIndex, bounds: bounds))
+                    } else if ![.title, .pageHeader, .pageFooter].contains(line.role) {
+                        unplacedPages.insert(pageIndex)
+                    }
+                }
+                continue
+            }
             let current = segments.last
             // A scanned PDF has no furniture lines between its pages to split them, so each page starts its own segment
             // there and keeps its page number (#6408). Text-layer PDFs keep their segments as before.
