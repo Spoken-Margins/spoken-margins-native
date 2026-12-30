@@ -577,6 +577,29 @@ class Workflow(unittest.TestCase):
                 self.assertIn('testflight_upload.py pick', runs[0])
                 self.assertIn('testflight_upload.py asc-check', runs[1])
 
+    def test_a_commit_the_release_gate_refuses_never_reaches_the_tap(self):
+        # #5198, #4575: no upload of a commit main-t3 and release-launch have not passed. The gate runs on the picked
+        # commit before the owner is asked, and nothing may let the run go on past its refusal.
+        check = self.jobs['check']
+        gates = [s for s in check['steps'] if 'main_t3_gate.py' in s.get('run', '')]
+        self.assertEqual(len(gates), 1, 'the check job refuses a commit the release gate refuses')
+        gate = gates[0]
+        self.assertEqual(gate['run'], 'python3 scripts/main_t3_gate.py check --sha "$SHA"')
+        # The whole env and no custom shell: SM_GATE_GH or `shell: 'true {0}'` would fake the answer.
+        self.assertEqual(gate['env'], {'SHA': '${{ steps.pick.outputs.sha }}', 'GH_TOKEN': '${{ github.token }}'})
+        self.assertNotIn('shell', gate)
+        self.assertEqual(check['permissions']['statuses'], 'read')
+        for part in (gate, check):
+            self.assertNotIn('continue-on-error', part)
+        self.assertNotIn('if', gate)
+        self.assertEqual(self.jobs['check']['outputs']['sha'], '${{ steps.pick.outputs.sha }}')
+        self.assertIn('check', self.jobs['approve']['needs'])
+        self.assertEqual(self.jobs['approve']['if'],
+                         "${{ !cancelled() && needs.check.result == 'success' && github.ref == 'refs/heads/main' }}")
+        self.assertIn('approve', self.jobs['upload']['needs'])
+        checkout = next(s for s in self.jobs['upload']['steps'] if 'actions/checkout@' in s.get('uses', ''))
+        self.assertEqual(checkout['with']['ref'], '${{ needs.check.outputs.sha }}', 'uploads the commit that passed')
+
     def test_the_upload_is_the_macs_upload_and_is_checked_before_and_after(self):
         steps = self.jobs['upload']['steps']
         names = [s.get('name', '') for s in steps]
