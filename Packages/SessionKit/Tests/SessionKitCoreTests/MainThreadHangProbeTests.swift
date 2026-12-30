@@ -299,6 +299,41 @@ final class MainThreadHangProbeTests: XCTestCase {
         }])
     }
 
+    /// #5741: a start of playback spends its stall in several places, under labels that name only some of them. The profile
+    /// is read all through it, labelled or not, and the next stall starts from nothing.
+    func testAStallsProfileIsReadOnItsTicksLabelledOrNotAndStartsAfreshForTheNext() throws {
+        let jitter = startJitterSampling()
+        let hangs = Hangs()
+        let labels = labels
+        let probe = MainThreadHangProbe(watched: watched, labels: labels, profileSampler: {
+            labels.current.isEmpty ? ["#0 SwiftUI layout + 1", "#1 SpokenMarginsApp+0x2"] : ["#0 MediaPlayer read + 1", "#1 SpokenMarginsApp+0x1"]
+        }) { hangs.add($0) }
+        probe.start(intervalMs: 50)
+        defer { probe.stop() }
+        settle(100)
+        let done = expectation(description: "block over")
+        watched.async {
+            labels.scoped("start") { usleep(300_000) }
+            usleep(400_000)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+        settle()
+        block(400)
+        settle()
+        let seen = hangs.value
+        try conclude(jitter, [{
+            XCTAssertEqual(seen.count, 2)
+            let first = seen.first?.profile.field ?? ""
+            XCTAssertTrue(first.contains("SpokenMarginsApp+0x1 > MediaPlayer read="), first)
+            XCTAssertTrue(first.contains("SpokenMarginsApp+0x2 > SwiftUI layout="), first)
+            XCTAssertGreaterThanOrEqual(seen.first?.profile.samples ?? 0, 6)
+            let second = seen.last?.profile.field ?? ""
+            XCTAssertFalse(second.contains("MediaPlayer"), "the first stall's reads are not the second's: \(second)")
+            XCTAssertGreaterThan(seen.last?.profile.samples ?? 0, 0)
+        }])
+    }
+
     /// Review of #5741: the phase stays set for most of a pass, so a tick after a label popped must not replace the
     /// label the stall already found.
     func testAPhaseSeenAfterACodeLabelInTheSameStallDoesNotReplaceIt() throws {
