@@ -2036,6 +2036,12 @@ body:has(.now-playing) .toasts {
   padding-left: 64px;
 }
 
+/* A very long note at very large text scrolls its words rather than reach down over Write and Record (#7160). */
+body:has(.now-playing) .toast > span:not(.toast-mark) {
+  max-height: 45dvh;
+  overflow-y: auto;
+}
+
 @media (min-width: 900px) {
   body:has(.now-playing) .toasts {
     top: calc(12px + env(safe-area-inset-top));
@@ -2640,9 +2646,15 @@ body:has(.now-playing) .toasts {
   transition: background-color 0.25s ease, color 0.25s ease;
 }
 
-/* On a small phone at very large text the pill's words stop growing, so its countdown stays readable (#7160). */
+/* On a small phone at very large text the pill's words stop growing, and may take a second line inside the lane, so
+   its countdown stays readable whatever the font (#7160). At the default text size they fit on one line. */
 .mc-pill {
   font-size: min(1rem, 7.8vw);
+}
+
+.mc-pill > .mc-next {
+  white-space: normal;
+  line-height: 1.15;
 }
 
 /* Dark pills on a dark dock (dark scheme, the Margins tab): a ring so they stand clear of it. */
