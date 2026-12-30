@@ -652,7 +652,7 @@ final class Gate1AppModel: ObservableObject {
             self.interjectionTranscriptionHandler = { audioPath in
                 try await transcriptionClient.transcribe(audioPath: audioPath, for: .playerMargin)
             }
-            self.alignedInterjectionTranscriptionHandler = alignedInterjectionTranscriptionHandler ?? { audioPath in
+            self.alignedInterjectionTranscriptionHandler = alignedInterjectionTranscriptionHandler ?? UITestingHooks.heardWords { audioPath in
                 try await transcriptionClient.transcribeAligned(audioPath: audioPath, for: .playerMargin)
             }
         }

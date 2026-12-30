@@ -726,6 +726,18 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
     /// names a Spoken Note as "something I wrote" (#5264). Read from the item this sheet shares, never the playing one.
     var sharedItemIsSpokenNote: Bool { model.selectedItem.isSpokenNote }
 
+    /// "Hear the difference first" (#7152): the picked Margins a share could take pauses out of, and an answer that goes
+    /// through this sheet's own command, so the open share changes with it.
+    var pauseComparisonMargins: [PauseComparisonMargin] {
+        model.sharingState.drafts.filter(\.isIncluded).compactMap { PauseComparisonMargin($0.interjection) }
+    }
+
+    var pauseComparisonServices: PauseComparisonServices {
+        var services = model.pauseComparisonServices
+        services.record = { [weak self] in self?.send(.setAutoCleanSelectedEnabled($0)) }
+        return services
+    }
+
     /// The session the header's Export opens (#5306), or nil when there is none. The sheet reads the model only through
     /// the coordinator (#5600): a view that watched the whole model ran its body on every playback publish.
     var exportSessionForShareSwitch: String? { model.exportSessionForShareSwitch() }

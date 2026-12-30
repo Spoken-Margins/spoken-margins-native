@@ -19,6 +19,7 @@ struct Build23SenderSharingExperience: View {
     @State private var isSystemSharePresented = false
     @State private var verifiedShareURLForPresentation: URL?
     @State private var isAutoCleanChoicePresented = false
+    @State private var pauses: PauseComparisonRequest?
     @State private var showsSharingOptions = false
     /// A first link tapped while voices are made asks for consent at the tap (#4647), not seconds later.
     @State private var isWaitConsentPresented = false
@@ -297,12 +298,19 @@ struct Build23SenderSharingExperience: View {
             Button(ShareCleanupWords.alertAccept) {
                 coordinator.send(.setAutoCleanSelectedEnabled(true))
             }
+            Button(MarginPauseWords.shareAlertButton) {
+                pauses = PauseComparisonRequest(source: .bestOf(coordinator.pauseComparisonMargins))
+            }
             Button(ShareCleanupWords.alertDecline, role: .cancel) {
                 coordinator.send(.setAutoCleanSelectedEnabled(false))
             }
         } message: {
             Text(ShareCleanupWords.alertMessage)
         }
+        // Closed without an answer, the question comes back (#7152).
+        .pauseComparisonSheet($pauses, services: { coordinator.pauseComparisonServices }, onDismiss: {
+            isAutoCleanChoicePresented = coordinator.snapshot.asksAutoCleanQuestion
+        })
         // A voice the waited share needed didn't come (#4647): ask once, after every wait has ended.
         .alert(
             ShareReviewCardWords.failureTitle(count: snapshot.sendWaitFailedCount ?? 1),

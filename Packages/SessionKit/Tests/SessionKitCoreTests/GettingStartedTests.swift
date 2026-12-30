@@ -5,22 +5,23 @@ import XCTest
 /// it was shown ticked, or a dismissed section returns.
 final class GettingStartedTests: XCTestCase {
     func testOrderFollowsPick() {
-        XCTAssertEqual(GettingStarted.rows(pickedTile: .article), [.margin, .safari, .follow])
-        XCTAssertEqual(GettingStarted.rows(pickedTile: .podcast), [.margin, .follow, .safari])
-        XCTAssertEqual(GettingStarted.rows(pickedTile: .document), [.margin, .follow, .safari])
-        XCTAssertEqual(GettingStarted.rows(pickedTile: .howItWorks), [.margin, .follow, .safari])
-        XCTAssertEqual(GettingStarted.rows(pickedTile: nil), [.margin, .follow, .safari], "Skip or a friend's file")
+        XCTAssertEqual(GettingStarted.rows(pickedTile: .article), [.margin, .pauses, .safari, .follow])
+        XCTAssertEqual(GettingStarted.rows(pickedTile: .podcast), [.margin, .pauses, .follow, .safari])
+        XCTAssertEqual(GettingStarted.rows(pickedTile: .document), [.margin, .pauses, .follow, .safari])
+        XCTAssertEqual(GettingStarted.rows(pickedTile: .howItWorks), [.margin, .pauses, .follow, .safari])
+        XCTAssertEqual(GettingStarted.rows(pickedTile: nil), [.margin, .pauses, .follow, .safari], "Skip or a friend's file")
     }
 
     func testTicks() {
-        XCTAssertEqual(GettingStarted.ticks(heardFirstMargin: false, ownMarginCount: 0, followCount: 0, savedFromShareSheet: false), [])
-        XCTAssertEqual(GettingStarted.ticks(heardFirstMargin: true, ownMarginCount: 0, followCount: 0, savedFromShareSheet: false), [.margin])
-        XCTAssertEqual(GettingStarted.ticks(heardFirstMargin: false, ownMarginCount: 1, followCount: 0, savedFromShareSheet: false), [.margin],
+        XCTAssertEqual(GettingStarted.ticks(heardFirstMargin: false, ownMarginCount: 0, followCount: 0, savedFromShareSheet: false, heardPausesGone: false), [])
+        XCTAssertEqual(GettingStarted.ticks(heardFirstMargin: true, ownMarginCount: 0, followCount: 0, savedFromShareSheet: false, heardPausesGone: false), [.margin])
+        XCTAssertEqual(GettingStarted.ticks(heardFirstMargin: false, ownMarginCount: 1, followCount: 0, savedFromShareSheet: false, heardPausesGone: false), [.margin],
                        "a saved Margin ticks the row even before it is heard")
-        XCTAssertEqual(GettingStarted.ticks(heardFirstMargin: false, ownMarginCount: 0, followCount: 1, savedFromShareSheet: false), [.follow],
+        XCTAssertEqual(GettingStarted.ticks(heardFirstMargin: false, ownMarginCount: 0, followCount: 1, savedFromShareSheet: false, heardPausesGone: false), [.follow],
                        "a podcast pick already followed its show")
-        XCTAssertEqual(GettingStarted.ticks(heardFirstMargin: false, ownMarginCount: 0, followCount: 0, savedFromShareSheet: true), [.safari])
-        XCTAssertEqual(GettingStarted.ticks(heardFirstMargin: true, ownMarginCount: 2, followCount: 3, savedFromShareSheet: true), Set(GettingStarted.Row.allCases))
+        XCTAssertEqual(GettingStarted.ticks(heardFirstMargin: false, ownMarginCount: 0, followCount: 0, savedFromShareSheet: true, heardPausesGone: false), [.safari])
+        XCTAssertEqual(GettingStarted.ticks(heardFirstMargin: false, ownMarginCount: 0, followCount: 0, savedFromShareSheet: false, heardPausesGone: true), [.pauses])
+        XCTAssertEqual(GettingStarted.ticks(heardFirstMargin: true, ownMarginCount: 2, followCount: 3, savedFromShareSheet: true, heardPausesGone: true), Set(GettingStarted.Row.allCases))
     }
 
     /// A row shows ticked on the first appearance after it ticked, and is gone from the next.
@@ -28,14 +29,14 @@ final class GettingStartedTests: XCTestCase {
         let order = GettingStarted.rows(pickedTile: .podcast)
         var shown: Set<GettingStarted.Row> = []
         // Appearance 1: nothing done.
-        XCTAssertEqual(GettingStarted.visibleRows(order: order, ticks: [], shownTickedOnce: shown), [.margin, .follow, .safari])
+        XCTAssertEqual(GettingStarted.visibleRows(order: order, ticks: [], shownTickedOnce: shown), [.margin, .pauses, .follow, .safari])
         shown = GettingStarted.shownTickedAfterAppearance(previous: shown, ticks: [])
         // Appearance 2: the Margin is heard: it shows, ticked.
-        XCTAssertEqual(GettingStarted.visibleRows(order: order, ticks: [.margin], shownTickedOnce: shown), [.margin, .follow, .safari])
+        XCTAssertEqual(GettingStarted.visibleRows(order: order, ticks: [.margin], shownTickedOnce: shown), [.margin, .pauses, .follow, .safari])
         shown = GettingStarted.shownTickedAfterAppearance(previous: shown, ticks: [.margin])
         // Appearance 3: gone.
-        XCTAssertEqual(GettingStarted.visibleRows(order: order, ticks: [.margin], shownTickedOnce: shown), [.follow, .safari])
-        XCTAssertEqual(GettingStarted.openRows(order: order, ticks: [.margin]), [.follow, .safari])
+        XCTAssertEqual(GettingStarted.visibleRows(order: order, ticks: [.margin], shownTickedOnce: shown), [.pauses, .follow, .safari])
+        XCTAssertEqual(GettingStarted.openRows(order: order, ticks: [.margin]), [.pauses, .follow, .safari])
     }
 
     /// Audit on 4a0580f: on a cold launch the counts are read after the first draw, so a done row reads unticked for a
@@ -43,10 +44,10 @@ final class GettingStartedTests: XCTestCase {
     func testARowThatLeftNeverComesBackWhenItsTickReadsLate() {
         let order = GettingStarted.rows(pickedTile: nil)
         let shown: Set<GettingStarted.Row> = [.margin]
-        XCTAssertEqual(GettingStarted.visibleRows(order: order, ticks: [], shownTickedOnce: shown), [.follow, .safari])
-        XCTAssertEqual(GettingStarted.openRows(order: order, ticks: [], shownTickedOnce: shown), [.follow, .safari])
+        XCTAssertEqual(GettingStarted.visibleRows(order: order, ticks: [], shownTickedOnce: shown), [.pauses, .follow, .safari])
+        XCTAssertEqual(GettingStarted.openRows(order: order, ticks: [], shownTickedOnce: shown), [.pauses, .follow, .safari])
         let appearance = GettingStarted.appearance(eligible: true, dismissed: false, order: order, ticks: [], shownTickedOnce: shown)
-        XCTAssertEqual(appearance.rows, [.follow, .safari])
+        XCTAssertEqual(appearance.rows, [.pauses, .follow, .safari])
         XCTAssertEqual(appearance.shownTicked, shown, "an untick never removes a row from the shown set")
     }
 
@@ -57,7 +58,7 @@ final class GettingStartedTests: XCTestCase {
     func testARowTickedDuringAnAppearanceIsGoneFromTheNextOne() {
         let order = GettingStarted.rows(pickedTile: nil)
         let opened = GettingStarted.appearance(eligible: true, dismissed: false, order: order, ticks: [], shownTickedOnce: [])
-        XCTAssertEqual(opened.rows, [.margin, .follow, .safari])
+        XCTAssertEqual(opened.rows, [.margin, .pauses, .follow, .safari])
         XCTAssertEqual(opened.shownTicked, [])
 
         let firstTick = GettingStarted.shownTickedDuringAppearance(drawnRows: opened.rows, previous: opened.shownTicked, ticks: [.follow])
@@ -67,7 +68,7 @@ final class GettingStartedTests: XCTestCase {
 
         let nextVisit = GettingStarted.appearance(
             eligible: true, dismissed: false, order: order, ticks: [.follow, .margin], shownTickedOnce: secondTick)
-        XCTAssertEqual(nextVisit.rows, [.safari], "one visit with each row ticked, never two")
+        XCTAssertEqual(nextVisit.rows, [.pauses, .safari], "one visit with each row ticked, never two")
     }
 
     /// A row the visit doesn't draw (gone already, or never placed) isn't marked by a tick during the visit.
@@ -89,7 +90,7 @@ final class GettingStartedTests: XCTestCase {
     func testAnAppearanceWithNoRowLeftDrawsNoSection() {
         let order = GettingStarted.rows(pickedTile: nil)
         let all = Set(GettingStarted.Row.allCases)
-        let lastTicks = GettingStarted.appearance(eligible: true, dismissed: false, order: order, ticks: all, shownTickedOnce: [.margin, .follow])
+        let lastTicks = GettingStarted.appearance(eligible: true, dismissed: false, order: order, ticks: all, shownTickedOnce: [.margin, .pauses, .follow])
         XCTAssertEqual(lastTicks.rows, [.safari], "the last row shows ticked once")
         XCTAssertTrue(lastTicks.drawsSection)
         XCTAssertEqual(lastTicks.shownTicked, all)
@@ -107,10 +108,10 @@ final class GettingStartedTests: XCTestCase {
     }
 
     func testWordsAndStoredNames() {
-        XCTAssertEqual(GettingStarted.Row.allCases.map(\.title), ["Make your first Margin", "Follow a show you like", "Save pages from Safari"])
-        XCTAssertEqual(GettingStarted.Row.allCases.map(\.buttonTitle), ["Try it", "Browse", "Set up"])
+        XCTAssertEqual(GettingStarted.Row.allCases.map(\.title), ["Make your first Margin", "Hear your pauses disappear", "Follow a show you like", "Save pages from Safari"])
+        XCTAssertEqual(GettingStarted.Row.allCases.map(\.buttonTitle), ["Try it", "Try it", "Browse", "Set up"])
         XCTAssertEqual(GettingStarted.Row.allCases.map(\.accessibilityIdentifier),
-                       ["library.gettingStarted.margin", "library.gettingStarted.follow", "library.gettingStarted.safari"])
+                       ["library.gettingStarted.margin", "library.gettingStarted.pauses", "library.gettingStarted.follow", "library.gettingStarted.safari"])
         XCTAssertEqual(GettingStarted.rows(stored: ["follow", "nope", "margin"]), [.follow, .margin])
         XCTAssertEqual(GettingStarted.headerAccessibilityLabel(openCount: 2), "Getting started, 2 left")
     }
