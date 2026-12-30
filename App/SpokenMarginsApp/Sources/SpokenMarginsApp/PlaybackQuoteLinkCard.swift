@@ -11,7 +11,7 @@ struct QuoteLinkCardSlot: View {
     var body: some View {
         if let card = arrival.card, card.itemId == model.selectedItem.id {
             QuoteLinkCard(state: card.state, keep: { model.keepQuoteLinkNotes() }, dismiss: { model.dismissQuoteLinkCard() },
-                          showMore: { arrival.showLinkNotes() })
+                          showMore: { arrival.showLinkNotes(QuoteLinkNotes.firstMore(link: card.link)) })
                 // Play before the quote was found: listening stops, the episode plays from the estimate (Default taken 5).
                 .onChange(of: model.snapshot.status.isPlaybackActive) { _, playing in
                     if playing { arrival.playbackStarted(itemId: model.snapshot.itemId) }

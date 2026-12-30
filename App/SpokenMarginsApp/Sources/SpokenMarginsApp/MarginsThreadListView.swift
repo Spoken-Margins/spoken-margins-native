@@ -14,6 +14,8 @@ struct MarginsThreadListView: View {
     var starting: (_ start: () -> Void) -> Void = { $0() }
     /// Called after a row's start control is used (the arrival preview closes itself).
     var didStart: () -> Void = {}
+    /// The player's asked link note (#7101); the arrival preview has none.
+    var linkNote: LinkNoteVisit? = nil
 
     @State private var selectedMargin: MarginRow?
     @State private var selectedSharedMargin: SharedMarginRow?
@@ -41,6 +43,7 @@ struct MarginsThreadListView: View {
             .padding(.vertical, 4)
             .overlay(alignment: .bottom) { Rectangle().fill(AppColors.watchSecondary.opacity(0.24)).frame(height: 1) }
             .accessibilityElement(children: .contain)
+            .modifier(AskedLinkNoteThread(visit: linkNote, id: thread.id))
         }
         .trackedSheet(item: $selectedMargin) { row in
             ExperienceMarginDetailView(row: row).environmentObject(model)
@@ -52,6 +55,7 @@ struct MarginsThreadListView: View {
     }
 
     private func row(_ entry: MarginsTabList.Entry) -> some View {
+        AskedLinkNoteRow(visit: linkNote, id: entry.row.id) { asked, washed, focusRequest in
         MarginsTabRowView(
             entry: entry, mode: mode,
             isPlaying: mode == .playback && source.isPlaying(entry.row, model: model),
@@ -73,6 +77,47 @@ struct MarginsThreadListView: View {
             jump: {
                 starting { source.jump(to: entry.row, model: model) }
                 didStart()
-            })
+            },
+            isAsked: asked, isWashed: washed, focusRequest: focusRequest)
+        }
+    }
+}
+
+/// The thread a tap scrolled to reports its place; with no visit (the arrival preview) it is left as it is.
+private struct AskedLinkNoteThread: ViewModifier {
+    let visit: LinkNoteVisit?
+    let id: String
+
+    func body(content: Content) -> some View {
+        if let visit {
+            content.modifier(LinkNotePlace(visit: visit, id: id))
+        } else {
+            content
+        }
+    }
+}
+
+/// Redraws a row when it becomes, or stops being, the asked one.
+private struct AskedLinkNoteRow<Content: View>: View {
+    let visit: LinkNoteVisit?
+    let id: String
+    @ViewBuilder let content: (_ asked: Bool, _ washed: Bool, _ focusRequest: Int) -> Content
+
+    var body: some View {
+        if let visit {
+            Observing(visit: visit, id: id, content: content)
+        } else {
+            content(false, false, 0)
+        }
+    }
+
+    private struct Observing: View {
+        @ObservedObject var visit: LinkNoteVisit
+        let id: String
+        let content: (Bool, Bool, Int) -> Content
+
+        var body: some View {
+            content(visit.rowID == id, visit.rowID == id && visit.isWashed, visit.focusRequest)
+        }
     }
 }

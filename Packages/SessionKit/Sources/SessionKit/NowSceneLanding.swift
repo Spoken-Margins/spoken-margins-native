@@ -35,12 +35,25 @@ public struct NowSceneLanding: Equatable, Sendable {
         public let row: Row?
         public let pageHeight: Double
 
-        public init(isMoving: Bool, onScreen: Set<Int>, row: Row?, pageHeight: Double) {
+        /// The list can't scroll any further down.
+        public let isAtEnd: Bool
+
+        public init(isMoving: Bool, onScreen: Set<Int>, row: Row?, pageHeight: Double, isAtEnd: Bool = false) {
             self.isMoving = isMoving
             self.onScreen = onScreen
             self.row = row
             self.pageHeight = pageHeight
+            self.isAtEnd = isAtEnd
         }
+    }
+
+    /// What counts as having got there.
+    public enum Goal: Equatable, Sendable {
+        /// The row is in view (`Row.isInView`): Now's playing sentence.
+        case inView
+        /// The row's top is at the top of the page, or the list is at its end with the row's top in view: the note a
+        /// Margins tap asked for (#7101).
+        case atTop
     }
 
     public enum Step: Equatable, Sendable {
@@ -55,7 +68,12 @@ public struct NowSceneLanding: Equatable, Sendable {
     private var last: Reading?
     public private(set) var tries = 0
 
-    public init(maximumTries: Int = usualTries) { self.maximumTries = maximumTries }
+    private let goal: Goal
+
+    public init(maximumTries: Int = usualTries, goal: Goal = .inView) {
+        self.maximumTries = maximumTries
+        self.goal = goal
+    }
 
     public mutating func next(_ reading: Reading) -> Step {
         guard !reading.isMoving else {
@@ -67,10 +85,18 @@ public struct NowSceneLanding: Equatable, Sendable {
             last = reading
             return .lookAgain
         }
-        if reading.row?.isInView(pageHeight: reading.pageHeight) == true { return .done }
+        if hasLanded(reading) { return .done }
         guard tries < maximumTries else { return .done }
         tries += 1
         last = nil
         return .scrollAgain
+    }
+
+    private func hasLanded(_ reading: Reading) -> Bool {
+        guard let row = reading.row else { return false }
+        switch goal {
+        case .inView: return row.isInView(pageHeight: reading.pageHeight)
+        case .atTop: return abs(row.top) <= 2 || (reading.isAtEnd && row.top >= -0.5 && row.top < reading.pageHeight)
+        }
     }
 }

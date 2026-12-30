@@ -16,6 +16,8 @@ struct PlaybackMarginsView: View {
     @State private var quoteLinkCard: QuoteLinkArrival.Card?
     /// The item the filing holds (#6061) were made for, so they are cleared for that item, not whatever is selected now.
     @State private var drawnItemID: String?
+    /// The note a tap asked for (#7101): where the list goes for it, its wash and its open row.
+    @StateObject private var linkNote = LinkNoteVisit()
 
     var body: some View {
         let _ = playbackTick
@@ -35,8 +37,19 @@ struct PlaybackMarginsView: View {
         // A quote link's notes before Keep (#6505), for the open item only: kept ones are rows among the threads.
         let arrivingNotes = weekRow == nil
             ? QuoteLinkArrival.notes(quoteLinkCard ?? model.quoteLink.card, itemId: model.selectedItem.id).filter(\.isListed) : []
-        let linkNotesTarget = QuoteLinkNotes.scrollTarget(
-            arriving: arrivingNotes, threads: shown, requested: model.quoteLink.requested)
+        // What a link-note request chooses among: it is answered again when these change.
+        let linkRows = arrivingNotes.map(\.id) + shown.map(\.id)
+        // The kept links, newest first: two can each have a second note.
+        let linkLayers = model.selectedItem.importedCommentaryLayers.filter(QuoteLinkNotes.isLinkNoteLayer)
+            .sorted { $0.importedAt > $1.importedAt }.map(\.id)
+        let answer = { (request: QuoteLinkArrival.LinkNotesRequest?, proxy: ScrollViewProxy) in
+            // Listen Back's week lists another source: no note there is the one asked for.
+            guard let request, weekRow == nil,
+                  let target = QuoteLinkNotes.scrollTarget(
+                    arriving: arrivingNotes, threads: shown, requested: request.note, linkLayers: linkLayers),
+                  model.quoteLink.takeLinkNotesRequest(request.number) else { return }
+            linkNote.show(target, proxy: proxy, voiceOver: UIAccessibility.isVoiceOverRunning)
+        }
         ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: large ? 4 : 8) {
@@ -63,10 +76,13 @@ struct PlaybackMarginsView: View {
                                  showsEmptyOutline: header.showsEmptyOutline && arrivingNotes.isEmpty)
                 ForEach(arrivingNotes) { note in
                     QuoteLinkNoteRow(note: note, identifier: "margins.linkNote.\(note.number)")
+                        .modifier(AskedArrivingLinkNote(visit: linkNote, id: note.id))
+                        .id(note.id)
                 }
                 MarginsThreadListView(
                     source: source, threads: shown, mode: weekRow == nil ? .playback : .arrival,
-                    playheadMs: weekRow.map { $0.interjection.anchor.mediaTimeMs ?? 0 } ?? model.snapshot.currentMediaTimeMs ?? 0)
+                    playheadMs: weekRow.map { $0.interjection.anchor.mediaTimeMs ?? 0 } ?? model.snapshot.currentMediaTimeMs ?? 0,
+                    linkNote: linkNote)
                 // On its side the rows stop growing at xxxLarge, so the first Margin, its "See more" included, is whole
                 // above the switch (#5490 Design ruling, 2026-12-21). The header above keeps its own caps.
                 .dynamicTypeSize(DynamicTypeSize.paneRange(onItsSide: onItsSide))
@@ -88,14 +104,22 @@ struct PlaybackMarginsView: View {
             .environment(\.marginFilingScreen, Self.filingScreen(source.itemId))
         }
         .closesMarkStripOnScroll()
-        // The card's "More" line (#6505): the tab opens at the first link note. The request is taken once, here, so a tab
-        // the tap opened scrolls when it appears and one already showing scrolls when the request comes.
-        // A request that came before the rows (the Margins list still loading) is kept until a target appears.
-        .onReceive(model.quoteLink.linkNotesRequestUpdates) { _ in scrollToLinkNotes(linkNotesTarget, proxy: proxy) }
-        .onChange(of: linkNotesTarget) { _, target in scrollToLinkNotes(target, proxy: proxy) }
-        // A request no row answered (a filter hiding the link notes) ends with the tab, so a later change never scrolls
-        // the list without a tap.
-        .onDisappear { _ = model.quoteLink.takeLinkNotesRequest() }
+        .modifier(LinkNoteScrollWatch(visit: linkNote))
+        // A "Link note" button or the card's "More" line (#6505, #7101): answered with the request that arrived and the
+        // rows of now. A tab the tap opened answers when it appears; one already showing, when the request comes; one
+        // still loading its rows, when they appear.
+        .onReceive(model.quoteLink.linkNotesRequestUpdates) { answer($0, proxy) }
+        .onChange(of: linkRows) { answer(model.quoteLink.linkNotesRequest, proxy) }
+        // A request no row answered ends with the tab, so a later change never scrolls the list without a tap.
+        .onDisappear {
+            model.quoteLink.dropLinkNotesRequest()
+            linkNote.forget()
+        }
+        .onChange(of: filter) {
+            model.quoteLink.dropLinkNotesRequest()
+            linkNote.forget()
+        }
+        .onChange(of: source.itemId) { linkNote.forget() }
         }
         .onReceive(model.quoteLink.cardUpdates) { quoteLinkCard = $0 }
         .accessibilityElement(children: .contain)
@@ -123,17 +147,6 @@ struct PlaybackMarginsView: View {
         threads.flatMap(\.entries).compactMap { entry in
             guard entry.row.isYours, !entry.row.isStop, case .local(let id) = entry.row.reference else { return nil }
             return id
-        }
-    }
-}
-
-extension PlaybackMarginsView {
-    private func scrollToLinkNotes(_ target: String?, proxy: ScrollViewProxy) {
-        guard let target, model.quoteLink.takeLinkNotesRequest() else { return }
-        print("#7101 scroll to \(target)") // temporary: the first run on unchanged code
-        Task { @MainActor in
-            await Task.yield() // the rows are laid out first
-            withMotion { proxy.scrollTo(target, anchor: .top) }
         }
     }
 }

@@ -2649,7 +2649,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// scroll to it. The player is asked for Now before it mounts, so its opening switch to Margins can't race the tap.
     func testOpeningADueKeptLinkNoteShowsTheNoteItselfInMargins() async throws {
         var opened = 0
-        for window in Self.linkNoteWindows where Self.standsForThisSimulator(window.size) {
+        for window in Self.linkNoteWindows {
+            guard Self.standsForThisSimulator(window.size) else { continue }
             for size in [DynamicTypeSize.large, .accessibility5] {
                 let place = "the tapped note, \(window.name), \(size)"
                 let (model, due) = try linkNoteBelowEightMargins(place)
@@ -2675,7 +2676,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
     /// #7101: a Margins tab already on screen when the ask comes scrolls to the note asked for, not to the link's first.
     func testAskingForALinkNoteWithMarginsAlreadyOpenShowsThatNote() async throws {
-        for window in Self.linkNoteWindows where Self.standsForThisSimulator(window.size) {
+        for window in Self.linkNoteWindows {
+            guard Self.standsForThisSimulator(window.size) else { continue }
             for size in [DynamicTypeSize.large, .accessibility5] {
                 let place = "the already open Margins, \(window.name), \(size)"
                 let (model, due) = try linkNoteBelowEightMargins(place)
