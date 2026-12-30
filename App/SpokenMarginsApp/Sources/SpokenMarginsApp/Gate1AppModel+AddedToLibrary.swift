@@ -26,6 +26,7 @@ extension Gate1AppModel {
         if !alreadyHere {
             startPublicSourceCheck(itemId: itemId) // the listener added this item: the one moment to look at its public copy (#3449)
         }
+        if reportFreeOpening(title: title, itemId: itemId, alreadyHere: alreadyHere) { return } // #7148
         let confirmation = AddedToLibraryConfirmation(
             title: title, nowPlayingIsEmpty: nowPlayingIsEmpty, show: show, showIsFollowed: show.map(isFollowing) ?? false)
         let message = alreadyHere
@@ -33,6 +34,26 @@ extension Gate1AppModel {
             : confirmation.message
         reportConfirmation(message, action: nextStepAction(confirmation.nextStep, title: title, itemId: itemId),
                            naming: show?.title ?? title, wholeSentence: alreadyHere ? AddedToLibraryConfirmation.bannerMessage(for: .alreadyHere, title: title) : nil)
+    }
+
+    /// The banner for a cut article, or for the whole one arriving beside its opening (#7148). False when neither.
+    @discardableResult
+    func reportFreeOpening(title: String, itemId: String, alreadyHere: Bool = false) -> Bool {
+        guard let row = libraryItems.first(where: { $0.id == itemId }) else { return false }
+        let opening: AddedToLibraryConfirmation.Opening
+        if row.openingOnly {
+            opening = alreadyHere ? .stillCut : .added
+        } else if !alreadyHere, row.openingMark == false,
+                  FreeOpening.opening(completedBy: .init(row), in: libraryItems.map(FreeOpening.Copy.init)) != nil {
+            opening = .wholeArrived
+        } else {
+            return false
+        }
+        let confirmation = AddedToLibraryConfirmation(title: title, nowPlayingIsEmpty: nowPlayingIsEmpty, opening: opening)
+        reportConfirmation(confirmation.message, action: nextStepAction(confirmation.nextStep, title: title, itemId: itemId),
+                           naming: title,
+                           wholeSentence: opening == .added ? FreeOpening.addedSpokenMessage(title: title) : nil)
+        return true
     }
 
     /// Whether the banner's next step is done: the listener opened or started the item, something else started (Play now),
@@ -60,6 +81,13 @@ extension Gate1AppModel {
                 accessibilityLabel: AddedToLibraryConfirmation.playNextAccessibilityLabel(title: title),
                 identifier: "app.feedback.playNext",
                 perform: { [weak self] in self?.queuePlayNext(itemId: itemId, onBanner: true) },
+                isDone: { [weak self] in self?.nextStepIsDone(step, itemId: itemId) ?? true })
+        case .getTheRest:
+            UserFeedbackEvent.Action(
+                title: FreeOpening.getTheRest,
+                accessibilityLabel: FreeOpening.getTheRestAccessibilityLabel(title: title),
+                identifier: "app.feedback.getTheRest",
+                perform: { GetTheRestWatch.shared.ask(about: itemId) },
                 isDone: { [weak self] in self?.nextStepIsDone(step, itemId: itemId) ?? true })
         case .follow(let show):
             // The Follow sheet's follow-by-link path, with its "Following <Show>." line and Undo.

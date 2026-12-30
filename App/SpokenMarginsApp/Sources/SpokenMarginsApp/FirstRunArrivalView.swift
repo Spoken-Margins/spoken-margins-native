@@ -348,7 +348,7 @@ struct FirstRunArrivalView: View {
                 title = row.title
                 source = FirstRunArrivalWords.readySourceLine(
                     sourceURL: row.sourceURL, sourceReference: row.sourceReference, pendingHost: card.host)
-                let kind = LibraryRowWording.kindLabel(
+                let kind = row.openingOnly ? FreeOpening.rowLabel : LibraryRowWording.kindLabel(
                     mediaType: row.mediaType, sourceReference: row.sourceReference,
                     sourceReferenceType: row.sourceReferenceType, usesNewReader: row.usesNewReader)
                 self.kind = kind

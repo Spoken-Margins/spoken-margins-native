@@ -1264,10 +1264,16 @@ final class Gate1AppModel: ObservableObject {
     /// `opensItem: false` (the Link field, Paste & go) adds an article in the background with the shared add confirmation (#828).
     func importBrowserTextItem(_ handoff: BrowserTextHandoff, opensItem: Bool = true) -> String? {
         do {
-            if hasActiveSession || (!opensItem && !handoff.requestedContinuation.startSession) {
+            // A share of the page an open "Get the whole article" sheet is waiting for belongs to the sheet (#7148).
+            let forSheet = GetTheRestWatch.shared.claims(handoff.source.url)
+            if hasActiveSession || forSheet || (!opensItem && !handoff.requestedContinuation.startSession) {
                 let (itemId, outcome) = try importBrowserTextInBackgroundWithOutcome(handoff) // .alreadyHere is said (#5876)
-                if opensItem { openItem(id: itemId) } // #1437: a share shows its item whatever is in Now Playing; playback is untouched
-                reportAddedToLibrary(title: handoff.source.title, itemId: itemId, alreadyHere: outcome == .alreadyHere)
+                if forSheet {
+                    GetTheRestWatch.shared.arrived(itemId)
+                } else {
+                    if opensItem { openItem(id: itemId) } // #1437: a share shows its item whatever is in Now Playing; playback is untouched
+                    reportAddedToLibrary(title: handoff.source.title, itemId: itemId, alreadyHere: outcome == .alreadyHere)
+                }
                 return itemId
             }
             let store = try requireStore()
@@ -1291,7 +1297,9 @@ final class Gate1AppModel: ObservableObject {
                 startItem(id: importedItemId)
             } else {
                 screen = .item
-                reportConfirmation("Imported browser text from \(handoff.source.title).", naming: handoff.source.title)
+                if !reportFreeOpening(title: handoff.source.title, itemId: importedItemId) {
+                    reportConfirmation("Imported browser text from \(handoff.source.title).", naming: handoff.source.title)
+                }
             }
             return importedItemId
         } catch {

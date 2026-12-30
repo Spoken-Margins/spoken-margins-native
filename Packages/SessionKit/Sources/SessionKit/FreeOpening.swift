@@ -55,20 +55,81 @@ public enum FreeOpening {
 
     // MARK: - The whole article
 
-    /// The whole article beside a cut opening at the same page address: checked with no cut found, not in Recently
-    /// Deleted and at least 20% longer. An item never checked does not count, so an old opening can't pass as the whole.
-    public static func wholeArticle<Fields: LibraryItemFields>(for opening: Fields, in items: [Fields]) -> Fields? {
-        guard opening.openingOnly == true, let length = opening.textCharacterCount else { return nil }
-        let addresses = addresses(of: opening)
-        return items.first { other in
-            other.id != opening.id && other.openingOnly == false && other.deletedAt == nil
-                && Double(other.textCharacterCount ?? 0) >= Double(length) * 1.2
-                && addresses.web.contains { Self.addresses(of: other).isPage($0) }
+    /// What telling an opening from its whole article takes: a Library row or summary gives it.
+    public struct Copy: Equatable, Sendable {
+        public var id: String
+        public var openingOnly: Bool?
+        public var characterCount: Int?
+        public var addresses: FriendEndTasters.ItemAddresses
+        public var isDeleted: Bool
+
+        public init(id: String, openingOnly: Bool?, characterCount: Int?,
+                    addresses: FriendEndTasters.ItemAddresses, isDeleted: Bool = false) {
+            self.id = id
+            self.openingOnly = openingOnly
+            self.characterCount = characterCount
+            self.addresses = addresses
+            self.isDeleted = isDeleted
+        }
+
+        public init(_ row: LibraryItemRow) {
+            self.init(id: row.id, openingOnly: row.openingMark, characterCount: row.textCharacterCount,
+                      addresses: .init(reference: row.sourceReference, sourceURL: row.sourceURL))
         }
     }
 
-    public static func addresses<Fields: LibraryItemFields>(of item: Fields) -> FriendEndTasters.ItemAddresses {
-        FriendEndTasters.ItemAddresses(reference: item.externalReference, sourceURL: item.sourceURL)
+    /// The whole article beside a cut opening at the same page address: checked with no cut found, not in Recently
+    /// Deleted and at least 20% longer. An item never checked does not count, so an old opening can't pass as the whole.
+    public static func wholeArticle(for opening: Copy, in copies: [Copy]) -> Copy? {
+        guard opening.openingOnly == true, let length = opening.characterCount else { return nil }
+        return copies.first { other in
+            other.id != opening.id && other.openingOnly == false && !other.isDeleted
+                && Double(other.characterCount ?? 0) >= Double(length) * 1.2
+                && opening.addresses.web.contains { other.addresses.isPage($0) }
+        }
+    }
+
+    /// The opening a whole article completes, if the Library holds one.
+    public static func opening(completedBy whole: Copy, in copies: [Copy]) -> Copy? {
+        copies.first { wholeArticle(for: $0, in: [whole]) != nil }
+    }
+
+    // MARK: - The sheet
+
+    public static let sheetTitle = "Get the whole article"
+    public static let openInSafari = "Open in Safari"
+    public static let notThere = "Not there?"
+    public static let stillOnlyStep = "Still only the opening. Sign in first."
+    public static let gotWhole = "You have the whole article"
+    public static let wholeIsHere = "The whole article is in your Library"
+    public static let playOpening = "Play the opening"
+    public static let listenToWhole = "Listen to the whole article"
+    public static let listen = "Listen"
+    public static let play = "Play"
+    public static let pillPrefix = "Opening · "
+
+    /// The site in "Sign in to <site>": the page's host without "www.".
+    public static func siteName(of address: String) -> String {
+        let host = URLComponents(string: address)?.host?.lowercased() ?? ""
+        if host.isEmpty { return "the site" }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
+    /// The three steps. The second is Safari's own share tap on this device.
+    public static func steps(site: String, isPad: Bool) -> [String] {
+        ["Sign in to \(site)", isPad ? SaveFromSafariCoach.iPadFirstStep : SaveFromSafariCoach.steps[0], "Tap Spoken Margins"]
+    }
+
+    /// The address the sheet opens. Substack's app-link file leaves `#skip_deep_link` out of opening its app, so the
+    /// page opens in Safari, where the listener signs in and shares it.
+    public static func safariAddress(_ address: String) -> URL? {
+        guard var components = URLComponents(string: address),
+              ["http", "https"].contains(components.scheme?.lowercased() ?? "") else { return nil }
+        let host = components.host?.lowercased() ?? ""
+        if components.fragment == nil, host.hasSuffix(".substack.com") || components.path.hasPrefix("/p/") {
+            components.fragment = "skip_deep_link"
+        }
+        return components.url
     }
 
     /// What adding a cut page means when its address is already in the Library (no second opening is made).

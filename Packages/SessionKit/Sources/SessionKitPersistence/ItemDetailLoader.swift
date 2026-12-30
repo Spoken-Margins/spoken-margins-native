@@ -173,7 +173,8 @@ public struct ItemDetailLoader {
             sourceNoun: SourceNoun(
                 mediaType: item.mediaType, sourceReference: item.externalReference,
                 sourceReferenceType: item.externalReferenceType),
-            meetingLine: meetingLine
+            meetingLine: meetingLine,
+            openingOnly: item.openingOnly
         ).includingTimelineSource(
             try? store.loadStructuredDocument(itemId: id),
             elements: try? store.loadSourceElements(itemId: id))

@@ -83,6 +83,8 @@ public struct ItemDetailState: Equatable, Sendable {
     public var sessions: [Session] = []
     /// When the listener last added the item again (`Item.addedAgainAt`, #4178), read with the item when the detail loads.
     public var addedAgainAt: Date?
+    /// `Item.openingOnly` (#7148): true when the text is only the free opening of its article.
+    public var openingOnly: Bool?
     /// The item is marked as someone else's paper (`Item.feedbackPaper`, #5603), read with the item when the detail loads.
     public var feedbackPaper = false
     /// When this paper was last sent back (`Item.paperSentBackAt`, #5603).
@@ -153,8 +155,10 @@ public struct ItemDetailState: Equatable, Sendable {
         textSceneSummaries: TextSceneSummaryProgress.State = .notApplicable,
         turns: [ConversationTurn] = [],
         sourceNoun: SourceNoun = .text,
-        meetingLine: String? = nil
+        meetingLine: String? = nil,
+        openingOnly: Bool? = nil
     ) {
+        self.openingOnly = openingOnly
         self.id = id
         self.title = title
         self.status = status

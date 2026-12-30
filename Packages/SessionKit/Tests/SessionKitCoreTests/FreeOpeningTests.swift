@@ -58,9 +58,14 @@ final class FreeOpeningTests: XCTestCase {
         let opening = try engine.importBrowserTextInBackgroundWithOutcome(page(4, cut: true)).item
         let whole = try engine.importBrowserTextInBackgroundWithOutcome(page(12, cut: false)).item
         XCTAssertNotEqual(opening.id, whole.id)
-        let summaries = try items(store).map(LibraryItemSummary.init)
-        XCTAssertEqual(FreeOpening.wholeArticle(for: LibraryItemSummary(opening), in: summaries)?.id, whole.id)
-        XCTAssertNil(FreeOpening.wholeArticle(for: LibraryItemSummary(whole), in: summaries))
+        func copy(_ item: Item) -> FreeOpening.Copy {
+            .init(id: item.id, openingOnly: item.openingOnly, characterCount: item.textCharacterCount,
+                  addresses: .init(reference: item.externalReference, sourceURL: item.sourceURL))
+        }
+        let copies = try items(store).map(copy)
+        XCTAssertEqual(FreeOpening.wholeArticle(for: copy(opening), in: copies)?.id, whole.id)
+        XCTAssertNil(FreeOpening.wholeArticle(for: copy(whole), in: copies))
+        XCTAssertEqual(FreeOpening.opening(completedBy: copy(whole), in: copies)?.id, opening.id)
     }
 
     func testTheMarkChangesOnlyOnEvidence() throws {
@@ -77,6 +82,14 @@ final class FreeOpeningTests: XCTestCase {
         XCTAssertNil(FreeOpening.feedBodyWithoutReadMore("One. [Read more](https://x.substack.com/p/b)", postAddress: post))
         XCTAssertNil(FreeOpening.feedBodyWithoutReadMore("[Read more](\(post)) Two.", postAddress: post))
         XCTAssertNil(FreeOpening.feedBodyWithoutReadMore("One. Two.", postAddress: post))
+    }
+
+    func testTheSheetOpensThePageInSafariNotTheSitesApp() {
+        XCTAssertEqual(FreeOpening.safariAddress("https://www.noahpinion.blog/p/a")?.absoluteString,
+                       "https://www.noahpinion.blog/p/a#skip_deep_link")
+        XCTAssertEqual(FreeOpening.safariAddress("https://www.404media.co/story/")?.absoluteString, "https://www.404media.co/story/")
+        XCTAssertNil(FreeOpening.safariAddress("note://x"))
+        XCTAssertEqual(FreeOpening.siteName(of: "https://www.404media.co/story/"), "404media.co")
     }
 
     func testTheBannerWords() {
