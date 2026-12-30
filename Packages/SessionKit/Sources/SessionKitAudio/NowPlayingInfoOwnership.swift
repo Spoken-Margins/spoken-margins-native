@@ -118,6 +118,11 @@ public final class NowPlayingInfoOwnership: @unchecked Sendable {
     /// republishes it without waiting for the player's next tick.
     private var lastInfo: [String: Any]?
     private var lastItemId: String?
+    /// Whether the last thing this ledger put on the surface was a card. `summary` runs on every snapshot change, and
+    /// reading the surface back waits for the write before it to land: up to 437 ms of the main thread in one press of
+    /// Play (#5741). Every writer goes through this ledger, so its own record says the same; `note` still reads the
+    /// surface, so Diagnostics would show a card that something else had put up or taken down.
+    private var cardIsUp = false
     private var events: [NowPlayingLedgerEvent] = []
     private var repeatedWrites: [NowPlayingWriter: Int] = [:]
 
@@ -157,6 +162,7 @@ public final class NowPlayingInfoOwnership: @unchecked Sendable {
         lastInfo = info
         lastItemId = itemId
         sink.setNowPlayingInfo(surfaceInfo(info, itemId: itemId))
+        cardIsUp = true
         holder = writer
         if before == writer {
             repeatedWrites[writer, default: 0] += 1
@@ -178,6 +184,7 @@ public final class NowPlayingInfoOwnership: @unchecked Sendable {
         lastInfo = info
         lastItemId = itemId
         sink.setNowPlayingInfo(surfaceInfo(info, itemId: itemId))
+        cardIsUp = true
         holder = writer
         if before == writer {
             repeatedWrites[writer, default: 0] += 1
@@ -199,6 +206,7 @@ public final class NowPlayingInfoOwnership: @unchecked Sendable {
             return false
         }
         sink.setNowPlayingInfo(nil)
+        cardIsUp = false
         holder = nil
         lastInfo = nil
         lastItemId = nil
@@ -207,13 +215,14 @@ public final class NowPlayingInfoOwnership: @unchecked Sendable {
     }
 
     /// Marks a moment in the history (a move to the background, say) with who holds the card and whether it is on the surface.
+    /// This reads the surface itself, which can be slow, so it is for rare moments and never a playback start.
     public func note(_ label: String) {
         lock.lock()
         defer { lock.unlock() }
         record(.note, writer: nil, before: holder, detail: "\(label) card=\(sink.hasNowPlayingInfo ? "present" : "absent")")
     }
 
-    /// One line for Diagnostics: the holder, the repeated-write counts, then the latest transitions, oldest first.
+    /// One line for Diagnostics, from memory alone: the holder, whether this ledger's card is up, the repeated-write counts, then the latest transitions, oldest first.
     public func summary() -> String {
         lock.lock()
         defer { lock.unlock() }
@@ -221,7 +230,7 @@ public final class NowPlayingInfoOwnership: @unchecked Sendable {
             .sorted { $0.key.rawValue < $1.key.rawValue }
             .map { "\($0.key.rawValue)×\($0.value)" }
             .joined(separator: ",")
-        let head = "holder=\(holder?.rawValue ?? "none") card=\(sink.hasNowPlayingInfo ? "present" : "absent") rewrites=\(counts.isEmpty ? "none" : counts)"
+        let head = "holder=\(holder?.rawValue ?? "none") card=\(cardIsUp ? "present" : "absent") rewrites=\(counts.isEmpty ? "none" : counts)"
         guard !events.isEmpty else { return head }
         return ([head] + events.map(Self.describe)).joined(separator: " | ")
     }
