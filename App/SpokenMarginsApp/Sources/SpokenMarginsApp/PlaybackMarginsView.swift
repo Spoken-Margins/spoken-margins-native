@@ -130,6 +130,7 @@ struct PlaybackMarginsView: View {
 extension PlaybackMarginsView {
     private func scrollToLinkNotes(_ target: String?, proxy: ScrollViewProxy) {
         guard let target, model.quoteLink.takeLinkNotesRequest() else { return }
+        print("#7101 scroll to \(target)") // temporary: the first run on unchanged code
         Task { @MainActor in
             await Task.yield() // the rows are laid out first
             withMotion { proxy.scrollTo(target, anchor: .top) }

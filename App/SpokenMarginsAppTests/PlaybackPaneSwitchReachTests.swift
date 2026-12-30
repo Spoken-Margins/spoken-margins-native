@@ -2643,6 +2643,101 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         XCTAssertGreaterThan(opened, 0, "no sign was ever tapped, so nothing was checked")
     }
 
+    // MARK: - #7101 a tapped link note is shown
+
+    /// #7101: tapping "1 note" lands on the note itself. The due note sits below eight earlier Margins, so Margins must
+    /// scroll to it. The player is asked for Now before it mounts, so its opening switch to Margins can't race the tap.
+    func testOpeningADueKeptLinkNoteShowsTheNoteItselfInMargins() async throws {
+        var opened = 0
+        for window in Self.linkNoteWindows where Self.standsForThisSimulator(window.size) {
+            for size in [DynamicTypeSize.large, .accessibility5] {
+                let place = "the tapped note, \(window.name), \(size)"
+                let (model, due) = try linkNoteBelowEightMargins(place)
+                model.playbackOpening.requestNow(itemId: model.selectedItem.id)
+                let mounted = try mount(model, size: window.size, textSize: size)
+                defer { mounted.close() }
+                let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                try await showNow(tree, place)
+                model.silentMarginLanding = try XCTUnwrap(QuoteLinkNotes.landing(due, itemId: model.selectedItem.id))
+                let sign = try await tree.waitForNode("a sign of the due link note, \(place)") {
+                    $0.identifier == "marginCard.silent.dismiss" || $0.identifier == "playback.linkNote.due"
+                        || Self.marksALinkNoteDue($0)
+                }
+                // Where the note's own card has room it draws instead, words and all.
+                if sign.identifier == "marginCard.silent.dismiss" { continue }
+                XCTAssertTrue(tree.activate { $0.identifier == sign.identifier }, "\(place): the sign takes no tap")
+                try await assertLinkNoteInView(tree, window: window.size, place)
+                opened += 1
+            }
+        }
+        XCTAssertGreaterThan(opened, 0, "no sign was ever tapped, so nothing was checked")
+    }
+
+    /// #7101: a Margins tab already on screen when the ask comes scrolls to the note asked for, not to the link's first.
+    func testAskingForALinkNoteWithMarginsAlreadyOpenShowsThatNote() async throws {
+        for window in Self.linkNoteWindows where Self.standsForThisSimulator(window.size) {
+            for size in [DynamicTypeSize.large, .accessibility5] {
+                let place = "the already open Margins, \(window.name), \(size)"
+                let (model, due) = try linkNoteBelowEightMargins(place)
+                model.playbackOpening.requestNow(itemId: model.selectedItem.id)
+                let mounted = try mount(model, size: window.size, textSize: size)
+                defer { mounted.close() }
+                let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                try await showNow(tree, place)
+                XCTAssertTrue(tree.activate { $0.identifier == "playback.margins.button" }, "\(place): no Margins tab")
+                _ = try await tree.waitForNode("Margins, \(place)") { $0.identifier == "margins.screen" }
+                model.quoteLink.showLinkNotes(QuoteLinkNotes.Requested(id: due.id, atMs: due.timeMs))
+                try await assertLinkNoteInView(tree, window: window.size, place)
+            }
+        }
+    }
+
+    private static let askedNoteWords = "The counterpoint worth hearing"
+
+    /// A podcast with eight early Margins and a kept quote link whose second note sits at 20:00, below them all.
+    private func linkNoteBelowEightMargins(_ place: String) throws -> (Gate1AppModel, QuoteLinkNotes.Note) {
+        let note = Self.askedNoteWords.replacingOccurrences(of: " ", with: "+")
+        guard case .success(let link) = QuoteLink.parse(
+            fragment: "episode=https%3A%2F%2Fa.example%2Fep.mp3&by=Claude&at=00:30&note=Opening&at2=20:00&note2=\(note)")
+        else {
+            XCTFail("\(place): parse refused")
+            throw CancellationError()
+        }
+        let model = makePodcastModelWithMargins()
+        let itemId = model.selectedItem.id
+        let own = try XCTUnwrap(model.selectedItem.interjections.first)
+        model.selectedItem.interjections = (1...8).map { index in
+            Interjection(
+                id: "reach-early-\(index)", itemId: itemId, sessionId: own.sessionId, targetType: .item,
+                targetId: itemId, createdAt: own.createdAt, roughPercent: index,
+                anchor: Anchor(anchorType: .media, startChar: 0, endChar: 0, anchorBefore: "",
+                               anchorAfter: "", mediaTimeMs: 60_000 * index),
+                audioPath: nil, audioStatus: "none", transcriptionStatus: "transcribed",
+                transcript: "Early thought \(index).", cleanedTranscript: nil, displayText: nil,
+                status: "active", captureKind: .written)
+        }
+        let made = QuoteLinkStops.records(
+            link: link, itemId: itemId, identity: SharedItemIdentity(itemType: .podcast, title: "An episode"),
+            first: QuoteLinkStops.Place(mediaTimeMs: 30_000, heard: false), layerId: "reach-link", now: Date())
+        model.selectedItem.importedCommentaryLayers.append(made.layer)
+        model.selectedItem.importedCommentaryInterjections[made.layer.id] = made.stops
+        let due = try XCTUnwrap(model.linkNotes(itemId: itemId).first { $0.note == Self.askedNoteWords }, place)
+        return (model, due)
+    }
+
+    private func assertLinkNoteInView(_ tree: MountedTree, window: CGSize, _ place: String) async throws {
+        let onItsSide = window.width > window.height
+        let shown = try await tree.waitForNode("the note's words in view, \(place)") { node in
+            guard node.label?.contains(Self.askedNoteWords) == true,
+                  node.identifier?.hasPrefix("margins.") == true, node.identifier != "margins.screen"
+            else { return false }
+            let bottom = onItsSide ? window.height
+                : tree.nodes().first { $0.identifier == "playback.margins.button" }?.frame.minY ?? 0
+            return node.frame.minY >= -0.5 && node.frame.minY <= bottom - 24
+        }
+        print("#7101 \(place): \(shown.identifier ?? "") at \(shown.frame)")
+    }
+
     private static func marksALinkNoteDue(_ node: AccessibilityNode) -> Bool {
         node.identifier == "playback.margins.button" && node.label?.hasSuffix("link note due") == true
     }
