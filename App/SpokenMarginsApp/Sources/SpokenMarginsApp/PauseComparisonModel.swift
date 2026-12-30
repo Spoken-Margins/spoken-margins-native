@@ -5,18 +5,19 @@ import SwiftUI
 
 /// #7152: one spoken Margin's recording and its timed words, all the comparison needs of it.
 struct PauseComparisonMargin: Equatable, Sendable {
-    let audioPath: String
+    let recordingPath: String
     let words: AlignedInterjectionTranscript
 
-    init(audioPath: String, words: AlignedInterjectionTranscript) {
-        self.audioPath = audioPath
+    init(recordingPath: String, words: AlignedInterjectionTranscript) {
+        self.recordingPath = recordingPath
         self.words = words
     }
 
-    /// Nil for a written Margin, or one with no word times: a share can't take anything out of those either.
-    init?(_ interjection: Interjection) {
-        guard let path = interjection.audioPath, let words = interjection.alignedTranscript else { return nil }
-        self.init(audioPath: path, words: words)
+    /// Nil for a written Margin, or one with no word times: a share can't take anything out of those either. `heard` is
+    /// for words just saved, which this copy of the Margin doesn't have yet.
+    init?(_ interjection: Interjection, heard: AlignedInterjectionTranscript? = nil) {
+        guard let path = interjection.audioPath, let words = heard ?? interjection.alignedTranscript else { return nil }
+        self.init(recordingPath: path, words: words)
     }
 }
 
@@ -82,7 +83,7 @@ enum PauseComparisonFiles {
     /// Nil when the recording can't be found or read.
     static func comparison(of margin: PauseComparisonMargin, analyze: @escaping ShareMarginSilenceAnalysisHandler) async -> MarginPauseComparison? {
         await Task.detached(priority: .utility) { () -> MarginPauseComparison? in
-            guard let url = resolve(margin.audioPath), let read = try? SpokenNoteSilentFlags.levels(url: url) else { return nil }
+            guard let url = resolve(margin.recordingPath), let read = try? SpokenNoteSilentFlags.levels(url: url) else { return nil }
             return MarginPauseComparison(decisions: decisions(url: url, words: margin.words, analyze: analyze), durationMs: read.durationMs)
         }.value
     }
@@ -92,7 +93,7 @@ enum PauseComparisonFiles {
         analyze: @escaping ShareMarginSilenceAnalysisHandler, render: @escaping ShareMarginAudioCleanupHandler
     ) async throws -> Outcome {
         try await Task.detached(priority: .userInitiated) { () -> Outcome in
-            guard let url = resolve(margin.audioPath) else { throw CocoaError(.fileNoSuchFile) }
+            guard let url = resolve(margin.recordingPath) else { throw CocoaError(.fileNoSuchFile) }
             let read = try SpokenNoteSilentFlags.levels(url: url)
             let edits = decisions(url: url, words: margin.words, analyze: analyze)
             let comparison = MarginPauseComparison(decisions: edits, durationMs: read.durationMs)
@@ -477,7 +478,7 @@ final class PauseComparisonModel: ObservableObject {
                 return
             }
             practiceMargin = true
-            prepare(PauseComparisonMargin(audioPath: practiceURL.path, words: heard))
+            prepare(PauseComparisonMargin(recordingPath: practiceURL.path, words: heard))
         }
     }
 

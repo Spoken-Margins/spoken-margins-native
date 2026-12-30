@@ -180,7 +180,7 @@ private struct PauseComparisonCard: View {
                     : (shape[index].height, shape[index].isCut ? AppColors.captureOchreText.opacity(0.7) : AppColors.interjectText.opacity(0.16))
             }
         case .preparing where model.bars.isEmpty:
-            ProgressView().tint(AppColors.interjectText)
+            ProgressView().tint(AppColors.captureEvergreen)
         default:
             let bars = model.bars
             let duration = Double(max(1, model.comparison?.durationMs ?? 1))

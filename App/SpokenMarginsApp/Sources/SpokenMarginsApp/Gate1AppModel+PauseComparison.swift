@@ -46,8 +46,7 @@ extension Gate1AppModel {
     /// thread, and nothing is stored.
     func offerPauseComparison(after interjection: Interjection, words: AlignedInterjectionTranscript) {
         guard !ShareAutoCleanPreference.hasRecordedDecision, MarginWayTipController.shared.mayStillOfferPauses,
-              snapshot.itemId == interjection.itemId, let path = interjection.audioPath else { return }
-        let margin = PauseComparisonMargin(audioPath: path, words: words)
+              snapshot.itemId == interjection.itemId, let margin = PauseComparisonMargin(interjection, heard: words) else { return }
         let analyze = shareMarginSilenceAnalysisHandler
         Task { [weak self] in
             guard let comparison = await PauseComparisonFiles.comparison(of: margin, analyze: analyze), let self,

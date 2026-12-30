@@ -64,7 +64,7 @@ final class PauseComparisonAppTests: XCTestCase {
         let spoken = [0.2...1.2, 4.2...5.4]
         let url = try recording(spoken: spoken, seconds: 5.6)
         let before = try Data(contentsOf: url)
-        guard case .ready(let made) = try await prepare(.init(audioPath: url.path, words: words(spoken))) else {
+        guard case .ready(let made) = try await prepare(.init(recordingPath: url.path, words: words(spoken))) else {
             return XCTFail("a three-second pause must be found")
         }
         XCTAssertTrue(made.comparison.isWorthOffering)
@@ -77,7 +77,7 @@ final class PauseComparisonAppTests: XCTestCase {
     func testASmoothRecordingSaysThereWasNothing() async throws {
         let spoken = [0.1...2.0]
         let url = try recording(spoken: spoken, seconds: 2.1)
-        guard case .nothing = try await prepare(.init(audioPath: url.path, words: words(spoken))) else {
+        guard case .nothing = try await prepare(.init(recordingPath: url.path, words: words(spoken))) else {
             return XCTFail("nothing to take out")
         }
     }
@@ -89,7 +89,7 @@ final class PauseComparisonAppTests: XCTestCase {
         let context = MarginWayTipContext(liveActivitiesOn: true, doublePressStillSkips: true, isPhone: true, watchAppReady: false)
         let worth = MarginPauseComparison(
             decisions: [.init(id: "p", kind: .longPause, startMs: 1_000, endMs: 4_000, accepted: true)], durationMs: 6_000)
-        let margin = PauseComparisonMargin(audioPath: "a.m4a", words: words([0...1]))
+        let margin = PauseComparisonMargin(recordingPath: "a.m4a", words: words([0...1]))
 
         let tips = MarginWayTipController(defaults: defaults, day: { "1" })
         tips.marginSaved(hadSavedBefore: false)
@@ -118,7 +118,7 @@ final class PauseComparisonAppTests: XCTestCase {
 
     func testAMarginWhoseRecordingIsGoneSaysSo() async throws {
         let model = PauseComparisonModel(
-            request: PauseComparisonRequest(source: .margin(.init(audioPath: "/nowhere/\(UUID().uuidString).m4a", words: words([0...1])))),
+            request: PauseComparisonRequest(source: .margin(.init(recordingPath: "/nowhere/\(UUID().uuidString).m4a", words: words([0...1])))),
             services: Gate1AppModel().pauseComparisonServices)
         model.begin()
         let deadline = ContinuousClock.now + .seconds(20)
