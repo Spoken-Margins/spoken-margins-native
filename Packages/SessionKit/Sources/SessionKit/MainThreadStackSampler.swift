@@ -14,15 +14,6 @@ public enum MainThreadStackSampler {
     /// the app froze for good. Naming the frames allocates, so it runs only after the thread is running again. One read
     /// runs at a time; a second waits its turn. iOS has no `pthread_main_thread_np`, so the caller takes `pthread_self()`
     /// on the main thread.
-    /// TEMPORARY PROBE (#5741)
-    public static func probeAddresses(_ mainThread: pthread_t, maxFrames: Int) -> [UInt] {
-        var addresses = [UInt](repeating: 0, count: maxFrames)
-        let found = addresses.withUnsafeMutableBufferPointer { buffer in
-            Int(sm_sample_thread_stack(mainThread, buffer.baseAddress, Int32(maxFrames), addressMask))
-        }
-        return Array(addresses[0..<found])
-    }
-
     public static func sample(_ mainThread: pthread_t, maxFrames: Int = 40) -> [String] {
         let maxFrames = max(2, maxFrames)
         var addresses = [UInt](repeating: 0, count: maxFrames)
