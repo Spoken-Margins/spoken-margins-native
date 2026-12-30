@@ -8,7 +8,7 @@ public enum ShareReviewCardWords {
 
     public static let friendGets = "Your friend gets"
     public static let captionAsRecorded = "Your friend hears your voice as you recorded it."
-    public static let captionWithoutUms = "Your friend hears your voice with filler words and long pauses removed."
+    public static let captionWithoutUms = "Your friend hears your voice with long pauses shortened and the ums it caught taken out."
     public static let captionWordsOnly = "Your friend gets your words, not your voice."
 
     // MARK: Listen
