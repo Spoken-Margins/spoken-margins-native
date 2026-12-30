@@ -1,4 +1,4 @@
-import { extractReadableMarkdown, isDataBlob, readableParagraphsOutsideChrome, sourceMetadata } from "./browserExtractionCore.mjs";
+import { extractReadableMarkdown, isDataBlob, openingMark, readableParagraphsOutsideChrome, sourceMetadata } from "./browserExtractionCore.mjs";
 import { pagePDFBase64 } from "./pagePDF.mjs";
 
 // #5338: Safari hands the result to the share extension as a property list, and a
@@ -61,6 +61,7 @@ globalThis.SourceLinkPreprocessor.prototype = {
         publishedAt: source.publishedAt,
         markdown,
         contentFormat: "markdown",
+        opening: openingMark(document, markdown),
         extractor: "defuddle",
         extractorVersion: "0.19.5",
         networkFallback: false
