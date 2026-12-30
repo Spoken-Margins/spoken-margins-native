@@ -43,7 +43,8 @@ final class VoiceOverAuditUITests: XCTestCase {
         audit("Library")
         // Leads from the P9 tree read (#5036): the code names both, so these confirm what VoiceOver gets.
         assertSpokenName(of: app.textFields["library.search.field"])
-        assertSpokenName(of: app.descendants(matching: .any).matching(identifier: "navigation.tab.settings").firstMatch)
+        // By its name: the tab bar doesn't always expose the identifier (#7164), as J8 allows for too.
+        assertSpokenName(of: app.tabBars.buttons["Settings"].firstMatch)
 
         let add = app.buttons["home.addSource.button"]
         XCTAssertTrue(add.waitForExistence(timeout: 5), "Add Source control is missing")
