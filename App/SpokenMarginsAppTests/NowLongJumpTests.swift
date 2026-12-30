@@ -1,159 +1,115 @@
-import Combine
-import Darwin
 @testable import SessionKit
-import SessionKitAudio
 import SwiftUI
 import UIKit
 import XCTest
 @testable import SpokenMarginsApp
 
-@_silgen_name("swift_demangle")
-private func swiftDemangle(_ name: UnsafePointer<CChar>?, _ length: Int, _ out: UnsafeMutablePointer<CChar>?,
-                           _ outSize: UnsafeMutablePointer<Int>?, _ flags: UInt32) -> UnsafeMutablePointer<CChar>?
-
-/// TEMPORARY PROBE (#5741), never merged: a sampling profile of the main thread over one start of playback.
+/// After a long jump in a long scene, the playing sentence is on screen (#7055).
+///
+/// The scene builds only the rows near the screen, so a scroll to a far row aims at a guess of where it is, and it could
+/// come to rest thousands of points away with nothing to bring the sentence back until the next one was read. A hosted
+/// run on the real player missed about one jump in ten. Each round is a new screen, because the guesses are at their
+/// worst before any row has been built.
 @MainActor
 final class NowLongJumpTests: XCTestCase {
-    func test1FirstStartInTheProcess() async throws { try await profile(round: 1) }
-    func test2SecondStart() async throws { try await profile(round: 2) }
-    func test3ThirdStart() async throws { try await profile(round: 3) }
+    private var automationWas: Int32?
 
-    private func profile(round: Int) async throws {
-        let model = Gate1AppModel()
+    override func setUp() async throws {
+        automationWas = AccessibilityAutomation.enable()
+        SpokenMarginsTerms.recordAcceptance()
+    }
+
+    override func tearDown() async throws {
+        if let automationWas { AccessibilityAutomation.set(automationWas) }
+    }
+
+    func testAfterALongJumpThePlayingSentenceIsOnScreen() async throws {
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
         model.resetAndSeed()
-        model.addSampleItem()
-        model.openHome()
-        let cue = PlaybackStartCue(model: model, pinned: PinnedDiagnostics(diagnostics: model.runtimeDiagnostics))
-        let root = try RootMount(model: model)
-        try await Task.sleep(for: .seconds(4)) // idle on Home, as a listener who has just looked at it
-
-        let events = EventLog()
-        let statuses = model.playbackClock.snapshots.sink { snapshot in
-            events.add("status=\(snapshot.status.rawValue)@\(snapshot.currentPlaybackProgressPercent)", unlessLast: true)
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "now-long-jump-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "Long jump article.md")
+        try Self.article.write(to: url, atomically: true, encoding: .utf8)
+        model.beginObsidianMarkdownImport(urls: [url], securityScopedURLs: [], openImportedItemWhenFinished: true)
+        try await wait("the article was imported") {
+            model.selectedItem.title.lowercased().contains("long jump article") && !model.isImportingSources
         }
-        let screens = model.$screen.sink { events.add("screen=\($0)") }
-        let spoken = Self.hearFirstAudio(events)
-        let passes = PassLog()
-        passes.install()
-        let probe = MainThreadHangProbe(thresholdMs: 250) { events.add("hang=\($0.durationMs) op=\($0.operation) samples=\($0.samplesField)") }
-        probe.start(intervalMs: 100)
-        let sampler = Sampler(thread: pthread_self())
-        sampler.start()
-        try await Task.sleep(for: .milliseconds(500))
-
-        events.add("PLAY")
-        _ = model.startItem(id: Gate1AppModel.welcomeSampleItemId)
-        events.add("startItem returned")
-        try await Task.sleep(for: .seconds(6))
-        events.add("END")
-        sampler.stop()
-        probe.stop()
-        passes.remove()
-        let progress = model.snapshot.currentPlaybackProgressPercent
-        let status = model.snapshot.status.rawValue
+        _ = model.startItem(id: model.selectedItem.id)
+        model.openPlayback()
+        try await wait("the player opened") { model.screen == .playback }
         model.pause()
-        _ = (statuses, screens, spoken, cue)
-        print("PROBE5741 round=\(round) status=\(status) progress=\(progress) item=\(model.snapshot.itemId ?? "-") voice=\(model.ttsVoiceSelection.rawValue)")
-        events.all.forEach { print("PROBE5741E round=\(round) \(String(format: "%.3f", $0.0)) \($0.1)") }
-        passes.all.filter { $0.1 - $0.0 > 0.03 }.forEach { print(String(format: "PROBE5741P round=\(round) %.3f %.0fms", $0.0, ($0.1 - $0.0) * 1000)) }
-        let samples = sampler.samples
-        let encoded = await Task.detached { Self.encode(samples) }.value
-        var index = encoded.startIndex, part = 0
-        while index < encoded.endIndex {
-            let end = encoded.index(index, offsetBy: 3000, limitedBy: encoded.endIndex) ?? encoded.endIndex
-            print("PROBE5741D \(round) \(part) \(encoded[index..<end])")
-            index = end; part += 1
-        }
-        print("PROBE5741X round=\(round) parts=\(part) samples=\(samples.count)")
-        root.close()
-        XCTAssertGreaterThan(samples.count, 100)
-    }
 
-    /// Formed outside the main actor: the signal may arrive on the audio client's thread.
-    nonisolated private static func hearFirstAudio(_ events: EventLog) -> AnyCancellable {
-        FirstAudioSignals.shared.heard.sink { _ in events.add("firstAudioSignal") }
-    }
+        let state = {
+            var state = PlaybackNowSceneState(text: model.selectedItem.text, chapters: model.selectedItem.chapters)
+            state.move(offset: 0, byListenerControl: true)
+            return state
+        }()
+        let ids = state.shownScene.sentences.map(\.id)
+        XCTAssertGreaterThan(ids.count, 300, "the article is one long scene")
+        let stops = [ids[ids.count / 2], ids[ids.count - 1], ids[ids.count / 3], ids[0]]
 
-    /// Samples as a symbol table and indexes into it, deflated, base64.
-    nonisolated private static func encode(_ samples: [(Double, [UInt])]) -> String {
-        let addresses = Array(Set(samples.flatMap { $0.1 }))
-        var names = [String](repeating: "", count: addresses.count)
-        names.withUnsafeMutableBufferPointer { buffer in
-            nonisolated(unsafe) let out = buffer
-            DispatchQueue.concurrentPerform(iterations: addresses.count) { out[$0] = name(addresses[$0]) }
-        }
-        var table: [String: Int] = [:], list: [String] = [], indexOf: [UInt: Int] = [:]
-        for (address, name) in zip(addresses, names) {
-            if let known = table[name] { indexOf[address] = known } else { table[name] = list.count; indexOf[address] = list.count; list.append(name) }
-        }
-        let body: [String: Any] = ["symbols": list, "samples": samples.map { [$0.0, $0.1.map { indexOf[$0]! }] as [Any] }]
-        let data = try! JSONSerialization.data(withJSONObject: body)
-        return try! (data as NSData).compressed(using: .zlib).base64EncodedString()
-    }
-
-    nonisolated private static func name(_ address: UInt) -> String {
-        var info = Dl_info()
-        guard dladdr(UnsafeRawPointer(bitPattern: address), &info) != 0 else { return "?" }
-        let image = info.dli_fname.map { (String(cString: $0) as NSString).lastPathComponent } ?? "?"
-        guard let symbol = info.dli_sname else { return "\(image)|?" }
-        var text = String(cString: symbol)
-        if let plain = swiftDemangle(symbol, strlen(symbol), nil, nil, 0) { text = String(cString: plain); free(plain) }
-        return "\(image)|\(text.prefix(300))"
-    }
-}
-
-private final class EventLog: @unchecked Sendable {
-    private let lock = NSLock()
-    private var entries: [(Double, String)] = []
-    func add(_ text: String, unlessLast: Bool = false) {
-        lock.lock(); defer { lock.unlock() }
-        if unlessLast, entries.last?.1 == text { return }
-        entries.append((ProcessInfo.processInfo.systemUptime, text))
-    }
-    var all: [(Double, String)] { lock.lock(); defer { lock.unlock() }; return entries }
-}
-
-@MainActor
-private final class PassLog {
-    private(set) var all: [(Double, Double)] = []
-    private var began = ProcessInfo.processInfo.systemUptime
-    private var observer: CFRunLoopObserver?
-    func install() {
-        let activities = CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue
-        observer = CFRunLoopObserverCreateWithHandler(nil, activities, true, CFIndex.max) { [weak self] _, activity in
-            MainActor.assumeIsolated {
-                let now = ProcessInfo.processInfo.systemUptime
-                if activity == .afterWaiting { self?.began = now } else if let self { self.all.append((self.began, now)) }
+        for round in 1...8 {
+            let root = try RootMount(model: model)
+            defer { root.close() }
+            try await wait("round \(round): the opening sentence") { Self.isOnScreen(ids[0], in: root.tree) }
+            for target in stops {
+                XCTAssertTrue(model.seekText(toCharOffset: target))
+                var steady = 0
+                try await wait("round \(round): sentence \(target) on screen, at rest") {
+                    steady = Self.isOnScreen(target, in: root.tree) ? steady + 1 : 0
+                    return steady == 3
+                }
             }
         }
-        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
     }
-    func remove() { if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) } }
-}
 
-private final class Sampler: @unchecked Sendable {
-    private let target: pthread_t
-    private let lock = NSLock()
-    private var running = false
-    private var kept: [(Double, [UInt])] = []
-    init(thread: pthread_t) { target = thread }
-    func start() {
-        running = true
-        kept.reserveCapacity(8000)
-        let thread = Thread { [self] in
-            while true {
-                lock.lock(); let on = running; lock.unlock()
-                guard on else { return }
-                let stack = MainThreadStackSampler.probeAddresses(target, maxFrames: 1500)
-                let now = ProcessInfo.processInfo.systemUptime
-                lock.lock(); kept.append((now, stack)); lock.unlock()
-                usleep(4000)
-            }
-        }
-        thread.qualityOfService = .userInteractive
-        thread.stackSize = 1 << 20
-        thread.start()
+    /// Whether the sentence is lit and at least half of its row shows between the top bar and the dock.
+    private static func isOnScreen(_ sentence: Int, in tree: MountedTree) -> Bool {
+        let window = tree.window
+        guard let scroll = tallestScrollView(in: window),
+              let row = tree.nodes().first(where: { $0.identifier == "playback.now.passage.sentence.\(sentence)" }),
+              row.traits.contains(.selected) else { return false }
+        let frame = window.convert(row.frame, from: window.screen.coordinateSpace)
+        let page = scroll.convert(scroll.bounds, to: window).inset(by: scroll.adjustedContentInset)
+        return min(frame.maxY, page.maxY) - max(frame.minY, page.minY) >= min(frame.height, page.height) / 2
     }
-    func stop() { lock.lock(); running = false; lock.unlock() }
-    var samples: [(Double, [UInt])] { lock.lock(); defer { lock.unlock() }; return kept }
+
+    private static func tallestScrollView(in root: UIView) -> UIScrollView? {
+        var tallest: UIScrollView?
+        func visit(_ view: UIView) {
+            if let scroll = view as? UIScrollView, scroll.contentSize.height > (tallest?.contentSize.height ?? 0) { tallest = scroll }
+            view.subviews.forEach(visit)
+        }
+        visit(root)
+        return tallest
+    }
+
+    /// Sentences of very uneven length, from three words to several lines, so a row's guessed height is often wrong.
+    private static let article: String = {
+        let clauses = [
+            "the estimate leaves out what nobody measured", "a longer trend points the other way", "the second survey asked fewer people",
+            "its authors changed their minds a year later", "the cost of the hardware fell faster than anyone planned for",
+            "most of the gain came from the first few months", "a careful reader will want to see the table",
+        ]
+        let runs = [1, 5, 1, 1, 7, 2, 1, 3]
+        return (0..<300).map { index in
+            let run = runs[index % runs.count]
+            let sentence = "Finding \(index) says " + (0..<run).map { clauses[(index + $0) % clauses.count] }.joined(separator: ", and ") + "."
+            return index % 3 == 0 ? sentence + "\n\nSo it goes." : sentence
+        }.joined(separator: "\n\n")
+    }()
+
+    private func wait(_ what: String, _ done: @MainActor () -> Bool) async throws {
+        let ceiling = SuspendingClock.now + .seconds(20)
+        while SuspendingClock.now < ceiling {
+            if done() { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTFail("never: \(what)")
+        throw NeverHappened()
+    }
+
+    private struct NeverHappened: Error {}
 }
