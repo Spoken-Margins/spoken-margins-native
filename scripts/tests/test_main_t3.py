@@ -689,9 +689,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(jobs['t3']['outputs']['started'], '${{ steps.run.outputs.started }}')
         retry = jobs['retry']
         self.assertEqual(retry['needs'], ['decide', 't3'])
-        # `cancelled` too (#7042): a job no hosted Mac took. The script then reads why, so a person's cancel does nothing.
+        # `abandoned` (what `needs` calls a job no hosted Mac took, #7074) and `cancelled` too (#7042). The script then reads why, so a person's cancel does nothing.
         self.assertEqual(retry['if'], "${{ always() && !inputs.retry_of && needs.decide.outputs.run == 'true' && "
-                         "(needs.t3.result == 'cancelled' || (!cancelled() && needs.t3.result == 'failure' && "
+                         "(needs.t3.result == 'abandoned' || needs.t3.result == 'cancelled' || (!cancelled() && needs.t3.result == 'failure' && "
                          "(needs.t3.outputs.state == 'error' || "
                          "(needs.t3.outputs.state == '' && needs.t3.outputs.started != 'true')))) }}")
         self.assertEqual(retry['runs-on'], 'ubuntu-latest')
@@ -733,10 +733,11 @@ class WorkflowTests(unittest.TestCase):
 
     def test_a_suite_job_no_hosted_mac_took_is_retried(self):
         """#7042: run 52039719403 (12-27): the job ended `cancelled` with no step run, and main got no result."""
-        dispatched, summary = self.retry([], result='cancelled', annotations=[
-            'The job was not acquired by Runner of type hosted even after multiple attempts'])
-        self.assertEqual([d[:3] for d in dispatched], [('workflow', 'run', 'main-t3.yml')])
-        self.assertIn('retry_of=9', dispatched[0])
+        for result in ('abandoned', 'cancelled'):
+            dispatched, summary = self.retry([], result=result, annotations=[
+                'The job was not acquired by Runner of type hosted even after multiple attempts'])
+            self.assertEqual([d[:3] for d in dispatched], [('workflow', 'run', 'main-t3.yml')], result)
+            self.assertIn('retry_of=9', dispatched[0])
 
     def test_a_cancelled_suite_job_is_not_retried(self):
         """The annotations GitHub wrote on 12-26 for a person's cancel and a newer run; then nothing readable."""
@@ -744,9 +745,10 @@ class WorkflowTests(unittest.TestCase):
                             ['Canceling since a higher priority waiting request for main-t3 exists'],
                             ['The job was not acquired by Runner of type hosted', 'The operation was canceled.'],
                             [], None):
-            dispatched, summary = self.retry([], result='cancelled', annotations=annotations)
-            self.assertEqual(dispatched, [], annotations)
-            self.assertIn('no retry', summary)
+            for result in ('abandoned', 'cancelled'):
+                dispatched, summary = self.retry([], result=result, annotations=annotations)
+                self.assertEqual(dispatched, [], (result, annotations))
+                self.assertIn('no retry', summary)
 
     def test_the_retry_never_cancels_a_waiting_run(self):
         """Audit on 640e3d6: GitHub keeps one pending run per concurrency group and a new one cancels it, so a retry

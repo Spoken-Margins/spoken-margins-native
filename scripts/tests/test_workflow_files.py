@@ -51,6 +51,17 @@ class WorkflowFilesParse(unittest.TestCase):
                     self.assertIsInstance(job, dict, f'{path.name} job {job_name} is not a mapping')
 
 
+class DroppedJobResult(unittest.TestCase):
+    def test_a_condition_on_a_cancelled_job_also_takes_a_dropped_one(self):
+        """#7074: `needs.<job>.result` is `abandoned`, not `cancelled`, for a job GitHub never gave a runner. Two retry
+        jobs tested for `cancelled` alone, so neither ran after the drop it was written for."""
+        for path in WORKFLOWS:
+            for job_name, job in parse(path)['jobs'].items():
+                text = ' '.join(str(job.get('if', '')).split())
+                for needed in re.findall(r"needs\.([\w-]+)\.result == 'cancelled'", text):
+                    self.assertIn(f"needs.{needed}.result == 'abandoned'", text, f'{path.name} job {job_name}')
+
+
 class AlwaysOnCheck(unittest.TestCase):
     """workflow-files.yml is the check that notices a broken workflow, so nothing may be able to skip it."""
 

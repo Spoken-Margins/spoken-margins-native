@@ -991,13 +991,15 @@ jobs:
     # from 2026-12-22 to 12-28 it did that to 39% of the `xcode-27` jobs we asked for, mostly while under five of ours ran.
     # The next request then got a Mac 6 times in 10, however soon it was made, so the group asks once more here instead
     # of failing and running its Linux half again. Only a drop: a Mac job that hit its time limit ends `cancelled` too,
-    # and is not run twice. `!cancelled()` is true after a drop (branch-t3's report job runs on it) and false when the
-    # run itself was cancelled. The script never fails and says `false` when it can't tell, which is the old outcome.
+    # and is not run twice. `needs` calls a dropped job `abandoned`, though the API calls the same job `cancelled`: runs
+    # 52640834221 and 52643899202 (12-30) tested only for `cancelled` and never asked. `!cancelled()` is true after a
+    # drop (branch-t3's report job runs on it) and false when the run itself was cancelled. The script never fails and
+    # says `false` when it can't tell, which is the old outcome.
     name: 'hosted Mac: did a Mac come?'
     needs: mac-group
     if: >-
       !cancelled() && github.event_name == 'merge_group' &&
-      needs.mac-group.result == 'cancelled'
+      (needs.mac-group.result == 'abandoned' || needs.mac-group.result == 'cancelled')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

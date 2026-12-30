@@ -467,7 +467,8 @@ jobs:
   # One retry only: the retry run carries `retry_of`, and this job never runs in it. And never a cancelled tick: GitHub
   # keeps one pending run per concurrency group and a new one cancels it, so `main_t3.py retry` dispatches nothing when
   # a main-t3 run is already waiting (it decides on head, and the one-`error` rule retries the commit there).
-  # #7042: a suite job no hosted Mac ever took ends `cancelled`, not `failure`, having run nothing. So a `cancelled`
+  # #7042: a suite job no hosted Mac ever took ends `cancelled` in the API and `abandoned` in `needs` (seen in
+  # hosted-portable run 52643899202, #7074), not `failure`, having run nothing. So either
   # result starts this job too (`always()`, so it does not depend on how GitHub reads `cancelled()` then), and
   # main_t3.py dispatches only when the job's annotation says it was not acquired: a person's cancel and a replaced run
   # say otherwise. rerun-cancelled.yml (#6822) does this for PR checks only.
@@ -475,7 +476,7 @@ jobs:
   retry:
     name: 'retry: one more run after a runner fault'
     needs: [decide, t3]
-    if: ${{ always() && !inputs.retry_of && needs.decide.outputs.run == 'true' && (needs.t3.result == 'cancelled' || (!cancelled() && needs.t3.result == 'failure' && (needs.t3.outputs.state == 'error' || (needs.t3.outputs.state == '' && needs.t3.outputs.started != 'true')))) }}
+    if: ${{ always() && !inputs.retry_of && needs.decide.outputs.run == 'true' && (needs.t3.result == 'abandoned' || needs.t3.result == 'cancelled' || (!cancelled() && needs.t3.result == 'failure' && (needs.t3.outputs.state == 'error' || (needs.t3.outputs.state == '' && needs.t3.outputs.started != 'true')))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
