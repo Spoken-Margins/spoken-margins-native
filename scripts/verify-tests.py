@@ -180,7 +180,7 @@ def optimization_settings(environ=None):
     The release launch check (scripts/release_launch.py) runs the app's screen tests on optimised code under the
     iPhone's 1 MB main-stack guard: a screen's stack depth depends on how it was compiled, and the owner's phone runs
     Release. The tests can't build in the Release configuration itself (no DEBUG, so no test seeds or probes)."""
-    return list(OPTIMIZED_SETTINGS) if (os.environ if environ is None else environ).get('SM_XCODE_OPTIMIZE', '1') == '1' else []
+    return list(OPTIMIZED_SETTINGS) if (os.environ if environ is None else environ).get('SM_XCODE_OPTIMIZE') == '1' else []
 
 
 def package_cache_settings(environ=None):
