@@ -284,16 +284,9 @@ struct PinnedMarginCardBody: View {
             } else if measuresOnly {
                 // Its natural height at this width: nothing here fills a height it is offered or keeps an old one. Laid out
                 // as the drawn card is, the copy filled its 380 pt cap and the Now page hid under every card (#7112).
-                VStack(alignment: .leading, spacing: spacing) {
-                    VStack(alignment: .leading, spacing: spacing) {
-                        headlineRow.modifier(TempPart(name: "headline"))
-                        lowerWords.modifier(TempPart(name: "lower"))
-                    }.modifier(TempPart(name: "words"))
-                    buttons.fixedSize(horizontal: false, vertical: true).modifier(TempPart(name: "buttons"))
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .modifier(TempPart(name: "content"))
-                .dynamicTypeSize(typeRange)
+                wordsAndButtons
+                    .fixedSize(horizontal: false, vertical: true)
+                    .dynamicTypeSize(typeRange)
             } else if isQuestion && (dynamicTypeSize.isAccessibilitySize || (onItsSide && isLargeText)) {
                 // At the largest sizes the choices alone can fill the card and leave the question no room, so the whole
                 // card scrolls, question first (#6345, Test Desk on 90065dea).
@@ -1014,12 +1007,5 @@ private struct WholeLineScrollTarget: ScrollTargetBehavior {
         let end = max(context.contentSize.height - context.containerSize.height, 0)
         let rest = CGFloat(ScrollLines.rest(offset: Double(target.rect.origin.y), line: Double(line)))
         target.rect.origin.y = min(max(rest, 0), end)
-    }
-}
-
-struct TempPart: ViewModifier {
-    let name: String
-    func body(content: Content) -> some View {
-        content.onGeometryChange(for: CGSize.self) { [name] in print("PART \(name) \($0.size)"); return $0.size } action: { _ in }
     }
 }

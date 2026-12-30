@@ -881,7 +881,6 @@ struct PlaybackScreen: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { slotCardHeight = $0 }
         }
-        .background(alignment: .top) { TempCopies(card: card, place: "player") }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.paneStackSpace)).minY } action: { pinnedSlotTop = $0 }
         .onChange(of: model.selectedItem.id, initial: true) { cardRoomItemShown() }
         .onChange(of: model.allowsAutomaticMargin(itemId: model.selectedItem.id)) { _, on in cardRoom.marginsTurned(on: on) }

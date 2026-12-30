@@ -36,35 +36,6 @@ struct NowCardSlotLayout: Layout {
     }
 }
 
-struct TempCopies: View {
-    let card: PinnedMarginCard?
-    let place: String
-    private func raw(_ card: PinnedMarginCard, only: Bool) -> some View {
-        PinnedMarginCardBody(card: card, detail: card.detail, isReview: false, navigationLocked: false, surround: .soft) { _ in }
-            .environment(\.pinnedCardCap, nil)
-            .environment(\.pinnedCardFold, PinnedCardFold(offersFold: false, isFolded: false) { _ in })
-            .environment(\.measuresOnly, only)
-    }
-    private func told<V: View>(_ name: String, _ view: V) -> some View {
-        view.fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGSize.self) { [place] in print("VARIANT \(place) \(name) \($0.size)"); return $0.size } action: { _ in }
-    }
-    var body: some View {
-        if let card {
-            VStack(spacing: 0) {
-                told("A roomcopy", NowRoomCopy(card: card, folded: false))
-                told("B only+opacity", raw(card, only: true).opacity(0))
-                told("C old+opacity", raw(card, only: false).opacity(0))
-                told("D old+hidden", raw(card, only: false).hidden())
-                told("E only+opacity+anyview", AnyView(raw(card, only: true)).opacity(0))
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .onAppear { print("VARIANT \(place) CARD \(card)") }
-        }
-    }
-}
-
 /// One of the copies the room is measured from: the countdown card at its longest, open or folded. Laid out, never drawn,
 /// heard or tapped.
 struct NowRoomCopy: View {
@@ -90,7 +61,6 @@ extension NowRoomCopy {
     /// Tells the room this copy asks for: 0 with no card, and while the pane is still opening and too narrow for one.
     func onRoomChange(_ action: @escaping (CGFloat) -> Void) -> some View {
         onGeometryChange(for: CGFloat.self) { copy in
-            print("COPY room copy \(copy.size)")
             guard copy.size.height > 0.5, copy.size.width >= Self.narrowestPane else { return 0 }
             return NowCardSlotLayout.room(copyHeight: copy.size.height, roomAbovePill: nil)
         } action: { action($0) }
