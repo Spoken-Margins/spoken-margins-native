@@ -36,7 +36,8 @@ Subcommands:
   does. Exits 0 only on `success`.
 - lost --sha SHA --run-url URL: the job died after `pending`; set `error` so the next tick retries.
 - retry --sha SHA --run-id ID --t3-result R [--force] [--ref REF]: main-t3.yml's `retry` job after a runner fault (#5671).
-  A `cancelled` result counts only when the job's annotation says no hosted runner took it (no_runner.py, #7042): a run
+  An `abandoned` or `cancelled` result counts only when the job's annotation says no hosted runner took it
+  (no_runner.py, #7042): a run
   a person or a newer run cancelled says so instead, and is left alone, as is anything unreadable. Dispatch
   one more run of SHA, marked `retry_of`, unless another main-t3 run is already waiting in the concurrency group: GitHub
   keeps one pending run per group and a new one cancels it, so a dispatch would push out a waiting tick (the 13:30 and
@@ -709,7 +710,7 @@ def suite_got_no_runner(run_id: str) -> bool:
 
 def command_retry(args) -> int:
     """One more run after a runner fault (#5671), unless a run is already waiting: never cancel a queued tick."""
-    if args.t3_result == 'cancelled' and not suite_got_no_runner(args.run_id):
+    if args.t3_result != 'failure' and not suite_got_no_runner(args.run_id):
         why = f'the suite job on {args.sha[:7]} was cancelled, not dropped for want of a runner; no retry'
         print(f'{CONTEXT}: {why}', flush=True)
         write_summary(f'{CONTEXT}: {why} (#7042).')

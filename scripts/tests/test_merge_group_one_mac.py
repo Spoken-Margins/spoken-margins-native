@@ -214,13 +214,14 @@ class SecondAskTests(unittest.TestCase):
     """#7074: GitHub drops a hosted Mac job it can't place. The group asks once more before it fails."""
 
     def test_the_second_ask_runs_only_after_a_drop(self):
-        for first, dropped, asked in (('cancelled', True, True), ('cancelled', False, False), ('failure', True, False),
-                                      (None, True, False)):
+        # `abandoned` is what `needs` said of the dropped job in runs 52640834221 and 52643899202 (12-30).
+        for first, dropped, asked in (('abandoned', True, True), ('abandoned', False, False), ('cancelled', True, True), ('cancelled', False, False),
+                                      ('failure', True, False), (None, True, False)):
             with self.subTest(first=first, dropped=dropped):
                 jobs = graph('merge_group', first=first, dropped=dropped)
                 self.assertEqual(ran(jobs[AGAIN_JOB][0]), asked)
                 self.assertTrue(all(ran(jobs[job_named(check)][0]) for check in (APP_CHECK, MAC_REST_CHECK)))
-        self.assertFalse(ran(graph('merge_group', first='cancelled', cancelled=True)[AGAIN_JOB][0]),
+        self.assertFalse(ran(graph('merge_group', first='abandoned', cancelled=True)[AGAIN_JOB][0]),
                          'a cancelled run asks for nothing')
         self.assertFalse(ran(graph('workflow_dispatch')[AGAIN_JOB][0]))
 
@@ -236,7 +237,7 @@ class SecondAskTests(unittest.TestCase):
         parts = {'passed': ('success', {'app': 'success', 'guards': 'success'}),
                  'app failed': ('failure', {'app': 'failure', 'guards': 'success'}),
                  'guards failed': ('failure', {'app': 'success', 'guards': 'failure'}),
-                 'dropped': ('cancelled', {}), 'not asked': ('skipped', {})}
+                 'dropped': ('abandoned', {}), 'not asked': ('skipped', {})}
         for first, again in [(one, 'not asked') for one in parts if one != 'not asked'] + [('dropped', two) for two in parts]:
             ctx = {'github': {'event_name': 'merge_group'},
                    'needs': {MAC_JOB: dict(zip(('result', 'outputs'), parts[first])),
@@ -395,7 +396,7 @@ class VerdictTests(unittest.TestCase):
     def test_a_part_passes_only_when_its_step_passed(self):
         self.assertEqual(MG.verdict('app', 'success', 'success')[0], True)
         self.assertEqual(MG.verdict('guards', 'failure', 'success', 'failure')[0], True)   # the app build failed
-        for mac_job, outcome in itertools.product(('success', 'failure', 'cancelled', 'skipped', ''),
+        for mac_job, outcome in itertools.product(('success', 'failure', 'cancelled', 'abandoned', 'skipped', ''),
                                                   ('failure', 'cancelled', 'skipped', '')):
             for part in ('app', 'guards'):
                 with self.subTest(part=part, mac_job=mac_job, outcome=outcome):
@@ -404,6 +405,7 @@ class VerdictTests(unittest.TestCase):
     def test_each_red_says_why(self):
         self.assertIn('failed', MG.verdict('guards', 'failure', 'failure')[1])
         self.assertIn('cancelled', MG.verdict('app', 'cancelled', '')[1])
+        self.assertIn('no Mac came', MG.verdict('app', 'abandoned', '')[1])
         self.assertIn('never started', MG.verdict('app', 'skipped', '')[1])
         self.assertIn('because the app build failed', MG.verdict('guards', 'failure', 'skipped', 'failure')[1])
         self.assertIn('earlier step', MG.verdict('app', 'failure', 'skipped')[1])
