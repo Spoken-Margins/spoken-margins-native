@@ -204,7 +204,7 @@ def pace(now: dt.datetime, usage_info: dict, dial: dict) -> dict:
     reset = dial_gate.next_reset(now)
     out = {'line': line, 'stop': stop, 'reset': reset, 'halted_by': usage_info.get('halted_by', []),
            'breaker_ignored': bool(usage_info.get('halted')) and not dial_gate.breaker_holds(dial, usage_info),
-           'percent': None, 'age_h': None, 'gap': None}
+           'percent': None, 'age_h': None, 'gap': None, 'unreadable': bool(usage_info.get('unreadable'))}
     if usage:
         out['percent'] = usage['percent']
         out['age_h'] = (now - usage['at']).total_seconds() / 3600
@@ -302,6 +302,8 @@ def report(now: dt.datetime, hours: float, dial: dict, q: dict, holds: list[dict
         out.append(f'4. Allowance: {p["percent"]}% used, the line says {p["line"]:.0f}% '
                    f'(stop line {p["stop"]}%), {where}. {breaker}. '
                    f'The reset is in {reset_in}.{stale}')
+    if p.get('unreadable'):
+        out.append(f'   - But {dial_gate.UNREADABLE_WORDS}, so real use may be higher and Paced holds.')
     return '\n'.join(out)
 
 

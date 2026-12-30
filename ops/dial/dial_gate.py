@@ -204,6 +204,11 @@ def parse_dial(body: str) -> dict:
 
 BREAKER_RE = re.compile(r'(HALT|RESUMED) \(usage breaker(?::\s*([A-Za-z, ]+?))?\)')
 PROVIDERS = ('claude', 'codex')
+# Claude's weekly number, plain or bold: the Mac tick has written `Claude **3% used**` since 2026-12-25 (#7053).
+USAGE_RE = re.compile(r'Claude \*{0,2}(\d+)%\*{0,2} used')
+PACE_RE = re.compile(r'^\W*pace\b.*$', re.MULTILINE | re.IGNORECASE)   # a Mac tick's line that carries the number
+# A tick's header. It can sit under a warning banner, so it isn't always the comment's first line.
+TICK_RE = re.compile(r'^\*\*[^\n]*\(Mac tick', re.MULTILINE)
 
 
 def breaker_marks(text: str, scoped_only: bool = False) -> list[tuple[str, set[str]]]:
@@ -226,16 +231,24 @@ def parse_usage(comments: list[dict]) -> dict:
     gate acts on; `halted_by` lists every halted provider. A marker opening a comment's first
     line (a Mac tick or a transition comment) sets or clears the providers it names, and an
     unscoped marker keeps its old meaning of all providers. A Mac tick's `advice for dispatch`
-    line is read only for the scoped form, so an old-style tick can't hold the gate."""
-    usage = None
+    line is read only for the scoped form, so an old-style tick can't hold the gate.
+
+    `unreadable` is the time of a Mac tick that gives no Claude number this can read, with no readable number
+    since. Paced holds on it: an older number must not stand in for it, as it may be far lower."""
+    usage = unreadable = None
     halted: set[str] = set()
     for c in filter(trusted, comments):  # oldest first
         body = c.get('body') or ''
-        m = re.search(r'Claude (\d+)% used', body)
-        if m:
-            usage = {'percent': int(m.group(1)), 'at': parse_time(c['created_at'])}
         first = body.splitlines()[0] if body else ''
         is_tick = '(Mac tick' in first
+        tick = TICK_RE.search(body)
+        pace = PACE_RE.search(body) if tick else None
+        m = USAGE_RE.search(pace.group(0) if pace else body)
+        if m:
+            usage = {'percent': int(m.group(1)), 'at': parse_time(c['created_at'])}
+            unreadable = None
+        elif tick and not body.lstrip('*_ ').startswith(('HALT', 'RESUMED')):
+            unreadable = parse_time(c['created_at'])
         marks = []
         if is_tick or first.lstrip('*_ ').startswith(('HALT', 'RESUMED')):
             marks = breaker_marks(first)
@@ -245,7 +258,10 @@ def parse_usage(comments: list[dict]) -> dict:
                 marks += breaker_marks(advice.group(1), scoped_only=True)
         for kind, who in marks:
             halted = halted | who if kind == 'HALT' else halted - who
-    return {'usage': usage, 'halted': 'claude' in halted, 'halted_by': sorted(halted)}
+    return {'usage': usage, 'unreadable': unreadable, 'halted': 'claude' in halted, 'halted_by': sorted(halted)}
+
+
+UNREADABLE_WORDS = "the usage number in the Mac's newest tick can't be read"
 
 
 def breaker_holds(dial: dict, usage_info: dict) -> bool:
@@ -515,6 +531,8 @@ def decide(now, dial, usage_info, ready_count, ack, state, active) -> dict:
             return {'fire': False, 'why': 'Paced, but no stop line is ticked.', 'hold': None}
         if usage_info['halted']:
             hold = 'the Mac tick says HALT (usage breaker: Claude)'
+        elif usage_info.get('unreadable'):
+            hold = UNREADABLE_WORDS
         elif u is None:
             hold = f'no usage report from the Mac found in the last {USAGE_WINDOW.days} days'
         else:
@@ -581,7 +599,10 @@ def status_text(now, dial, usage_info, ready_count, ack, state, decision, thread
     for p in dial['problems']:
         lines.append(f'- Note: {p}.')
     est = usage_estimate(now, u, usage_info.get('activity')) if u else None
-    if not u:
+    if usage_info.get('unreadable'):
+        last = f" The last one read was {u['percent']}% at {t(u['at'])}." if u else ''
+        lines.append(f"- Usage: {UNREADABLE_WORDS} ({t(usage_info['unreadable'])}).{last}")
+    elif not u:
         lines.append('- Usage: no report from the Mac.')
     elif est['estimated']:
         lines.append(f"- Usage: about {est['percent']:.0f}%, an estimate. The Mac's newest report is "
@@ -590,7 +611,7 @@ def status_text(now, dial, usage_info, ready_count, ack, state, decision, thread
                      f", {est['burn']}.")
     else:
         lines.append(f"- Usage: {u['percent']}% from the Mac at {t(u['at'])}.")
-    if dial['mode'] == 'paced' and dial['stop'] and u:
+    if dial['mode'] == 'paced' and dial['stop'] and u and not usage_info.get('unreadable'):
         line = trend_line(now, dial['stop'], dial.get('hours_early', 0))
         finish = next_reset(now) - dt.timedelta(hours=dial.get('hours_early', 0))
         gap = est['percent'] - line

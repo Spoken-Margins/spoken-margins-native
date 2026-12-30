@@ -207,6 +207,8 @@ def pacing_hold(gate, now: dt.datetime, dial: dict, usage_info: dict, free_bytes
         stop, u = dial['stop'], usage_info['usage']
         if stop is None:
             return 'Paced, but no Stop line is ticked'
+        if usage_info.get('unreadable'):
+            return gate.UNREADABLE_WORDS
         if u is None:
             return 'no usage report from the Mac found'
         if now - u['at'] > gate.USAGE_MAX_AGE:

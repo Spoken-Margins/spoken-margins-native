@@ -151,6 +151,12 @@ class PaceTests(unittest.TestCase):
         self.assertIn('5 hours old', text)
         self.assertIn('HALT for claude', text)
 
+    def test_an_unreadable_newest_tick_is_said(self):
+        now = dt.datetime(2026, 10, 21, 11, 0, tzinfo=UTC)
+        usage = {'usage': {'percent': 3, 'at': now}, 'unreadable': now, 'halted_by': []}
+        text = a.report(now, 8, self.DIAL, a.queue_verdict([], [], 5, 8), [], [], [], [], a.pace(now, usage, self.DIAL))
+        self.assertIn("can't be read", text)
+
     def test_a_halt_under_cloud_max_is_reported_as_ignored(self):
         now = dt.datetime(2026, 11, 21, 19, 40, tzinfo=UTC)
         cloud = dict(self.DIAL, mode='cloud max')

@@ -474,6 +474,12 @@ class TickTests(unittest.TestCase):
         _, started, _ = self.tick(issues=[issue(7)], comments=codex)
         self.assertEqual(started, [(1, 7, 'issue')])
 
+    def test_paced_holds_on_a_usage_number_it_cannot_read(self):
+        gate = w.load_dial_gate()
+        usage = gate.parse_usage([rest('**x (Mac tick)**\n- pace: Claude unknown', ago(minutes=5), 337)])
+        dial = {'mode': 'paced', 'threads': 1, 'stop': 97}
+        self.assertEqual(w.pacing_hold(gate, NOW, dial, usage, None, True), gate.UNREADABLE_WORDS)
+
     def test_holds_for_off_halt_usage_disk_and_memory(self):
         off = DIAL.replace('- [x] Paced', '- [ ] Paced').replace('- [ ] Off', '- [x] Off')
         cases = [

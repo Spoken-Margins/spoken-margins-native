@@ -54,6 +54,63 @@ def tick(percent, at, extra=''):
             'author_association': 'OWNER', 'created_at': ts(at)}
 
 
+# Real ticks from #337: the plain form, and the bold one the Mac has written since 2026-12-25 (#7053).
+PLAIN_TICK = '**2026-09-30 20:19 EDT (Mac tick)** · next `208ff2c`\n- pace: Claude 81% used (up 2), 65% of the week gone (16 over the line); five-hour 30%. Codex 23% used. Usage breaker stays tripped; no new alert.\n- advice for dispatch: HALT (usage breaker): start no new threads.'
+BOLD_TICK = '**12:32 AM CST, Dec 27 (Mac tick)** · main `56ff621`\n- pace: Claude **3% used**, about 11% of the week gone (under the line; resets Jan 2 5:00 AM CST); five-hour not shown by the tool. Dial: Paced (stop 97%). Codex 0% used, 0% of its week gone.\n- advice for dispatch: breaker clear; more than 5 points under pace and the runner is empty, so start more threads.'
+
+
+def posted(body, at):
+    return {'body': body, 'author_association': 'OWNER', 'created_at': ts(at)}
+
+
+class UsageNumber(unittest.TestCase):
+    def read(self, *bodies):
+        return g.parse_usage([posted(b, NOW - dt.timedelta(minutes=30 - i)) for i, b in enumerate(bodies)])
+
+    def test_real_ticks_plain_and_bold(self):
+        for body, want in ((PLAIN_TICK, 81), (BOLD_TICK, 3)):
+            u = self.read(body)
+            self.assertEqual((u['usage']['percent'], u['unreadable']), (want, None))
+
+    def test_other_bold_placings(self):
+        for text in ('Claude **40%** used', '**Claude 40% used**', 'Claude **40% used**'):
+            self.assertEqual(self.read(text)['usage']['percent'], 40, text)
+
+    def test_a_newer_tick_it_cannot_read_holds_paced_rather_than_reading_low(self):
+        for odd in ('Claude **~93% used**', 'Claude 92.5% used', '**Claude** 93% used', 'Claude unknown'):
+            u = self.read(BOLD_TICK, f'**x (Mac tick)**\n- pace: {odd}, 9% of the week gone')
+            self.assertEqual(u['usage']['percent'], 3, odd)
+            self.assertIsNotNone(u['unreadable'], odd)
+            d = g.decide(NOW, g.parse_dial(BODY), u, 5, None, {}, 0)
+            self.assertFalse(d['fire'], odd)
+            self.assertIn("can't be read", d['why'])
+            self.assertIn("can't be read", g.status_text(NOW, g.parse_dial(BODY), u, 5, None, {}, d, []))
+
+    def test_a_reworded_tick_or_one_under_a_banner_holds_too(self):
+        for body in ('**x (Mac tick)**\n- Pace: Claude **~93% used**', '**x (Mac tick)**\n- usage: Claude **~93% used**',
+                     '**x (Mac tick)**\n- pace: claude 93% used', '**x (Mac tick)**\n- pace:\n  - Claude **~93% used**',
+                     '**CoreSimulator is older than Xcode expects**\n\n**x (Mac tick)**\n- pace: Claude **~93% used**'):
+            self.assertIsNotNone(self.read(BOLD_TICK, body)['unreadable'], body)
+
+    def test_a_comment_that_only_mentions_a_tick_holds_nothing(self):
+        self.assertIsNone(self.read(BOLD_TICK, 'The newest (Mac tick) comment looks fine')['unreadable'])
+
+    def test_the_next_readable_number_clears_it(self):
+        u = self.read('**x (Mac tick)**\n- pace: Claude unknown', BOLD_TICK)
+        self.assertEqual((u['usage']['percent'], u['unreadable']), (3, None))
+
+    def test_cloud_max_still_ignores_usage(self):
+        u = self.read('**x (Mac tick)**\n- pace: Claude unknown')
+        dial = dict(g.parse_dial(BODY), mode='cloud max')
+        self.assertTrue(g.decide(NOW, dial, u, 5, None, {}, 0)['fire'])
+
+    def test_halt_and_resumed_still_work_beside_bold_numbers(self):
+        halt = '**HALT (usage breaker: Claude)** · Claude 94% used, 88% of its week gone.'
+        self.assertTrue(self.read(BOLD_TICK, halt)['halted'])
+        self.assertEqual(self.read(BOLD_TICK, halt)['usage']['percent'], 94)
+        self.assertFalse(self.read(halt, '**RESUMED (usage breaker: Claude)** · new week')['halted'])
+
+
 class ParseDial(unittest.TestCase):
     def test_codex_groups_leave_the_claude_dial_unchanged(self):
         codex = '''**Codex workers**
