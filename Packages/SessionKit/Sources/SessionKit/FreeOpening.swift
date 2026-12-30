@@ -73,7 +73,7 @@ public enum FreeOpening {
         }
 
         public init(_ row: LibraryItemRow) {
-            self.init(id: row.id, openingOnly: row.openingMark, characterCount: row.textCharacterCount,
+            self.init(id: row.id, openingOnly: row.openingMark, characterCount: row.openingLength,
                       addresses: .init(reference: row.sourceReference, sourceURL: row.sourceURL))
         }
     }

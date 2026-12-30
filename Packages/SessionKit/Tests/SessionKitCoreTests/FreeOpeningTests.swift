@@ -68,6 +68,29 @@ final class FreeOpeningTests: XCTestCase {
         XCTAssertEqual(FreeOpening.opening(completedBy: copy(whole), in: copies)?.id, opening.id)
     }
 
+    func testAWholeArticleWithARecordingStillCounts() throws {
+        let opening = Item(id: "o", title: "T", mediaType: "text", text: String(repeating: "a", count: 100),
+                           externalReference: address, status: "ready")
+        var row = LibraryItemRow(id: "o", title: "T", status: "ready", canDelete: true, sourceReference: address)
+        row.openingMark = true
+        var whole = LibraryItemRow(id: "w", title: "T", status: "ready", canDelete: true, sourceReference: address)
+        whole.openingMark = false
+        row.openingLength = opening.textCharacterCount
+        whole.openingLength = 1_000
+        // A row with its own recording carries no text count for the Library, only the opening's length.
+        XCTAssertNil(whole.textCharacterCount)
+        XCTAssertEqual(FreeOpening.wholeArticle(for: .init(row), in: [.init(whole)])?.id, "w")
+    }
+
+    func testACutArticleMakesNoRecordedFile() {
+        let profile = RuntimeCapabilityProfile(
+            id: "p", displayName: "P", capabilities: ["playback": ["prerendered_audio"]])
+        var item = Item(id: "i", title: "T", mediaType: "text", text: "One.", externalReference: nil, status: "ready")
+        XCTAssertTrue(SessionEngine.shouldPrepareGeneratedTextAudio(for: item, profile: profile))
+        item.openingOnly = true
+        XCTAssertFalse(SessionEngine.shouldPrepareGeneratedTextAudio(for: item, profile: profile))
+    }
+
     func testTheMarkChangesOnlyOnEvidence() throws {
         for (second, expected) in [(nil, true), (false, false)] as [(Bool?, Bool)] {
             let (_, engine) = engine()

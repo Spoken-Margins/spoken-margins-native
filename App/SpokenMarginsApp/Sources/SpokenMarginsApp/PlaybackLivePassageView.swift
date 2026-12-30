@@ -41,6 +41,8 @@ final class NowSceneController: ObservableObject {
     @Published private(set) var playingIsAbove = false
     /// Bumped when the view should scroll to the lit sentence: Back to playing, and a jump the listener chose.
     @Published private(set) var scrollToLitRequest = 0
+    /// The last sentence's row is in place and the cut edge fits under it (#7148): the light moves before its row does.
+    @Published private(set) var cutEdgeRequest = 0
 
     /// The tables' and figures' cards of a PDF, with where their pictures are read from and the room they have (#4588).
     /// `clipsVersion` moves whenever the cards or their folder change, so the list can tell without comparing them.
@@ -73,6 +75,8 @@ final class NowSceneController: ObservableObject {
 
     /// A row's place on the page: its own while it is the lit one, nil when it no longer is.
     fileprivate func rowPlace(_ place: NowSceneLanding.Row?, sentence id: Int) {
+        let showed = showsCutEdgeUnderLit
+        defer { if !showed, showsCutEdgeUnderLit { cutEdgeRequest &+= 1 } }
         if let place {
             litRow = (id, place)
         } else if litRow?.id == id {
@@ -470,6 +474,10 @@ struct PlaybackLivePassageView: View {
             .onChange(of: noteMediaTimeMs) { _, time in followNote(to: time) }
             .onChange(of: isNoteSessionItem) { _, _ in updateNoteShowsLit() }
             .onChange(of: scene.state?.litSentenceID) { _, _ in
+                guard let state = scene.state, state.follow.scrollsOnItsOwn(assistiveTechnologyRunning: voiceOverEnabled) else { return }
+                scrollToLit(animated: true)
+            }
+            .onChange(of: scene.cutEdgeRequest) { _, _ in
                 guard let state = scene.state, state.follow.scrollsOnItsOwn(assistiveTechnologyRunning: voiceOverEnabled) else { return }
                 scrollToLit(animated: true)
             }

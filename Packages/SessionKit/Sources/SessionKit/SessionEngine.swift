@@ -4671,6 +4671,8 @@ public final class SessionEngine {
 
     static func shouldPrepareGeneratedTextAudio(for item: Item, profile: RuntimeCapabilityProfile) -> Bool {
         guard profile.has("playback", "prerendered_audio") else { return false }
+        // A cut article stays spoken text (#7148): one recorded file would leave out what is said at its end.
+        guard item.openingOnly != true else { return false }
         guard let text = item.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return false }
         if item.mediaType == TargetType.transcriptBackedMedia.rawValue {
             return item.media?.sourceType == .generatedTTSPrerendered

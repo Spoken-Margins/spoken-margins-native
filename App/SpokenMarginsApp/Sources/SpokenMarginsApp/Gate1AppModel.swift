@@ -1287,6 +1287,7 @@ final class Gate1AppModel: ObservableObject {
                 throw SessionKitError.persistenceFailed("browser_text_item_id")
             }
             activeItemId = importedItemId
+            let wasHere = libraryItems.contains { $0.id == importedItemId }
             libraryItems = try loadLibraryRows(store: store)
             selectedItem = try loadItemDetail(id: importedItemId, store: store)
             scheduleTextAudioPrewarmIfNeeded(itemId: importedItemId)
@@ -1297,7 +1298,7 @@ final class Gate1AppModel: ObservableObject {
                 startItem(id: importedItemId)
             } else {
                 screen = .item
-                if !reportFreeOpening(title: handoff.source.title, itemId: importedItemId) {
+                if !reportFreeOpening(title: handoff.source.title, itemId: importedItemId, alreadyHere: wasHere) {
                     reportConfirmation("Imported browser text from \(handoff.source.title).", naming: handoff.source.title)
                 }
             }

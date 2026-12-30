@@ -3534,23 +3534,15 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
                   let targetId = generationPlan.first?.targetId else { return nil }
             preparedAudioAssemblyStarted = true
             let results = generationPlan.compactMap { generationResults[$0.key] }
-            // A cut article's closing part (#7148) is not the article: the assembled file is the article's.
-            guard preparedSourceText.hasSuffix(FreeOpening.spokenSuffix) else {
-                return (targetId, preparedSourceText, preparedSpeechProjection, results)
-            }
-            let body = String(preparedSourceText.dropLast(FreeOpening.spokenSuffix.count))
-            return (
-                targetId,
-                body,
-                SpeechTextNormalizer.normalizeWithSourceOffsets(body),
-                results.filter { $0.text != FreeOpening.spokenEnding }
-            )
+            return (targetId, preparedSourceText, preparedSpeechProjection, results)
         }
         guard let snapshot else { return }
         // Every chunk is ready, but one is a stand-in: report it, without an assembled file (#363). Nor is a file
         // assembled when the plan has an aside: the file is laid out in the article's own time, and an aside, which
         // is not part of the article, would shift every chunk after it (#3777).
+        // Nor for a cut article (#7148): its plan ends in a line that is not the article, and it keeps its chunks.
         guard let preparedAudioDirectory, let onPreparedAudio,
+              !snapshot.sourceText.hasSuffix(FreeOpening.spokenSuffix),
               lock.withLock({ standInKeys.isEmpty && !generationPlan.contains(where: \.isAside) }) else {
             reportGenerationState(.ready)
             return
