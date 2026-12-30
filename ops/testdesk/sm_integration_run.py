@@ -63,6 +63,7 @@ REPORT_LOOKBACK = dt.timedelta(days=7)
 KEEP_EVIDENCE = 20
 FAIL_LABELS = 'ready,priority,bug,regression'
 TOUR_LABELS = 'ready,bug,area: groundwork'  # a failing tour test is tracked, not a blocker (#3822)
+MUST_END_LABELS = 'ready,bug,area: groundwork'  # a probation journey red too long (#7165): in the queue, not a blocker
 START_WAIT_MARKER = '[start wait]'  # leads PlaybackStartWait.swift's report; journeys that say it file as one (#5849)
 # XCTest's own words when the app or simulator stops answering it, from the 1377fe8 cut, where J14 sat 21 minutes on
 # one query (#5869). A journey that failed only after one of these files with the start-wait ones.
@@ -997,6 +998,17 @@ class Ops:
                     filed.append(int(match.group(1)))
         return filed
 
+    def file_must_end(self, test: str, title: str, body: str, path: Path) -> Optional[int]:
+        """File the issue for one journey on the "must end" list (#7165), unless an open one already reports it:
+        then nothing is added. Returns the new issue's number, or None."""
+        if find_duplicate(self.open_issues_matching(test), [test], self.issue_comments) is not None:
+            return None
+        path.write_text(body)
+        res = self.must(['gh', 'issue', 'create', '-R', REPO, '--title', title[:120], '--body-file', str(path),
+                         '--label', MUST_END_LABELS])
+        match = re.search(r'/issues/(\d+)', res.stdout or '')
+        return int(match.group(1)) if match else None
+
 
 TALLY_ISSUE = flake_tally.TALLY_ISSUE  # the tally's format and judging live in scripts/flake_tally.py
 TALLY_PREFIX = flake_tally.TALLY_PREFIX
@@ -1428,13 +1440,58 @@ def journeys_report_text(sha: str, result: dict, *, started: float, finished: fl
     return '\n'.join(lines) + '\n'
 
 
+def journey_said(journey: str, said: Optional[dict]) -> list[list[str]]:
+    """What the failed attempts of each test in a journey (a class or one test) said, from retry_failures."""
+    return [messages for test, messages in (said or {}).items() if test == journey or test.startswith(journey + '/')]
+
+
+def must_end_issue(test: str, cuts: int, sha: str, report: str, said: Optional[dict] = None) -> tuple[str, str]:
+    """Title and body of the issue for a probation journey red at `cuts` cuts running (#7165). The "Failing tests:"
+    line is what find_duplicate reads, so the next report finds this issue and files nothing."""
+    name = test.rsplit('/', 1)[-1]
+    messages = list(dict.fromkeys(m for attempts in journey_said(test, said) for m in attempts))[:RETRY_SAID_SHOWN]
+    body = [f'Failing tests: `{test}`', '',
+            '## Outcome',
+            'This scripted journey reaches an end: the app is fixed, the script is fixed, or the script is deleted with '
+            'the reason.', '',
+            '## Evidence',
+            f'- Red (failed or missing) at {cuts} cuts running, as of `{sha}`.',
+            f'- Report: {report}',
+            '- It is on probation, so it cannot turn that report red.',
+            *(f'- It said: {m[:400]}' for m in messages), '',
+            '## Done when',
+            "1. The cause is named from the run's log and recordings, and the script gets one of the three ends.",
+            '2. An app fault a listener meets gets its own issue in its area, or is fixed here with real-use proof.',
+            '3. The next journeys report after the merge does not list it under "must end". Until then the PR says '
+            '`Part of` this issue.', '',
+            '## Must not break',
+            'The scripts that pass today, `TestPlans/scripted-journeys.json`, and the journeys in `docs/journeys.md`.', '']
+    return f'Journey red at {cuts} cuts running: {name}', '\n'.join(body)
+
+
+def file_must_end_issues(ops: Ops, sha: str, report: str, evidence: Path, result: dict) -> None:
+    """One issue for each journey on the report's "must end" list (#7165): nothing read that line, so four journeys sat
+    red for ten cuts under PASS (#7164). An INCONCLUSIVE run files nothing. A fault here is logged and never changes
+    the run's verdict; the script is still red at the next cut, which tries again."""
+    if result['verdict'] == 'INCONCLUSIVE':
+        return
+    for i, (test, cuts) in enumerate(result.get('must_end') or []):
+        try:
+            title, body = must_end_issue(test, cuts, sha, report, result.get('retry_failures'))
+            number = ops.file_must_end(test, title, body, evidence / f'must-end-{i + 1}.md')
+            if number:
+                ops.log(f'filed #{number} for {test}, red at {cuts} cuts running')
+        except Exception as error:  # noqa: BLE001 - the report is posted; one script's fault leaves the others
+            ops.log(f'::warning::no issue filed for the must-end journey {test}: {str(error)[:300]}')
+
+
 def stalled_out(journey: str, said: dict) -> bool:
     """Whether a failed journey (a class or one test) stalled: one of its tests said a STALL_MARKERS line in a failed
     attempt (the playback start wait, or XCTest timing out on a frozen app or simulator), and none failed only for
     another reason, which needs its own issue rather than a re-run. `said` is the run's retry_failures, keyed by test,
     under the journey's class when the listing names the class."""
-    tests = [messages for test, messages in (said or {}).items() if test == journey or test.startswith(journey + '/')]
-    marked = [any(marker in message for message in messages for marker in STALL_MARKERS) for messages in tests if messages]
+    marked = [any(marker in message for message in messages for marker in STALL_MARKERS)
+              for messages in journey_said(journey, said) if messages]
     return any(marked) and all(marked)
 
 
@@ -1523,10 +1580,12 @@ def refresh_phone_plan(ops: Ops, sha: str) -> None:
 def cut_red_lines(ops: Ops, sha: str, result: dict, comments: list[dict], previous_cut: Optional[str]) -> list[str]:
     """The report's lead lines on red scripts (#3881): new since the last cut, and probation scripts that must end.
     The history is #184's own reports, so a Mac whose state file was lost still counts; a re-run of this commit
-    does not count as another cut. Merges are read only when something is new."""
+    does not count as another cut. Merges are read only when something is new. Leaves the must-end list in
+    result['must_end'] for file_must_end_issues."""
     own = f'-{sha[:7]} \u2014 '
     prior = [c['body'] for c in comments if not any(own in line for line in c['body'].splitlines()[:2])]
     red = journey_promotion.red_report(result['listing'], prior, result['journeys'])
+    result['must_end'] = red['must_end']
     merges = ops.suspects(sha, previous_cut) if red['new'] and previous_cut else []
     return journey_promotion.red_lines(red, previous_cut, merges)
 
@@ -1596,7 +1655,8 @@ def journeys_run(ops: Ops, sha: str, why: str, *, now: Optional[float] = None, a
                                                               result.get('retry_failures')),
                                           sha, report, evidence, None)
                 ops.log(f'filed or updated: {filed}')
-            elif result['verdict'] == 'PASS':
+            file_must_end_issues(ops, sha, report, evidence, result)
+            if result['verdict'] == 'PASS':
                 drop_bundles(evidence)
             refresh_phone_plan(ops, sha)
             return result['verdict']
@@ -1983,7 +2043,8 @@ def hosted_journeys_run(ops: Ops, sha: str, why: str, *, post: bool = True, agai
     Differences from the Mac: no state file, so the streaks toward `gating` are folded from #184's own reports
     (journey_promotion.streaks_from_reports, as the hosted integration run does, #2894); no phone plan to rewrite (the
     plan reads #184 when it is next written); no .xcresult bundles in the evidence the workflow uploads. A FAIL still
-    files one issue per failing gating journey (the job token may write issues). 'held' when #184 already has a PASS or
+    files one issue per failing gating journey (the job token may write issues), and one per journey on the "must end"
+    list that has no open one (#7165). 'held' when #184 already has a PASS or
     FAIL for the commit and `again` is off. post=False (a proof run from a branch) posts nothing and files nothing."""
     now = ops.now()
     head = ops.must(['git', 'rev-parse', 'HEAD']).stdout.strip()
@@ -2037,6 +2098,7 @@ def hosted_journeys_run(ops: Ops, sha: str, why: str, *, post: bool = True, agai
                                                       result.get('retry_failures')),
                                   sha, report, evidence, None)
         ops.log(f'filed or updated: {filed}')
+    file_must_end_issues(ops, sha, report, evidence, result)
     return result['verdict']
 
 
