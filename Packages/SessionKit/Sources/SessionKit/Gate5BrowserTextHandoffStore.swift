@@ -191,6 +191,12 @@ private struct BrowserTextPayload: Codable {
     var text: String
     var selection: BrowserTextSelection?
     var requestedContinuation: BrowserTextContinuation?
+    /// Only the page's cut mark is read here (#7148): the extractor's other metadata is ignored.
+    var metadata: Metadata?
+
+    struct Metadata: Codable {
+        var opening: String?
+    }
 
     init(id: String, handoff: BrowserTextHandoff) {
         self.id = id
@@ -201,6 +207,7 @@ private struct BrowserTextPayload: Codable {
         text = handoff.text
         selection = handoff.selection
         requestedContinuation = handoff.requestedContinuation
+        metadata = handoff.openingOnly.map { Metadata(opening: $0 ? "cut" : "whole") }
     }
 
     func handoff(expectedID: String) throws -> BrowserTextHandoff {
@@ -227,7 +234,8 @@ private struct BrowserTextPayload: Codable {
             text: cleanedText,
             contentFormat: contentFormat,
             selection: selection,
-            requestedContinuation: requestedContinuation ?? BrowserTextContinuation(startSession: false, preferredPlaybackOwner: "app")
+            requestedContinuation: requestedContinuation ?? BrowserTextContinuation(startSession: false, preferredPlaybackOwner: "app"),
+            openingOnly: metadata?.opening.map { $0 == "cut" }
         )
     }
 }

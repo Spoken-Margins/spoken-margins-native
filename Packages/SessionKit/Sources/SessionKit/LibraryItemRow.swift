@@ -40,6 +40,8 @@ public struct LibraryItemRow: Identifiable, Hashable, Sendable {
     public var usesNewReader = false
     /// Marked complete by hand, not finished by listening, so Mark Unfinished can clear it (#273).
     public var canMarkUnfinished = false
+    /// Only the free opening of an article (#7148): the row says so in place of the kind.
+    public var openingOnly = false
     public var textCharacterCount: Int?  // a text item's length for its time estimate (#305); nil for recorded audio
     /// Margins other people shared on this item, and how many of them the listener hasn't heard (#1792).
     public var sharedMargins = SharedMarginTally.none

@@ -73,10 +73,11 @@ extension NarrationChunkPlanner {
     /// matches it. Nil when the source does not end in the article or the article has no matched note: the plain
     /// projection is then the right one.
     public static func silencedSpeech(source spokenSource: String, endingWith articleText: String) -> NormalizedSpeechText? {
-        guard !articleText.isEmpty, spokenSource.hasSuffix(articleText) else { return nil }
+        let body = FreeOpening.sourceWithoutSpokenEnding(spokenSource, articleText: articleText)
+        guard !articleText.isEmpty, body.hasSuffix(articleText) else { return nil }
         let ranges = silencedCitationRanges(inArticle: articleText)
         guard !ranges.isEmpty else { return nil }
-        let shift = spokenSource.count - articleText.count
+        let shift = body.count - articleText.count
         return SpeechTextNormalizer.normalizeWithSourceOffsets(
             spokenSource, silencingSourceRanges: ranges.map { ($0.lowerBound + shift)..<($0.upperBound + shift) })
     }

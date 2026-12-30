@@ -16,7 +16,12 @@ public enum ItemPlaybackText {
     }
 
     public static func text(item: Item, map: ListeningMap?, listenable: NormalizedSpeechText?) -> String {
-        preface(item: item, map: map, listenable: listenable) + (listenable?.text ?? item.text ?? "")
+        preface(item: item, map: map, listenable: listenable) + (listenable?.text ?? item.text ?? "") + ending(item: item)
+    }
+
+    /// The closing part after the article, outside its plan: only the free opening of a cut article says it (#7148).
+    public static func ending(item: Item) -> String {
+        item.openingOnly == true ? FreeOpening.spokenSuffix : ""
     }
 
     /// Reads what a play of `itemId` will speak and projects it for the voices in `kinds`, so the play itself finds the projection

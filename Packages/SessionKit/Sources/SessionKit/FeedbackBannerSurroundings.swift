@@ -37,6 +37,7 @@ public enum FeedbackBannerSurroundings {
         case .playNow: return !context.nowPlayingIsEmpty
         case .playNext: return context.playingItemId == itemId
         case .follow: return showIsFollowed
+        case .getTheRest: return false // the opening's own page offers it, and that is covered above (#7148)
         }
     }
 

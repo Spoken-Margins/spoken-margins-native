@@ -95,6 +95,8 @@ public struct PreparedTextAudioPersister: Sendable {
     }
 
     private func writePrepared(_ prepared: PreparedTextAudio, to item: Item) throws -> Item {
+        // A cut article stays spoken text (#7148): one recorded file would leave out what is said at its end.
+        if item.openingOnly == true { return item }
         let transcriptId = item.transcriptId ?? "generated-transcript-\(item.id)"
         let map = currentMap?.itemId == item.id ? currentMap : (try? repository.loadListeningMap(itemId: item.id))
         let timeline = SessionEngine.generatedTextTimeline(prepared.timeline, using: map, text: prepared.normalizedText)

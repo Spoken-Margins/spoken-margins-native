@@ -144,6 +144,21 @@ public enum NarrationChunkPlanner {
         budget: Int = RenderedSpeechChunker.spokenCostBudget,
         asides: Bool = false
     ) -> SpokenPlan {
+        // The closing part after a cut article (#7148) is planned on its own, so the article's chunks, identity and
+        // prepared audio are the ones it has without it. It is rendered at play time (no article index).
+        if let articleText, !articleText.isEmpty, !articleText.hasSuffix(FreeOpening.spokenEnding),
+           let body = FreeOpening.withoutSpokenEnding(spokenText) {
+            let normalized = articlePlan(articleText, budget: budget, asides: asides).normalizedText
+            let trailing = String(normalized.reversed().prefix { $0.isWhitespace }.reversed())
+            var plan = spokenPlan(spokenText: body + trailing, articleText: articleText, articleSpokenStart: articleSpokenStart,
+                                  budget: budget, asides: asides)
+            let sentenceStart = spokenText.count - FreeOpening.spokenEnding.count
+            let covered = plan.chunks.map { $0.startOffset + $0.sourceLength }.max() ?? sentenceStart
+            let chunkStart = min(covered, sentenceStart)
+            plan.chunks.append(SpokenChunk(startOffset: chunkStart, sourceLength: spokenText.count - chunkStart,
+                                           text: FreeOpening.spokenEnding, boundary: .sentence, articleIndex: nil))
+            return plan
+        }
         let start = max(0, min(articleSpokenStart, spokenText.count))
         if let articleText, !articleText.isEmpty {
             let article = articlePlan(articleText, budget: budget, asides: asides)

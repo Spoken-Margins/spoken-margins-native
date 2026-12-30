@@ -136,6 +136,22 @@ struct BrowserTextImporter: Sendable {
             itemId = sameAddress
             matchedByAddress = true
         }
+        // #7148: a cut page whose address is already in the Library makes no second opening.
+        if handoff.itemId == nil, !isPDF, handoff.captureMode == .readablePage, handoff.openingOnly == true,
+           let again = try FreeOpening.addingAgain(cutText: text, existing: itemsAtPage(handoff.source.url)) {
+            var kept: Item
+            switch again {
+            case .whole(let item), .longer(let item): kept = item
+            case .opening(let item):
+                kept = item
+                kept.openingOnly = true
+            }
+            if let listenerAddedAt, !stillListeningItemIds.contains(kept.id) {
+                kept = ItemFinishedRule.addedAgain(kept, at: listenerAddedAt)
+            }
+            return (.records(kept, try repository.loadListeningMap(itemId: kept.id), nil),
+                    DraftImportResult(outcome: .alreadyHere))
+        }
         if handoff.itemId == nil, handoff.captureMode == .readablePage || isPDF {
             // A corrected extraction (or a new PDF extractor) must not move existing
             // Margin anchors. Retain the original edition and give changed text its
@@ -182,6 +198,8 @@ struct BrowserTextImporter: Sendable {
                     existing.title = postTitle
                 }
                 existing.deletedAt = nil
+                // The mark changes only on evidence: not checked never clears it (#7148).
+                if let openingOnly = handoff.openingOnly { existing.openingOnly = openingOnly }
                 // Asked for again: without this an article heard before came back finished, and the Library's default
                 // view hid it while the app said "Added to Library" (#4178).
                 // One the listener is still in is left as it is; it is on screen or in Now Playing already.
@@ -200,7 +218,7 @@ struct BrowserTextImporter: Sendable {
                 policy: mapPolicy
             )
         let source = parsedMarkdown?.source ?? handoff.source.url
-        let item = Item(
+        var item = Item(
             id: itemId,
             title: displayTitle,
             mediaType: isPDF || sourceExtension == "pdf" ? "pdf" : "text",
@@ -211,6 +229,7 @@ struct BrowserTextImporter: Sendable {
             createdAt: Date(),
             documentStructure: handoff.documentStructure
         )
+        item.openingOnly = isPDF ? nil : handoff.openingOnly
         // Shared plain text (#6006) is matched like a shared file: its id is new each time, so only its words can say it
         // is a draft. A file PDF is matched too, and only ever asked about (`DraftMatch`).
         let isSharedText = handoff.captureMode == .plainTextFile && handoff.source.url.hasPrefix(SharedTextIntake.sourceURL)
@@ -289,6 +308,13 @@ struct BrowserTextImporter: Sendable {
     }
 
     private static let editionSuffix = #"-edition-[0-9a-f]{64}$"#
+
+    /// The items that are the page at `address`, however either address was saved.
+    private func itemsAtPage(_ address: String) throws -> [Item] {
+        try repository.listItems(includeDeleted: false).filter {
+            FriendEndTasters.ItemAddresses(reference: $0.externalReference, sourceURL: nil).isPage(address)
+        }
+    }
 
     private func itemsImported(from address: String) throws -> [Item] {
         if let lookup = repository as? any ItemAddressLookup { return try lookup.listItems(withExternalReference: address) }

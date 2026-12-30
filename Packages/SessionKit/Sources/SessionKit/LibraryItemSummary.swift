@@ -23,6 +23,8 @@ public protocol LibraryItemFields {
     /// `Item.publisherBlocked` and `Item.fromPrivateFeed` (#5340), so the share sheet withholds the links the packet will.
     var publisherBlocked: Bool? { get }
     var fromPrivateFeed: Bool? { get }
+    /// `Item.openingOnly` (#7148).
+    var openingOnly: Bool? { get }
     /// Whether the item has text with something in it besides whitespace.
     var hasListenableText: Bool { get }
     /// How many characters the listening-time estimate counts. nil when the item has no text.
@@ -82,6 +84,8 @@ public struct LibraryItemSummary: LibraryItemFields, Equatable, Sendable {
     /// `Item.publisherBlocked` and `Item.fromPrivateFeed` (#5340).
     public var publisherBlocked: Bool?
     public var fromPrivateFeed: Bool?
+    /// `Item.openingOnly` (#7148).
+    public var openingOnly: Bool?
 
     public init(
         id: String,
@@ -103,7 +107,8 @@ public struct LibraryItemSummary: LibraryItemFields, Equatable, Sendable {
         transcriptId: String? = nil,
         addedAgainAt: Date? = nil,
         publisherBlocked: Bool? = nil,
-        fromPrivateFeed: Bool? = nil
+        fromPrivateFeed: Bool? = nil,
+        openingOnly: Bool? = nil
     ) {
         self.id = id
         self.title = title
@@ -125,6 +130,7 @@ public struct LibraryItemSummary: LibraryItemFields, Equatable, Sendable {
         self.addedAgainAt = addedAgainAt
         self.publisherBlocked = publisherBlocked
         self.fromPrivateFeed = fromPrivateFeed
+        self.openingOnly = openingOnly
     }
 
     /// The summary of a whole item. A summary read from the store answers the same.
@@ -136,6 +142,7 @@ public struct LibraryItemSummary: LibraryItemFields, Equatable, Sendable {
             sourceURL: item.sourceURL, createdAt: item.createdAt, publishedAt: item.publishedAt,
             sourceCompletedAt: item.sourceCompletedAt, hasListenableText: item.hasListenableText, textCharacterCount: item.textCharacterCount,
             transcriptId: item.transcriptId, addedAgainAt: item.addedAgainAt,
-            publisherBlocked: item.publisherBlocked, fromPrivateFeed: item.fromPrivateFeed)
+            publisherBlocked: item.publisherBlocked, fromPrivateFeed: item.fromPrivateFeed,
+            openingOnly: item.openingOnly)
     }
 }
