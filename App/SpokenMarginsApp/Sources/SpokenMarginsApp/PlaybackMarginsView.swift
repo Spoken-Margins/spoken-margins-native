@@ -43,9 +43,11 @@ struct PlaybackMarginsView: View {
         let linkLayers = model.selectedItem.importedCommentaryLayers.filter(QuoteLinkNotes.isLinkNoteLayer)
             .sorted { $0.importedAt > $1.importedAt }.map(\.id)
         let answer = { (request: QuoteLinkArrival.LinkNotesRequest?, proxy: ScrollViewProxy) in
-            // Listen Back's week lists another source: no note there is the one asked for.
-            guard let request, weekRow == nil,
-                  let target = QuoteLinkNotes.scrollTarget(
+            // A newly loaded item, before the tab has forgotten the old item's ask.
+            guard let request, drawnItemID == nil || drawnItemID == source.itemId else { return }
+            // Listen Back's week lists another source: no note there is the one asked for, now or later.
+            if weekRow != nil { return model.quoteLink.dropLinkNotesRequest() }
+            guard let target = QuoteLinkNotes.scrollTarget(
                     arriving: arrivingNotes, threads: shown, requested: request.note, linkLayers: linkLayers),
                   model.quoteLink.takeLinkNotesRequest(request.number) else { return }
             linkNote.show(target, proxy: proxy, voiceOver: UIAccessibility.isVoiceOverRunning)
@@ -119,7 +121,10 @@ struct PlaybackMarginsView: View {
             model.quoteLink.dropLinkNotesRequest()
             linkNote.forget()
         }
-        .onChange(of: source.itemId) { linkNote.forget() }
+        .onChange(of: source.itemId) {
+            model.quoteLink.dropLinkNotesRequest()
+            linkNote.forget()
+        }
         }
         .onReceive(model.quoteLink.cardUpdates) { quoteLinkCard = $0 }
         .accessibilityElement(children: .contain)

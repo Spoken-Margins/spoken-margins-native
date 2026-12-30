@@ -106,7 +106,10 @@ struct MarginsTabRowView: View {
             }
         }
         .foregroundStyle(.white)
-        .onChange(of: isAsked, initial: true) { if isAsked { isExpanded = true } }
+        // Open while asked for, and closed again once the ask is forgotten.
+        .onChange(of: isAsked, initial: true) { wasAsked, asked in
+            if asked { isExpanded = true } else if wasAsked { isExpanded = false }
+        }
     }
 
     private func detailsButton(headerInset: CGFloat) -> some View {
