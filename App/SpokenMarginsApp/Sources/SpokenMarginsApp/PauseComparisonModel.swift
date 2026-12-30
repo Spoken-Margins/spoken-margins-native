@@ -203,7 +203,7 @@ final class PauseComparisonModel: ObservableObject {
     enum Version: Hashable { case original, cleaned }
 
     enum Stage: Equatable {
-        case practice, recording, preparing, ready, nothing, failed
+        case practice, recording, preparing, ready, nothing, failed, missing
         case needsMicrophone, needsSpeech
     }
 
@@ -235,6 +235,10 @@ final class PauseComparisonModel: ObservableObject {
     private var meter: Task<Void, Never>?
     private var hasBegun = false
     private var isStarting = false
+    /// The app was left while the microphone was starting.
+    private var leftWhileStarting = false
+    /// The share screen's Margins not tried yet.
+    private var candidates: [PauseComparisonMargin] = []
     private var isClosed = false
 
     init(request: PauseComparisonRequest, services: PauseComparisonServices) {
@@ -257,12 +261,20 @@ final class PauseComparisonModel: ObservableObject {
         case .margin(let margin):
             prepare(margin)
         case .bestOf(let margins):
-            guard let index = MarginPauseComparison.mostToTakeOut(margins.map(\.words)) else {
-                stage = .practice
-                return
-            }
-            prepare(margins[index])
+            candidates = margins
+            prepareNextBest()
         }
+    }
+
+    /// The share screen's Margin with the most to take out by its words. The sound can disagree, so the next one gets a turn;
+    /// with none left, the practice shows what it means instead.
+    private func prepareNextBest() {
+        guard let index = MarginPauseComparison.mostToTakeOut(candidates.map(\.words)) else {
+            candidates = []
+            stage = .practice
+            return
+        }
+        prepare(candidates.remove(at: index))
     }
 
     /// The sheet has gone: everything stops and the practice recording is deleted.
@@ -283,6 +295,7 @@ final class PauseComparisonModel: ObservableObject {
 
     func leftTheApp() {
         silence()
+        leftWhileStarting = isStarting
         if stage == .recording { finishPractice() }
     }
 
@@ -316,14 +329,15 @@ final class PauseComparisonModel: ObservableObject {
                     bars = prepared.bars
                     stage = .ready
                 case .nothing(let comparison, let bars):
+                    if case .bestOf = source, !practiceMargin { return prepareNextBest() }
                     self.comparison = comparison
                     self.bars = bars
-                    // The share screen's Margins had nothing: the practice shows what it means instead.
-                    if case .bestOf = source, !practiceMargin { stage = .practice } else { stage = .nothing }
+                    stage = .nothing
                 }
             } catch {
                 guard !isClosed else { return PauseComparisonFiles.remove(folder) }
-                stage = .failed
+                if case .bestOf = source, !practiceMargin, !candidates.isEmpty { return prepareNextBest() }
+                stage = (error as? CocoaError)?.code == .fileNoSuchFile ? .missing : .failed
             }
         }
     }
@@ -373,14 +387,18 @@ final class PauseComparisonModel: ObservableObject {
     }
 
     private func played(_ version: Version, finished: Bool) {
-        guard finished else { return silence() }
+        guard finished else {
+            // Nothing was heard at all: say so, or the button would only flip back.
+            if headMs == 0 { notice = MarginPauseWords.playFailed }
+            return silence()
+        }
         heard.insert(version)
         if hasHeardBoth { services.heardBoth() }
         guard version == .original, playsBoth else { return silence() }
         // The gold closes up, then the other version. `playing` stays set, so the button still says Pause.
         withMotion(.easeInOut(duration: 0.8)) { isClosedUp = true }
         closingUp = Task { [weak self] in
-            guard (try? await Task.sleep(for: .milliseconds(900))) != nil, let self else { return }
+            guard (try? await Task.sleep(for: .milliseconds(900))) != nil, !Task.isCancelled, let self else { return }
             self.play(.cleaned)
         }
     }
@@ -409,6 +427,7 @@ final class PauseComparisonModel: ObservableObject {
         // Asked with its reason first; the microphone's own question needs none beside a record button.
         guard SpeechRecognitionAccess.isAuthorized else { return stage = .needsSpeech }
         isStarting = true
+        leftWhileStarting = false
         notice = nil
         liveHeights = []
         recordedMs = 0
@@ -428,10 +447,15 @@ final class PauseComparisonModel: ObservableObject {
                 if isClosed { PauseComparisonFiles.remove(folder) } else { notice = MarginPauseWords.recordingFailed }
                 return
             }
-            // Closed, or left, while the microphone was starting.
+            // Closed while the microphone was starting.
             guard !isClosed else {
                 _ = try? await recorder.end()
                 return PauseComparisonFiles.remove(folder)
+            }
+            guard !leftWhileStarting else {
+                _ = try? await recorder.end()
+                if isClosed { PauseComparisonFiles.remove(folder) }
+                return
             }
             stage = .recording
             startMeter()
@@ -447,13 +471,13 @@ final class PauseComparisonModel: ObservableObject {
             var words: AlignedInterjectionTranscript?
             if recorded > 0, !isClosed, let transcribe = services.transcribe { words = try? await transcribe(practiceURL.path) }
             guard !isClosed else { return PauseComparisonFiles.remove(folder) }
-            guard let words, !words.segments.isEmpty else {
+            guard let heard = words, !heard.segments.isEmpty else {
                 stage = .practice
-                notice = MarginPauseWords.wordsFailed
+                notice = words == nil ? MarginPauseWords.wordsNotRead : MarginPauseWords.wordsFailed
                 return
             }
             practiceMargin = true
-            prepare(PauseComparisonMargin(audioPath: practiceURL.path, words: words))
+            prepare(PauseComparisonMargin(audioPath: practiceURL.path, words: heard))
         }
     }
 

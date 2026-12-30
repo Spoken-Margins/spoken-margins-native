@@ -125,9 +125,10 @@ struct PauseComparisonSheet: View {
         case .needsSpeech: MarginPauseWords.needsSpeech
         case .needsMicrophone: MarginPauseWords.needsMicrophone
         case .failed: MarginPauseWords.failed
+        case .missing: MarginPauseWords.missing
         case .nothing: MarginPauseWords.nothing
         case .ready where model.hasHeardBoth:
-            model.comparison.map { MarginPauseWords.result($0, isPractice: model.practiceMargin) }
+            model.notice ?? model.comparison.map { MarginPauseWords.result($0, isPractice: model.practiceMargin) }
         default: model.notice
         }
     }
@@ -150,6 +151,8 @@ private struct PauseComparisonCard: View {
                 .foregroundStyle(AppColors.captureOchreText)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+                // Faded, not removed: at the largest sizes it wraps, and the tiles under it would jump mid-play.
+                .opacity(model.stage == .ready && model.isClosedUp ? 0 : 1)
                 .accessibilityHidden(true) // the picture's label says it
             if model.stage == .ready, let comparison = model.comparison {
                 let layout = dynamicTypeSize.isAccessibilitySize
@@ -194,7 +197,7 @@ private struct PauseComparisonCard: View {
         switch model.stage {
         case .practice, .needsMicrophone, .needsSpeech: MarginPauseWords.practiceShape
         case .recording: MarginPauseComparison.clock(model.recordedMs)
-        case .ready: model.isClosedUp ? nil : MarginPauseWords.key
+        case .ready: MarginPauseWords.key
         default: nil
         }
     }
@@ -205,7 +208,7 @@ private struct PauseComparisonCard: View {
         case .recording: MarginPauseWords.recordingLabel
         case .ready: model.comparison.map(MarginPauseWords.picture) ?? ""
         case .preparing: MarginPauseWords.preparing
-        case .nothing, .failed: MarginPauseWords.plainPicture
+        case .nothing, .failed, .missing: MarginPauseWords.plainPicture
         }
     }
 
@@ -303,6 +306,7 @@ private struct PauseComparisonAction: View {
                 wide(MarginPauseWords.done, "pauses.done", action: done).buttonStyle(PrimaryButtonStyle())
             } else if model.hasHeardBoth, model.playing == nil {
                 wide(MarginPauseWords.hearAgain, "pauses.hearBoth", action: model.hearBoth).buttonStyle(SecondaryButtonStyle())
+                    .frame(minHeight: 44) // as tall as Pause, so nothing above moves when playback ends
             } else if model.playing != nil {
                 wide(MarginPauseWords.pause, "pauses.pause", symbol: "pause.fill", action: model.silence).buttonStyle(PrimaryButtonStyle())
             } else {
@@ -315,6 +319,8 @@ private struct PauseComparisonAction: View {
             }
         case .failed:
             wide(MarginPauseWords.tryAgain, "pauses.tryAgain", action: model.retry).buttonStyle(PrimaryButtonStyle())
+        case .missing:
+            wide(MarginPauseWords.done, "pauses.done", action: done).buttonStyle(PrimaryButtonStyle())
         case .needsSpeech:
             let asks = SpeechRecognitionAccess.state == .notDetermined
             wide(asks ? MarginPauseWords.allow : MarginPauseWords.openSettings, "pauses.allowSpeech") {

@@ -160,6 +160,9 @@ public enum MarginPauseWords {
     public static let pause = "Pause"
     public static let preparing = "Taking out the pauses…"
     public static let failed = "Couldn’t make the other version. Your recording is fine."
+    /// The Margin's recording was removed after the offer was made.
+    public static let missing = "This recording isn’t here any more."
+    public static let playFailed = "Couldn’t play it just now. Try again."
     public static let tryAgain = "Try again"
 
     public static let choiceLabel = "When you share Margins"
@@ -181,7 +184,7 @@ public enum MarginPauseWords {
     public static let tryAnother = "Try another"
 
     public static let nothingTitle = "That one was smooth"
-    public static let nothing = "We didn’t find anything to take out. Try a longer pause."
+    public static let nothing = "We didn’t find anything to take out between your words. Try a longer pause."
 
     public static let needsMicrophone = "This needs the microphone. Practice recordings stay on this iPhone."
     public static let needsSpeech = "This needs Speech Recognition, which turns your words into text on this iPhone."
@@ -189,6 +192,8 @@ public enum MarginPauseWords {
     public static let openSettings = "Open Settings"
     public static let recordingFailed = "Couldn’t record just now. Try again."
     public static let wordsFailed = "Couldn’t hear any words in that one. Try again, a little closer."
+
+    public static let wordsNotRead = "Couldn’t read the words in that one just now. Try again."
 
     /// The other doors.
     public static let rowTitle = "Hear your pauses disappear"

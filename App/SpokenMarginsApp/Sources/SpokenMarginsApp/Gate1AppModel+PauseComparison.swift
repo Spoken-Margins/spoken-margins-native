@@ -23,6 +23,7 @@ extension Gate1AppModel {
     /// The first-share question answered away from the share screen: the next share opens with it and doesn't ask.
     func recordPauseChoice(_ takesOut: Bool) {
         ShareAutoCleanPreference.record(enabled: takesOut)
+        MarginWayTipController.shared.shareQuestionAnswered()
         sharingState.needsAutoCleanDecision = false
         sharingState.autoCleanSelectedEnabled = takesOut
         diagnostics["pauseComparison"] = takesOut ? "chose:takeOut" : "chose:keep"

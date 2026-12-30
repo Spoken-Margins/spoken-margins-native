@@ -10,7 +10,8 @@ import XCTest
 final class PauseComparisonAppTests: XCTestCase {
     private var folder: URL!
     private var saved: [String: Any?] = [:]
-    private let keys = [ShareAutoCleanPreference.decisionRecordedKey, ShareAutoCleanPreference.enabledKey, GettingStarted.heardPausesKey]
+    private let keys = [ShareAutoCleanPreference.decisionRecordedKey, ShareAutoCleanPreference.enabledKey, GettingStarted.heardPausesKey,
+                        MarginWayTipController.storageKey]
 
     override func setUp() async throws {
         try await super.setUp()
@@ -106,6 +107,24 @@ final class PauseComparisonAppTests: XCTestCase {
         XCTAssertFalse(tips.mayStillOfferPauses)
         tips.offerPauses(worth, in: margin, hasAnsweredShareQuestion: false)
         XCTAssertFalse(tips.isArmed, "its ✕ is for good")
+
+        let others = MarginWayTipController(defaults: try XCTUnwrap(UserDefaults(suiteName: suite + ".b")), day: { "1" })
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite + ".b") }
+        others.offerPauses(worth, in: margin, hasAnsweredShareQuestion: false)
+        others.shareQuestionAnswered()
+        XCTAssertFalse(others.isArmed, "answered on the share screen while it waited")
+        XCTAssertFalse(others.mayStillOfferPauses)
+    }
+
+    func testAMarginWhoseRecordingIsGoneSaysSo() async throws {
+        let model = PauseComparisonModel(
+            request: PauseComparisonRequest(source: .margin(.init(audioPath: "/nowhere/\(UUID().uuidString).m4a", words: words([0...1])))),
+            services: Gate1AppModel().pauseComparisonServices)
+        model.begin()
+        let deadline = ContinuousClock.now + .seconds(20)
+        while model.stage == .preparing, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(model.stage, .missing)
+        model.close()
     }
 
     func testTheChoiceIsTheFirstShareAnswerAndTicksTheRow() {

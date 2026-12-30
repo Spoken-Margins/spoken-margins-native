@@ -59,6 +59,12 @@ final class MarginWayTipController: ObservableObject {
         pausesWaiting = margin
     }
 
+    /// The first-share question was answered, here or on the share screen: nothing is left to offer.
+    func shareQuestionAnswered() {
+        pausesWaiting = nil
+        used(.hearPauses)
+    }
+
     /// The Now pane is calm and on screen.
     func present(in context: MarginWayTipContext) {
         guard isArmed, current == nil else { return }
