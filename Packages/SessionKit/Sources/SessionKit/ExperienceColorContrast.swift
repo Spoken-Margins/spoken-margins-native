@@ -532,6 +532,9 @@ public enum AppColorContrastAudit {
         onTint("selected chip label", foreground: AppSemanticColorRGB.text, tint: "evergreen", tintColor: AppSemanticColorRGB.evergreen, alpha: 0.16, over: AppSemanticColorRGB.bone, baseName: "bone"),
         // The quote link card: white at 10% over the player's background (#6505).
         onTint("link note card label", foreground: AppSemanticColorRGB.listeningEvergreen, tint: "white", tintColor: AppSemanticColorRGB.white, alpha: 0.10, over: AppSemanticColorRGB.listeningBackground, baseName: "listening background"),
+        // #7101: the wash on the link note a tap asked for in Margins. Its words are white; its header and quote grey.
+        onTint("asked link note words", foreground: AppSemanticColorRGB.white, tint: "listeningEvergreen", tintColor: AppSemanticColorRGB.listeningEvergreen, alpha: 0.17, over: AppSemanticColorRGB.listeningBackground, baseName: "listening background"),
+        onTint("asked link note header", foreground: AppSemanticColorRGB.listeningSecondary, tint: "listeningEvergreen", tintColor: AppSemanticColorRGB.listeningEvergreen, alpha: 0.17, over: AppSemanticColorRGB.listeningBackground, baseName: "listening background"),
         onTint("current sentence text", foreground: AppSemanticColorRGB.white, tint: "listeningAccent", tintColor: AppSemanticColorRGB.listeningAccent, alpha: 0.18, over: AppSemanticColorRGB.listeningBackground, baseName: "listening background"),
         // #4678: the ended card's line-up picture, whose middle transcript line is tinted where the listener's Margin lands.
         // Its time and speaker letter are white there: the secondary colour of the other lines measured 4.1:1 on the tint.

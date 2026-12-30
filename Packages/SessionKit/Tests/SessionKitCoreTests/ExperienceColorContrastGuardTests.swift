@@ -350,7 +350,9 @@ final class AppColorUsageGuardTests: XCTestCase {
         // softGreen inside the ring, never on the 1 pt stroke.
         "evergreen@0.35": .noText,
         // #6061: the filing chip (0.16) and file-all bar (0.12) on the listening surface (`tintedFillPairs`).
-        "listeningAccent@0.12": .audited, "listeningAccent@0.16": .audited
+        "listeningAccent@0.12": .audited, "listeningAccent@0.16": .audited,
+        // #7101: the wash on the asked link note (`tintedFillPairs`).
+        "listeningEvergreen@0.17": .audited
     ]
 
     func testEveryTintTheAppDrawsIsClassified() throws {
