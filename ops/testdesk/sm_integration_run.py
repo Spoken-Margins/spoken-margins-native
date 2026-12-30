@@ -1482,7 +1482,10 @@ def file_must_end_issues(ops: Ops, sha: str, report: str, evidence: Path, result
             if number:
                 ops.log(f'filed #{number} for {test}, red at {cuts} cuts running')
         except Exception as error:  # noqa: BLE001 - the report is posted; one script's fault leaves the others
-            ops.log(f'::warning::no issue filed for the must-end journey {test}: {str(error)[:300]}')
+            note = f'no issue filed for the must-end journey {test}: {str(error)[:300]}'
+            ops.log(note)
+            if os.environ.get('GITHUB_ACTIONS'):  # an annotation only when the line starts with it, unlike the log's
+                print('::warning::' + ' '.join(note.split()), flush=True)
 
 
 def stalled_out(journey: str, said: dict) -> bool:
