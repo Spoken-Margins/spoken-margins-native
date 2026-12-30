@@ -296,6 +296,23 @@ final class PDFFigureCaptionLocatorTests: XCTestCase {
 
     // MARK: Column span
 
+    func testAShortCaptionInASingleColumnPaperSpansTheWholeTextWidth() {
+        // Every line is wider than a column, so there is one column and the figure may be as wide as it.
+        let text = paragraph(top: 0.95, lines: 8, x: 0.12, width: 0.76) + paragraph(top: 0.41, lines: 6, x: 0.12, width: 0.76)
+        let regions = PDFFigureCaptionLocator.regions(captions: [caption(top: 0.46, x: 0.12, width: 0.30)], textBlocks: text)
+
+        assertRect(regions.first?.bounds, 0.12, 0.46 + inset, 0.76, (0.776 - inset) - (0.46 + inset), "single column")
+    }
+
+    func testTwoCaptionsSideBySideInASingleColumnPaperKeepToTheirOwnWidths() {
+        let text = paragraph(top: 0.95, lines: 8, x: 0.12, width: 0.76) + paragraph(top: 0.41, lines: 6, x: 0.12, width: 0.76)
+        let regions = PDFFigureCaptionLocator.regions(
+            captions: [caption("c1", top: 0.46, x: 0.12, width: 0.30), caption("c2", top: 0.46, x: 0.56, width: 0.30)],
+            textBlocks: text)
+
+        XCTAssertEqual(regions.map { ($0.bounds.width * 100).rounded() }, [30, 30])
+    }
+
     func testAShortCentredCaptionUnderAWideColumnFigureSpansTheColumn() {
         // The figure fills the left column; its caption is centred and short. The column's text says how wide it is.
         let left = paragraph(top: 0.95, lines: 8, x: 0.08, width: 0.40) + paragraph(top: 0.41, lines: 6, x: 0.08, width: 0.40)

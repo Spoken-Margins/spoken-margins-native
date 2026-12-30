@@ -100,7 +100,8 @@ final class PDFStructuredTextExtractorTests: XCTestCase {
             ("Figure 1. A photograph of the sample." as NSString)
                 .draw(at: CGPoint(x: 72, y: 390), withAttributes: attributes)
             ("The effect held in every group that we asked about the story." as NSString)
-                .draw(at: CGPoint(x: 72, y: 460), withAttributes: attributes)
+                // Set close under the caption: a figure-sized gap there too would make the box ambiguous, and give none.
+                .draw(at: CGPoint(x: 72, y: 410), withAttributes: attributes)
         }
     }
 
