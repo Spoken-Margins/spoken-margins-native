@@ -209,6 +209,61 @@ final class NowCardRoomLayoutTests: XCTestCase {
         }
     }
 
+    /// Opening the Library, coming back to the app and a new copy each ask for a clipboard check. iOS can hold a check's
+    /// thread, and three at once left the app none (hosted run 52670943259), so they take turns.
+    func testClipboardChecksTakeTurnsAndTheLastOneStillRuns() async throws {
+        let log = CheckLog()
+        let suite = "clipboard-checks-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let clipboard = ClipboardLinkOfferModel(defaults: defaults) { await log.check() }
+        let first = Task { await clipboard.refresh() }
+        while await log.started == 0 { await Task.yield() }
+        // The Library that asked first closes while iOS is still answering.
+        first.cancel()
+        var asked = 0
+        let others = (0..<2).map { _ in
+            Task {
+                asked += 1
+                await clipboard.refresh()
+            }
+        }
+        while asked < 2 { await Task.yield() }
+        await log.open()
+        await first.value
+        for other in others { await other.value }
+        let (started, most, cancelled) = await (log.started, log.most, log.cancelled)
+        XCTAssertEqual(most, 1, "two clipboard checks ran at once")
+        XCTAssertEqual(started, 2, "the copy that came during the first check was never looked at, or was looked at twice")
+        XCTAssertFalse(cancelled, "a check was cancelled with the view that asked for another")
+    }
+
+    /// Counts clipboard checks, and holds each until it is opened.
+    private actor CheckLog {
+        private(set) var started = 0
+        private(set) var most = 0
+        private(set) var cancelled = false
+        private var running = 0
+        private var isOpen = false
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+
+        func check() async -> ClipboardLinkOfferModel.Check {
+            started += 1
+            running += 1
+            most = max(most, running)
+            if !isOpen { await withCheckedContinuation { waiting.append($0) } }
+            running -= 1
+            cancelled = cancelled || Task.isCancelled
+            return (0, .init(probableWebURL: false, hasURLs: false, hasStrings: false, itemCount: 0))
+        }
+
+        func open() {
+            isOpen = true
+            waiting.forEach { $0.resume() }
+            waiting = []
+        }
+    }
+
     // MARK: - Fixtures
 
     /// A paused podcast at 20:00 of an hour, with two of Ben's spoken Margins ahead or none.

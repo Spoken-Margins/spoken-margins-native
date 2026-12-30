@@ -609,6 +609,7 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
 
     private func checkCapped(_ card: PinnedMarginCard, size: DynamicTypeSize, width: CGFloat, cap: CGFloat, onItsSide: Bool,
                              whole: (headline: CGFloat, buttons: CGFloat), context: String) async throws {
+        PlayerSplitRoomProbe.cardDrawn = .null
         let mounted = try mountCard(card, size: size, width: width, cap: cap, onItsSide: onItsSide)
         defer { mounted.close() }
         _ = try await mounted.waitForNode("\(context): the headline") { Self.isHeadline($0) }
@@ -623,7 +624,11 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
             nodes = now
         }
         let headline = try XCTUnwrap(nodes.first { Self.isHeadline($0) }, "\(context): the headline went").frame
-        let frame = nodes.first { $0.identifier == "marginCard" }?.frame ?? .null
+        // As drawn: where the whole card scrolls, its one child is the scroll, and VoiceOver's frame is that, not its padding.
+        let frame = PlayerSplitRoomProbe.cardDrawn
+        XCTAssertFalse(frame.isNull, "\(context): the card was never drawn")
+        let voiceOver = nodes.first { $0.identifier == "marginCard" }?.frame ?? .null
+        XCTAssertTrue(frame.insetBy(dx: -0.5, dy: -0.5).contains(voiceOver), "\(context): VoiceOver's frame \(voiceOver) leaves the card \(frame)")
         let padding = PinnedMarginCardBody.innerPadding(textSize: size, onItsSide: onItsSide)
         let spacing: CGFloat = onItsSide ? 8 : 6
         let buttons = Self.buttons(of: card, size: size, in: nodes)

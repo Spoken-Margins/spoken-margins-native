@@ -24,8 +24,14 @@ final class ClipboardLinkOfferModel: ObservableObject {
     @Published private(set) var replyExpectation: AIReplyExpectation?
     private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    typealias Check = (changeCount: Int, signals: ClipboardLinkOffer.Signals)
+    private let check: @Sendable () async -> Check
+
+    /// `check` is the look at the clipboard; a test passes its own.
+    init(defaults: UserDefaults = .standard,
+         check: @escaping @Sendable () async -> Check = { await ClipboardLinkOfferModel.checkClipboard() }) {
         self.defaults = defaults
+        self.check = check
         let stored = defaults.object(forKey: Self.handledKey) as? Int
         offer = ClipboardLinkOffer(handledChangeCount: stored)
     }
@@ -38,9 +44,31 @@ final class ClipboardLinkOfferModel: ObservableObject {
     /// Paste's note shows.
     var showsCard: Bool { offer.isOffered || showsFailure || isReadingList }
 
+    /// A check is running, and whether something asked for another since it started.
+    private var isChecking = false
+    private var checksAgain = false
+
+    /// One check at a time: each holds a thread of Swift's small pool while iOS answers, and three overlapping ones on a
+    /// hosted Mac left no thread for anything else in the app (#7112). One asked for meanwhile runs once this ends, in a
+    /// task of the model's own, so it isn't cancelled with the view that asked first.
     func refresh() async {
-        let check = await Self.checkClipboard()
-        // Checks can overlap (appearing, returning to the app, a copy). A stale answer is dropped; the copy that outdated it triggers its own check.
+        guard !isChecking else {
+            checksAgain = true
+            return
+        }
+        isChecking = true
+        await Task {
+            repeat {
+                checksAgain = false
+                await checkOnce()
+            } while checksAgain
+            isChecking = false
+        }.value
+    }
+
+    private func checkOnce() async {
+        let check = await self.check()
+        // A stale answer is dropped; the copy that outdated it asks for its own check.
         #if canImport(UIKit)
         guard UIPasteboard.general.changeCount == check.changeCount else { return }
         #endif
@@ -59,7 +87,7 @@ final class ClipboardLinkOfferModel: ObservableObject {
     }
 
     /// Reads the change count and asks iOS content-free questions about the clipboard. None reads the copied text.
-    private nonisolated static func checkClipboard() async -> (changeCount: Int, signals: ClipboardLinkOffer.Signals) {
+    nonisolated static func checkClipboard() async -> Check {
         #if canImport(UIKit)
         let pasteboard = UIPasteboard.general
         let changeCount = pasteboard.changeCount
