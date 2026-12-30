@@ -54,11 +54,12 @@ final class LiveActivityLoadingStateTests: XCTestCase {
         XCTAssertEqual(published.all.map(\.chapterTitle), ["\u{00A0}", "Opening"])
     }
 
-    /// The blank line keeps its height, so the card's buttons stay where they are (#6478).
+    /// The blank line keeps one line's height, so the card's buttons stay where they are (#6478). It is held against
+    /// a one-letter line: at accessibility sizes even "Opening" wraps in this column.
     @MainActor
     func testTheBlankSecondLineKeepsTheCardsHeight() {
         for size in [DynamicTypeSize.large, .accessibility5] {
-            let heights = ["\u{00A0}", "Opening"].map { chapter -> CGFloat in
+            let heights = ["\u{00A0}", "A"].map { chapter -> CGFloat in
                 let card = Gate2LiveActivityAttributes.ContentState(
                     title: "Episode", chapterTitle: chapter, status: "playing", phase: "itemPlayback",
                     progressPercent: 10, isRecording: false
