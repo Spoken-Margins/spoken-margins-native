@@ -300,7 +300,6 @@ struct PinnedMarginCardBody: View {
                     .scrollBounceBehavior(.basedOnSize)
                     .id(card.stage.kind) // another stage starts at its headline
                     .dynamicTypeSize(typeRange)
-                    .background(alignment: .topLeading) { headlineMeasure }
             } else {
                 openCard
             }
@@ -319,6 +318,17 @@ struct PinnedMarginCardBody: View {
         .accessibilityIdentifier("marginCard")
         // After the identifier, so VoiceOver's frame for the card is the card's, not its soft edge's.
         .background { if surround == .soft { SoftCardBacking() } }
+        // The headline's whole height and the words', measured from clear copies so they never depend on which variant is
+        // drawn. Out here for the same reason: inside, a copy taller than the card made VoiceOver's frame as tall as itself.
+        .background(alignment: .top) {
+            if !measuresOnly {
+                ZStack(alignment: .topLeading) {
+                    headlineMeasure
+                    wordsMeasure
+                }
+                .padding(.horizontal, innerPadding)
+            }
+        }
         .simultaneousGesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { _ in FeedbackBannerHold.marginCard.setTouched(true) }
@@ -397,10 +407,6 @@ struct PinnedMarginCardBody: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { buttonsHeight = $0 }
         }
         .dynamicTypeSize(typeRange)
-        // The headline's whole height and the words', measured from hidden copies so they never depend on which variant is
-        // drawn.
-        .background(alignment: .topLeading) { headlineMeasure }
-        .background(alignment: .topLeading) { wordsMeasure }
     }
 
     private var wordsMeasure: some View {
@@ -418,6 +424,7 @@ struct PinnedMarginCardBody: View {
 
     private var headlineMeasure: some View {
         headlineRow
+            .fixedSize(horizontal: false, vertical: true)
             .dynamicTypeSize(typeRange)
             .opacity(0) // not `.hidden()`, which measures short (`NowRoomCopy`)
             .allowsHitTesting(false)
