@@ -313,6 +313,15 @@ final class PDFFigureCaptionLocatorTests: XCTestCase {
         XCTAssertEqual(regions.map { ($0.bounds.width * 100).rounded() }, [30, 30])
     }
 
+    func testAShortCaptionAloneOnItsPageSpansTheDocumentsText() {
+        // A full-page figure: nothing else on the page says how wide it is, so the document's text does.
+        let area = PDFFigureCaptionLocator.TextArea(top: 0.93, bottom: 0.11, left: 0.32, right: 0.94)
+        let regions = PDFFigureCaptionLocator.regions(
+            captions: [caption(top: 0.18, x: 0.20, width: 0.30)], textBlocks: [], textArea: area)
+
+        assertRect(regions.first?.bounds, 0.20, 0.18 + inset, 0.74, 0.93 - (0.18 + inset), "full-page figure")
+    }
+
     func testAShortCentredCaptionUnderAWideColumnFigureSpansTheColumn() {
         // The figure fills the left column; its caption is centred and short. The column's text says how wide it is.
         let left = paragraph(top: 0.95, lines: 8, x: 0.08, width: 0.40) + paragraph(top: 0.41, lines: 6, x: 0.08, width: 0.40)
