@@ -41,7 +41,8 @@ def listing(only_booted):
         if only_booted and device["state"] != "Booted":
             continue
         groups.setdefault(device["runtime"], []).append(
-            {"udid": udid, "name": device["name"], "state": device["state"], "isAvailable": True})
+            {"udid": udid, "name": device["name"], "state": device["state"], "isAvailable": True,
+             **{k: device[k] for k in ("lastUsedAt",) if k in device}})
     print(json.dumps({"devices": groups}))
 if args[:2] == ["list", "devices"]:
     listing(args[2] == "booted")
@@ -249,9 +250,11 @@ class PoolDeviceTests(unittest.TestCase):
     def records(self):
         return [json.loads(line) for line in self.record.read_text().splitlines()] if self.record.exists() else []
 
-    def seed(self, udid, name, state='Shutdown', pooled=True, last_used=None):
+    def seed(self, udid, name, state='Shutdown', pooled=True, last_used=None, last_used_at=None):
         world = json.loads(self.world.read_text())
         world['devices'][udid] = {'name': name, 'state': state, 'runtime': RUNTIME}
+        if last_used_at:
+            world['devices'][udid]['lastUsedAt'] = last_used_at
         self.world.write_text(json.dumps(world))
         if pooled:
             entries = pool.load()
@@ -659,8 +662,20 @@ class PoolDeviceTests(unittest.TestCase):
         boot, udid = self.boot_through_main('--pool')
         self.assertEqual(boot.call_args.kwargs['first_boot'], True)
         self.assertNotIn('claimed', pool.load()[udid])
-        self.seed('PLAIN-01', 'Some other phone', pooled=False)
-        boot, _ = self.boot_through_main('PLAIN-01')  # an existing device named on the command line: no tolerance
+        self.seed('PLAIN-01', 'Some other phone', pooled=False, last_used_at='2026-12-01T00:00:00Z')
+        boot, _ = self.boot_through_main('PLAIN-01')  # an existing device that has booted before: no tolerance
+        self.assertEqual(boot.call_args.kwargs['first_boot'], False)
+
+    def test_a_named_device_that_has_never_booted_gets_the_first_boot_tolerance(self):
+        self.seed('SE-01', 'SM Lane Desk SE', pooled=False)
+        boot, _ = self.boot_through_main('SE-01')
+        self.assertEqual(boot.call_args.kwargs['first_boot'], True)
+
+    def test_a_later_boot_of_that_device_gets_no_tolerance(self):
+        self.seed('SE-02', 'SM Lane Desk SE', pooled=False)
+        Path(self.env['SM_LANE_STATE_DIR']).mkdir(parents=True, exist_ok=True)
+        lane_sim.record_event('SE-02', 'boot started (first boot, memory pressure normal, one-simulator period)')
+        boot, _ = self.boot_through_main('SE-02')  # logged by this lane, even if simctl shows no last use
         self.assertEqual(boot.call_args.kwargs['first_boot'], False)
 
 

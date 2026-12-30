@@ -125,11 +125,12 @@ def main(argv):
             lane_sim.release(stalled)
             return lane_sim.create_temporary(args.fresh)
 
-        # An erased pool device migrates its data like a new one, so its first boot gets the same tolerance.
+        # An erased pool device migrates its data like a new one, so its first boot gets the same tolerance. So does
+        # a device named by UDID that has never booted, such as a hand-made iPhone SE.
         try:
             udid, seconds = lane_sim.boot_with_retry(udid, f'lane-sim-boot {udid}', replace if (args.fresh or args.pool)
                                                      else None, timeout=args.timeout, info=info,
-                                                     first_boot=bool(args.fresh or args.pool))
+                                                     first_boot=bool(args.fresh or args.pool) or lane_sim.never_booted(udid))
         except lane_sim.BootError:
             if args.fresh and info.get('udid', udid) != udid:
                 lane_sim.release(info['udid'])  # the fresh retry device this run made; the first is already deleted
