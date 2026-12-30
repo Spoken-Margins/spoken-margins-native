@@ -394,14 +394,16 @@ struct AppTextField: View {
         self.axis = axis
     }
 
+    /// `labelsHidden()` alone leaves the field with no spoken name once it holds text, so the title is set again as
+    /// its accessibility label (#7164).
     /// `TextField`'s axis is not optional, and its absence is the single-line default, so the two shapes stay apart.
     @ViewBuilder
     var body: some View {
         let prompt = Text(title).foregroundStyle(AppColors.secondaryText)
         if let axis {
-            TextField(text: text, prompt: prompt, axis: axis) { Text(title) }.labelsHidden()
+            TextField(text: text, prompt: prompt, axis: axis) { Text(title) }.labelsHidden().accessibilityLabel(title)
         } else {
-            TextField(text: text, prompt: prompt) { Text(title) }.labelsHidden()
+            TextField(text: text, prompt: prompt) { Text(title) }.labelsHidden().accessibilityLabel(title)
         }
     }
 }

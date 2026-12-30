@@ -942,6 +942,7 @@ struct ExperienceMarginsScreen: View, Equatable {
                         .font(.caption.weight(.bold))
                         .foregroundStyle(AppColors.secondaryText)
                         .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Details")
