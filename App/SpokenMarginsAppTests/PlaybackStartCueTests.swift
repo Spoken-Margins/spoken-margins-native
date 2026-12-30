@@ -2,6 +2,7 @@ import AVFoundation
 import Combine
 import XCTest
 import SessionKit
+import SessionKitAudio
 @testable import SpokenMarginsApp
 
 /// #357: a silent start gets one soft chime after 0.8 s, and its time to first audio is recorded per item.
@@ -338,10 +339,7 @@ final class PlaybackStartCueTests: XCTestCase {
         withExtendedLifetime(cue) {}
     }
 
-    /// The cue's own chime player, read the way other app tests read a model's private player.
-    private func chimePlayer(of cue: PlaybackStartCue) -> AVAudioPlayer? {
-        Mirror(reflecting: cue).children.first { $0.label == "player" }?.value as? AVAudioPlayer
-    }
+    private func chimePlayer(of cue: PlaybackStartCue) -> AVAudioPlayer? { cue.sounds.chimePlayer }
 
     // MARK: Waiting sound (#357 follow-up)
 
@@ -464,39 +462,40 @@ final class PlaybackStartCueTests: XCTestCase {
         XCTAssertFalse(waitingActive)
     }
 
-    /// The hang probe reads `MainThreadOperationLabels.shared.current` while the main thread is stuck, so the
-    /// chime and the waiting sound must each run under their own label, or a hang in them says `operation: none`
-    /// (#2512). The waiting sound's label must not still carry the chime's.
-    func testChimeAndWaitingSoundRunUnderTheirHangLabels() async throws {
-        var chimeLabels: [String] = []
-        var waitingLabels: [String] = []
+    /// #5741: making the chime took about 300 ms of the main thread, 0.8 s into a silent start. Here the audio system
+    /// (the gate, which runs where the sound is made) answers only when told to, and the main thread goes on meanwhile.
+    /// Speech that begins before the answer wins: the chime is dropped, never played over the first words.
+    func testTheMainThreadIsFreeWhileTheChimeIsMadeAndSpeechThatBeginsMeanwhileDropsIt() async throws {
+        let asked = expectation(description: "the audio system was asked")
+        let answer = DispatchSemaphore(value: 0)
+        let gateThread = GateThread()
         let cue = PlaybackStartCue(
             now: { [unowned self] in self.clock },
-            playChime: {
-                chimeLabels.append(MainThreadOperationLabels.shared.current)
-                return "played"
-            },
-            scheduleWaitingCue: { _ in
-                waitingLabels.append(MainThreadOperationLabels.shared.current)
-                return "scheduled"
-            },
-            waitingCueDelay: 0.3,
-            waitingCuePeriod: 0.2,
-            stopChime: {},
-            checkNow: {},
+            sounds: OffMainStartCuePlayer(sessionGate: {
+                gateThread.wasMain = Thread.isMainThread
+                asked.fulfill()
+                guard !Thread.isMainThread else { return "skipped:asked_on_main" } // fail, don't deadlock
+                answer.wait()
+                return nil
+            }),
             record: { [unowned self] key, value in self.recorded[key] = value }
         )
-
         cue.observe(snapshot("article", .starting))
         clock += 1
-        try await waitUntil { waitingLabels.count == 1 }
-        cue.observe(snapshot("article", .paused)) // ends the cue's checks
+        await fulfillment(of: [asked], timeout: 30)
+        XCTAssertEqual(gateThread.wasMain, false, "the chime is made off the main thread")
+        XCTAssertNil(recorded["lastPlaybackStartCue"], "the main thread runs on with the chime unmade")
 
-        XCTAssertEqual(chimeLabels.count, 1)
-        XCTAssertEqual(chimeLabels.first?.split(separator: ">").last, "playbackStartChime")
-        XCTAssertEqual(waitingLabels.first?.split(separator: ">").last, "playbackWaitingCue")
-        XCTAssertFalse(waitingLabels.first?.contains("playbackStartChime") ?? true)
+        cue.observe(snapshot("article", .playing))
+        answer.signal()
+        try await waitUntil { recorded["lastPlaybackStartCue"] != nil }
+
+        XCTAssertEqual(recorded["lastPlaybackStartCue"], "article:" + OffMainStartCuePlayer.dropped)
+        XCTAssertNil(cue.sounds.chimePlayer)
+        XCTAssertNil(recorded["lastWaitingCue"], "and no waiting sound follows it")
     }
+
+    private final class GateThread: @unchecked Sendable { var wasMain: Bool? }
 
     // MARK: First sound from the audio client (#842)
 

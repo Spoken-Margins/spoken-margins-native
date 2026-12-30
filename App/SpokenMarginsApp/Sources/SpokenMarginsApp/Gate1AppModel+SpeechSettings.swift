@@ -316,9 +316,7 @@ extension Gate1AppModel {
     #if canImport(AVFoundation)
     func stopSpeechPreviews() {
         supertonicPreviewRequest.cancel() // a preview still rendering must not start later (#2125)
-        if speechPreviewSynthesizer.isSpeaking {
-            speechPreviewSynthesizer.stopSpeaking(at: .immediate)
-        }
+        speechPreviewVoice.stop()
         supertonicPreviewPlayer?.stop()
     }
 
