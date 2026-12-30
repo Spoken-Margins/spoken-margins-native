@@ -1,0 +1,200 @@
+{
+  "issue": 4587,
+  "checked": "2026-12-30",
+  "how": "research/C1/mac/figure-clips.sh on a hosted Mac; every crop looked at: the whole figure, no body text, running head or page number",
+  "commit": "d6b298bd1",
+  "papers": [
+    {
+      "id": "pmc-pmc11960816",
+      "license": "CC BY",
+      "pdf_sha256": "ab43049188b78b323b41f9e97fe173fbe9ee0fd0c521d5c37bbeffafa1d4ffb9",
+      "caption_floats_without_text_area": 1,
+      "pages_skipped_unplaced": 0,
+      "floats": [
+        {
+          "page": 3,
+          "label": "Figure 1",
+          "box": [
+            0.1184,
+            0.5494,
+            0.8227,
+            0.353
+          ],
+          "verdict": "pass"
+        },
+        {
+          "page": 4,
+          "label": "Figure 2",
+          "box": [
+            0.0706,
+            0.1513,
+            0.8705,
+            0.2807
+          ],
+          "verdict": "pass"
+        },
+        {
+          "page": 6,
+          "label": "Figure 3",
+          "box": [
+            0.0588,
+            0.2458,
+            0.8806,
+            0.6566
+          ],
+          "verdict": "pass"
+        },
+        {
+          "page": 8,
+          "label": "Figure 4",
+          "box": [
+            0.0706,
+            0.2503,
+            0.857,
+            0.6521
+          ],
+          "verdict": "pass"
+        },
+        {
+          "page": 9,
+          "label": "Figure 5",
+          "box": [
+            0.0706,
+            0.4897,
+            0.8705,
+            0.4127
+          ],
+          "verdict": "pass"
+        },
+        {
+          "page": 10,
+          "label": "Figure 6",
+          "box": [
+            0.0706,
+            0.3715,
+            0.8703,
+            0.5309
+          ],
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "id": "pmc-pmc10817199",
+      "license": "CC BY",
+      "pdf_sha256": "7b63ed804b534fd2d8efc8e38d1328331d8f632248c345de49d7029c13a0c1df",
+      "caption_floats_without_text_area": 3,
+      "pages_skipped_unplaced": 0,
+      "floats": [
+        {
+          "page": 6,
+          "label": "Figure 1",
+          "box": [
+            0.1568,
+            0.3679,
+            0.7843,
+            0.5345
+          ],
+          "verdict": "pass"
+        },
+        {
+          "page": 14,
+          "label": "Figure 2",
+          "box": [
+            0.1197,
+            0.2279,
+            0.8129,
+            0.6745
+          ],
+          "verdict": "pass"
+        },
+        {
+          "page": 17,
+          "label": "Figure 3",
+          "box": [
+            0.157,
+            0.361,
+            0.7841,
+            0.5414
+          ],
+          "verdict": "pass"
+        },
+        {
+          "page": 19,
+          "label": "Figure 5",
+          "box": [
+            0.3268,
+            0.6523,
+            0.6068,
+            0.2501
+          ],
+          "verdict": "pass"
+        },
+        {
+          "page": 20,
+          "label": "Figure 6",
+          "box": [
+            0.2951,
+            0.1884,
+            0.6454,
+            0.4031
+          ],
+          "verdict": "pass"
+        },
+        {
+          "page": 22,
+          "label": "Figure 7",
+          "box": [
+            0.157,
+            0.1979,
+            0.78,
+            0.6069
+          ],
+          "verdict": "pass"
+        },
+        {
+          "page": 24,
+          "label": "Figure 8",
+          "box": [
+            0.2551,
+            0.3285,
+            0.686,
+            0.5739
+          ],
+          "verdict": "pass"
+        },
+        {
+          "page": 25,
+          "label": "Figure 9",
+          "box": [
+            0.2165,
+            0.1722,
+            0.7246,
+            0.4674
+          ],
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "id": "pmc-pmc10756530",
+      "license": "CC BY",
+      "pdf_sha256": "d9317719031b3d4269eb63a5edc7116750819273cab7acd8ee7f321a1484e9d4",
+      "caption_floats_without_text_area": 0,
+      "pages_skipped_unplaced": 0,
+      "floats": [
+        {
+          "page": 5,
+          "label": "Figure 1",
+          "box": [
+            0.0588,
+            0.1685,
+            0.8822,
+            0.7339
+          ],
+          "verdict": "pass"
+        }
+      ]
+    }
+  ]
+}
