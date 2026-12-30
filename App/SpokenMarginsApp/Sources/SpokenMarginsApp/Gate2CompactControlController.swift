@@ -934,7 +934,10 @@ final class Gate2LiveActivityController: Gate2LiveActivityControlling {
         }
         let state = Gate2LiveActivityAttributes.ContentState(
             title: snapshot.title ?? "Spoken Margins",
-            chapterTitle: snapshot.chapterTitle ?? "Session",
+            // A repeat of the title is left blank, not removed: the line keeps its height, so no button moves when
+            // the paused prompt takes it (#7146, #6478).
+            chapterTitle: PlaybackSourceLabels.repeatsTitle(snapshot.chapterTitle, title: snapshot.title)
+                ? "\u{00A0}" : snapshot.chapterTitle ?? "Session",
             nextChapterTitle: nextNavigation?.title,
             nextChapterId: nextNavigation?.targetID,
             nextNavigationKind: nextNavigation?.kind,
@@ -1291,11 +1294,13 @@ private final class Gate2LiveSpeechNowPlayingController {
         )
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: snapshot.title ?? "Spoken Margins",
-            MPMediaItemPropertyAlbumTitle: snapshot.chapterTitle ?? "Session",
             MPMediaItemPropertyArtist: presentation.loadingLine ?? "Spoken Margins",
             MPNowPlayingInfoPropertyPlaybackRate: presentation.playbackRate,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue
         ]
+        if !PlaybackSourceLabels.repeatsTitle(snapshot.chapterTitle, title: snapshot.title) {
+            info[MPMediaItemPropertyAlbumTitle] = snapshot.chapterTitle ?? "Session"
+        }
         if let elapsedSeconds = timeline.elapsedSeconds,
            let durationSeconds = timeline.durationSeconds {
             info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsedSeconds
