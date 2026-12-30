@@ -326,6 +326,10 @@ test('a Margin written while a friend’s shows answers it: the row says so, the
   expect(saved.read.margins.map((m) => m.text)).toEqual(['Agreed, and here is why.']);
   expect(saved.read.margins[0].replyToId).toMatch(FRIEND_FIRST);
   expect(saved.paths).toContain(CONVERSATION);
+  // The file holds an answer, so the panel says how the listener hears that it arrived (#3902).
+  await expect(playing.locator('#share-why-not')).toHaveText(
+    'Send this file to Web fixture in a message. Spoken Margins can’t see when Web fixture opens it. Newer versions of the app give Web fixture a button to tell you it arrived.',
+  );
   await context.close();
 });
 

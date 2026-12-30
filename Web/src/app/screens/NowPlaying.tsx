@@ -14,7 +14,7 @@ import { landingOffer, type Landing } from '../logic/import.ts';
 import { marginRows, nextMargin, opensOnMarginsTab, playQueue, startFor, unheardCount, type NextMargin, type Row } from '../logic/margins-control-center.ts';
 import { nextSpeed, timelineFraction, timelinePosts } from '../logic/library.ts';
 import {
-  allPicked, candidateLabel, currentPicks, marginsToShare, preselected, nowCard, replyBackOffer, savedFileNextStep, shareCaption, selectAllLabel, selectAllTap,
+  allPicked, candidateLabel, currentPicks, marginsToShare, preselected, nowCard, replyBackOffer, savedFileNextStep, deliveryLine, shareCaption, selectAllLabel, selectAllTap,
   starredPicks, starredShareList, whyNotShared,
 } from '../logic/reply-back.ts';
 import { plainError } from '../logic/messages.ts';
@@ -933,9 +933,11 @@ function ShareMargins({
       // Remember which Margin went out under which packet name, so a reply to it can be found later (#4174). Hidden, and
       // never a reason to hold the file back: if the browser can't save it, the link is simply missing.
       data.addSharedAs(written).catch((error: unknown) => console.warn('Could not keep which packet a Margin was shared in.', error));
+      const delivery = deliveryLine(margins, written.included, box?.box.audience === true);
       if (bridge) {
         if ((await shareNativePacket(bridge, written.bytes, written.fileName, episode.title)) === 'cancelled') return;
         const count = written.included.length === 1 ? '1 Margin' : `${written.included.length} Margins`;
+        setNextStep(delivery);
         toast(`Shared ${count} as ${written.fileName}.${written.notice ? ` ${written.notice}` : ''}`);
         return;
       }
@@ -958,7 +960,8 @@ function ShareMargins({
       }
       const count = written.included.length === 1 ? '1 Margin' : `${written.included.length} Margins`;
       const next = how === 'save' && offer ? savedFileNextStep(offer) : undefined;
-      setNextStep(next);
+      // The delivery line stays on the panel only: with it, the toast covered a small phone at large text (#3902).
+      setNextStep([next, delivery].filter(Boolean).join(' ') || undefined);
       toast(`${how === 'save' ? 'Saved' : 'Shared'} ${count} as ${written.fileName}.${written.notice ? ` ${written.notice}` : ''}${next ? ` ${next}` : ''}`);
     } catch (error) {
       toast(`These Margins weren’t shared. ${plainError(error)}`, 'problem');

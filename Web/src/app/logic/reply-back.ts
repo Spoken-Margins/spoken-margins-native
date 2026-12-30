@@ -272,12 +272,40 @@ export function whyNotShared(offer: SharedList | undefined, toWriteCount: number
 
 /**
  * What to say after the file is saved, when it is saved and not handed to a share sheet: the file goes nowhere until
- * the listener sends it. With a friend's Margins on the episode it names them (#3784). Nothing else is promised: the
- * sharer is never told when the file arrives.
+ * the listener sends it. With a friend's Margins on the episode it names them (#3784). Whether it arrived is
+ * `deliveryLine`'s to say.
  */
 export function savedFileNextStep(offer: ReplyBackOffer): string | undefined {
   if (offer.intro) return undefined; // an introduction link names no one to send it to (#4784): today's toast says enough
   return `Send this file to ${friendNames(offer.friendLabels)} in a message.`;
+}
+
+/**
+ * What to say once a file holding an answer has been saved or handed on (#3902): nothing here can see it arrive, and the
+ * friend's app may offer "Tell <name> you got it" (`ReplyReceipt`). "Newer versions", because a friend on an older build
+ * has no button, so hearing nothing must not read as a reply that failed or was ignored. `written` is the ids the file
+ * holds; with no answer to a friend's Margin among them there is no line. An introduction link names no one (#4784).
+ * On an `audience` link (one creator, many listeners, #6012) there is no friend to hear back from, so no line either.
+ */
+export function deliveryLine(margins: readonly Margin[], written: readonly string[], audience = false): string | undefined {
+  if (audience) return undefined;
+  const friends = new Map<string, string>();
+  for (const friend of margins.filter((m) => isFriends(m) && m.fromIntro !== true)) {
+    const key = digestOf(friend.id) ?? friend.id;
+    if (!friends.has(key)) friends.set(key, senderName(friend.author));
+  }
+  const ids = new Set(written);
+  const answered: string[] = [];
+  for (const margin of margins.filter((m) => ids.has(m.id) && !isFriends(m)).sort(madeBefore)) {
+    const parent = margin.replyToId ? digestOf(margin.replyToId) : undefined;
+    const name = parent === undefined ? undefined : friends.get(parent);
+    if (name !== undefined && !answered.includes(name)) answered.push(name);
+  }
+  if (answered.length === 0) return undefined;
+  const named = answered.filter((name) => name !== 'your friend');
+  const whom = friendNames(named);
+  const many = named.length > 1;
+  return `Spoken Margins can’t see when ${whom} ${many ? 'open' : 'opens'} it. Newer versions of the app give ${many ? 'them' : whom} a button to tell you it arrived.`;
 }
 
 /** One row of the reply list: the Margin's words, or "Voice Margin" with its length only when it has one. */
