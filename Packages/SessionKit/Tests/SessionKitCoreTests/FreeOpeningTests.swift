@@ -53,6 +53,20 @@ final class FreeOpeningTests: XCTestCase {
         }
     }
 
+    func testAnItemWithARecordedFileLetsGoOfItWhenItIsMarkedCut() throws {
+        for (name, first) in [("never checked", nil), ("checked before", false)] as [(String, Bool?)] {
+            let (store, engine) = engine()
+            var item = try engine.importBrowserTextInBackgroundWithOutcome(page(4, cut: first)).item
+            item.media = ItemMedia(sourceType: .generatedTTSPrerendered, url: "file:///tmp/narration.m4a")
+            try store.saveItem(item)
+            let again = try engine.importBrowserTextInBackgroundWithOutcome(page(4, cut: true)).item
+            XCTAssertEqual(again.id, item.id, name)
+            XCTAssertEqual(again.openingOnly, true, name)
+            XCTAssertNil(again.media, name)
+            XCTAssertTrue(ItemPlaybackText.text(item: again, map: nil, listenable: nil).hasSuffix(FreeOpening.spokenEnding), name)
+        }
+    }
+
     func testTheWholeArticleIsItsOwnItemAndFound() throws {
         let (store, engine) = engine()
         let opening = try engine.importBrowserTextInBackgroundWithOutcome(page(4, cut: true)).item

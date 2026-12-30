@@ -143,8 +143,7 @@ struct BrowserTextImporter: Sendable {
             switch again {
             case .whole(let item), .longer(let item): kept = item
             case .opening(let item):
-                kept = item
-                kept.openingOnly = true
+                kept = try markedCut(item)
             }
             if let listenerAddedAt, !stillListeningItemIds.contains(kept.id) {
                 kept = ItemFinishedRule.addedAgain(kept, at: listenerAddedAt)
@@ -199,7 +198,9 @@ struct BrowserTextImporter: Sendable {
                 }
                 existing.deletedAt = nil
                 // The mark changes only on evidence: not checked never clears it (#7148).
-                if let openingOnly = handoff.openingOnly { existing.openingOnly = openingOnly }
+                if let openingOnly = handoff.openingOnly {
+                    if openingOnly { existing = try markedCut(existing) } else { existing.openingOnly = false }
+                }
                 // Asked for again: without this an article heard before came back finished, and the Library's default
                 // view hid it while the app said "Added to Library" (#4178).
                 // One the listener is still in is left as it is; it is on screen or in Now Playing already.
@@ -310,6 +311,15 @@ struct BrowserTextImporter: Sendable {
     private static let editionSuffix = #"-edition-[0-9a-f]{64}$"#
 
     /// The items that are the page at `address`, however either address was saved.
+    /// The item marked cut; a recording it lets go of no longer counts as ready offline (#7148).
+    private func markedCut(_ item: Item) throws -> Item {
+        let marked = FreeOpening.markingCut(item)
+        if item.media != nil, marked.media == nil, let store = repository as? any PreparedAudioRepository {
+            try PreparedNarrationFallback.markPreparedAudioForRepreparation(itemId: item.id, repository: store)
+        }
+        return marked
+    }
+
     private func itemsAtPage(_ address: String) throws -> [Item] {
         try repository.listItems(includeDeleted: false).filter {
             FriendEndTasters.ItemAddresses(reference: $0.externalReference, sourceURL: nil).isPage(address)

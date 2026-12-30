@@ -132,6 +132,15 @@ public enum FreeOpening {
         return components.url
     }
 
+    /// Marks `item` cut. A recorded file made before the mark would leave out what is said at the end, so the item lets
+    /// go of it and reads its text as speech again.
+    static func markingCut(_ item: Item) -> Item {
+        var item = item
+        item.openingOnly = true
+        if item.media?.sourceType == .generatedTTSPrerendered { item.media = nil }
+        return item
+    }
+
     /// What adding a cut page means when its address is already in the Library (no second opening is made).
     enum Again {
         /// The whole article is here: add nothing.
