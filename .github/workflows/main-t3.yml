@@ -436,7 +436,8 @@ jobs:
     needs: [decide, release-launch]
     if: >-
       !cancelled() && needs.decide.outputs.launch == 'true' &&
-      (needs.release-launch.result == 'cancelled' || needs.release-launch.result == 'failure')
+      (needs.release-launch.result == 'abandoned' || needs.release-launch.result == 'cancelled' ||
+      needs.release-launch.result == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
