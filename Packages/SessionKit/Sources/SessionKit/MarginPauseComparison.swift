@@ -186,7 +186,7 @@ public enum MarginPauseWords {
     public static let nothingTitle = "That one was smooth"
     public static let nothing = "We didn’t find anything to take out between your words. Try a longer pause."
 
-    public static let needsMicrophone = "This needs the microphone. Practice recordings stay on this iPhone."
+    public static let needsMicrophone = "This needs the microphone."
     public static let needsSpeech = "This needs Speech Recognition, which turns your words into text on this iPhone."
     public static let allow = "Allow"
     public static let openSettings = "Open Settings"

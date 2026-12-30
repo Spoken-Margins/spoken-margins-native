@@ -2,6 +2,7 @@ import AVFoundation
 import SessionKit
 import SessionKitAudio
 import SessionKitSharing
+import SwiftUI
 import XCTest
 @testable import SpokenMarginsApp
 
@@ -114,6 +115,37 @@ final class PauseComparisonAppTests: XCTestCase {
         others.shareQuestionAnswered()
         XCTAssertFalse(others.isArmed, "answered on the share screen while it waited")
         XCTAssertFalse(others.mayStillOfferPauses)
+    }
+
+    /// #6478: "Pause" becomes "Hear both again" when playback ends by itself, so both must be the same size.
+    func testTheBottomButtonKeepsItsHeightWhateverItSays() {
+        for size in [DynamicTypeSize.large, .xxxLarge, .accessibility1, .accessibility3, .accessibility5] {
+            for width in [200.0, 280, 335] {
+                let heights = PauseReadyButton.Kind.allCases.map { kind in
+                    UIHostingController(rootView: PauseReadyButton(kind: kind, action: {}).dynamicTypeSize(size))
+                        .sizeThatFits(in: CGSize(width: width, height: 2_000)).height
+                }
+                XCTAssertGreaterThanOrEqual(heights[0], 44)
+                for height in heights { XCTAssertEqual(height, heights[0], accuracy: 0.5, "\(size) at \(width): \(heights)") }
+            }
+        }
+    }
+
+    func testTryAnotherClearsTheLastTakesPicture() async throws {
+        let spoken = [0.0...3.0]
+        let url = try recording(spoken: spoken, seconds: 3)
+        let model = PauseComparisonModel(
+            request: PauseComparisonRequest(source: .margin(.init(recordingPath: url.path, words: words(spoken)))),
+            services: Gate1AppModel().pauseComparisonServices)
+        model.begin()
+        let deadline = ContinuousClock.now + .seconds(20)
+        while model.stage == .preparing, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(model.stage, .nothing)
+        XCTAssertFalse(model.bars.isEmpty)
+        model.practiceAgain()
+        XCTAssertTrue(model.bars.isEmpty, "the next take must not be drawn as this one")
+        XCTAssertNil(model.comparison)
+        model.close()
     }
 
     func testAMarginWhoseRecordingIsGoneSaysSo() async throws {

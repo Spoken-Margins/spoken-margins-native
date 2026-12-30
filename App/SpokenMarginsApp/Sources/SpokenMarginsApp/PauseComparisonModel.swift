@@ -420,6 +420,9 @@ final class PauseComparisonModel: ObservableObject {
         notice = nil
         liveHeights = []
         recordedMs = 0
+        // Or the last take's picture stands in for the new one while it is made.
+        bars = []
+        comparison = nil
         stage = .practice
     }
 

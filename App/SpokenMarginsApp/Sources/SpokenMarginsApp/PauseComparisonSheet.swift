@@ -303,14 +303,11 @@ private struct PauseComparisonAction: View {
             .accessibilityIdentifier("pauses.preparing")
         case .ready:
             if model.answeredHere {
-                wide(MarginPauseWords.done, "pauses.done", action: done).buttonStyle(PrimaryButtonStyle())
-            } else if model.hasHeardBoth, model.playing == nil {
-                wide(MarginPauseWords.hearAgain, "pauses.hearBoth", action: model.hearBoth).buttonStyle(SecondaryButtonStyle())
-                    .frame(minHeight: 44) // as tall as Pause, so nothing above moves when playback ends
+                PauseReadyButton(kind: .done, action: done)
             } else if model.playing != nil {
-                wide(MarginPauseWords.pause, "pauses.pause", symbol: "pause.fill", action: model.silence).buttonStyle(PrimaryButtonStyle())
+                PauseReadyButton(kind: .pause, action: model.silence)
             } else {
-                wide(MarginPauseWords.hearBoth, "pauses.hearBoth", symbol: "play.fill", action: model.hearBoth).buttonStyle(PrimaryButtonStyle())
+                PauseReadyButton(kind: model.hasHeardBoth ? .hearAgain : .hearBoth, action: model.hearBoth)
             }
         case .nothing:
             VStack(spacing: 8) {
@@ -366,6 +363,66 @@ private struct PauseComparisonAction: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// The bottom button once there are two versions. Every label takes the room of the longest one, "Hear both again", so
+/// the button never grows or shrinks when playback ends by itself, at any text size (#6478).
+struct PauseReadyButton: View {
+    enum Kind: CaseIterable { case hearBoth, pause, hearAgain, done }
+
+    let kind: Kind
+    let action: () -> Void
+
+    var body: some View {
+        let button = Button(action: action) {
+            ZStack {
+                words(MarginPauseWords.hearAgain, symbol: "play.fill").opacity(0).accessibilityHidden(true)
+                words(title, symbol: symbol)
+            }
+            // The secondary style is 2 points narrower on each side, and a different width could wrap differently.
+            .padding(.horizontal, kind == .hearAgain ? 2 : 0)
+            .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .accessibilityLabel(title)
+        .accessibilityIdentifier(identifier)
+        if kind == .hearAgain {
+            button.buttonStyle(SecondaryButtonStyle())
+        } else {
+            button.buttonStyle(PrimaryButtonStyle())
+        }
+    }
+
+    private func words(_ title: String, symbol: String?) -> some View {
+        HStack(spacing: 8) {
+            if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
+            Text(title).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var title: String {
+        switch kind {
+        case .hearBoth: MarginPauseWords.hearBoth
+        case .pause: MarginPauseWords.pause
+        case .hearAgain: MarginPauseWords.hearAgain
+        case .done: MarginPauseWords.done
+        }
+    }
+
+    private var symbol: String? {
+        switch kind {
+        case .hearBoth: "play.fill"
+        case .pause: "pause.fill"
+        case .hearAgain, .done: nil
+        }
+    }
+
+    private var identifier: String {
+        switch kind {
+        case .hearBoth, .hearAgain: "pauses.hearBoth"
+        case .pause: "pauses.pause"
+        case .done: "pauses.done"
+        }
     }
 }
 
