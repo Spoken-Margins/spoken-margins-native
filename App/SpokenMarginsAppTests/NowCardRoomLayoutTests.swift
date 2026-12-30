@@ -133,6 +133,62 @@ final class NowCardRoomLayoutTests: XCTestCase {
         }
     }
 
+    func testTEMPORARYTheCopiesAlone() async throws {
+        let card = NowCardRoom.measuringCard(names: ["Ben (synthetic test)"], count: 2, noun: .episode, isMedia: true, arrivals: [.toneThenTap])
+        for width in [393.0, 469.0] {
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: 852))
+            window.rootViewController = UIHostingController(rootView: VStack(spacing: 0) {
+                TempCopies(card: card, place: "alone \(width)")
+                Spacer(minLength: 0)
+            })
+            window.isHidden = false
+            try await Task.sleep(for: .milliseconds(700))
+            window.isHidden = true
+        }
+    }
+
+    func testTEMPORARYPicturesAtTheDefaultSize() async throws { try await pictures([.large]) }
+    func testTEMPORARYPicturesAtTheLargestSize() async throws { try await pictures([.accessibility5]) }
+
+    private func pictures(_ sizes: [DynamicTypeSize]) async throws {
+        let windows = Self.windows + [("iPhone 17 landscape", CGSize(width: 874, height: 402))]
+        for window in windows { for size in sizes {
+            let model = try makePodcast(withFriend: true)
+            let mounted = try mount(model, size: window.size, textSize: size)
+            defer { mounted.close() }
+            let name = "\(window.name) \(size)".replacingOccurrences(of: " ", with: "-")
+            for tick in 0..<6 {
+                try await Task.sleep(for: .milliseconds(100))
+                print("DIAG \(name) opening \(tick): \(PlayerSplitRoomProbe.line)")
+            }
+            try await showNow(mounted, name)
+            for tick in 0..<10 {
+                try await Task.sleep(for: .milliseconds(150))
+                print("DIAG \(name) now \(tick): \(PlayerSplitRoomProbe.line)")
+            }
+            func dump(_ stage: String) {
+                print("DIAG \(name) \(stage) nodes: " + mounted.nodes().map { "\($0.identifier ?? "-")|\($0.label ?? "")|\($0.frame.integral)" }.joined(separator: " ## "))
+                print("DIAG \(name) \(stage) probe: \(PlayerSplitRoomProbe.line)")
+                let image = UIGraphicsImageRenderer(bounds: mounted.window.bounds).image { _ in
+                    _ = mounted.window.drawHierarchy(in: mounted.window.bounds, afterScreenUpdates: true)
+                }
+                let small = UIGraphicsImageRenderer(size: mounted.window.bounds.size, format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1.5; return f }())
+                    .image { _ in image.draw(in: mounted.window.bounds) }
+                let text = small.jpegData(compressionQuality: 0.6)?.base64EncodedString() ?? ""
+                var rest = Substring(text), index = 0
+                while !rest.isEmpty {
+                    print("PIC \(name)_\(stage) \(index) \(rest.prefix(3000))")
+                    rest = rest.dropFirst(3000)
+                    index += 1
+                }
+            }
+            dump("countdown")
+            model.pendingImportedCommentary = model.importedCommentaryPrompts(includeAnnounced: true).first
+            try await Task.sleep(for: .milliseconds(900))
+            dump("waiting")
+        } }
+    }
+
     // MARK: - Now, with no friend's Margins
 
     func testACardOnAnItemWithoutAFriendsMarginsFloatsAndMovesNothing() async throws {
