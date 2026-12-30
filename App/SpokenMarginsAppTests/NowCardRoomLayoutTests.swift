@@ -133,6 +133,78 @@ final class NowCardRoomLayoutTests: XCTestCase {
         }
     }
 
+    /// What `.hidden()` does to each kind of view the player measures that way.
+    func testTEMPORARYHiddenAgainstClear() async throws {
+        let model = try makePodcast(withFriend: false)
+        let label = Label("Mark complete", systemImage: "checkmark.circle")
+        let kinds: [(String, AnyView)] = [
+            ("text", AnyView(Text("Mark complete"))),
+            ("label", AnyView(label.minimumTapTarget())),
+            ("plain button", AnyView(Button {} label: { label.minimumTapTarget() }.buttonStyle(.plain))),
+            ("styled button", AnyView(Button {} label: { label }.buttonStyle(ListeningSecondaryButtonStyle()))),
+            ("mark complete", AnyView(PlaybackMarkCompleteButton(presence: .offered).buttonStyle(.plain).environmentObject(model))),
+            ("bordered button", AnyView(Button {} label: { label.frame(minHeight: 44).padding(.horizontal, 6) }.buttonStyle(.borderedProminent))),
+            ("fits", AnyView(ViewThatFits(in: .horizontal) { label.minimumTapTarget(); Text("x") })),
+            ("tall pill", AnyView(NextMarginPillMeasure(shape: .tall([.init(title: "Hear Ben's Margins again", systemImage: "arrow.counterclockwise")])))),
+        ]
+        func told(_ name: String, _ view: some View) -> some View {
+            view.fixedSize().onGeometryChange(for: CGSize.self) { print("KIND \(name) \($0.size)"); return $0.size } action: { _ in }
+        }
+        for (name, view) in kinds {
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+            window.rootViewController = UIHostingController(rootView: VStack {
+                told("\(name), drawn", view)
+                told("\(name), clear", view.opacity(0))
+                told("\(name), hidden", view.hidden())
+            })
+            window.isHidden = false
+            try await Task.sleep(for: .milliseconds(300))
+            window.isHidden = true
+        }
+    }
+
+    func testTEMPORARYPicturesAtTheDefaultSize() async throws { try await pictures([.large]) }
+    func testTEMPORARYPicturesAtTheLargestSize() async throws { try await pictures([.accessibility5]) }
+
+    private func pictures(_ sizes: [DynamicTypeSize]) async throws {
+        let windows = Self.windows + [("iPhone 17 landscape", CGSize(width: 874, height: 402))]
+        for window in windows { for size in sizes {
+            let model = try makePodcast(withFriend: true)
+            let mounted = try mount(model, size: window.size, textSize: size)
+            defer { mounted.close() }
+            let name = "\(window.name) \(size)".replacingOccurrences(of: " ", with: "-")
+            for tick in 0..<6 {
+                try await Task.sleep(for: .milliseconds(100))
+                print("DIAG \(name) opening \(tick): \(PlayerSplitRoomProbe.line)")
+            }
+            try await showNow(mounted, name)
+            for tick in 0..<10 {
+                try await Task.sleep(for: .milliseconds(150))
+                print("DIAG \(name) now \(tick): \(PlayerSplitRoomProbe.line)")
+            }
+            func dump(_ stage: String) {
+                print("DIAG \(name) \(stage) nodes: " + mounted.nodes().map { "\($0.identifier ?? "-")|\($0.label ?? "")|\($0.frame.integral)" }.joined(separator: " ## "))
+                print("DIAG \(name) \(stage) probe: \(PlayerSplitRoomProbe.line)")
+                let image = UIGraphicsImageRenderer(bounds: mounted.window.bounds).image { _ in
+                    _ = mounted.window.drawHierarchy(in: mounted.window.bounds, afterScreenUpdates: true)
+                }
+                let small = UIGraphicsImageRenderer(size: mounted.window.bounds.size, format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1.5; return f }())
+                    .image { _ in image.draw(in: mounted.window.bounds) }
+                let text = small.jpegData(compressionQuality: 0.6)?.base64EncodedString() ?? ""
+                var rest = Substring(text), index = 0
+                while !rest.isEmpty {
+                    print("PIC \(name)_\(stage) \(index) \(rest.prefix(3000))")
+                    rest = rest.dropFirst(3000)
+                    index += 1
+                }
+            }
+            dump("countdown")
+            model.pendingImportedCommentary = model.importedCommentaryPrompts(includeAnnounced: true).first
+            try await Task.sleep(for: .milliseconds(900))
+            dump("waiting")
+        } }
+    }
+
     // MARK: - Now, with no friend's Margins
 
     func testACardOnAnItemWithoutAFriendsMarginsFloatsAndMovesNothing() async throws {
