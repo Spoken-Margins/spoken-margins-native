@@ -8,7 +8,6 @@ extension Gate1AppModel {
     /// A moment's voice started. A friend's opens the window; the listener's own ends it, so a Margin recorded over the
     /// listener's own voice never answers the friend's Margin before it.
     func openMomentReplyWindow(marginId: String, itemId: String) {
-        if !marginId.isEmpty { return } // TEMPORARY STUB A
         guard let draft = MomentReplyWindow.draft(forMarginId: marginId, rows: sharedMarginRows) else {
             marginCapture.forgetSharedReply()
             if marginId.hasPrefix("shared::") { diagnostics["marginMoment.replyWindow"] = "no_row" } // rows not caught up with an import
