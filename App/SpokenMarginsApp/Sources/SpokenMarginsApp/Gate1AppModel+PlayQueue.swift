@@ -11,6 +11,9 @@ enum PlayQueueController {
     /// or refused (#5736). Memory only: after a relaunch nothing is in flight. "Next" is held while it is set, so a tap in
     /// that gap can't start the item after it.
     static var advanceInFlight: String?
+    /// A source end a review took to play its last Margins (#7170): the queue moves on when the source would have carried
+    /// on. Held here, not on the review, so a review closed early (Margins off, another voice) doesn't lose it.
+    static var heldSourceEnd: (previous: SessionSnapshot, current: SessionSnapshot)?
     /// The item a minutes sleep timer was carried into by the queue's advance (#5736). Memory only, never written to the
     /// queue file. The first start of this item to reach a session keeps the timer and consumes the carry; a start of any
     /// other item, a later start, Turn Off and the timer's end clear it.
@@ -181,6 +184,40 @@ extension Gate1AppModel {
         libraryItems.first(where: { $0.id == itemId })?.title ?? "Untitled"
     }
 
+    /// A review that still owes a Margin when its source ends plays it before anything follows the end (#7170). A
+    /// catch-up run ends paused and never moves the queue (#4785).
+    private func reviewTakesSourceEnd(from previous: SessionSnapshot, to current: SessionSnapshot) -> Bool {
+        guard PlayQueueAdvance.shouldAdvance(from: previous, to: current),
+              let conductor = marginMomentConductor, conductor.sequence.itemId == current.itemId,
+              conductor.sourceEnded(atMediaTimeMs: marginMomentPositionMs(in: current)) else { return false }
+        PlayQueueController.heldSourceEnd = conductor.sequence.review?.endsPaused == true ? nil : (previous, current)
+        return true
+    }
+
+    /// The source is to carry on after a Margin, but it ended under the review: the queue moves on instead. False when
+    /// nothing is held, or the source is no longer where it ended (the listener moved it).
+    func moveQueueOnAfterReview() -> Bool {
+        guard let held = PlayQueueController.heldSourceEnd else { return false }
+        guard sourceIsStill(at: held.current) else {
+            PlayQueueController.heldSourceEnd = nil
+            return false
+        }
+        guard marginMomentConductor?.sequence.isUnfinishedReview != true else { return true } // its Margins come first
+        // On the next turn, looking again: Skim Back carries the source on and then moves it, both in this one.
+        Task { @MainActor [weak self] in
+            guard let self, let held = PlayQueueController.heldSourceEnd else { return }
+            PlayQueueController.heldSourceEnd = nil
+            guard sourceIsStill(at: held.current) else { return }
+            hangTelemetry.labels.scoped("playQueueAdvance") { playQueueSnapshotChanged(from: held.previous, to: held.current) }
+        }
+        return true
+    }
+
+    private func sourceIsStill(at ended: SessionSnapshot) -> Bool {
+        snapshot.sessionId == ended.sessionId && snapshot.phase == .finished
+            && snapshot.currentMediaTimeMs == ended.currentMediaTimeMs && snapshot.currentTextStart == ended.currentTextStart
+    }
+
     /// Starts the next queued item when the one that was playing reaches its end. A sleep timer decides first (#5736):
     /// End of Item, End of Chapter and minutes whose time is up stop at the end and start nothing; minutes with time
     /// left let the queue move on and keep their deadline in the next item. Each end is recorded in Diagnostics as
@@ -192,6 +229,7 @@ extension Gate1AppModel {
         let available = Set(libraryItems.map(\.id))
         let isAvailable: (String) -> Bool = { available.contains($0) }
         let gate = SleepTimerPolicy.queueGate(state: sleepTimerState, now: Date())
+        if reviewTakesSourceEnd(from: previous, to: current) { return sleepTimerReachedItemEnd(gate) } // the Margins left still play
         guard let decision = PlayQueueAdvance.decision(
             from: previous, to: current, gate: gate,
             queueHasNext: PlayQueueController.current(self).peekNext(isAvailable: isAvailable) != nil

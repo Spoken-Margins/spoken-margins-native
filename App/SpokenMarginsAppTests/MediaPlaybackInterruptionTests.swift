@@ -576,6 +576,59 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
         XCTAssertTrue(model.newSharedMargins(itemId: "real-source").isEmpty, "both are heard now")
     }
 
+    /// #7170: a friend's Margin at the end of this copy, or past it (theirs was longer). The source ends first: the
+    /// review still plays it, and the queued item waits until the review is done.
+    func testAReviewPlaysAMarginAtOrPastTheEndBeforeTheQueueMovesOn() throws {
+        for (atMs, atTheEnd) in [(30_000, "waits"), (31_000, "waits"), (31_000, "margins off"), (31_000, "skim back")] {
+            let fixture = try SharedMarginHearingFixture(itemID: "real-source", makeWAV: makeTestWAV, secondMarginAtMs: atMs)
+            defer { fixture.cleanUp() }
+            let model = fixture.model
+            let next = try makeTestWAV(duration: 30)
+            defer { try? FileManager.default.removeItem(at: next) }
+            try fixture.store.seed(item: Item(
+                id: "queued-source", title: "Queued", mediaType: "audiobook", text: nil, externalReference: next.absoluteString,
+                status: "ready", externalReferenceType: "audiobook",
+                media: ItemMedia(sourceType: .nativeMediaFile, url: next.absoluteString, durationMs: 30_000, nativeMediaId: "queued-audio")))
+            try model.refreshLibraryRows(store: fixture.store)
+            PlayQueueController.update(model) { $0.clear(); $0.append("queued-source") }
+            defer { PlayQueueController.update(model) { $0.clear() } }
+
+            model.reviewNewMargins(itemId: "real-source", thenContinue: false)
+            defer { model.endMarginMoment(); model.pause() }
+            try waitUntil("the first Margin is heard (\(atMs))", timeout: 20) { try fixture.storedRecord("note")?.firstHeardAt != nil }
+            try waitUntil("its voice is done (\(atMs))", timeout: 10) { model.marginMomentConductor?.isPlayingVoice == false }
+            model.goToNextMargin() // the card's Next Margin: to the run-up of the one at the end
+            if atTheEnd != "waits" {
+                try waitUntil("the voice at the end sounds", timeout: 60) {
+                    model.snapshot.phase == .finished && model.marginMomentConductor?.isPlayingVoice == true
+                }
+            }
+            if atTheEnd == "skim back" {
+                // The press goes back within this item, so the queue stays where it is.
+                model.skimBackward()
+                // fixed-sleep ok: time is the subject; nothing says the queue has decided not to start the next item.
+                RunLoop.main.run(until: Date().addingTimeInterval(3))
+                XCTAssertEqual(model.snapshot.itemId, "real-source")
+                continue
+            }
+            if atTheEnd == "margins off" {
+                // Turning Margins off cuts the voice at the end; the queue still moves on.
+                model.startQuietListen(itemId: "real-source")
+                defer { model.endQuietListen(itemId: "real-source", reason: .pill) }
+                try waitUntil("the queue moves on with Margins off", timeout: 10) { model.snapshot.itemId == "queued-source" }
+                continue
+            }
+            try waitUntil("the Margin at the end is heard (\(atMs)); \(fixture.heardWriteNote("note2"))", timeout: 60) {
+                if try fixture.storedRecord("note2")?.firstHeardAt == nil {
+                    XCTAssertEqual(model.snapshot.itemId, "real-source", "the queue waits for the review (\(atMs))")
+                }
+                return try fixture.storedRecord("note2")?.firstHeardAt != nil
+            }
+            try waitUntil("the queue moves on once the review is done (\(atMs))", timeout: 10) { model.snapshot.itemId == "queued-source" }
+            XCTAssertNil(model.marginMoment)
+        }
+    }
+
     /// #474: Stop on the review card stops the voice and leaves the source paused; nothing else plays. Stop comes at
     /// the first Margin's first sound, so that Margin was never heard (#5701) and goes back to the automatic prompts
     /// with the one Stop never reached (#5756: this test still expected "heard at its first sound").

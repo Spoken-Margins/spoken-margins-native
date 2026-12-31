@@ -333,3 +333,72 @@ final class MarginMomentTests: XCTestCase {
         XCTAssertEqual(sequence.phase, .listening)
     }
 }
+
+/// A review whose source ends with a Margin still to play (#7170).
+final class MarginMomentSourceEndTests: XCTestCase {
+    private let end = 30_000
+
+    private func review(_ places: [Int], endsPaused: Bool = false) throws -> MarginMomentSequence {
+        try XCTUnwrap(MarginMomentSequence(
+            itemId: "ep", reviewing: places.enumerated().map { MarginMomentAnchor(marginId: "m\($0.offset)", mediaTimeMs: $0.element) },
+            endsPaused: endsPaused))
+    }
+
+    func testAMarginAtOrPastTheEndPlaysWhenTheSourceEnds() throws {
+        for place in [30_000, 30_001, 31_000, 90_000] {
+            var sequence = try review([place])
+            XCTAssertEqual(sequence.sourceEnded(atMediaTimeMs: end, playedFrom: 29_600), .playNow(sequence.target), "at \(place)")
+            XCTAssertEqual(sequence.phase, .playingMargin("m0"), "at \(place)")
+        }
+    }
+
+    func testEveryMarginLeftPlaysOneAfterAnotherThenTheReviewIsDone() throws {
+        var sequence = try review([30_000, 31_000, 40_000], endsPaused: true)
+        guard case .playNow(let first) = sequence.sourceEnded(atMediaTimeMs: end, playedFrom: 29_600) else { return XCTFail("not taken") }
+        XCTAssertEqual(first.marginId, "m0")
+        for next in ["m1", "m2"] {
+            guard case .playNow(let margin) = sequence.marginFinished(sourceAtMediaTimeMs: end) else { return XCTFail("waits for \(next)") }
+            XCTAssertEqual(margin.marginId, next)
+        }
+        XCTAssertEqual(sequence.marginFinished(sourceAtMediaTimeMs: end), .reviewDone(returnToMediaTimeMs: nil, resumes: false))
+        XCTAssertEqual(sequence.phase, .listening)
+    }
+
+    func testTheSourceEndingUnderAVoiceLetsTheRestFollowIt() throws {
+        var sequence = try review([29_900, 31_000])
+        XCTAssertNotNil(sequence.progressed(from: 29_500, to: 30_000))
+        XCTAssertEqual(sequence.sourceEnded(atMediaTimeMs: end, playedFrom: 30_000), .voiceHasTheFloor)
+        guard case .playNow(let margin) = sequence.marginFinished(sourceAtMediaTimeMs: end) else { return XCTFail("m1 never plays") }
+        XCTAssertEqual(margin.marginId, "m1")
+    }
+
+    func testAfterTheListenerMovesBackTheNextMarginWaitsForPlaybackAgain() throws {
+        var sequence = try review([30_000, 31_000])
+        _ = sequence.sourceEnded(atMediaTimeMs: end, playedFrom: 29_600)
+        sequence.sourceMoved()
+        XCTAssertEqual(sequence.marginFinished(sourceAtMediaTimeMs: nil), .continueSource)
+        XCTAssertEqual(sequence.phase, .leadIn)
+    }
+
+    /// The listener moved to the end (`playedFrom` nil): a Margin they skipped over stays unplayed, one they couldn't
+    /// have reached still plays.
+    func testAMoveToTheEndDoesNotPlayTheMarginsItSkipped() throws {
+        var sequence = try review([10_000, 31_000])
+        guard case .playNow(let margin) = sequence.sourceEnded(atMediaTimeMs: end, playedFrom: nil) else { return XCTFail("not taken") }
+        XCTAssertEqual(margin.marginId, "m1")
+        XCTAssertEqual(sequence.unplayed, [])
+        var skipped = try review([10_000])
+        XCTAssertEqual(skipped.sourceEnded(atMediaTimeMs: end, playedFrom: nil), .notTaken)
+        XCTAssertEqual(skipped.phase, .leadIn)
+    }
+
+    func testAPlainMomentAndAFinishedReviewLeaveTheEndAlone() throws {
+        var moment = MarginMomentSequence(
+            itemId: "ep", target: MarginMomentAnchor(marginId: "own", mediaTimeMs: 31_000), otherMargins: [])
+        XCTAssertEqual(moment.sourceEnded(atMediaTimeMs: end, playedFrom: 29_600), .notTaken)
+        var done = try review([1_000])
+        XCTAssertNotNil(done.progressed(from: 500, to: 1_500))
+        done.marginFinished(sourceAtMediaTimeMs: 1_500)
+        XCTAssertEqual(done.sourceEnded(atMediaTimeMs: end, playedFrom: 29_600), .notTaken)
+    }
+}
