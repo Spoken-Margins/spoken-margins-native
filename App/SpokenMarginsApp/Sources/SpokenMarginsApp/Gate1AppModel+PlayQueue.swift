@@ -106,13 +106,14 @@ extension Gate1AppModel {
     /// moved on since (a second tap, or the queue advancing by itself at the end), nothing starts.
     ///
     /// Skipped near its end, the item left behind is marked complete as Mark complete does, banner and Undo included
-    /// (#5835). Only once the next one is playing: a start that is refused, held for the Terms or routed through a Spoken
-    /// Note's chosen version marks nothing.
+    /// (#5835). A start that is refused or held for the Terms marks nothing. A Spoken Note may start a moment later,
+    /// through its chosen version, so the skip to one counts as soon as it is accepted.
     func playNextQueuedItem(expectedId: String) {
         guard chapterRowQueuedNextId == expectedId else { return }
         let finishing = nearlyFinishedPlayingItemId // read before the start replaces the playing item
         playQueuedItemNow(itemId: expectedId)
-        if let finishing, snapshot.itemId == expectedId { markItemCompleted(id: finishing) }
+        let routed = expectedId.hasPrefix(SpokenNoteItem.itemId(forNoteId: ""))
+        if let finishing, snapshot.itemId == expectedId || routed { markItemCompleted(id: finishing) }
     }
 
     /// The playing item when its playhead is near the end (`SkipCompletionRule`), else nil. A Skim summary or a
