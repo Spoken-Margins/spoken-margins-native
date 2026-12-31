@@ -12,7 +12,7 @@ import XCTest
 /// giving a re-listen's place back shows here.
 ///
 /// The episode is a 30 s recording. The listener's own Margin and the friend's reply are two-second voices at 1 s.
-/// Starting state 13 (a reply at the end of the copy) is not here: the run doesn't end there yet (#7170).
+/// Starting state 13 puts the reply at the end of the copy, or past it (#7170).
 @MainActor
 final class CatchUpRunAppTests: XCTestCase {
     private static let item = "real-source"
@@ -169,6 +169,43 @@ final class CatchUpRunAppTests: XCTestCase {
         XCTAssertEqual(model.snapshot.status, .paused)
         let kept = try XCTUnwrap(setup.fixture.store.loadSession(id: otherSession))
         XCTAssertEqual(try XCTUnwrap(kept.position.mediaTimeMs), 12_000, accuracy: 3_000, "its place is saved")
+    }
+
+    /// Starting state 13: a reply anchored at the end of this copy. The lead-in runs to the end; the run still ends
+    /// paused with the card, and the queue doesn't move on.
+    func testAReplyAtTheEndOfTheCopyStillEndsPausedWithTheCardAndUpNextWaits() throws {
+        try assertARunAtTheEndKeepsUpNextWaiting(replyAtMs: 30_000)
+    }
+
+    /// The same for a reply placed past the end: the sender's copy was longer.
+    func testAReplyPastTheEndOfTheCopyStillEndsPausedWithTheCardAndUpNextWaits() throws {
+        try assertARunAtTheEndKeepsUpNextWaiting(replyAtMs: 31_000)
+    }
+
+    private func assertARunAtTheEndKeepsUpNextWaiting(replyAtMs: Int) throws {
+        let setup = try makeSetup(.finished, replyAtMs: replyAtMs)
+        defer { setup.cleanUp() }
+        let model = setup.model
+        let next = try makeWAV(duration: 30)
+        defer { try? FileManager.default.removeItem(at: next) }
+        try setup.fixture.store.seed(item: Item(
+            id: "queued-source", title: "Queued", mediaType: "audiobook", text: nil, externalReference: next.absoluteString,
+            status: "ready", externalReferenceType: "audiobook",
+            media: ItemMedia(sourceType: .nativeMediaFile, url: next.absoluteString, durationMs: 30_000, nativeMediaId: "queued-audio")))
+        try model.refreshLibraryRows(store: setup.fixture.store)
+        PlayQueueController.update(model) { $0.clear(); $0.append("queued-source") }
+        defer { PlayQueueController.update(model) { $0.clear() } }
+
+        startRun(model)
+        try waitForTheRunToEnd(model, timeout: 60)
+        // fixed-sleep ok: time is the subject. The queue starts the next item a moment after a source finishes, and
+        // nothing says it has decided not to.
+        RunLoop.main.run(until: Date().addingTimeInterval(3))
+
+        XCTAssertEqual(model.snapshot.itemId, Self.item, "Up Next didn't start")
+        XCTAssertNotEqual(model.snapshot.status, .playing)
+        XCTAssertNotNil(model.caughtUpCard)
+        XCTAssertNotNil(try setup.fixture.storedRecord()?.firstHeardAt, "the reply played")
     }
 
     func testARunStoppedByAJumpLeavesNoCardForALaterReview() throws {
