@@ -64,6 +64,8 @@ for (const [width, textSize] of [[390, '100%'], [320, '200%']] as const) {
       if (i > 0) expect(box.left).toBeGreaterThanOrEqual(boxes[i - 1].right);
     });
     await shot(page, info, `4094-ticks-${width}-${textSize.replace('%', '')}`);
+    // The dock is fixed over the foot of the screen, so bring the timeline clear of it before pointing at it.
+    await page.locator('.timeline').evaluate((el) => el.scrollIntoView({ block: 'center' }));
     // Nothing covers the middle of a target, a number included (the journey's "every control" check asks the same).
     const covered = await page.locator('.tick').evaluateAll((els) =>
       els.filter((el) => {
@@ -75,7 +77,7 @@ for (const [width, textSize] of [[390, '100%'], [320, '200%']] as const) {
     // A tap on a mark plays from that Margin, grouped or not (#4094).
     await page.getByRole('button', { name: 'Pause', exact: true }).click();
     for (let i = 0; i < AT.length; i += 1) {
-      await marks.nth(i).scrollIntoViewIfNeeded();
+      await page.locator('.timeline').evaluate((el) => el.scrollIntoView({ block: 'center' }));
       const box = (await marks.nth(i).boundingBox())!;
       // Marks 3 s apart are about 4 px apart here: aim at the middle of the mark.
       await page.mouse.click(box.x + box.width / 2, box.y + box.height - 2);
