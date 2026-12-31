@@ -104,9 +104,31 @@ extension Gate1AppModel {
     /// the sleep timer cancelled, the old session ended as for any new start (so it keeps its place and isn't finished),
     /// and the item leaving the queue once it has started. `expectedId` is the item the button showed; if the queue has
     /// moved on since (a second tap, or the queue advancing by itself at the end), nothing starts.
+    ///
+    /// Skipped near its end, the item left behind is marked complete as Mark complete does, banner and Undo included
+    /// (#5835). A start that is refused or held for the Terms marks nothing. A Spoken Note may start a moment later,
+    /// through its chosen version, so the skip to one counts as soon as it is accepted.
     func playNextQueuedItem(expectedId: String) {
         guard chapterRowQueuedNextId == expectedId else { return }
+        let finishing = nearlyFinishedPlayingItemId // read before the start replaces the playing item
         playQueuedItemNow(itemId: expectedId)
+        let routed = expectedId.hasPrefix(SpokenNoteItem.itemId(forNoteId: ""))
+        if let finishing, snapshot.itemId == expectedId || routed { markItemCompleted(id: finishing) }
+    }
+
+    /// The playing item when its playhead is near the end (`SkipCompletionRule`), else nil. A Skim summary or a
+    /// generated turn is not the item's own audio, so neither counts.
+    private var nearlyFinishedPlayingItemId: String? {
+        guard let itemId = snapshot.itemId, let page = skimPage(itemId) else { return nil }
+        let position = playbackClock.position
+        if isMediaPlaybackSnapshot {
+            return SkipCompletionRule.isNearEnd(
+                mediaTimeMs: position.mediaTimeMs, durationMs: snapshot.currentPlaybackDurationMs) ? itemId : nil
+        }
+        guard snapshot.targetType == TargetType.itemTextTTS.rawValue else { return nil }
+        let length = page.timelineSource.characterCount > 0 ? page.timelineSource.characterCount : page.text.count
+        return SkipCompletionRule.isNearEnd(
+            textOffset: position.textStart, textLength: length, playbackSpeed: snapshot.playbackRate) ? itemId : nil
     }
 
     func removeFromQueue(itemId: String) {
