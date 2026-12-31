@@ -1010,6 +1010,19 @@ def sweep(github, out=sys.stdout):
 
 # --- cancel -------------------------------------------------------------------------------------------------------
 
+def of_live_groups(runs, get):
+    """The runs whose merge group still has its queue branch, or None when the branches can't be read (#7179). A run
+    of a destroyed group can stay `queued` for weeks, and GitHub refuses to cancel one that never got as far as its
+    jobs (409), so no reader may take `queued` to mean someone is waiting. `get(path)` reads the repository's REST API.
+    Read the runs before calling this, so a group made between the two reads is never judged dead."""
+    if not runs:
+        return []
+    refs = get(f'git/matching-refs/heads/{QUEUE_PREFIX.rstrip("/")}')
+    if not isinstance(refs, list):
+        return None
+    heads = {(ref.get('object') or {}).get('sha') for ref in refs}
+    return [run for run in runs if run.get('head_sha') in heads]
+
 def active_queue_runs(github):
     runs = {}
     for status in ACTIVE:

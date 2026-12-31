@@ -33,6 +33,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import main_t3 as T  # noqa: E402
+import merge_queue_dequeued as dequeued  # noqa: E402
 
 ROOT = T.ROOT
 MARKER = '<!-- branch-t3 -->'
@@ -370,7 +371,10 @@ def command_yield(args) -> int:
         for status in ('queued', 'in_progress'):
             runs += json.loads(T.gh('api', f'repos/{T.repo()}/actions/runs?event=merge_group&status={status}'
                                            '&per_page=100'))['workflow_runs']
-        merge_waiting = merge_mac_jobs_waiting(runs, jobs_of)
+        live = dequeued.of_live_groups(runs, lambda path: json.loads(T.gh('api', f'repos/{T.repo()}/{path}')))
+        if live is None:
+            raise ValueError('the merge queue branches could not be read')
+        merge_waiting = merge_mac_jobs_waiting(live, jobs_of)
         if merge_waiting:
             return merge_waiting, 0
         branch = json.loads(T.gh('api', f'repos/{T.repo()}/actions/workflows/branch-t3.yml/runs?status=in_progress'
