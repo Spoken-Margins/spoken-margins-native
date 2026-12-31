@@ -1,5 +1,12 @@
 import XCTest
 
+/// How long a script waits for something that must happen and makes no claim about how fast. It only bounds a failure:
+/// a wait ends as soon as the thing is true. Most journeys runs on a hosted Mac have a slow spell of a few minutes in
+/// which one element query takes 5 to 17 s, so a 5 or 8 s limit fails on a single query while the app is fine (#7178).
+enum JourneyWait {
+    static let ceiling: TimeInterval = 60
+}
+
 /// Waits for a playback start to reach "Pause", and on a timeout says what the player showed instead (#5848).
 ///
 /// `testPlaybackScrubberAcceptsPhysicalDrag` asserted on the waiter with no message, so when playback never started on
