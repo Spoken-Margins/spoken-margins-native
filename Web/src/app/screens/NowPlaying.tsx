@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { LinkNotesSection, QuoteCard, QuoteDiamonds, QuoteOpenInApp } from './QuoteLink.tsx';
 import { formatClock } from '../../shared/clock.ts';
 import type { Episode, Margin, Show } from '../../shared/model.ts';
@@ -566,20 +566,63 @@ export function NowPlaying({
           {margins.length > 0 && (
             <div className="timeline-ticks" aria-hidden="true">
               {/* A Margin that plays after the others has no place on the track (as in the app, which gives it no time). */}
-              {timelinePosts(margins.filter((m) => !playsAfterOthers(m, copyLength(player.measuredDuration, player.time))), duration, 44 / Math.max(trackWidth, 44)).map((post) => (
-                <button
-                  key={post.margins[0].id}
-                  type="button"
-                  tabIndex={-1}
-                  className={`tick${post.margins.length > 1 ? ' tick-shared' : ''}${arrived && post.margins.some((m) => m.id === arrived.margin.id) ? ' tick-playing' : ''}`}
-                  data-at={post.atSeconds}
-                  style={{ left: `${post.fraction * 100}%` }}
-                  title={post.margins.map((m) => `${formatClock(m.atSeconds)} ${m.text ?? 'Voice Margin'}`).join('\n')}
-                  onClick={() => {
-                    if (!gone) player.seek(post.atSeconds);
-                  }}
-                />
-              ))}
+              {timelinePosts(margins.filter((m) => !playsAfterOthers(m, copyLength(player.measuredDuration, player.time))), duration, 24 / Math.max(trackWidth - 22, 24)).map((post, p, posts) => {
+                const end = post.fractions[post.fractions.length - 1];
+                const span = end - post.fraction;
+                const count = post.margins.length;
+                const playing = post.margins.some((m) => m.id === arrived?.margin.id);
+                // 22 px either side of the group, but never past halfway to its neighbour's nearest mark, so no
+                // target covers another's marks.
+                const before = p > 0 ? (posts[p - 1].fractions[posts[p - 1].fractions.length - 1] + post.fraction) / 2 : undefined;
+                const after = p + 1 < posts.length ? (end + posts[p + 1].fraction) / 2 : undefined;
+                const from = before === undefined ? `calc(${post.fraction * 100}% - 22px)` : `max(${post.fraction * 100}% - 22px, ${before * 100}%)`;
+                const to = after === undefined ? `calc(${end * 100}% + 22px)` : `min(${end * 100}% + 22px, ${after * 100}%)`;
+                const seek = (atSeconds: number) => {
+                  if (!gone) player.seek(atSeconds);
+                };
+                return (
+                  <Fragment key={post.margins[0].id}>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      className="tick"
+                      data-at={post.atSeconds}
+                      style={{ left: from, right: `calc(100% - ${to})` }}
+                      title={post.margins.map((m) => `${formatClock(m.atSeconds)} ${m.text ?? 'Voice Margin'}`).join('\n')}
+                      onClick={(event) => {
+                        // A tap goes to the mark nearest the finger; a click with no pointer, to the first.
+                        const row = event.currentTarget.parentElement!.getBoundingClientRect();
+                        const at = (event.clientX - row.left) / row.width;
+                        const nearest = post.fractions.reduce((best, f, i) => (Math.abs(f - at) < Math.abs(post.fractions[best] - at) ? i : best), 0);
+                        seek(post.margins[event.detail === 0 ? 0 : nearest].atSeconds);
+                      }}
+                    />
+                    {/* One mark for every Margin, each at its own moment (#4094). */}
+                    {post.margins.map((m, i) => (
+                      <span
+                        key={m.id}
+                        className={`tick-mark${count > 1 ? ' tick-mark-grouped' : ''}${arrived?.margin.id === m.id ? ' tick-playing' : ''}`}
+                        data-at={m.atSeconds}
+                        style={{ left: `${post.fractions[i] * 100}%` }}
+                      />
+                    ))}
+                    {count > 1 && (
+                      <>
+                        {/* A line joins the group's marks, so it is plain which ones the number counts. */}
+                        <span className="tick-span" style={{ left: `${post.fraction * 100}%`, width: `${span * 100}%` }} />
+                        {/* The number plays the group from its first Margin. */}
+                        <span
+                          className={`tick-count${playing ? ' tick-count-playing' : ''}`}
+                          style={{ left: `${(post.fraction + span / 2) * 100}%` }}
+                          onClick={() => seek(post.atSeconds)}
+                        >
+                          {count}
+                        </span>
+                      </>
+                    )}
+                  </Fragment>
+                );
+              })}
             </div>
           )}
           <input
