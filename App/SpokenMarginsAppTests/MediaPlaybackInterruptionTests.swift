@@ -579,7 +579,7 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
     /// #7170: a friend's Margin at the end of this copy, or past it (theirs was longer). The source ends first: the
     /// review still plays it, and the queued item waits until the review is done.
     func testAReviewPlaysAMarginAtOrPastTheEndBeforeTheQueueMovesOn() throws {
-        for atMs in [30_000, 31_000] {
+        for (atMs, turnsMarginsOff) in [(30_000, false), (31_000, false), (31_000, true)] {
             let fixture = try SharedMarginHearingFixture(itemID: "real-source", makeWAV: makeTestWAV, secondMarginAtMs: atMs)
             defer { fixture.cleanUp() }
             let model = fixture.model
@@ -598,6 +598,16 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
             try waitUntil("the first Margin is heard (\(atMs))", timeout: 20) { try fixture.storedRecord("note")?.firstHeardAt != nil }
             try waitUntil("its voice is done (\(atMs))", timeout: 10) { model.marginMomentConductor?.isPlayingVoice == false }
             model.goToNextMargin() // the card's Next Margin: to the run-up of the one at the end
+            if turnsMarginsOff {
+                // Turning Margins off cuts the voice at the end; the queue still moves on.
+                try waitUntil("the voice at the end sounds", timeout: 60) {
+                    model.snapshot.phase == .finished && model.marginMomentConductor?.isPlayingVoice == true
+                }
+                model.startQuietListen(itemId: "real-source")
+                defer { model.endQuietListen(itemId: "real-source", reason: .pill) }
+                try waitUntil("the queue moves on with Margins off", timeout: 10) { model.snapshot.itemId == "queued-source" }
+                continue
+            }
             try waitUntil("the Margin at the end is heard (\(atMs)); \(fixture.heardWriteNote("note2"))", timeout: 60) {
                 if try fixture.storedRecord("note2")?.firstHeardAt == nil {
                     XCTAssertEqual(model.snapshot.itemId, "real-source", "the queue waits for the review (\(atMs))")

@@ -11,6 +11,9 @@ enum PlayQueueController {
     /// or refused (#5736). Memory only: after a relaunch nothing is in flight. "Next" is held while it is set, so a tap in
     /// that gap can't start the item after it.
     static var advanceInFlight: String?
+    /// A source end a review took to play its last Margins (#7170): the queue moves on when the source would have carried
+    /// on. Held here, not on the review, so a review closed early (Margins off, another voice) doesn't lose it.
+    static var heldSourceEnd: (previous: SessionSnapshot, current: SessionSnapshot)?
     /// The item a minutes sleep timer was carried into by the queue's advance (#5736). Memory only, never written to the
     /// queue file. The first start of this item to reach a session keeps the timer and consumes the carry; a start of any
     /// other item, a later start, Turn Off and the timer's end clear it.
@@ -181,16 +184,28 @@ extension Gate1AppModel {
         libraryItems.first(where: { $0.id == itemId })?.title ?? "Untitled"
     }
 
-    /// A review that still owes a Margin when its source ends plays it before anything follows the end (#7170). The
-    /// queue moves on once the review is done, if the review would have played on; a catch-up run never does (#4785).
+    /// A review that still owes a Margin when its source ends plays it before anything follows the end (#7170). A
+    /// catch-up run ends paused and never moves the queue (#4785).
     private func reviewTakesSourceEnd(from previous: SessionSnapshot, to current: SessionSnapshot) -> Bool {
         guard PlayQueueAdvance.shouldAdvance(from: previous, to: current),
-              let conductor = marginMomentConductor, conductor.sequence.itemId == current.itemId else { return false }
-        return conductor.sourceEnded(atMediaTimeMs: marginMomentPositionMs(in: current)) { [weak self] in
-            guard let self, self.snapshot.sessionId == current.sessionId, self.snapshot.phase == .finished,
-                  self.sourceMayReturnAfterSleepTimer else { return } // a timer that ended during the replies starts nothing
-            self.playQueueSnapshotChanged(from: previous, to: current)
+              let conductor = marginMomentConductor, conductor.sequence.itemId == current.itemId,
+              conductor.sourceEnded(atMediaTimeMs: marginMomentPositionMs(in: current)) else { return false }
+        PlayQueueController.heldSourceEnd = conductor.sequence.review?.endsPaused == true ? nil : (previous, current)
+        return true
+    }
+
+    /// The source is to carry on after a Margin, but it ended under the review: the queue moves on instead. False when
+    /// nothing is held for this session, or the listener has moved the source off its end.
+    func moveQueueOnAfterReview() -> Bool {
+        guard let held = PlayQueueController.heldSourceEnd else { return false }
+        guard snapshot.sessionId == held.current.sessionId, snapshot.phase == .finished else {
+            PlayQueueController.heldSourceEnd = nil
+            return false
         }
+        guard marginMomentConductor?.sequence.isUnfinishedReview != true else { return true } // its Margins come first
+        PlayQueueController.heldSourceEnd = nil
+        playQueueSnapshotChanged(from: held.previous, to: held.current)
+        return true
     }
 
     /// Starts the next queued item when the one that was playing reaches its end. A sleep timer decides first (#5736):
