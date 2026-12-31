@@ -15,6 +15,7 @@ import XCTest
 @MainActor
 final class CatchUpRunAppTests: XCTestCase {
     private static let item = "real-source"
+    private static let abandoned = "abandoned-session"
 
     // As in `MediaPlaybackInterruptionTests`: the listener has already kept the iOS voice, so no Terms sheet holds a start.
     private static let firstUseVoiceKeys = [
@@ -155,6 +156,7 @@ final class CatchUpRunAppTests: XCTestCase {
             media: ItemMedia(sourceType: .nativeMediaFile, url: other.absoluteString, durationMs: 30_000, nativeMediaId: "other-audio")))
         model.startItem(id: "other-source")
         XCTAssertTrue(model.seekMedia(toMediaTimeMs: 12_000))
+        try waitUntil("the other item plays") { model.snapshot.status == .playing }
         let otherSession = try XCTUnwrap(model.snapshot.sessionId)
         model.openItem(id: Self.item)
 
@@ -226,12 +228,12 @@ final class CatchUpRunAppTests: XCTestCase {
     }
 
     func testStoppingTheRunEndsTheReplyWindow() throws {
-        let setup = try makeSetup(.finished, secondReplyAtMs: 25_000)
+        let setup = try makeSetup(.finishedThenReListening, secondReplyAtMs: 25_000)
         defer { setup.cleanUp() }
         let model = setup.model
         startRun(model)
         try waitUntil("the first reply's voice is heard") { try setup.fixture.storedRecord()?.firstHeardAt != nil }
-        model.stopReviewingNewMargins()
+        model.stopReviewingNewMargins() // back to the re-listen's place
 
         let saved = try saveASpokenMargin(setup)
 
@@ -243,10 +245,11 @@ final class CatchUpRunAppTests: XCTestCase {
         defer { setup.cleanUp() }
         let model = setup.model
         startRun(model)
-        try waitUntil("the run is in the second reply's lead-in") {
-            model.marginMoment != nil && (model.snapshot.currentMediaTimeMs ?? 0) > 15_000
-                && model.marginMomentConductor?.isPlayingVoice == false
+        try waitUntil("the first reply's voice has played") {
+            try setup.fixture.storedRecord()?.firstHeardAt != nil && model.marginMomentConductor?.isPlayingVoice == false
         }
+        model.goToNextMargin() // the card's Next Margin: the hop to the second reply's lead-in
+        try waitUntil("the run is in the second lead-in") { (model.snapshot.currentMediaTimeMs ?? 0) > 15_000 }
 
         let saved = try saveASpokenMargin(setup)
 
@@ -272,7 +275,7 @@ final class CatchUpRunAppTests: XCTestCase {
 
         model.dispatchGate2CompactCommand(.play)
 
-        try waitUntil("Play lands on the re-listen's place") { (model.snapshot.currentMediaTimeMs ?? 0) >= 11_500 }
+        try waitUntil("Play lands on the re-listen's place", timeout: 4) { (model.snapshot.currentMediaTimeMs ?? 0) >= 11_500 }
         XCTAssertNil(model.reviewPlaces.owed(itemId: Self.item))
     }
 
@@ -316,7 +319,7 @@ final class CatchUpRunAppTests: XCTestCase {
 
         model.resumePlayback()
 
-        try waitUntil("Play lands on the re-listen's place") { (model.snapshot.currentMediaTimeMs ?? 0) >= 11_500 }
+        try waitUntil("Play lands on the re-listen's place", timeout: 4) { (model.snapshot.currentMediaTimeMs ?? 0) >= 11_500 }
         XCTAssertNil(model.reviewPlaces.owed(itemId: Self.item))
     }
 
@@ -396,6 +399,12 @@ final class CatchUpRunAppTests: XCTestCase {
         var finishedSessionId: String?
         var reListenSessionId: String?
         if history == .markedOnly {
+            // The listener's own Margin needs a session to be read from: an abandoned one, which neither counts as
+            // listening nor is resumed.
+            try fixture.store.saveSession(Session(
+                id: Self.abandoned, itemId: Self.item, status: "abandoned", phase: .abandoned,
+                currentTargetType: .transcriptBackedMedia, currentTargetId: Self.item,
+                position: Position(charOffset: 0, mediaTimeMs: 0), completionPercent: 0, playbackRate: 1))
             model.markItemCompleted(id: Self.item)
         } else {
             // A real session of this item, as the engine writes one, then set to where the listener left it.
@@ -437,7 +446,7 @@ final class CatchUpRunAppTests: XCTestCase {
             }
         }
 
-        let own = try fixture.addOwnMargin(sessionID: finishedSessionId ?? "earlier-session")
+        let own = try fixture.addOwnMargin(sessionID: finishedSessionId ?? Self.abandoned)
         try fixture.store.saveInterjection(own.recordingShare(as: mine))
         try model.refreshLibraryRows(store: fixture.store)
         model.refreshMarginRows()
@@ -461,10 +470,7 @@ final class CatchUpRunAppTests: XCTestCase {
         file: StaticString = #filePath, line: UInt = #line
     ) throws {
         let model = relaunched ?? setup.model
-        if let relaunched {
-            relaunched.openItem(id: Self.item)
-            defer { quiet(relaunched) }
-        }
+        relaunched?.openItem(id: Self.item)
         let before = try setup.finishedFacts()
         let sessionCount = try setup.sessions().count
 
