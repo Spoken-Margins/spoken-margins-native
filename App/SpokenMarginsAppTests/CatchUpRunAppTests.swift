@@ -114,6 +114,7 @@ final class CatchUpRunAppTests: XCTestCase {
         let before = try setup.finishedFacts()
         startRun(setup.model)
         try waitUntil("the run's first voice plays") { setup.model.marginMoment?.isPlayingMargin == true }
+        XCTAssertEqual(setup.model.catchUp?.run.isRunning, true, "a catch-up run is what's cut off")
         setup.model.pause() // the app ends here: nothing runs the run's own ending
 
         let relaunched = try setup.relaunch()
@@ -169,10 +170,10 @@ final class CatchUpRunAppTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(kept.position.mediaTimeMs), 12_000, accuracy: 3_000, "its place is saved")
     }
 
-    /// Starting state 13: a reply anchored past the end of this copy. The lead-in runs to the end; the run still ends
+    /// Starting state 13: a reply anchored at the end of this copy. The lead-in runs to the end; the run still ends
     /// paused with the card, and the queue doesn't move on.
     func testAReplyAtTheEndOfTheCopyStillEndsPausedWithTheCardAndUpNextWaits() throws {
-        let setup = try makeSetup(.finished, replyAtMs: 31_000)
+        let setup = try makeSetup(.finished, replyAtMs: 30_000)
         defer { setup.cleanUp() }
         let model = setup.model
         let next = try makeWAV(duration: 30)
@@ -202,6 +203,7 @@ final class CatchUpRunAppTests: XCTestCase {
         let model = setup.model
         startRun(model)
         try waitUntil("the run's first voice plays") { model.marginMoment?.isPlayingMargin == true }
+        XCTAssertEqual(model.catchUp?.run.isRunning, true, "a catch-up run is what's stopped")
         model.endMarginMoment() // what a Timeline jump does
         XCTAssertNil(model.catchUp)
 
