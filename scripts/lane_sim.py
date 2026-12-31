@@ -697,6 +697,11 @@ def release(udid: str, wait: float = RELEASE_WAIT, keep: bool = False) -> None:
         pid = None
     deadline = time.monotonic() + wait
     while pid and time.monotonic() < deadline:
+        # A watcher this process started is its child: once it exits it stays a zombie, which os.kill(pid, 0) still
+        # finds, until it is waited for. Without this every T3 run waited out RELEASE_WAIT at each release (#6176).
+        with contextlib.suppress(ChildProcessError):
+            if os.waitpid(pid, os.WNOHANG)[0] == pid:
+                break
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
