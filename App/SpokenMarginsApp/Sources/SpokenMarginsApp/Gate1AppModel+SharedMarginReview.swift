@@ -209,6 +209,7 @@ extension Gate1AppModel {
         itemId: String, thenContinue: Bool, entries offered: [SharedMarginReview.Entry]? = nil,
         startingEarlier: StartEarlier.Plan? = nil, catchUp: Bool = false, catchUpStarted: CatchUpStart? = nil
     ) {
+        let catchUp = false // TEMPORARY STUB A (#5214), reverted next commit
         guard !rejectNavigationOrSessionMutationWhileRecording("review_new_margins") else { return }
         noteItemStartForStopTrail(id: itemId, trigger: .play) // a friend's Margins review is not a trail start (#5872)
         if catchUp, catchUpRunIsPlaying(itemId: itemId) { return } // a second tap starts one run, not two
