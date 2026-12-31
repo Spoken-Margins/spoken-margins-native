@@ -27,6 +27,30 @@ final class MarginMomentConductorTests: XCTestCase {
         XCTAssertEqual(conductor.sequence.phase, .listening)
     }
 
+    /// #7170: the source ends under a review whose Margin sits past it. The voice starts on the next turn, and what
+    /// follows an ended source is held until the review is done, then run in place of resuming.
+    func testASourceEndIsHeldUntilTheReviewsLastMarginThenReleased() async throws {
+        for endsPaused in [false, true] {
+            var resumed = 0
+            var released = 0
+            let sequence = try XCTUnwrap(MarginMomentSequence(
+                itemId: "episode", reviewing: [MarginMomentAnchor(marginId: "past", mediaTimeMs: 31_000)],
+                endsPaused: endsPaused))
+            let conductor = MarginMomentConductor(
+                sequence: sequence, source: .init(pause: {}, resume: { resumed += 1 }, seek: { _ in }),
+                voiceURL: { _ in URL(fileURLWithPath: "/nonexistent/past.m4a") })
+            var unavailable: [String] = []
+            conductor.onVoiceUnavailable = { id, _ in unavailable.append(id) }
+            conductor.start()
+            XCTAssertTrue(conductor.sourceEnded(atMediaTimeMs: 30_000) { released += 1 })
+            XCTAssertEqual(released, 0)
+            for _ in 0..<100 where conductor.sequence.isPlayingMargin { await Task.yield() }
+            XCTAssertEqual(unavailable, ["past"], "the Margin had its turn")
+            XCTAssertEqual(resumed, 0, "an ended source is never resumed")
+            XCTAssertEqual(released, endsPaused ? 0 : 1, "a catch-up run ends paused")
+        }
+    }
+
     /// #1646: a skip of any length is not playback reaching the Margin just ahead.
     func testASkipOverAMarginDoesNotPlayItEvenWhenTheSkipIsShort() throws {
         var unavailable: [String] = []

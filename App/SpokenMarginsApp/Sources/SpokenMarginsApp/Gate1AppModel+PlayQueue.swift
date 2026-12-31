@@ -181,6 +181,18 @@ extension Gate1AppModel {
         libraryItems.first(where: { $0.id == itemId })?.title ?? "Untitled"
     }
 
+    /// A review that still owes a Margin when its source ends plays it before anything follows the end (#7170). The
+    /// queue moves on once the review is done, if the review would have played on; a catch-up run never does (#4785).
+    private func reviewTakesSourceEnd(from previous: SessionSnapshot, to current: SessionSnapshot) -> Bool {
+        guard PlayQueueAdvance.shouldAdvance(from: previous, to: current),
+              let conductor = marginMomentConductor, conductor.sequence.itemId == current.itemId else { return false }
+        return conductor.sourceEnded(atMediaTimeMs: marginMomentPositionMs(in: current)) { [weak self] in
+            guard let self, self.snapshot.sessionId == current.sessionId, self.snapshot.phase == .finished,
+                  self.sourceMayReturnAfterSleepTimer else { return } // a timer that ended during the replies starts nothing
+            self.playQueueSnapshotChanged(from: previous, to: current)
+        }
+    }
+
     /// Starts the next queued item when the one that was playing reaches its end. A sleep timer decides first (#5736):
     /// End of Item, End of Chapter and minutes whose time is up stop at the end and start nothing; minutes with time
     /// left let the queue move on and keep their deadline in the next item. Each end is recorded in Diagnostics as
@@ -192,6 +204,7 @@ extension Gate1AppModel {
         let available = Set(libraryItems.map(\.id))
         let isAvailable: (String) -> Bool = { available.contains($0) }
         let gate = SleepTimerPolicy.queueGate(state: sleepTimerState, now: Date())
+        if reviewTakesSourceEnd(from: previous, to: current) { return sleepTimerReachedItemEnd(gate) } // the Margins left still play
         guard let decision = PlayQueueAdvance.decision(
             from: previous, to: current, gate: gate,
             queueHasNext: PlayQueueController.current(self).peekNext(isAvailable: isAvailable) != nil

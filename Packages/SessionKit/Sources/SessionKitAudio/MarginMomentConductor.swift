@@ -62,6 +62,9 @@ public final class MarginMomentConductor {
     private let givenSource: Source
     private let voiceURL: (String) -> URL?
     private var lastObservedMs: Int?
+    /// What the source's end would have done, held while the review plays the Margins left (`sourceEnded`, #7170).
+    private var heldSourceEnd: (@MainActor () -> Void)?
+    private var isCancelled = false
     private var voice: AVAudioPlayer?
     private var voiceDelegate: VoiceDelegate?
     private var chime: AVAudioPlayer?
@@ -132,6 +135,8 @@ public final class MarginMomentConductor {
     /// reaching it, so it crosses nothing: skipping over a Margin doesn't play it, however short the skip.
     public func sourceMoved() {
         lastObservedMs = nil
+        heldSourceEnd = nil // the source is no longer at its end, so it is resumed like any other
+        sequence.sourceMoved()
     }
 
     /// Call on each progress tick while the source plays.
@@ -147,6 +152,28 @@ public final class MarginMomentConductor {
     /// One rule here, so no way of moving, pausing or resuming can miss it.
     private var source: Source {
         CantPlayListening.isCantPlayListening(sequence) ? Source(pause: {}, resume: {}, seek: { _ in }) : givenSource
+    }
+
+    /// The source played to its end. True when the review still has a Margin to play, or one sounding: the caller holds
+    /// whatever follows an ended source. `release` is that, run once the review is done if it would have played on; a
+    /// catch-up run, which ends paused, or a stopped review never runs it. The voice starts on the next turn of the main
+    /// actor, since the caller is still inside the source's own change.
+    public func sourceEnded(atMediaTimeMs end: Int?, release: @escaping @MainActor () -> Void) -> Bool {
+        guard let end else { return false }
+        switch sequence.sourceEnded(atMediaTimeMs: end, playedFrom: lastObservedMs) {
+        case .notTaken:
+            return false
+        case .voiceHasTheFloor:
+            heldSourceEnd = release
+        case .playNow(let margin):
+            heldSourceEnd = release
+            lastObservedMs = end
+            Task { @MainActor [weak self] in
+                guard let self, !self.isCancelled, self.voice == nil, self.sequence.playing == margin else { return }
+                MainThreadOperationLabels.shared.scoped("marginMomentSourceEnd") { self.playVoice(for: margin) }
+            }
+        }
+        return true
     }
 
     /// "Play it now" during the lead-in.
@@ -172,6 +199,7 @@ public final class MarginMomentConductor {
         let voiceHeldTheSource = sequence.isPlayingMargin
         guard let start = sequence.restartLonger(marginId: plan.marginId, leadInMs: plan.leadInMs) else { return }
         stopVoice()
+        heldSourceEnd = nil
         source.seek(start)
         // After the seek, as in `start()`: the app tells `sourceMoved()` about every seek, which would clear this baseline.
         lastObservedMs = start
@@ -181,6 +209,7 @@ public final class MarginMomentConductor {
 
     /// Ends the moment without resuming the source (another item, a recording, leaving playback).
     public func cancel() {
+        isCancelled = true
         stopVoice()
         onChange = nil
     }
@@ -189,6 +218,7 @@ public final class MarginMomentConductor {
     /// only to undo the review's own hop, or to bring back a listener who was further on (`placeToReturnToWhenStopped`).
     public func stopReview() {
         guard sequence.review != nil else { return cancel() }
+        isCancelled = true
         stopVoice()
         source.pause()
         let at = lastObservedMs ?? sequence.playing?.mediaTimeMs ?? sequence.target.mediaTimeMs
@@ -327,7 +357,13 @@ public final class MarginMomentConductor {
             playVoice(for: margin)
         case .reviewDone(let returnTo, let resumes):
             if let returnTo { moveSource(to: returnTo) }
-            if resumes { source.resume() }
+            guard resumes else { return }
+            if let release = heldSourceEnd {
+                heldSourceEnd = nil
+                release() // the source is over: playing on is what its end does next
+            } else {
+                source.resume()
+            }
         }
     }
 
