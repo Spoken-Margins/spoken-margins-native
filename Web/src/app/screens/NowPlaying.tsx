@@ -590,11 +590,13 @@ export function NowPlaying({
                       style={{ left: from, right: `calc(100% - ${to})` }}
                       title={post.margins.map((m) => `${formatClock(m.atSeconds)} ${m.text ?? 'Voice Margin'}`).join('\n')}
                       onClick={(event) => {
-                        // A tap goes to the mark nearest the finger; a click with no pointer, to the first.
+                        // A tap goes to the mark nearest the finger. One on the number (the top 18 px of the row), or
+                        // a click with no pointer, goes to the group's first.
                         const row = event.currentTarget.parentElement!.getBoundingClientRect();
                         const at = (event.clientX - row.left) / row.width;
                         const nearest = post.fractions.reduce((best, f, i) => (Math.abs(f - at) < Math.abs(post.fractions[best] - at) ? i : best), 0);
-                        seek(post.margins[event.detail === 0 ? 0 : nearest].atSeconds);
+                        const first = event.detail === 0 || (count > 1 && event.clientY < row.top + 18);
+                        seek(post.margins[first ? 0 : nearest].atSeconds);
                       }}
                     />
                     {/* One mark for every Margin, each at its own moment (#4094). */}
@@ -610,12 +612,7 @@ export function NowPlaying({
                       <>
                         {/* A line joins the group's marks, so it is plain which ones the number counts. */}
                         <span className="tick-span" style={{ left: `${post.fraction * 100}%`, width: `${span * 100}%` }} />
-                        {/* The number plays the group from its first Margin. */}
-                        <span
-                          className={`tick-count${playing ? ' tick-count-playing' : ''}`}
-                          style={{ left: `${(post.fraction + span / 2) * 100}%` }}
-                          onClick={() => seek(post.atSeconds)}
-                        >
+                        <span className={`tick-count${playing ? ' tick-count-playing' : ''}`} style={{ left: `${(post.fraction + span / 2) * 100}%` }}>
                           {count}
                         </span>
                       </>

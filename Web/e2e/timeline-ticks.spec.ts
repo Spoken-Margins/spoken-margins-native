@@ -64,6 +64,14 @@ for (const [width, textSize] of [[390, '100%'], [320, '200%']] as const) {
       if (i > 0) expect(box.left).toBeGreaterThanOrEqual(boxes[i - 1].right);
     });
     await shot(page, info, `4094-ticks-${width}-${textSize.replace('%', '')}`);
+    // Nothing covers the middle of a target, a number included (the journey's "every control" check asks the same).
+    const covered = await page.locator('.tick').evaluateAll((els) =>
+      els.filter((el) => {
+        const r = el.getBoundingClientRect();
+        return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== el;
+      }).length,
+    );
+    expect(covered).toBe(0);
     // A tap on a mark plays from that Margin, grouped or not (#4094).
     await page.getByRole('button', { name: 'Pause', exact: true }).click();
     for (let i = 0; i < AT.length; i += 1) {
@@ -73,5 +81,9 @@ for (const [width, textSize] of [[390, '100%'], [320, '200%']] as const) {
       await page.mouse.click(box.x + box.width / 2, box.y + box.height - 2);
       await expect.poll(() => page.getByTestId('audio').evaluate((a: HTMLAudioElement) => Math.round(a.currentTime))).toBe(AT[i]);
     }
+    // A tap on a number plays from its group's first Margin: here the pair at 40 s.
+    const number = (await page.locator('.tick-count').first().boundingBox())!;
+    await page.mouse.click(number.x + number.width / 2, number.y + number.height / 2);
+    await expect.poll(() => page.getByTestId('audio').evaluate((a: HTMLAudioElement) => Math.round(a.currentTime))).toBe(40);
   });
 }

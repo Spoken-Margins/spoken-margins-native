@@ -1208,11 +1208,8 @@ button:disabled {
 .tick-mark,
 .tick-count {
   position: absolute;
-  transform: translateX(-50%);
-}
-
-.tick-mark {
   pointer-events: none;
+  transform: translateX(-50%);
 }
 
 .tick-mark {
@@ -1243,7 +1240,6 @@ button:disabled {
   min-width: 18px;
   height: 18px;
   padding: 0 3px;
-  cursor: pointer;
   border: 1px solid var(--orange-mark);
   border-radius: 9px;
   background: var(--orange-soft);
