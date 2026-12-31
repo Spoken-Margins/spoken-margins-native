@@ -195,17 +195,27 @@ extension Gate1AppModel {
     }
 
     /// The source is to carry on after a Margin, but it ended under the review: the queue moves on instead. False when
-    /// nothing is held for this session, or the listener has moved the source off its end.
+    /// nothing is held, or the source is no longer where it ended (the listener moved it).
     func moveQueueOnAfterReview() -> Bool {
         guard let held = PlayQueueController.heldSourceEnd else { return false }
-        guard snapshot.sessionId == held.current.sessionId, snapshot.phase == .finished else {
+        guard sourceIsStill(at: held.current) else {
             PlayQueueController.heldSourceEnd = nil
             return false
         }
         guard marginMomentConductor?.sequence.isUnfinishedReview != true else { return true } // its Margins come first
-        PlayQueueController.heldSourceEnd = nil
-        playQueueSnapshotChanged(from: held.previous, to: held.current)
+        // On the next turn, looking again: Skim Back carries the source on and then moves it, both in this one.
+        Task { @MainActor [weak self] in
+            guard let self, let held = PlayQueueController.heldSourceEnd else { return }
+            PlayQueueController.heldSourceEnd = nil
+            guard sourceIsStill(at: held.current) else { return }
+            hangTelemetry.labels.scoped("playQueueAdvance") { playQueueSnapshotChanged(from: held.previous, to: held.current) }
+        }
         return true
+    }
+
+    private func sourceIsStill(at ended: SessionSnapshot) -> Bool {
+        snapshot.sessionId == ended.sessionId && snapshot.phase == .finished
+            && snapshot.currentMediaTimeMs == ended.currentMediaTimeMs && snapshot.currentTextStart == ended.currentTextStart
     }
 
     /// Starts the next queued item when the one that was playing reaches its end. A sleep timer decides first (#5736):

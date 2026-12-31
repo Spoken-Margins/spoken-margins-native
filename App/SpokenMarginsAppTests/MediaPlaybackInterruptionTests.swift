@@ -579,7 +579,7 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
     /// #7170: a friend's Margin at the end of this copy, or past it (theirs was longer). The source ends first: the
     /// review still plays it, and the queued item waits until the review is done.
     func testAReviewPlaysAMarginAtOrPastTheEndBeforeTheQueueMovesOn() throws {
-        for (atMs, turnsMarginsOff) in [(30_000, false), (31_000, false), (31_000, true)] {
+        for (atMs, atTheEnd) in [(30_000, "waits"), (31_000, "waits"), (31_000, "margins off"), (31_000, "skim back")] {
             let fixture = try SharedMarginHearingFixture(itemID: "real-source", makeWAV: makeTestWAV, secondMarginAtMs: atMs)
             defer { fixture.cleanUp() }
             let model = fixture.model
@@ -598,11 +598,21 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
             try waitUntil("the first Margin is heard (\(atMs))", timeout: 20) { try fixture.storedRecord("note")?.firstHeardAt != nil }
             try waitUntil("its voice is done (\(atMs))", timeout: 10) { model.marginMomentConductor?.isPlayingVoice == false }
             model.goToNextMargin() // the card's Next Margin: to the run-up of the one at the end
-            if turnsMarginsOff {
-                // Turning Margins off cuts the voice at the end; the queue still moves on.
+            if atTheEnd != "waits" {
                 try waitUntil("the voice at the end sounds", timeout: 60) {
                     model.snapshot.phase == .finished && model.marginMomentConductor?.isPlayingVoice == true
                 }
+            }
+            if atTheEnd == "skim back" {
+                // The press goes back within this item, so the queue stays where it is.
+                model.skimBackward()
+                // fixed-sleep ok: time is the subject; nothing says the queue has decided not to start the next item.
+                RunLoop.main.run(until: Date().addingTimeInterval(3))
+                XCTAssertEqual(model.snapshot.itemId, "real-source")
+                continue
+            }
+            if atTheEnd == "margins off" {
+                // Turning Margins off cuts the voice at the end; the queue still moves on.
                 model.startQuietListen(itemId: "real-source")
                 defer { model.endQuietListen(itemId: "real-source", reason: .pill) }
                 try waitUntil("the queue moves on with Margins off", timeout: 10) { model.snapshot.itemId == "queued-source" }
