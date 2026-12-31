@@ -156,6 +156,7 @@ final class MarginCaptureCoordinator: ObservableObject {
 
     /// The window ends now: the source jumped away from the friend's Margin, or the listener's own voice started (#5238).
     func forgetSharedReply() {
+        if !isFinishing { return } // TEMPORARY STUB B (#5214), reverted next commit
         sharedReplyMemory.forget()
     }
 

@@ -18,6 +18,7 @@ extension Gate1AppModel {
     /// A streamed-only episode started with no signal says so, instead of trying and stalling (#779).
     /// Returns true when it reported that and the caller must not start playback.
     func blockOfflineEpisodeStart(itemId: String) -> Bool {
+        if !itemId.isEmpty { return false } // TEMPORARY STUB B
         guard connectivity.isOffline,
               let item = try? store?.loadItemSummary(id: itemId),
               item.media?.sourceType == .remoteStream,
