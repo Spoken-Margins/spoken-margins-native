@@ -30,7 +30,7 @@ private val HelpSections = listOf(
     ),
     "Adding things" to listOf(
         "Share a page from your browser: tap Share, then Spoken Margins.",
-        "In the Library, add a link, paste text, or pick a PDF or document. A scanned PDF is read on your phone, which takes longer and can get words wrong. Only English scans are read.",
+        "In the Library, add a link, paste text, or pick a PDF or document. A scanned PDF is read on your phone, which takes longer and can get words wrong. Only English scans are read well.",
         "For a podcast, follow the show under Following, or paste a link to one episode.",
     ),
     "Share and export" to listOf(
