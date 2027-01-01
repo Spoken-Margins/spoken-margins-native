@@ -36,9 +36,10 @@
 # entry end as failure. A run that is cancelled posts error; one that is killed leaves it pending. Either blocks the
 # merge, never passes it.
 #
-# A required check that never ran on a head is started, not waited for (#4867): after the verdict, `--start` dispatches
+# A required check that never ran on a head is started, not waited for (#4867): before the verdict, `--start` dispatches
 # hosted-portable.yml or hosted-web.yml (the list is scripts/required_checks.py) on the PR's branch when that head has
-# no run of it at all. Never in the merge queue. A failed start is printed and never changes the verdict.
+# no run of it at all. Never in the merge queue. Its reads get one
+# try and never wait for the API budget; a failed start is printed and never changes the verdict.
 #
 # A status, not a check run (#5162). It was a check run made through the Checks API, and GitHub files such a check run
 # into whichever GitHub Actions check suite exists first on the commit. When that was the merge-queue label bridge's

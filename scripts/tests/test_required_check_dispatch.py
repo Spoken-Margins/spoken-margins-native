@@ -331,23 +331,33 @@ class PolicyStartTests(unittest.TestCase):
 class ReportStartTests(unittest.TestCase):
     """The workflow runs main() with --report-sha, and that path once ignored --start (#4867)."""
 
-    def run_report(self, github, *flags, report=0):
+    def run_report(self, github, *flags, verdict='success'):
         from unittest import mock
-        out = io.StringIO()
-        real = policy.start_missing
+        events, real = [], policy.start_missing
+
+        class Status:
+            def __init__(self, *a, **k): pass
+            def start(self): events.append('pending')
+            def finish(self, state, title, summary): events.append(state)
 
         def no_wait(github, number, head, base):
-            return real(github, number, head, base, out, sleep=lambda s: None)
-        with mock.patch.object(policy, 'report', return_value=report), \
-                mock.patch.object(policy, 'start_missing', no_wait):
-            return policy.main(['--repo', REPO, '--report-sha', 'a' * 40, *flags], github=github)
+            events.append('start')
+            return real(github, number, head, base, io.StringIO(), sleep=lambda s: None)
+        with mock.patch.object(policy, 'CommitStatus', Status), \
+                mock.patch.object(policy, 'evaluate', lambda *a, **k: events.append('read rules') or []), \
+                mock.patch.object(policy, 'verdict', lambda *a: verdict), \
+                mock.patch.object(policy, 'start_missing', no_wait), mock.patch('sys.stdout', io.StringIO()):
+            code = policy.main(['--repo', REPO, '--report-sha', 'a' * 40, *flags], github=github)
+        return code, events
 
-    def test_the_status_path_starts_what_never_ran_and_keeps_the_verdicts_exit_code(self):
-        for verdict in (0, 1):
+    def test_the_status_path_starts_what_never_ran_before_it_reads_the_rules(self):
+        # Before, not after: a run still going once its verdict is posted is one the audit does not re-run.
+        for verdict, code in (('success', 0), ('failure', 1)):
             for head in (['--head', 'a' * 40], []):
                 with self.subTest(verdict=verdict, head=head):
                     github = FakeGitHub([pull(1, 'a' * 40, 'ws/one')])
-                    self.assertEqual(self.run_report(github, '--pr', '1', *head, '--start', report=verdict), verdict)
+                    got = self.run_report(github, '--pr', '1', *head, '--start', verdict=verdict)
+                    self.assertEqual(got, (code, ['pending', 'start', 'read rules', verdict]))
                     self.assertEqual([d[:2] for d in github.dispatched],
                                      [('hosted-portable.yml', 'ws/one'), ('hosted-web.yml', 'ws/one')])
 
@@ -355,8 +365,23 @@ class ReportStartTests(unittest.TestCase):
         for flags in (['--pr', '1', '--head', 'a' * 40], ['--group-head', 'g' * 40, '--start']):
             with self.subTest(flags=flags):
                 github = FakeGitHub([pull(1, 'a' * 40)])
-                self.run_report(github, *flags)
+                github.queue_entries = lambda branch: []
+                self.assertNotIn('start', self.run_report(github, *flags)[1])
                 self.assertEqual(github.dispatched, [])
+
+    def test_a_spent_api_budget_is_not_waited_for_while_starting(self):
+        import subprocess
+        from unittest import mock
+        calls, slept = [], []
+
+        def refused(cmd, **k):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 1, '', 'HTTP 403: API rate limit exceeded for installation')
+        github = policy.GitHub(REPO, run=refused, sleep=slept.append, rate_wait=3700)
+        args = type('Args', (), dict(start=True, pr=1, head='a' * 40, group_head='', base='main'))
+        with mock.patch('sys.stdout', io.StringIO()):
+            policy.start_never_ran(args, github)
+        self.assertEqual((len(calls), slept, github.attempts), (1, [], policy.ATTEMPTS))
 
 
 class MainStartTests(unittest.TestCase):
@@ -395,7 +420,7 @@ class MainStartTests(unittest.TestCase):
     def test_an_empty_head_means_the_prs_current_head(self):
         github = FakeGitHub([pull(1, 'd' * 40)])
         _, started, _ = self.run_main(['--pr', '1', '--start'], 0, github)
-        self.assertEqual(started[0][:3], (github, 1, 'd' * 40))
+        self.assertEqual((started[0][0].attempts, started[0][1:3]), (1, (1, 'd' * 40)))  # a one-try copy
 
     def test_a_crash_in_the_start_step_is_printed_and_the_verdict_stands(self):
         github = FakeGitHub([pull(1, 'a' * 40)])
@@ -405,7 +430,7 @@ class MainStartTests(unittest.TestCase):
         for judged in (0, 1):
             code, _, out = self.run_main(['--pr', '1', '--head', 'a' * 40, '--start'], judged, github, start=crash)
             self.assertEqual(code, judged)
-            self.assertIn('the verdict above stands', out)
+            self.assertIn('the verdict is unaffected', out)
 
 
 class LaneListTests(unittest.TestCase):
@@ -464,7 +489,7 @@ class ImportFailureTests(unittest.TestCase):
                 mock.patch.dict(sys.modules, {'required_checks': None}), mock.patch('sys.stdout', io.StringIO()) as out:
             code = policy.main(['--repo', REPO, '--pr', '1', '--head', 'a' * 40, '--start'], github=github)
         self.assertEqual(code, 0)
-        self.assertIn('the verdict above stands', out.getvalue())
+        self.assertIn('the verdict is unaffected', out.getvalue())
 
 
 class SharedSetTests(unittest.TestCase):
