@@ -462,7 +462,8 @@ class Screens:
         if not re.search(r"topResumedActivity.*(Chooser|Resolver|intentresolver)", front):
             raise Failed("Share diagnostics did not open the share sheet")
         self.shot("settings-diagnostics-share")
-        written = shell("run-as", PACKAGE, "find", ".", "-iname", "*diagnostic*", "-type", "f").split()
+        # The file's name has spaces in it.
+        written = shell("run-as", PACKAGE, "find", ".", "-iname", "*diagnostic*", "-type", "f").splitlines()
         if not written:
             raise Failed("No diagnostics file was written")
         report = shell("run-as", PACKAGE, "cat", written[0])
