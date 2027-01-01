@@ -405,10 +405,13 @@ def main():
     journey = Journey(out)
     try:
         adb("logcat", "-c", check=False)
-        journey.run()
-        # Imported here: that module takes its tools from this one.
+        # Imported here: those modules take their tools from this one.
+        from android_emulator_areas_journey import areas_journey
         from android_emulator_club_journey import club_journey
-        club_journey(journey)
+        failed = areas_journey(journey)
+        # The club journey starts from an app with no Library of its own to collide with.
+        if failed:
+            raise Failed(f"Areas failed: {', '.join(failed)}")
         journey.say("PASS")
         return 0
     except (Failed, subprocess.TimeoutExpired, subprocess.CalledProcessError, ET.ParseError) as error:

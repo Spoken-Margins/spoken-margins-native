@@ -1,0 +1,423 @@
+#!/usr/bin/env python3
+"""The Android app's screens, area by area, on the emulator that android_emulator_journey.py already has running.
+
+Each section starts the app afresh and stands on its own: one that fails is reported and the rest still run, so a
+run says what works and what does not. Real things go in: shared text, a Word file through Android's share intent,
+a podcast's public feed. Screenshots and screen dumps go beside the main journey's. It hears nothing.
+"""
+import re
+import time
+from pathlib import Path
+
+from android_emulator_journey import MAIN, PACKAGE, SHARE, Failed, find, shell, adb
+
+# A public feed that is small (1 MB) and has long episodes.
+FEED = "https://www.nasa.gov/feeds/podcasts/houston-we-have-a-podcast"
+ROOT = Path(__file__).resolve().parent.parent
+WORD = ROOT / "Contracts/fixtures/word/headings-and-lists.docx"
+
+
+def words(*places):
+    return " ".join(
+        f"Part {n} of this check is about the {place}, which is quiet in the early morning."
+        for n, place in enumerate(places * 5, 1))
+
+
+class Screens:
+    def __init__(self, journey):
+        self.j = journey
+
+    # Finding and touching.
+
+    def has(self, *wanted, seconds=4):
+        end = time.monotonic() + seconds
+        while True:
+            node = find(self.j.screen(), *wanted)
+            if node or time.monotonic() > end:
+                return node
+
+    def scroll(self, up=False):
+        a, b = ("900", "1700") if up else ("1700", "900")
+        shell("input", "swipe", "540", a, "540", b, "500")
+        time.sleep(1)
+
+    def seek(self, *wanted, swipes=7):
+        """Scrolls down until it is on screen."""
+        for _ in range(swipes):
+            node = self.has(*wanted, seconds=2)
+            if node:
+                return node
+            self.scroll()
+        return self.j.wait(*wanted, seconds=10)
+
+    def touch(self, node):
+        shell("input", "tap", str(node[2]), str(node[3]))
+        time.sleep(1)
+
+    def tap(self, *wanted, seconds=30):
+        self.touch(self.j.wait(*wanted, seconds=seconds))
+
+    def press(self, *wanted):
+        """Scrolls to it, then taps it."""
+        self.touch(self.seek(*wanted))
+
+    def last(self, *wanted, seconds=30):
+        """The lowest match: a tab rather than its screen's heading, a dialog's button rather than its title."""
+        self.j.wait(*wanted, seconds=seconds)
+        matches = [n for n in self.j.screen() if any(re.fullmatch(w, n[0]) or re.fullmatch(w, n[1]) for w in wanted)]
+        if not matches:
+            raise Failed(f"Lost sight of {' or '.join(wanted)}")
+        self.touch(max(matches, key=lambda n: n[3]))
+
+    def gone(self, *wanted, seconds=30):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if not find(self.j.screen(), *wanted) and self.j.last:
+                return
+            time.sleep(1)
+        raise Failed(f"Still showing {' or '.join(wanted)}")
+
+    def type(self, text):
+        for at in range(0, len(text), 16):
+            shell("input", "text", text[at:at + 16].replace(" ", "%s"))
+        time.sleep(1)
+
+    def back(self):
+        shell("input", "keyevent", "KEYCODE_BACK")
+        time.sleep(1)
+
+    def keyboard_away(self):
+        if "mInputShown=true" in shell("dumpsys", "input_method", check=False):
+            self.back()
+
+    def shot(self, name):
+        self.j.screen()
+        self.j.shot(name)
+
+    def start(self, tab="Library"):
+        shell("input", "keyevent", "KEYCODE_MEDIA_PAUSE")
+        shell("am", "force-stop", PACKAGE)
+        shell("am", "start", "-W", "-n", MAIN)
+        self.last(tab, seconds=60)
+
+    def share_text(self, title, text):
+        shell("am", "start", "-W", "-n", SHARE, "-a", "android.intent.action.SEND", "-t", "text/plain",
+              "--es", "android.intent.extra.SUBJECT", title, "--es", "android.intent.extra.TEXT", text)
+        self.j.wait("Added to Library", "Already in your Library", seconds=90)
+        self.tap("Done")
+
+    def row_menu(self, title):
+        self.press(re.escape(f"More for {title}"))
+
+    # The areas.
+
+    def getting_in(self):
+        """#6937: a Word file and pasted text arrive."""
+        self.share_text("Harbor notes", words("harbor", "ferry", "breakwater"))
+        self.share_text("Orchard notes", words("orchard", "cider press", "beehive"))
+        mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        adb("push", str(WORD), f"/sdcard/Download/{WORD.name}")
+        shell("content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary")
+        time.sleep(5)
+        rows = shell("content", "query", "--uri", "content://media/external/file", "--projection", "_id:_display_name")
+        found = [re.search(r"_id=(\d+)", line).group(1) for line in rows.splitlines() if WORD.name in line]
+        if not found:
+            raise Failed(f"The pushed Word file is not in the media list: {rows[-400:]}")
+        shell("am", "start", "-W", "-n", SHARE, "-a", "android.intent.action.VIEW", "-t", mime,
+              "-d", f"content://media/external/file/{found[-1]}", "--grant-read-uri-permission")
+        self.j.wait("Added to Library", seconds=90)
+        self.shot("in-word-file")
+        self.tap("Done")
+        self.start()
+        self.tap("Add to Library")
+        self.press("Type or paste text")
+        self.press(r"Title \(optional\)")
+        self.type("Typed by hand")
+        self.keyboard_away()
+        self.press("Text to read")
+        self.type("A short note typed straight into the app about a lighthouse keeper.")
+        self.keyboard_away()
+        self.press("Add text")
+        self.j.wait("Added to Library", "Open", seconds=90)
+        self.shot("in-typed-text")
+        self.press("Paste a link or text") if self.has("Paste a link or text") else self.scroll(up=True)
+        self.scroll(up=True)
+        self.press("Web address")
+        self.type("https://en.wikipedia.org/wiki/Marginalia")
+        self.press("Add link")
+        self.j.wait("Added to Library", seconds=120)
+        self.shot("in-article-link")
+
+    def library(self):
+        """#6935, #6936: search, sort, finished, queue, collection, item page, find, trash, delete for good."""
+        self.start()
+        self.tap("Search title, source, author, or friend")
+        self.type("Orchard")
+        self.keyboard_away()
+        self.j.wait("Orchard notes")
+        self.gone("Harbor notes")
+        self.shot("library-search")
+        self.tap("Clear search")
+        self.tap("Sort Library", "Recently Added")
+        self.press("Title")
+        self.j.wait("Harbor notes")
+        self.shot("library-sorted")
+        self.row_menu("Harbor notes")
+        self.tap("Mark finished")
+        self.gone("Harbor notes")
+        self.tap("Undo", seconds=10)
+        self.j.wait("Harbor notes")
+        self.row_menu("Orchard notes")
+        self.tap("Add to queue")
+        self.j.wait(r"Play queue.*")
+        self.shot("library-queue")
+        self.row_menu("Orchard notes")
+        self.tap("Add to collection…")
+        self.tap("New collection…")
+        self.tap("Name")
+        self.type("Morning walks")
+        self.tap("Create")
+        if self.has("Done"):
+            self.tap("Done")
+        self.tap("Collections")
+        self.press("Morning walks")
+        self.j.wait("Orchard notes")
+        self.shot("library-collection")
+
+        self.start()
+        self.press("All items") if self.has("All items") else None
+        self.press("Harbor notes")
+        self.j.wait("Start listening", "Continue")
+        self.press("Find in text")
+        self.tap("Find in text")
+        self.type("breakwater")
+        self.keyboard_away()
+        self.shot("item-find")
+        self.tap(r".*breakwater.*quiet.*")
+        self.j.state("PLAYING", seconds=120)
+        shell("input", "keyevent", "KEYCODE_MEDIA_PAUSE")
+        self.start()
+        self.press("All items") if self.has("All items") else None
+        self.press("Harbor notes")
+        self.seek("Listening sessions")
+        self.shot("item-sessions")
+
+        self.start()
+        self.press("All items") if self.has("All items") else None
+        self.press(r"Headings.*", r".*headings.*")
+        self.seek("Chapters")
+        self.scroll()
+        self.shot("item-chapters")
+
+        self.start()
+        self.press("All items") if self.has("All items") else None
+        self.row_menu("Orchard notes")
+        self.press("Move to Recently Deleted")
+        self.gone("Orchard notes")
+        self.tap("Library options")
+        self.tap("Recently Deleted")
+        self.shot("library-trash")
+        self.tap("Restore Orchard notes", "Restore")
+        self.gone("Restore Orchard notes")
+        self.back()
+        self.seek("Orchard notes")
+        self.row_menu("Typed by hand")
+        self.press("Move to Recently Deleted")
+        self.tap("Library options")
+        self.tap("Recently Deleted")
+        self.tap("Delete Typed by hand forever", "Delete forever")
+        self.last("Delete forever")
+        self.j.wait("Nothing here")
+        self.shot("library-deleted-forever")
+
+    def following(self):
+        """#6938, and #6935's downloads: follow a real feed, open the show, add and download, unfollow with Undo."""
+        self.start("Following")
+        self.tap("Follow a show")
+        self.tap(r"Paste an RSS feed link", r"Paste a feed or invite link")
+        self.type(FEED)
+        self.keyboard_away()
+        self.press("Follow")
+        show = self.j.wait(r"Open .*Houston.*", r".*Houston We Have a Podcast.*", seconds=180)
+        self.shot("following-followed")
+        self.touch(show)
+        self.seek("Episodes")
+        self.shot("following-show")
+        self.press(r"More for .+")
+        self.tap("Add to Library")
+        time.sleep(5)
+        self.start()
+        self.press("All items") if self.has("All items") else None
+        self.press(r"More for (?!Harbor|Orchard|Typed|Marginalia|Headings).+")
+        self.tap("Download")
+        self.j.wait(r".*Downloading \d+%.*", r".*Downloaded.*", r".*Waiting for Wi-Fi.*", seconds=60)
+        self.shot("library-downloading")
+        self.j.wait(r".*Downloaded.*", seconds=300)
+        self.shot("library-downloaded")
+        self.start("Following")
+        self.press(r"Open .*Houston.*", r".*Houston We Have a Podcast.*")
+        self.press(r"Unfollow .+")
+        if self.has("Unfollow"):
+            self.last("Unfollow")
+        self.tap("Undo", seconds=15)
+        self.j.wait(r".*Houston.*")
+        self.shot("following-undone")
+
+    def now_playing(self):
+        """#6940, #6939: tabs, speed, sleep timer, queue, a pasted map."""
+        self.start()
+        self.press("All items") if self.has("All items") else None
+        self.press("Harbor notes")
+        self.tap("Start listening", "Continue", "Replay")
+        if not self.has("Record a Margin", seconds=30):
+            self.tap(r"Open Now Playing", "Harbor notes")
+        self.j.state("PLAYING", seconds=120)
+        self.tap("Timeline")
+        self.shot("now-timeline")
+        self.tap("Now")
+        self.tap(r"Speed .*")
+        self.shot("now-speed")
+        self.press(r"1\.5×", r"1\.5x")
+        self.back()
+        self.j.wait(r"Speed 1\.5.*", r"1\.5×")
+        self.tap("Sleep timer")
+        self.press("15 minutes")
+        self.j.wait("Sleep timer, on", r"Sleep in \d+ min")
+        self.shot("now-sleep")
+        if self.has("Turn off"):
+            self.back()
+        self.tap("More")
+        self.tap("Listening Map")
+        self.shot("now-map")
+
+    def margins(self):
+        """#6942, #6943: write one, find it, star, reply, edit, delete and undo."""
+        self.start()
+        self.press("All items") if self.has("All items") else None
+        self.press("Harbor notes")
+        self.tap("Start listening", "Continue", "Replay")
+        self.j.state("PLAYING", seconds=120)
+        self.tap("Write a Margin")
+        self.tap("Your Margin")
+        self.type("The ferry matters here")
+        self.tap("Save Margin", "Save & resume")
+        time.sleep(3)
+        self.start("Margins")
+        self.tap("Search your notes or a title")
+        self.type("ferry matters")
+        self.keyboard_away()
+        self.press(r"Details, The ferry matters here.*")
+        self.shot("margin-detail")
+        self.press("Star")
+        self.j.wait("Starred")
+        self.press("Reply in writing")
+        self.tap("Your Margin")
+        self.type("And the breakwater")
+        self.tap("Save Margin", "Save & resume", "Save Reply")
+        self.seek("1 reply")
+        self.shot("margin-reply")
+        self.scroll(up=True)
+        self.press("Edit")
+        self.tap(r"The ferry matters here")
+        shell("input", "keyevent", "KEYCODE_MOVE_END")
+        self.type(" most")
+        self.last("Save")
+        self.scroll(up=True)
+        self.j.wait(r".*matters here most.*")
+        self.press("Delete Margin")
+        self.last("Delete")
+        self.j.wait("Margin deleted.")
+        self.tap("Undo")
+        self.gone("Margin deleted.")
+        self.shot("margin-undone")
+        self.start("Margins")
+        self.press("Starred")
+        self.j.wait(r".*matters here most.*")
+        self.shot("margins-starred")
+
+    def export(self):
+        """#6946: one item as Markdown."""
+        self.start("Margins")
+        self.tap("Export Margins")
+        self.press("Export an item")
+        self.press("Harbor notes")
+        self.seek("Copy")
+        self.shot("export-item")
+        self.press("Copy")
+        self.j.wait(r"Copied\.?", seconds=15)
+        self.press("Preview") if self.has("Preview") else None
+        self.scroll()
+        self.shot("export-preview")
+
+    def settings(self):
+        """#6945: every Settings page opens, at both looks for the root."""
+        pages = ["Notes & Files", "Listening", "Storage", "Friends & Sharing", "Privacy", "Help & Diagnostics", "About"]
+        for page in pages:
+            self.start("Settings")
+            self.press(re.escape(page))
+            time.sleep(2)
+            self.shot("settings-" + re.sub(r"\W+", "-", page.lower()))
+        self.start("Settings")
+        self.press("Listening")
+        self.press("Voice")
+        self.j.wait(r"Kitten.*")
+        self.shot("settings-voices")
+        self.press(r"Hear a sample of .+")
+        self.j.wait(r"Stop the .+ sample", seconds=30)
+        self.start("Settings")
+        self.press("Help & Diagnostics")
+        self.press("Share diagnostics")
+        time.sleep(4)
+        front = shell("dumpsys", "activity", "activities")
+        if not re.search(r"topResumedActivity.*(Chooser|Resolver|intentresolver)", front):
+            raise Failed("Share diagnostics did not open the share sheet")
+        self.shot("settings-diagnostics-share")
+        self.back()
+        self.start("Settings")
+        self.press("About")
+        self.press("Open-source licences")
+        self.shot("settings-licences")
+        try:
+            shell("cmd", "uimode", "night", "yes")
+            shell("settings", "put", "system", "font_scale", "2.0")
+            self.start("Settings")
+            self.shot("settings-dark-large")
+            self.seek("About")
+        finally:
+            shell("cmd", "uimode", "night", "no", check=False)
+            shell("settings", "put", "system", "font_scale", "1.0", check=False)
+            time.sleep(3)
+
+    def first_run(self):
+        """#6945: an empty app reaches a first Margin. Last, because it clears the app's data."""
+        shell("pm", "clear", PACKAGE)
+        for permission in ("RECORD_AUDIO", "POST_NOTIFICATIONS"):
+            shell("pm", "grant", PACKAGE, f"android.permission.{permission}", check=False)
+        shell("am", "start", "-W", "-n", MAIN)
+        self.j.wait("What do you want to hear first\\?", seconds=60)
+        self.shot("first-run")
+        self.press("A PDF or doc")
+        self.press("Try a sample paper")
+        self.j.state("PLAYING", seconds=300)
+        self.shot("first-run-playing")
+        self.tap("Record a Margin")
+        self.j.record("first-run")
+
+
+SECTIONS = ("getting_in", "library", "following", "now_playing", "margins", "export", "settings", "first_run")
+
+
+def areas_journey(journey):
+    """Runs every section and returns the ones that failed."""
+    screens = Screens(journey)
+    failed = []
+    for name in SECTIONS:
+        journey.say(f"Area: {name}")
+        try:
+            getattr(screens, name)()
+            journey.say(f"Area {name}: PASS")
+        except Exception as error:  # the next section still runs
+            journey.say(f"Area {name}: FAIL: {error}")
+            journey.shot(f"failed-{name}")
+            failed.append(name)
+    return failed
