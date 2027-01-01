@@ -302,15 +302,14 @@ class Screens:
         self.press("All items") if self.has("All items") else None
         self.press(r"More for (?!Harbor|Orchard|Typed|Marginalia|Headings|headings).+")
         try:
+            # A tapped download goes ahead on mobile data, as on iPhone; only a download nobody tapped waits for Wi-Fi.
             shell("svc", "data", "enable")
             shell("svc", "wifi", "disable")
             time.sleep(8)
             self.tap("Download")
-            self.j.wait(r".*Waiting for Wi-Fi.*", seconds=60)
-            self.shot("library-waiting-for-wifi")
+            self.j.wait(r".*Downloaded.*", seconds=400)
         finally:
             shell("svc", "wifi", "enable", check=False)
-        self.j.wait(r".*Downloaded.*", seconds=400)
         self.shot("library-downloaded")
         self.start("Following")
         self.press(r"Open .*Houston.*", r".*Houston We Have a Podcast.*")
@@ -376,12 +375,11 @@ class Screens:
         self.tap("Save Margin", "Save & resume")
         time.sleep(5)
         self.shot("margin-after-save")
-        for _ in range(3):
-            self.scroll(up=True)
-        self.seek("1 reply")
-        self.shot("margin-reply")
-        for _ in range(3):
-            self.scroll(up=True)
+        # A Margin that never left the phone has nothing a reply could name, so what was written is kept on its own.
+        self.start("Margins")
+        self.seek(r".*And the breakwater.*")
+        self.shot("margin-reply-kept")
+        self.press(r"Details, The ferry matters here.*")
         self.press("Edit")
         self.tap(r"The ferry matters here")
         shell("input", "keyevent", "KEYCODE_MOVE_END")
@@ -464,6 +462,13 @@ class Screens:
         if not re.search(r"topResumedActivity.*(Chooser|Resolver|intentresolver)", front):
             raise Failed("Share diagnostics did not open the share sheet")
         self.shot("settings-diagnostics-share")
+        written = shell("run-as", PACKAGE, "find", ".", "-iname", "*diagnostic*", "-type", "f").split()
+        if not written:
+            raise Failed("No diagnostics file was written")
+        report = shell("run-as", PACKAGE, "cat", written[0])
+        self.j.say(f"Diagnostics file {written[0]}: {len(report)} characters")
+        if not report.strip() or "ferry matters" in report or "Harbor notes" in report:
+            raise Failed("The diagnostics file is empty, or holds a title or Margin text")
         self.back()
         self.start("Settings")
         self.press("About")
@@ -496,7 +501,7 @@ class Screens:
         self.j.record("first-run")
 
 
-SECTIONS = ("getting_in", "margins", "following", "settings")
+SECTIONS = ("getting_in", "library", "following", "now_playing", "margins", "export", "settings", "first_run")
 
 
 def areas_journey(journey):
