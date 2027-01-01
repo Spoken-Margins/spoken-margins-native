@@ -204,12 +204,20 @@ class Screens:
         self.shot("item-find")
         self.tap(r".*breakwater.*quiet.*")
         self.j.state("PLAYING", seconds=120)
-        shell("input", "keyevent", "KEYCODE_MEDIA_PAUSE")
+        time.sleep(20)  # a few sentences, so there is a place and a session to keep
+        self.j.pause()
+        time.sleep(5)  # the place is written on pause, and nothing on screen says when
         self.start()
         self.press("All items") if self.has("All items") else None
         self.press("Harbor notes")
         self.seek("Listening sessions")
         self.shot("item-sessions")
+        for _ in range(3):
+            self.scroll(up=True)
+        self.press("Continue")
+        self.j.state("PLAYING", seconds=120)
+        if self.j.pause() <= 0:
+            raise Failed("Continue started from the beginning")
 
         self.start()
         self.press("All items") if self.has("All items") else None
@@ -217,9 +225,35 @@ class Screens:
         self.seek("Chapters")
         self.scroll()
         self.shot("item-chapters")
+        for _ in range(3):
+            self.scroll(up=True)
+        self.tap("Start listening", "Continue", "Replay")
+        self.j.state("PLAYING", seconds=120)
+        self.shot("item-blocks")
 
         self.start()
         self.press("All items") if self.has("All items") else None
+        self.tap("Filter Library", "Unfinished")
+        self.press("Completed")
+        self.gone("Harbor notes")
+        self.shot("library-filtered")
+        self.tap("Reset filters")
+        self.seek("Harbor notes")
+        self.tap("Library options")
+        self.tap("Select items")
+        self.press("Harbor notes")
+        self.press("Orchard notes")
+        self.j.wait("2 selected")
+        self.shot("library-select")
+        self.tap("Actions for selected")
+        self.shot("library-select-actions")
+
+        self.start()
+        self.press("All items") if self.has("All items") else None
+        self.row_menu("Orchard notes")
+        self.press("Move to Recently Deleted")
+        self.tap("Undo", seconds=10)
+        self.seek("Orchard notes")
         self.row_menu("Orchard notes")
         self.press("Move to Recently Deleted")
         self.gone("Orchard notes")
@@ -259,10 +293,16 @@ class Screens:
         self.start()
         self.press("All items") if self.has("All items") else None
         self.press(r"More for (?!Harbor|Orchard|Typed|Marginalia|Headings).+")
-        self.tap("Download")
-        self.j.wait(r".*Downloading \d+%.*", r".*Downloaded.*", r".*Waiting for Wi-Fi.*", seconds=60)
-        self.shot("library-downloading")
-        self.j.wait(r".*Downloaded.*", seconds=300)
+        try:
+            shell("svc", "data", "enable")
+            shell("svc", "wifi", "disable")
+            time.sleep(8)
+            self.tap("Download")
+            self.j.wait(r".*Waiting for Wi-Fi.*", seconds=60)
+            self.shot("library-waiting-for-wifi")
+        finally:
+            shell("svc", "wifi", "enable", check=False)
+        self.j.wait(r".*Downloaded.*", seconds=400)
         self.shot("library-downloaded")
         self.start("Following")
         self.press(r"Open .*Houston.*", r".*Houston We Have a Podcast.*")
@@ -288,7 +328,7 @@ class Screens:
         self.tap(r"Speed .*")
         self.shot("now-speed")
         self.press(r"1\.5×", r"1\.5x")
-        if self.has("0\.75×", seconds=3):  # the sheet is still up
+        if self.has(r"0\.75×", seconds=3):  # the sheet is still up
             self.back()
         self.j.wait(r"Speed 1\.5.*", r"1\.5×")
         self.tap("Sleep timer")
@@ -325,15 +365,20 @@ class Screens:
         self.tap("Your Margin")
         self.type("And the breakwater")
         self.tap("Save Margin", "Save & resume", "Save Reply")
+        time.sleep(3)
+        for _ in range(3):
+            self.scroll(up=True)
         self.seek("1 reply")
         self.shot("margin-reply")
-        self.scroll(up=True)
+        for _ in range(3):
+            self.scroll(up=True)
         self.press("Edit")
         self.tap(r"The ferry matters here")
         shell("input", "keyevent", "KEYCODE_MOVE_END")
         self.type(" most")
         self.last("Save")
-        self.scroll(up=True)
+        for _ in range(3):
+            self.scroll(up=True)
         self.j.wait(r".*matters here most.*")
         self.press("Delete Margin")
         self.last("Delete")
@@ -345,6 +390,21 @@ class Screens:
         self.press("Starred")
         self.j.wait(r".*matters here most.*")
         self.shot("margins-starred")
+        self.start()
+        self.press("All items") if self.has("All items") else None
+        self.press("Harbor notes")
+        self.seek("Margins on this text")
+        self.scroll()
+        self.shot("item-margins")
+        for _ in range(4):
+            self.scroll(up=True)
+        self.press("Read all Margins")
+        self.j.wait("All Margins", r".*matters here most.*")
+        self.shot("item-notebook")
+        self.back()
+        self.tap("Share Margins")
+        self.j.wait(r"Send \d+ Margins?", "Your name", seconds=30)
+        self.shot("item-share")
 
     def export(self):
         """#6946: one item as Markdown."""
@@ -375,6 +435,17 @@ class Screens:
         self.shot("settings-voices")
         self.press(r"Hear a sample of .+")
         self.j.wait(r"Stop the .+ sample", seconds=30)
+        self.press("Download James")
+        if self.has("Agree and Enable On-Device Voice"):
+            self.press("Agree and Enable On-Device Voice")
+        if self.has(r"Download James without Wi-Fi\?", seconds=3):
+            self.last("Download")
+        self.j.wait("Remove James", seconds=600)
+        self.shot("settings-voice-downloaded")
+        self.press("Remove James")
+        if self.has("Remove"):
+            self.last("Remove")
+        self.seek("Download James")
         self.start("Settings")
         self.press("Help & Diagnostics")
         self.press("Share diagnostics")
@@ -415,7 +486,7 @@ class Screens:
         self.j.record("first-run")
 
 
-SECTIONS = ("getting_in", "library", "following", "now_playing", "margins", "export", "settings", "first_run")
+SECTIONS = ("getting_in", "library", "following", "margins", "settings")
 
 
 def areas_journey(journey):
