@@ -7,7 +7,8 @@
 # sign-off. Advisory until the "protect main" ruleset lists it as a required check.
 #
 # Safety: the script is checked out from main, never from the PR or the merge group. The PR's commits are fetched as
-# git data and only read with git; nothing from them is built or run. The token is read-only. The PR number and SHAs
+# git data and only read with git; nothing from them is built or run. The token writes only the commit status below
+# and starts workflows (`actions: write`, see "A required check that never ran"). The PR number and SHAs
 # reach the shell through env, not interpolation. Same-repo PRs only (a fork's PR is skipped, as in every workflow).
 # A limit stated plainly: on pull_request and merge_group GitHub runs this file as the PR or group has it, so a PR
 # that edits this file changes its own check. Such a PR touches `.github/`, which this check holds for the owner's
@@ -23,7 +24,7 @@
 # a dismissal event carries the dismissed review, whose author is him) and only for PRs into main: GitHub takes no
 # `branches` filter on this event, so the job checks the base itself. The event carries the same `pull_request` object
 # (number, head SHA, head repository), so the step and the fork guard read it unchanged, and the status lands on the
-# PR's head as for a label event. Its token is the same read-only one plus `statuses: write`.
+# PR's head as for a label event. Its token is the the one `permissions:` below gives every event.
 #
 # A held PR that is only waiting shows pending, not red (2026-11-22, Cole: "threads that are pending can show pending
 # as long as they're not using the runner for that"). The job is named `merge policy run`; the check named `merge policy`
@@ -35,11 +36,19 @@
 # entry end as failure. A run that is cancelled posts error; one that is killed leaves it pending. Either blocks the
 # merge, never passes it.
 #
+# A required check that never ran on a head is started, not waited for (#4867): after the verdict, `--start` dispatches
+# hosted-portable.yml or hosted-web.yml (the list is scripts/required_checks.py) on the PR's branch when that head has
+# no run of it at all. Never in the merge queue. A failed start is printed and never changes the verdict.
+#
 # A status, not a check run (#5162). It was a check run made through the Checks API, and GitHub files such a check run
 # into whichever GitHub Actions check suite exists first on the commit. When that was the merge-queue label bridge's
 # suite, the merge queue refused the PR with "Required status check 'merge policy' is expected" while the check showed
 # success (#5147, #5155, #5176, #5178). A commit status belongs to no check suite, so there is nothing to race.
 #
+# Cost and catch of `--start`: two run-list reads per PR event. Only a head with no run costs more: 60 seconds on this
+# job before a second look, then the dispatched run, and a dispatched hosted-portable or hosted-web run can use a hosted
+# Mac. It catches a PR left pending for a check nobody will schedule (#4843: #4666 sat 37 hours). Waste signal: a month
+# in which the log never says `not started`.
 # Cost and catch: one Linux job of about 30 seconds per PR event and per queue entry, plus two Statuses API calls, no Mac
 # minutes, no tokens. It carries the rules lane-runner.py enforced before merging (it held 10 owner-tap PRs and every audited PR in the
 # 400 merges to 2026-11-19). Waste signal: a month in which it never blocks a PR that would otherwise have merged.
@@ -73,6 +82,9 @@ permissions:
   # waiting shows pending" above). It is made with the job's own GITHUB_TOKEN, so its creator is github-actions[bot],
   # the GitHub Actions app the ruleset names as the check's source. No `checks: write`: the job writes no check run.
   statuses: write
+  # `actions: write` is for `--start` (#4867): a workflow_dispatch is the one event GITHUB_TOKEN can start a run with.
+  # GitHub has no narrower permission for it; the same one also re-runs, cancels and disables workflows.
+  actions: write
 
 # No `concurrency` group on purpose (#4905). A re-arm (remove `needs-fix`, add `automerge`) fires two label events in the
 # same second. With `cancel-in-progress` one of the two runs was cancelled, and when the cancelled run was the newer
@@ -125,7 +137,7 @@ jobs:
           if [ "$EVENT" = merge_group ]; then
             set -- --repo "$GH_REPO" --group-head "$GROUP_HEAD"
           else
-            set -- --repo "$GH_REPO" --pr "$PR" --head "$HEAD_SHA"
+            set -- --repo "$GH_REPO" --pr "$PR" --head "$HEAD_SHA" --start
           fi
           if [ "$EVENT" = workflow_dispatch ]; then
             python3 scripts/merge_policy.py "$@" | tee -a "$GITHUB_STEP_SUMMARY"

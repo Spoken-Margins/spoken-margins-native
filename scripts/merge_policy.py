@@ -57,7 +57,7 @@ and a cancel is `error`. The status is posted `pending` first and the verdict la
 killed between them leaves it pending (blocked), never a stale pass. In this mode the exit code is 0 for a pass or a
 wait and 1 for a failure, so the job is red only when the status is.
 
-With --start (pull_request runs, #4867) it also starts any dispatchable required check (scripts/required_checks.py) that
+With --start (pull_request runs and a hand-started one, never the merge queue, #4867) it also starts any dispatchable required check (scripts/required_checks.py) that
 has no run on the head, and says "not started" for each. A required check that never ran waits for nobody, so the policy
 starts it; that is a note, not a block, and it never changes the exit code. A run that is going, or that finished with
 any verdict, is left alone.
@@ -709,29 +709,37 @@ def main(argv: list[str] | None = None, github: GitHub | None = None) -> int:
         print(f'merge policy could not find the PRs to check ({error}), so it holds the merge.')
         return 1
     code = judge(github, args.tree, args.base, prs)
-    if args.start and args.pr and not args.group_head:
-        try:
-            start_missing(github, prs[0][0], prs[0][1], args.base)
-        except Exception as error:  # noqa: BLE001 - starting a check is a courtesy; it never changes the verdict
-            print(f'#{prs[0][0]}: looking for required checks that never ran failed ({str(error)[:200]}); the verdict above stands.')
+    start_after_verdict(args, github)
     return code
 
 
+def start_after_verdict(args, github: GitHub) -> None:
+    """--start, on both paths of main(): once the verdict is out, start what never ran on the --pr head (#4867)."""
+    if not args.start or not args.pr or args.group_head:
+        return
+    try:
+        start_missing(github, args.pr, args.head or github.pull(args.pr)['head']['sha'], args.base)
+    except Exception as error:  # noqa: BLE001 - starting a check is a courtesy; it never changes the verdict
+        print(f'#{args.pr}: looking for required checks that never ran failed ({str(error)[:200]}); the verdict above stands.')
+
+
 def main_report(args, github: GitHub) -> int:
-    """--report-sha: write the commit status (see report). --start is not offered here: the workflow runs it without."""
+    """--report-sha: write the commit status (see report), then do --start."""
     def prs_of():
         if args.group_head:
             return group_prs(github.queue_entries(args.base), args.group_head)
         return [(args.pr, args.head or github.pull(args.pr)['head']['sha'])]
     previous = signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     try:
-        return report(github, args.tree, args.base, prs_of, args.report_sha, queue=bool(args.group_head),
+        code = report(github, args.tree, args.base, prs_of, args.report_sha, queue=bool(args.group_head),
                       details_url=args.details_url)
     except ReadFailed as error:
         print(f'merge policy could not write its status ({error}).')
         return 1
     finally:
         signal.signal(signal.SIGTERM, previous)
+    start_after_verdict(args, github)
+    return code
 
 
 if __name__ == '__main__':

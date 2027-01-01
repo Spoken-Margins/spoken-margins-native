@@ -328,6 +328,37 @@ class PolicyStartTests(unittest.TestCase):
         self.assertIn('could not look for required checks', out)
 
 
+class ReportStartTests(unittest.TestCase):
+    """The workflow runs main() with --report-sha, and that path once ignored --start (#4867)."""
+
+    def run_report(self, github, *flags, report=0):
+        from unittest import mock
+        out = io.StringIO()
+        real = policy.start_missing
+
+        def no_wait(github, number, head, base):
+            return real(github, number, head, base, out, sleep=lambda s: None)
+        with mock.patch.object(policy, 'report', return_value=report), \
+                mock.patch.object(policy, 'start_missing', no_wait):
+            return policy.main(['--repo', REPO, '--report-sha', 'a' * 40, *flags], github=github)
+
+    def test_the_status_path_starts_what_never_ran_and_keeps_the_verdicts_exit_code(self):
+        for verdict in (0, 1):
+            for head in (['--head', 'a' * 40], []):
+                with self.subTest(verdict=verdict, head=head):
+                    github = FakeGitHub([pull(1, 'a' * 40, 'ws/one')])
+                    self.assertEqual(self.run_report(github, '--pr', '1', *head, '--start', report=verdict), verdict)
+                    self.assertEqual([d[:2] for d in github.dispatched],
+                                     [('hosted-portable.yml', 'ws/one'), ('hosted-web.yml', 'ws/one')])
+
+    def test_the_status_path_starts_nothing_without_the_flag_or_in_the_queue(self):
+        for flags in (['--pr', '1', '--head', 'a' * 40], ['--group-head', 'g' * 40, '--start']):
+            with self.subTest(flags=flags):
+                github = FakeGitHub([pull(1, 'a' * 40)])
+                self.run_report(github, *flags)
+                self.assertEqual(github.dispatched, [])
+
+
 class MainStartTests(unittest.TestCase):
     """--start never changes what the policy says: same exit code with and without it, and only for a --pr run."""
 
