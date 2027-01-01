@@ -431,6 +431,21 @@ def main():
                 journey.say(f"{tab}: tab names (width, height) {sizes}")
                 if len(sizes) != 4 or max(h for _, h in sizes.values()) > 1.5 * min(h for _, h in sizes.values()):
                     bad.append(tab)
+            # The player's own tabs, with something shared to play.
+            shell("am", "start", "-W", "-n", SHARE, "-a", "android.intent.action.SEND", "-t", "text/plain",
+                  "--es", "android.intent.extra.SUBJECT", TITLE, "--es", "android.intent.extra.TEXT", TEXT)
+            journey.wait("Added to Library")
+            journey.tap("Done")
+            journey.open_app()
+            journey.tap("Library")
+            journey.tap(re.escape(f"Play {TITLE}"), re.escape(TITLE) + r".*")
+            journey.wait("Timeline")
+            if find(journey.screen(), "Play"):
+                journey.tap("Play")
+            time.sleep(5)
+            xml = journey.dump() or journey.last
+            journey.last = xml
+            journey.shot("player-tabs")
             journey.say("PASS" if not bad else f"FAIL: {bad}")
             return 1 if bad else 0
         except Failed as error:
