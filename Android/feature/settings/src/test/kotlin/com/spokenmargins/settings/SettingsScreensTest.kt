@@ -231,6 +231,7 @@ class SettingsScreensTest {
         "terms" to { SettingsScreen(services, navigator, Pages.TERMS) },
         "licences" to { SettingsScreen(services, navigator, Pages.LICENCES) },
         "voices" to { VoicesScreen(services, navigator) },
+        "licence" to { LicencePage(Licences.first().file) {} },
     )
 
     private fun shoot(name: String, dark: Boolean = false, scale: Float = 1f) {
@@ -270,4 +271,7 @@ class SettingsScreensTest {
     @Test fun voicesLight() = shoot("voices")
     @Test fun voicesDark() = shoot("voices", dark = true)
     @Test fun voicesLarge() = shoot("voices", scale = 2f)
+    @Test fun licenceLight() = shoot("licence")
+    @Test fun licenceDark() = shoot("licence", dark = true)
+    @Test fun licenceLarge() = shoot("licence", scale = 2f)
 }
