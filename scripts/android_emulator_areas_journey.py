@@ -13,8 +13,8 @@ from android_emulator_journey import MAIN, PACKAGE, SHARE, Failed, find, shell, 
 
 # A public feed that is small (1 MB) and has long episodes.
 FEED = "https://www.nasa.gov/feeds/podcasts/houston-we-have-a-podcast"
-ROOT = Path(__file__).resolve().parent.parent
-WORD = ROOT / "Contracts/fixtures/word/headings-and-lists.docx"
+# In the built branch's checkout, where the workflow runs this from: its own checkout holds only scripts/.
+WORD = Path("Contracts/fixtures/word/headings-and-lists.docx")
 
 
 def words(*places):
@@ -98,6 +98,9 @@ class Screens:
         shell("input", "keyevent", "KEYCODE_MEDIA_PAUSE")
         shell("am", "force-stop", PACKAGE)
         shell("am", "start", "-W", "-n", MAIN)
+        # An app with nothing in it yet opens on the first-run question.
+        if self.has(re.escape(tab), "Skip the guide", seconds=60) and self.has("Skip the guide", seconds=1):
+            self.tap("Skip the guide")
         self.last(tab, seconds=60)
 
     def share_text(self, title, text):
