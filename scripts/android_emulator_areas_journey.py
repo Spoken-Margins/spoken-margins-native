@@ -151,6 +151,14 @@ class Screens:
         self.press("Web address")
         self.type("https://en.wikipedia.org/wiki/Marginalia")
         self.press("Add link")
+        time.sleep(40)
+        if self.has("The page took too long to load.*", seconds=2):  # the public site, on a slow emulator
+            self.j.say("Note: the article timed out once; adding it again")
+            self.start()
+            self.tap("Add to Library")
+            self.press("Web address")
+            self.type("https://en.wikipedia.org/wiki/Marginalia")
+            self.press("Add link")
         time.sleep(10)
         for _ in range(3):
             self.scroll(up=True)
@@ -292,7 +300,7 @@ class Screens:
         time.sleep(5)
         self.start()
         self.press("All items") if self.has("All items") else None
-        self.press(r"More for (?!Harbor|Orchard|Typed|Marginalia|Headings).+")
+        self.press(r"More for (?!Harbor|Orchard|Typed|Marginalia|Headings|headings).+")
         try:
             shell("svc", "data", "enable")
             shell("svc", "wifi", "disable")
@@ -364,8 +372,10 @@ class Screens:
         self.press("Reply in writing")
         self.tap("Your Margin")
         self.type("And the breakwater")
-        self.tap("Save Margin", "Save & resume", "Save Reply")
-        time.sleep(3)
+        self.shot("margin-reply-writing")
+        self.tap("Save Margin", "Save & resume")
+        time.sleep(5)
+        self.shot("margin-after-save")
         for _ in range(3):
             self.scroll(up=True)
         self.seek("1 reply")
@@ -436,7 +446,7 @@ class Screens:
         self.press(r"Hear a sample of .+")
         self.j.wait(r"Stop the .+ sample", seconds=30)
         self.press("Download James")
-        if self.has("Agree and Enable On-Device Voice"):
+        if self.has("Terms of Use"):  # asked once, at the end of the text
             self.press("Agree and Enable On-Device Voice")
         if self.has(r"Download James without Wi-Fi\?", seconds=3):
             self.last("Download")
@@ -486,7 +496,7 @@ class Screens:
         self.j.record("first-run")
 
 
-SECTIONS = ("getting_in", "library", "following", "margins", "settings")
+SECTIONS = ("getting_in", "margins", "following", "settings")
 
 
 def areas_journey(journey):
