@@ -24,13 +24,13 @@ import kotlinx.coroutines.launch
 
 private val HelpSections = listOf(
     "Margins" to listOf(
-        "Tap Add a Margin while something plays and say what you’re thinking, or write it. The Margin stays at the point you were hearing.",
+        "While something plays, tap Record a Margin and say what you’re thinking, or tap the pencil to write it. The Margin stays at the point you were hearing.",
         "Say “stop margin” or “end margin” when you’re done. Pauses never end a Margin.",
         "Open the Margins tab and tap a Margin to hear its recording or read it.",
     ),
     "Adding things" to listOf(
         "Share a page from your browser: tap Share, then Spoken Margins.",
-        "In the Library, add a link, paste text, or pick a PDF or document. PDFs need text you can select; scanned pages can’t be read yet.",
+        "In the Library, add a link, paste text, or pick a PDF or document. A scanned PDF is read on your phone, which takes longer and can get words wrong. Only English scans are read.",
         "For a podcast, follow the show under Following, or paste a link to one episode.",
     ),
     "Share and export" to listOf(
