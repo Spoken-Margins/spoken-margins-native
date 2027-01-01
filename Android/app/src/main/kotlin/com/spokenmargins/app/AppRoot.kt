@@ -8,14 +8,12 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Podcasts
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -26,7 +24,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
@@ -38,6 +35,7 @@ import com.spokenmargins.clubs.ClubFollowingSection
 import com.spokenmargins.clubs.ClubScreen
 import com.spokenmargins.contracts.Navigator
 import com.spokenmargins.contracts.Services
+import com.spokenmargins.design.OneLineName
 import com.spokenmargins.firstrun.FirstRunScreen
 import com.spokenmargins.following.FollowingScreen
 import com.spokenmargins.following.SourceScreen
@@ -105,9 +103,7 @@ fun AppRoot(services: Services, openFailure: String? = null, request: OpenReques
                         }
                     },
                     icon = { Icon(tab.icon, contentDescription = null) },
-                    // A quarter of the bar can't hold "Following" at the largest text sizes, where it broke inside
-                    // the word (#7188). A name that doesn't fit gets smaller instead.
-                    label = { Text(tab.label, maxLines = 1, autoSize = tabNameSizes()) },
+                    label = { OneLineName(tab.label) },
                 )
             }
         }
@@ -139,11 +135,6 @@ fun AppRoot(services: Services, openFailure: String? = null, request: OpenReques
         }
     }
 }
-
-/** From the size a tab name has anyway, down to one that still fits a 320 dp phone at 200% text. */
-@Composable
-private fun tabNameSizes() =
-    TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize, stepSize = 0.25.sp)
 
 private fun NavBackStackEntry.text(name: String) = arguments?.getString(name).orEmpty()
 

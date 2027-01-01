@@ -8,35 +8,40 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToNodeAction
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
-import com.spokenmargins.contracts.ItemKind
-import com.spokenmargins.contracts.PlayerState
 import com.spokenmargins.contracts.FootnoteOffer
-import com.spokenmargins.contracts.PlayerController
-import com.spokenmargins.contracts.MapChapter
+import com.spokenmargins.contracts.ItemKind
 import com.spokenmargins.contracts.ItemOutline
-import com.spokenmargins.contracts.ListeningMaps
-import com.spokenmargins.contracts.LibraryRepository
-import com.spokenmargins.contracts.Services
-import com.spokenmargins.contracts.TextBlock
 import com.spokenmargins.contracts.ItemText
+import com.spokenmargins.contracts.LibraryRepository
+import com.spokenmargins.contracts.ListeningMaps
+import com.spokenmargins.contracts.MapChapter
+import com.spokenmargins.contracts.PlayerController
+import com.spokenmargins.contracts.PlayerState
+import com.spokenmargins.contracts.Services
 import com.spokenmargins.contracts.SkimPlan
-import com.spokenmargins.contracts.SleepStrip
-import com.spokenmargins.contracts.SleepSegment
 import com.spokenmargins.contracts.SleepPreview
+import com.spokenmargins.contracts.SleepSegment
+import com.spokenmargins.contracts.SleepStrip
+import com.spokenmargins.contracts.TextBlock
 import com.spokenmargins.contracts.fakes.FakeNavigator
 import com.spokenmargins.contracts.fakes.FakeServices
 import com.spokenmargins.contracts.fakes.Samples
@@ -47,6 +52,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp-xhdpi")
@@ -477,5 +483,26 @@ class NowPlayingScreenTest {
         compose.onNodeWithText("Record a Margin").performClick()
         compose.mainClock.advanceTimeBy(100)
         assertEquals(listOf("capture:false:null"), navigator.calls)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi") @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun thePlayersTabNamesStayWholeAtTheLargestText() {
+        reading()
+        show(fontScale = 2f, content = screen())
+        for (name in listOf("Now", "Timeline")) assertWhole(name)
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNode(hasText("Margins", substring = true) and hasAnyAncestor(isSelectable()), useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val margins = layouts.single()
+        assertEquals("Margins is cut", margins.layoutInput.text.length, margins.getLineEnd(0, visibleEnd = true))
+    }
+
+    /** A name too long for its one line loses its end without saying so, so ask where the line stops. */
+    private fun assertWhole(name: String) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNode(hasText(name) and hasAnyAncestor(isSelectable()), useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals("$name breaks", 1, layouts.single().lineCount)
+        assertEquals("$name is cut", name.length, layouts.single().getLineEnd(0, visibleEnd = true))
     }
 }

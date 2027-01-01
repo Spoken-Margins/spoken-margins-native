@@ -13,7 +13,6 @@ import androidx.compose.ui.unit.Density
 import com.spokenmargins.contracts.fakes.FakeServices
 import com.spokenmargins.design.SpokenMarginsTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,8 +43,8 @@ class TabBarTest {
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             val layout = layouts.single()
             assertEquals("$name breaks", 1, layout.lineCount)
-            // Not hasVisualOverflow: a one-line label narrower than its tab reports that too.
-            assertFalse("$name is cut", layout.isLineEllipsized(0) || layout.getLineRight(0) - layout.getLineLeft(0) > layout.size.width)
+            // A name too long for its one line loses its end without saying so, so ask where the line stops.
+            assertEquals("$name is cut", name.length, layout.getLineEnd(0, visibleEnd = true))
         }
     }
 }
