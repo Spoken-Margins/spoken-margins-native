@@ -20,7 +20,7 @@ WORD = Path("Contracts/fixtures/word/headings-and-lists.docx")
 def words(*places):
     return " ".join(
         f"Part {n} of this check is about the {place}, which is quiet in the early morning."
-        for n, place in enumerate(places * 5, 1))
+        for n, place in enumerate(places * 30, 1))
 
 
 class Screens:
@@ -141,13 +141,19 @@ class Screens:
         self.type("A short note typed straight into the app about a lighthouse keeper.")
         self.keyboard_away()
         self.press("Add text")
+        time.sleep(5)
+        for _ in range(3):  # what came in is said at the top of the screen
+            self.scroll(up=True)
         self.j.wait("Added to Library", "Open", seconds=90)
         self.shot("in-typed-text")
-        self.press("Paste a link or text") if self.has("Paste a link or text") else self.scroll(up=True)
-        self.scroll(up=True)
+        self.start()
+        self.tap("Add to Library")
         self.press("Web address")
         self.type("https://en.wikipedia.org/wiki/Marginalia")
         self.press("Add link")
+        time.sleep(10)
+        for _ in range(3):
+            self.scroll(up=True)
         self.j.wait("Added to Library", seconds=120)
         self.shot("in-article-link")
 
@@ -192,7 +198,7 @@ class Screens:
         self.press("Harbor notes")
         self.j.wait("Start listening", "Continue")
         self.press("Find in text")
-        self.tap("Find in text")
+        self.last("Find in text")  # the field, under the heading of the same words
         self.type("breakwater")
         self.keyboard_away()
         self.shot("item-find")
@@ -243,6 +249,7 @@ class Screens:
         self.press("Follow")
         show = self.j.wait(r"Open .*Houston.*", r".*Houston We Have a Podcast.*", seconds=180)
         self.shot("following-followed")
+        self.gone(r"Following Houston.*", seconds=30)  # its Undo sits over the rows below
         self.touch(show)
         self.seek("Episodes")
         self.shot("following-show")
@@ -281,7 +288,8 @@ class Screens:
         self.tap(r"Speed .*")
         self.shot("now-speed")
         self.press(r"1\.5×", r"1\.5x")
-        self.back()
+        if self.has("0\.75×", seconds=3):  # the sheet is still up
+            self.back()
         self.j.wait(r"Speed 1\.5.*", r"1\.5×")
         self.tap("Sleep timer")
         self.press("15 minutes")
@@ -362,8 +370,8 @@ class Screens:
             self.shot("settings-" + re.sub(r"\W+", "-", page.lower()))
         self.start("Settings")
         self.press("Listening")
-        self.press("Voice")
-        self.j.wait(r"Kitten.*")
+        self.press(r"Kitten \(Jasper\)")  # the row's value: "Voice" is also the heading over it
+        self.j.wait(r"Hear a sample of .+", r".*MB to download")
         self.shot("settings-voices")
         self.press(r"Hear a sample of .+")
         self.j.wait(r"Stop the .+ sample", seconds=30)
