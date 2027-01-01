@@ -72,7 +72,8 @@ class Screens:
     def gone(self, *wanted, seconds=30):
         end = time.monotonic() + seconds
         while time.monotonic() < end:
-            if not find(self.j.screen(), *wanted) and self.j.last:
+            seen = self.j.screen()  # empty when the screen could not be read, which shows nothing
+            if seen and not find(seen, *wanted):
                 return
             time.sleep(1)
         raise Failed(f"Still showing {' or '.join(wanted)}")
@@ -177,7 +178,9 @@ class Screens:
         self.tap("Clear search")
         self.tap("Sort Library", "Recently Added")
         self.press("Title")
-        self.j.wait("Harbor notes")
+        order = [self.j.wait(title)[3] for title in ("Harbor notes", "Orchard notes", "Typed by hand")]
+        if order != sorted(order):
+            raise Failed("The Library is not in title order")
         self.shot("library-sorted")
         self.row_menu("Harbor notes")
         self.tap("Mark finished")
@@ -213,7 +216,7 @@ class Screens:
         self.tap(r".*breakwater.*quiet.*")
         self.j.state("PLAYING", seconds=120)
         time.sleep(20)  # a few sentences, so there is a place and a session to keep
-        self.j.pause()
+        place = self.j.pause()
         time.sleep(5)  # the place is written on pause, and nothing on screen says when
         self.start()
         self.press("All items") if self.has("All items") else None
@@ -224,8 +227,10 @@ class Screens:
             self.scroll(up=True)
         self.press("Continue")
         self.j.state("PLAYING", seconds=120)
-        if self.j.pause() <= 0:
-            raise Failed("Continue started from the beginning")
+        resumed = self.j.pause()
+        # The narration's clock is estimated up to where it starts, so the two readings differ; the start does not pass.
+        if resumed < place * 0.6:
+            raise Failed(f"Continue came back at {resumed} ms, but the place was {place} ms")
 
         self.start()
         self.press("All items") if self.has("All items") else None
@@ -430,11 +435,14 @@ class Screens:
 
     def settings(self):
         """#6945: every Settings page opens, at both looks for the root."""
-        pages = ["Notes & Files", "Listening", "Storage", "Friends & Sharing", "Privacy", "Help & Diagnostics", "About"]
-        for page in pages:
+        # Each page, and something only that page says.
+        pages = {"Notes & Files": "Export Margins", "Listening": "Speaking speed", "Storage": "Storage budget",
+                 "Friends & Sharing": "Back up all Margins", "Privacy": "Privacy policy",
+                 "Help & Diagnostics": "Share diagnostics", "About": "Version"}
+        for page, says in pages.items():
             self.start("Settings")
             self.press(re.escape(page))
-            time.sleep(2)
+            self.j.wait(says, seconds=30)
             self.shot("settings-" + re.sub(r"\W+", "-", page.lower()))
         self.start("Settings")
         self.press("Listening")
@@ -500,6 +508,7 @@ class Screens:
         self.shot("first-run-playing")
         self.tap("Record a Margin")
         self.j.record("first-run")
+        self.j.wait("Margins 1")
 
 
 SECTIONS = ("getting_in", "library", "following", "now_playing", "margins", "export", "settings", "first_run")
