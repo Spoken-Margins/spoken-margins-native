@@ -502,7 +502,7 @@ class Screens:
         self.j.record("first-run")
 
 
-SECTIONS = ("getting_in", "library", "following", "now_playing", "margins", "export", "settings", "first_run")
+SECTIONS = ("getting_in", "margins", "settings")
 
 
 def areas_journey(journey):
