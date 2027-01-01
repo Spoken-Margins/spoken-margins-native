@@ -439,9 +439,11 @@ def main():
             journey.open_app()
             journey.tap("Library")
             journey.tap(re.escape(f"Play {TITLE}"), re.escape(TITLE) + r".*")
+            journey.tap("Start listening")
+            time.sleep(5)
+            if not find(journey.screen(), "Timeline"):
+                journey.tap(re.escape(TITLE) + r".*")  # the mini player
             journey.wait("Timeline")
-            if find(journey.screen(), "Play"):
-                journey.tap("Play")
             time.sleep(5)
             xml = journey.dump() or journey.last
             journey.last = xml
