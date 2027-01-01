@@ -405,7 +405,7 @@ def main():
     journey = Journey(out)
     try:
         adb("logcat", "-c", check=False)
-        pass
+        journey.run()
         # Imported here: those modules take their tools from this one.
         from android_emulator_areas_journey import areas_journey
         from android_emulator_club_journey import club_journey
@@ -414,7 +414,7 @@ def main():
         shell("pm", "clear", PACKAGE)
         for permission in ("RECORD_AUDIO", "POST_NOTIFICATIONS"):
             shell("pm", "grant", PACKAGE, f"android.permission.{permission}", check=False)
-        pass
+        club_journey(journey)
         if failed:
             raise Failed(f"Areas failed: {', '.join(failed)}")
         journey.say("PASS")
