@@ -2321,6 +2321,11 @@ div > .keeps-room:only-child {
   min-width: 0;
 }
 
+/* A picture beside the words never gives way to them: squeezed, it would change their width and so their lines. */
+:has(> .keeps-room) > :not(.keeps-room) {
+  flex: none;
+}
+
 button .keeps-room,
 .quote-state .keeps-room {
   align-items: center;
@@ -4313,7 +4318,8 @@ button .keeps-room,
   font-size: 0.9375rem;
 }
 
-.quote-state-about-here {
+/* Only the words shown are lighter: the room under them is measured at one weight, or it would shrink with the state. */
+.quote-state-about-here .keeps-room > span {
   font-weight: 400;
 }
 
