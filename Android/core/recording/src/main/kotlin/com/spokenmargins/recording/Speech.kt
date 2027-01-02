@@ -112,7 +112,7 @@ class Recognition(
     private fun close() {
         audio.clear()
         audio.put(ByteArray(0))
-        // A recognizer that stopped reading leaves the feeder blocked on a full pipe; closing it lets the thread go.
+        // A recognizer that stopped reading leaves the feeder blocked on a full pipe; closing both ends lets it go.
         runCatching { writeEnd?.close() }
         main.post {
             // Destroying also drops a start still waiting to be sent, so nothing reads [readEnd] after this.
