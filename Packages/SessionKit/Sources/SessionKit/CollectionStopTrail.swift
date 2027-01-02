@@ -22,11 +22,20 @@ public struct CollectionStopTrail: Equatable, Sendable {
         /// The AI says the source's useful part ends here (#6468). Not a stop to go to: its card rises when play reaches
         /// it and offers to move on (Skip the Rest), and Next Stop, Skim and Play the Stops never land on it.
         public var isEnd: Bool
+        /// Breaks a tie on position: the id, or the stop's place in its set's packet (#7242).
+        var order: String
+
+        public static func == (lhs: Stop, rhs: Stop) -> Bool {
+            lhs.id == rhs.id && lhs.itemID == rhs.itemID && lhs.position == rhs.position
+                && lhs.usesTextPositions == rhs.usesTextPositions && lhs.heard == rhs.heard
+                && lhs.isApproximate == rhs.isApproximate && lhs.note == rhs.note && lhs.isEnd == rhs.isEnd
+        }
 
         public init(
             id: String, itemID: String, position: Int, usesTextPositions: Bool, heard: Bool = false,
-            isApproximate: Bool = false, note: String, isEnd: Bool = false
+            isApproximate: Bool = false, note: String, isEnd: Bool = false, order: String? = nil
         ) {
+            self.order = order ?? id
             self.id = id
             self.itemID = itemID
             self.position = max(0, position)
@@ -60,7 +69,7 @@ public struct CollectionStopTrail: Equatable, Sendable {
         ) {
             self.itemID = itemID
             self.isFinished = isFinished
-            let sorted = stops.sorted { ($0.position, $0.id) < ($1.position, $1.id) }
+            let sorted = stops.sorted { ($0.position, $0.order) < ($1.position, $1.order) }
             self.stops = sorted.filter { !$0.isEnd }
             self.ends = sorted.filter(\.isEnd)
             self.unplacedCount = unplacedCount
@@ -344,10 +353,12 @@ extension CollectionStopTrail {
         let resolution = margin.resolution
         if !resolution.isAmbiguous, let char = resolution.localStartChar, char >= 0 {
             return Stop(id: margin.id, itemID: itemID, position: char, usesTextPositions: true,
-                        heard: margin.isHeardStop, isApproximate: false, note: note, isEnd: margin.isEndStop)
+                        heard: margin.isHeardStop, isApproximate: false, note: note, isEnd: margin.isEndStop,
+                        order: SharedMarginPacketOrder.tieKey(margin))
         }
         guard let place = SharedMarginPlaybackPosition(margin) else { return nil }
         return Stop(id: margin.id, itemID: itemID, position: place.mediaTimeMs, usesTextPositions: false,
-                    heard: margin.isHeardStop, isApproximate: place.isApproximate, note: note, isEnd: margin.isEndStop)
+                    heard: margin.isHeardStop, isApproximate: place.isApproximate, note: note, isEnd: margin.isEndStop,
+                    order: SharedMarginPacketOrder.tieKey(margin))
     }
 }

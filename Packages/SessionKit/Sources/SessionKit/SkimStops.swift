@@ -22,7 +22,16 @@ public struct SkimStop: Sendable, Equatable {
     /// own written stops just after it (`SilentMarginLanding.init(own:in:margins:itemId:)`), so a burst of notes takes one press.
     public let isOwnWritten: Bool
 
-    public init(kind: Kind, id: String, position: Int, isSilent: Bool = false, isOwnWritten: Bool = false) {
+    /// Breaks a tie on position and kind: the id, or for a friend's Margin its packet's record order (#7242).
+    let order: String
+
+    public static func == (lhs: SkimStop, rhs: SkimStop) -> Bool {
+        lhs.kind == rhs.kind && lhs.id == rhs.id && lhs.position == rhs.position && lhs.isSilent == rhs.isSilent
+            && lhs.isOwnWritten == rhs.isOwnWritten
+    }
+
+    public init(kind: Kind, id: String, position: Int, isSilent: Bool = false, isOwnWritten: Bool = false, order: String? = nil) {
+        self.order = order ?? id
         self.kind = kind
         self.id = id
         self.position = max(0, position)
@@ -61,7 +70,8 @@ public struct SkimStop: Sendable, Equatable {
         let clock = clock ?? unit.restingSharedMarginClock
         guard clock.countsMilliseconds == unit.countsMilliseconds,
               let place = SharedMarginSessionPlace(margin, clock: clock), place.position >= 0 else { return nil }
-        return SkimStop(kind: .margin, id: margin.id, position: place.position)
+        return SkimStop(kind: .margin, id: margin.id, position: place.position,
+                        order: "imported-" + SharedMarginPacketOrder.tieKey(margin))
     }
 
     /// The listener's own written Margin, at the same place `margin(_:unit:)` gives it, as a silent stop, or nil with none (#4938).
@@ -76,7 +86,9 @@ public struct SkimStop: Sendable, Equatable {
     public static func silentMargin(
         _ margin: ImportedCommentaryInterjection, unit: SkimStops.PositionUnit, clock: SharedMarginClock? = nil
     ) -> SkimStop? {
-        Self.margin(margin, unit: unit, clock: clock).map { SkimStop(kind: .margin, id: $0.id, position: $0.position, isSilent: true) }
+        Self.margin(margin, unit: unit, clock: clock).map {
+            SkimStop(kind: .margin, id: $0.id, position: $0.position, isSilent: true, order: $0.order)
+        }
     }
 }
 
@@ -145,7 +157,7 @@ public struct SkimStops: Sendable, Equatable {
         let sorted = (chapters + margins).sorted { lhs, rhs in
             if lhs.position != rhs.position { return lhs.position < rhs.position }
             if lhs.kind != rhs.kind { return lhs.kind < rhs.kind }
-            return lhs.id < rhs.id
+            return lhs.order < rhs.order
         }
         // A stop listed twice (the same chapter, or one Margin passed as own and shared) is visited
         // once, at its earliest position; a repeat would make "next" return it forever.

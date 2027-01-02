@@ -177,7 +177,7 @@ public enum SkimStopRouting {
         var kept: [SkimStop] = []
         let candidates = margins.filter { !SharedMarginAudio.canOffer($0) }
             .compactMap { SkimStop.silentMargin($0, unit: unit, clock: clock) }
-            .sorted { lhs, rhs in lhs.position != rhs.position ? lhs.position < rhs.position : lhs.id < rhs.id }
+            .sorted { lhs, rhs in lhs.position != rhs.position ? lhs.position < rhs.position : lhs.order < rhs.order }
         for candidate in candidates {
             let tied = (others + kept).contains { $0.id != candidate.id && abs($0.position - candidate.position) <= tolerance }
             if !tied { kept.append(candidate) }

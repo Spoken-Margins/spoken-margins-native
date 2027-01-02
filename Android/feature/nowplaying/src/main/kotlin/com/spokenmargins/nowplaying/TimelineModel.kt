@@ -74,7 +74,7 @@ private fun threaded(margins: List<Margin>): List<Threaded> {
         result += Threaded(margin, depth, root)
         children[margin.id].orEmpty().sortedBy { it.createdAt }.forEach { add(it, depth + 1, root) }
     }
-    margins.filter { it.replyToId !in ids }.sortedWith(compareBy({ it.createdAt }, { it.id })).forEach { add(it, 0, it) }
+    margins.filter { it.replyToId !in ids }.sortedBy { it.createdAt }.forEach { add(it, 0, it) }
     // A loop of replies has no root; keep those rows rather than lose a note.
     margins.filter { it.id !in seen }.forEach { add(it, 0, it) }
     return result

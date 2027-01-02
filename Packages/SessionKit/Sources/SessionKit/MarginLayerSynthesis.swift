@@ -85,7 +85,8 @@ public enum MarginLayerSynthesis {
                 text: margin.approvedTranscript,
                 createdAt: margin.createdAt,
                 layerId: layer.id,
-                marginId: margin.id
+                marginId: margin.id,
+                order: SharedMarginPacketOrder.tieKey(margin)
             )
         }
         if includeOwnMargins {
@@ -212,6 +213,8 @@ public enum MarginLayerSynthesis {
         let createdAt: Date
         let layerId: String?
         let marginId: String
+        /// A friend's Margin's place in its packet (#7242); nil for your own.
+        var order: String? = nil
 
         func entry(citationId: String) -> Entry {
             Entry(
@@ -233,7 +236,7 @@ public enum MarginLayerSynthesis {
         if a.senderLabel != b.senderLabel { return a.senderLabel < b.senderLabel }
         if a.createdAt != b.createdAt { return a.createdAt < b.createdAt }
         if a.layerId != b.layerId { return (a.layerId ?? "") < (b.layerId ?? "") }
-        return a.marginId < b.marginId
+        return (a.order ?? a.marginId) < (b.order ?? b.marginId)
     }
 
     /// The listener's copy has a position for the Margin. Ambiguous or missing matches are not

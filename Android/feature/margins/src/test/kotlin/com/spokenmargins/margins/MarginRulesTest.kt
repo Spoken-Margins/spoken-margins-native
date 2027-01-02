@@ -24,6 +24,13 @@ class MarginRulesTest {
         assertEquals(listOf("early", "late", "none"), all.sortedWith(sourceOrder).map { it.id })
     }
 
+    /** A friend's ids are made at import, so a tie on place and time keeps the order the bridge gave, the packet's. */
+    @Test fun marginsAndRepliesTiedOnPlaceAndTimeKeepTheOrderGiven() {
+        val roots = listOf("d", "a", "c").map { margin(it, at = 5_000, sender = "Sam") }
+        val replies = listOf("z", "b", "y").map { margin(it, at = 5_000, sender = "Sam", reply = "d") }
+        assertEquals(listOf("d", "z", "b", "y", "a", "c"), threads(roots + replies).map { it.margin.id })
+    }
+
     @Test fun repliesSitUnderWhatTheyAnswerAndOrphansSaySo() {
         val rows = threads(listOf(margin("theirs", at = 5_000, sender = "Sam"), margin("mine", at = 1_000, reply = "theirs"),
             margin("lost", at = 2_000, reply = "gone")))

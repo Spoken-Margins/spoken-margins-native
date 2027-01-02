@@ -75,12 +75,14 @@ fun words(margin: Margin): String = margin.text?.takeIf { it.isNotBlank() }
     ?: if (margin.isBareMark) "Marked spot" else if (margin.transcribing) "Transcribing…" else if (margin.transcriptFailed) "No words were recognised. The recording is saved."
     else if (margin.isSpoken) "No words yet. The recording is saved." else "Empty Margin"
 
-/** Within an item, Margins read in the order they sit in the source; those with no place come last (#777). */
+/**
+ * Within an item, Margins read in the order they sit in the source; those with no place come last (#777). Ties are left
+ * as given: the bridge hands a packet's same-second Margins over in record order, and a friend's ids are random (#7242).
+ */
 val sourceOrder: Comparator<Margin> = compareBy<Margin>(
     { if (!it.hasPlace) 2 else if (it.place.mediaTimeMs != null) 0 else 1 },
     { it.place.mediaTimeMs ?: it.place.charStart?.toLong() ?: 0L },
     { createdAt(it) },
-    { it.id },
 )
 
 data class ThreadRow(val margin: Margin, val depth: Int, val note: String? = null)
@@ -92,7 +94,7 @@ fun threads(margins: List<Margin>, order: Comparator<Margin> = sourceOrder): Lis
     val roots = margins.filter { it.replyToId == null || it.replyToId !in byId || it.replyToId == it.id }.sortedWith(order)
     val rows = mutableListOf<ThreadRow>()
     val seen = mutableSetOf<String>()
-    val oldestFirst = compareBy<Margin>({ createdAt(it) }, { it.id })
+    val oldestFirst = compareBy<Margin> { createdAt(it) }
     fun walk(margin: Margin, depth: Int) {
         if (!seen.add(margin.id)) return
         val orphan = margin.replyToId != null && margin.replyToId !in byId

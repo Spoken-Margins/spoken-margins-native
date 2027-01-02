@@ -66,7 +66,8 @@ public enum SharedMarginReview {
     }
 
     /// The item's new shared Margins in playing order: by place in the episode, then, where two share a place,
-    /// by sender label and then by when it was made, so the same Margins always play the same way round.
+    /// by sender label and then, within one packet, by its record order (#7242), so every phone plays them the same way
+    /// round. Across packets it is by when each was stamped.
     ///
     /// `ownMargins` are the listener's own Margins on the item. A friend's reply to one of them says so (#3221).
     public static func entries(
@@ -91,7 +92,7 @@ public enum SharedMarginReview {
         // A copy of the listener's own Margin that came back in a packet is not a friend's to offer (#4697), the same
         // rule the Library row's count uses, so the row and the offer say the same number.
         let ownIdentities = OwnMarginEchoes.identities(of: ownMargins)
-        return layers.flatMap { layer -> [Entry] in
+        return inPlayOrder(layers.flatMap { layer -> [Entry] in
             let layerRecords = OwnMarginEchoes.withoutEchoes(records[layer.id] ?? [], in: layer, ownIdentities: ownIdentities)
             guard SharedMarginPrompts.isLayerPlaybackEligible(layer, records: layerRecords) else { return [] }
             return layerRecords.compactMap { record -> Entry? in
@@ -101,7 +102,7 @@ public enum SharedMarginReview {
                 guard record.isNewToListener, SharedMarginPrompts.isPlayable(record, in: layer) else { return nil }
                 return entry(for: record, in: layer, durationMs: durationMs, replyContext: contexts[record.id])
             }
-        }.placingAfterOthersLast(durationMs: durationMs).sorted(by: playsBefore)
+        }.placingAfterOthersLast(durationMs: durationMs))
     }
 
     /// One Margin's entry from its plan (#3789). A Margin with no usable time gets a placeholder time, set by
@@ -209,7 +210,14 @@ public enum SharedMarginReview {
         return "\(count) new Margin\(count == 1 ? "" : "s") from \(whose). Hear \(count == 1 ? "it" : "them") in place first, then carry on from where you were."
     }
 
-    static func playsBefore(_ lhs: Entry, _ rhs: Entry) -> Bool {
+    /// `entries` in the order they play: `playsBefore`, then one packet's Margins at one place in its record order (#7242).
+    static func inPlayOrder(_ entries: [Entry]) -> [Entry] {
+        SharedMarginPacketOrder.settling(entries.sorted(by: playsBefore), tied: {
+            $0.playsAfterOthers == $1.playsAfterOthers && $0.mediaTimeMs == $1.mediaTimeMs && $0.senderLabel == $1.senderLabel
+        }, record: \.interjection)
+    }
+
+    private static func playsBefore(_ lhs: Entry, _ rhs: Entry) -> Bool {
         if lhs.playsAfterOthers != rhs.playsAfterOthers { return rhs.playsAfterOthers }
         if lhs.mediaTimeMs != rhs.mediaTimeMs { return lhs.mediaTimeMs < rhs.mediaTimeMs }
         let (left, right) = (lhs.senderLabel, rhs.senderLabel)

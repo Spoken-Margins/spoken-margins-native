@@ -286,6 +286,7 @@ extension PlaybackLivePassage.Margin {
               let offset = starts.character(atMediaTimeMs: mediaTimeMs) else { return nil }
         let isApproximate = if case .roughly = prompt.plan { true } else { false }
         self.init(id: "shared::\(prompt.layer.id)::\(prompt.interjection.id)", offset: offset, origin: .shared,
-                  isApproximate: isApproximate, mediaTimeMs: mediaTimeMs, announcementID: prompt.interjection.id)
+                  isApproximate: isApproximate, mediaTimeMs: mediaTimeMs, announcementID: prompt.interjection.id,
+                  order: "shared::" + SharedMarginPacketOrder.tieKey(prompt.interjection))
     }
 }

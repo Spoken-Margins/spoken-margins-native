@@ -144,7 +144,8 @@ public enum SharedMarginPrompts {
                 let records = (recordsByLayerID[layer.id] ?? [])
                     .filter { isPlayable($0, in: layer) }
                     .sorted { lhs, rhs in
-                        position(lhs, in: layer, durationMs: durationMs) < position(rhs, in: layer, durationMs: durationMs)
+                        let (left, right) = (position(lhs, in: layer, durationMs: durationMs), position(rhs, in: layer, durationMs: durationMs))
+                        return left == right ? SharedMarginPacketOrder.precedes(lhs, rhs) : left < right
                     }
                 return records.enumerated().compactMap { pair -> ImportedCommentaryPrompt? in
                     let (offset, record) = pair
@@ -184,10 +185,13 @@ public enum SharedMarginPrompts {
                 )
             }
             return false
-        }.sorted {
-            position($0.interjection, in: $0.layer, durationMs: $0.durationMs)
-                < position($1.interjection, in: $1.layer, durationMs: $1.durationMs)
-        }
+        }.enumerated().sorted {
+            let (left, right) = ($0.element, $1.element)
+            let (at, other) = (position(left.interjection, in: left.layer, durationMs: left.durationMs),
+                               position(right.interjection, in: right.layer, durationMs: right.durationMs))
+            // A tie keeps the order `prompts` gave, which is the packet's (#7242).
+            return at == other ? $0.offset < $1.offset : at < other
+        }.map(\.element)
     }
 }
 

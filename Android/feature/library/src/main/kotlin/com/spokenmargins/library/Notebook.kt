@@ -35,7 +35,7 @@ fun threads(margins: List<Margin>, audio: Boolean): List<MarginThread> {
     val grouped = margins.groupBy { rootOf(it).id }
     return grouped.map { (rootId, all) ->
         MarginThread(byId.getValue(rootId), all.filter { it.id != rootId }.sortedBy { it.createdAt })
-    }.sortedWith(compareBy<MarginThread> { it.root.position(audio) ?: Long.MAX_VALUE }.thenBy { it.root.createdAt }.thenBy { it.root.id })
+    }.sortedWith(compareBy<MarginThread> { it.root.position(audio) ?: Long.MAX_VALUE }.thenBy { it.root.createdAt })
 }
 
 private const val SPAN_MS = 10 * 60_000L

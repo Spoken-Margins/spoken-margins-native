@@ -18,7 +18,7 @@ extension SharedMarginReview {
     ) -> [Entry] {
         let contexts = replyContexts(layers: layers, records: records, ownMargins: ownMargins)
         let ownIdentities = OwnMarginEchoes.identities(of: ownMargins) // #4697: the same rule as `entriesInMemory`
-        return layers.flatMap { layer -> [Entry] in
+        return inPlayOrder(layers.flatMap { layer -> [Entry] in
             let layerRecords = OwnMarginEchoes.withoutEchoes(records[layer.id] ?? [], in: layer, ownIdentities: ownIdentities)
             guard asking || layer.revealMode == .guided,
                   SharedMarginPrompts.isLayerPlaybackEligible(layer, records: layerRecords) else { return [] }
@@ -26,6 +26,6 @@ extension SharedMarginReview {
                 guard record.isNewToListener, SharedMarginPrompts.isPlayable(record, in: layer) else { return nil }
                 return entry(for: record, in: layer, durationMs: nil, replyContext: contexts[record.id])
             }
-        }.placingAfterOthersLast(durationMs: nil).sorted(by: playsBefore)
+        }.placingAfterOthersLast(durationMs: nil))
     }
 }
