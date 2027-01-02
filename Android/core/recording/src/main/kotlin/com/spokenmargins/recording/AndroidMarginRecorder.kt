@@ -48,8 +48,9 @@ fun interface PhraseListener {
 class OnDevicePhraseListener(private val context: Context) : PhraseListener {
     override fun listen(language: String, onHeard: (Heard) -> Unit, onEnd: () -> Unit): PhraseListening? {
         if (Build.VERSION.SDK_INT < 33 || !OnDevice.available(context)) return null
-        val recognition = Recognition(context, language, onHeard) { onEnd() }
-        recognition.start()
+        val recognition = Recognition(context, language, onHeard, onEnd = { onEnd() })
+        // A recognizer that can't start only costs "stop margin", never the recording.
+        runCatching { recognition.start() }.getOrElse { return null }
         return object : PhraseListening {
             override fun write(samples: ShortArray, count: Int) = recognition.write(OnDevice.downsample(samples, count))
             override fun close() = recognition.cancel()
