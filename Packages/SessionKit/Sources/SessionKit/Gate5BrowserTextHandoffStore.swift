@@ -191,6 +191,7 @@ private struct BrowserTextPayload: Codable {
     var text: String
     var selection: BrowserTextSelection?
     var requestedContinuation: BrowserTextContinuation?
+    var paperPDF: String?
 
     init(id: String, handoff: BrowserTextHandoff) {
         self.id = id
@@ -201,6 +202,7 @@ private struct BrowserTextPayload: Codable {
         text = handoff.text
         selection = handoff.selection
         requestedContinuation = handoff.requestedContinuation
+        paperPDF = handoff.paperPDF
     }
 
     func handoff(expectedID: String) throws -> BrowserTextHandoff {
@@ -227,7 +229,8 @@ private struct BrowserTextPayload: Codable {
             text: cleanedText,
             contentFormat: contentFormat,
             selection: selection,
-            requestedContinuation: requestedContinuation ?? BrowserTextContinuation(startSession: false, preferredPlaybackOwner: "app")
+            requestedContinuation: requestedContinuation ?? BrowserTextContinuation(startSession: false, preferredPlaybackOwner: "app"),
+            paperPDF: paperPDF
         )
     }
 }

@@ -78,8 +78,13 @@ extension Gate1AppModel {
             let route = CopiedLinkRoute.of(copiedURL: request.inputURL, result: result)
             if route == .pdf { try await importPDFFromLinkField(url); return true }
             if route == .article, let article = await readLinkAsArticleOrOfferSafari(url, sharedAs: trimmed, after: result, startSession: startNow) {
-                guard let itemId = importBrowserTextItem(article, opensItem: false) else { return false }
-                rememberSharedLinkVoiceover(sharedURL: url, article: article, itemId: itemId, fetched: fetched)
+                switch await paperInstead(of: article) {
+                case .paper(let itemId, let outcome):
+                    reportAddedToLibrary(title: article.source.title, itemId: itemId, alreadyHere: outcome == .alreadyHere)
+                case .page(let page):
+                    guard let itemId = importBrowserTextItem(page, opensItem: false) else { return false }
+                    rememberSharedLinkVoiceover(sharedURL: url, article: page, itemId: itemId, fetched: fetched)
+                }
                 return true
             }
             return importResolvedSourceLink(request: request, result: result, startSession: startNow)

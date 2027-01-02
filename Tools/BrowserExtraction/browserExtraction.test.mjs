@@ -2093,3 +2093,16 @@ test("fallbacks keep an essay whose own wrapper is named sidebar, though other t
     assert.match(text, /The essay goes on/, name);
   }
 });
+
+test("a paper page names its PDF in the readable capture, and other captures don't (#7201)", () => {
+  const capture = (head) => {
+    const { document } = parseHTML(`<html><head><title>P</title>${head}</head><body><article><p>Abstract words here.</p></article></body></html>`);
+    Object.defineProperty(document, "URL", { value: "https://example.org/abs/1" });
+    return captureReadablePage({ crypto: { randomUUID: () => "id" }, navigator: {} }, document).paperPDF;
+  };
+  assert.equal(capture('<meta name="citation_pdf_url" content="/pdf/1.pdf">'), "https://example.org/pdf/1.pdf");
+  assert.equal(capture('<meta name="Citation_PDF_URL" content="http://example.org/1.pdf">'), "http://example.org/1.pdf");
+  assert.equal(capture('<meta name="citation_pdf_url" content="  ">'), undefined);
+  assert.equal(capture('<meta name="citation_pdf_url" content="javascript:alert(1)">'), undefined);
+  assert.equal(capture(""), undefined);
+});

@@ -871,6 +871,8 @@ public struct BrowserTextHandoff: Codable, Equatable, Sendable {
     public var selection: BrowserTextSelection?
     public var requestedContinuation: BrowserTextContinuation
     public var documentStructure: PDFDocumentStructure?
+    /// The PDF the captured page names as its paper (`citation_pdf_url`, #7201). Read once at import, never stored.
+    public var paperPDF: String?
 
     public init(
         schemaVersion: String = "browser-text-handoff.v1",
@@ -881,8 +883,10 @@ public struct BrowserTextHandoff: Codable, Equatable, Sendable {
         contentFormat: BrowserTextContentFormat? = nil,
         selection: BrowserTextSelection? = nil,
         requestedContinuation: BrowserTextContinuation = BrowserTextContinuation(),
-        documentStructure: PDFDocumentStructure? = nil
+        documentStructure: PDFDocumentStructure? = nil,
+        paperPDF: String? = nil
     ) {
+        self.paperPDF = paperPDF
         self.schemaVersion = schemaVersion
         self.itemId = itemId
         self.captureMode = captureMode

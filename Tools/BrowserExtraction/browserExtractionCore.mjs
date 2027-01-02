@@ -109,6 +109,19 @@ export function sourceMetadata(documentRef, extraction = {}) {
   };
 }
 
+// The PDF a paper's page names for itself, the tag Google Scholar reads (#7201). The app asks for it only when the
+// listener adds the page.
+export function paperPDFURL(documentRef) {
+  const named = metaContent(documentRef, ["meta[name='citation_pdf_url' i]"]);
+  if (!named) return null;
+  try {
+    const url = new URL(named, documentURL(documentRef));
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 function payloadID(globalRef) {
   return globalRef.crypto && typeof globalRef.crypto.randomUUID === "function"
     ? globalRef.crypto.randomUUID()
@@ -124,6 +137,7 @@ function buildPayload(globalRef, documentRef, captureMode, contentFormat, text, 
     source: sourceMetadata(documentRef, extraction),
     text: String(text || "").trim(),
     selection: null,
+    ...(captureMode === "readable_page" && paperPDFURL(documentRef) ? { paperPDF: paperPDFURL(documentRef) } : {}),
     requestedContinuation: {
       startSession: false,
       preferredPlaybackOwner: "app"

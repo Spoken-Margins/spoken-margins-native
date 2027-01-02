@@ -185,8 +185,15 @@ extension Gate1AppModel {
                 // With something in Now Playing the import still shows its item and never touches playback (#1437).
                 let hadSession = hasActiveSession
                 // While the first-run pick claims what arrives, the page joins its arrival: no item screen, no start (#5626).
-                let imported = hangTelemetry.labels.scoped("browserTextPayload.import") {
-                    firstRunArrivalSink?.isClaiming == true ? importClippedPageForArrival(handoff, payloadID: payloadID) : importClippedPage(handoff)
+                let imported: Bool
+                switch await paperInstead(of: handoff) { // the Safari button on a paper's page (#7201)
+                case .paper(let itemId, let outcome):
+                    importClippedPaper(itemId: itemId, outcome: outcome, title: handoff.source.title, payloadID: payloadID)
+                    imported = true
+                case .page(let page):
+                    imported = hangTelemetry.labels.scoped("browserTextPayload.import") {
+                        firstRunArrivalSink?.isClaiming == true ? importClippedPageForArrival(page, payloadID: payloadID) : importClippedPage(page)
+                    }
                 }
                 if imported {
                     await removeFailedSharesAnswered(byPageAt: handoff.source.url)
@@ -209,7 +216,7 @@ extension Gate1AppModel {
     }
 
     /// The side effects of `reportPendingHandoffsAdded` without its banner, for items the first-run card showed (#5626).
-    private func settleArrivalItems(_ itemIds: [String], outcomes: [String: ImportOutcome]) {
+    func settleArrivalItems(_ itemIds: [String], outcomes: [String: ImportOutcome]) {
         var seen = Set<String>()
         let unique = itemIds.filter { seen.insert($0).inserted }
         settleSafariOfferAfterShare(addedItemCount: unique.count)
@@ -395,13 +402,22 @@ extension Gate1AppModel {
                         firstRunArrivalSink?.arrivalFailed(
                             arrivalId, reason: ListenerErrorText.message(for: message), refusal: transcriptRefusalBannerText([message]))
                     case .ordinary:
-                        // The item write keeps its label; the Library read after it runs off the main thread (#2256).
-                        let imported = try hangTelemetry.labels.scoped("pendingBrowserTextImport") {
-                            try browserTextImportEngine().importBrowserTextInBackgroundWithOutcome(Self.sanitizedBrowserTextHandoff(handoff))
+                        let addedId: String
+                        let outcome: ImportOutcome
+                        switch await paperInstead(of: handoff) { // a paper's page shared from Safari (#7201)
+                        case .paper(let itemId, let found):
+                            (addedId, outcome) = (itemId, found)
+                        case .page(let page):
+                            // The item write keeps its label; the Library read after it runs off the main thread (#2256).
+                            let imported = try hangTelemetry.labels.scoped("pendingBrowserTextImport") {
+                                try browserTextImportEngine().importBrowserTextInBackgroundWithOutcome(Self.sanitizedBrowserTextHandoff(page))
+                            }
+                            addedId = try await finishBackgroundBrowserTextImportOffMain(imported.item, handoff: page)
+                            outcome = imported.outcome
+                            PageOnlyPaperAdds.note(addedId, text: page.text)
                         }
-                        let addedId = try await finishBackgroundBrowserTextImportOffMain(imported.item, handoff: handoff)
                         // The same file shared twice in one drain was added by its first share: the second is not "already here".
-                        if imported.outcome != .added, !addedItemIds.contains(addedId) { importOutcomes[addedId] = imported.outcome }
+                        if outcome != .added, !addedItemIds.contains(addedId) { importOutcomes[addedId] = outcome }
                         addedItemIds.append(addedId)
                         firstRunArrivalSink?.arrivalAdded(arrivalId, itemId: addedId)
                         await removeFailedSharesAnswered(byPageAt: handoff.source.url)

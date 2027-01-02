@@ -28,9 +28,11 @@ extension Gate1AppModel {
         }
         let confirmation = AddedToLibraryConfirmation(
             title: title, nowPlayingIsEmpty: nowPlayingIsEmpty, show: show, showIsFollowed: show.map(isFollowing) ?? false)
+        // A paper's page kept without its paper says so (#7201).
+        let pageOnly = PageOnlyPaperAdds.take(itemId)
         let message = alreadyHere
             ? AddedToLibraryConfirmation.message(for: .alreadyHere, title: title) ?? confirmation.message
-            : confirmation.message
+            : pageOnly ? PaperPagePDF.addedMessage : confirmation.message
         reportConfirmation(message, action: nextStepAction(confirmation.nextStep, title: title, itemId: itemId),
                            naming: show?.title ?? title, wholeSentence: alreadyHere ? AddedToLibraryConfirmation.bannerMessage(for: .alreadyHere, title: title) : nil)
     }

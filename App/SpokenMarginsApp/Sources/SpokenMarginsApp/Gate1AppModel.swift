@@ -1267,6 +1267,7 @@ final class Gate1AppModel: ObservableObject {
         do {
             if hasActiveSession || (!opensItem && !handoff.requestedContinuation.startSession) {
                 let (itemId, outcome) = try importBrowserTextInBackgroundWithOutcome(handoff) // .alreadyHere is said (#5876)
+                PageOnlyPaperAdds.note(itemId, text: handoff.text) // #7201
                 if opensItem { openItem(id: itemId) } // #1437: a share shows its item whatever is in Now Playing; playback is untouched
                 reportAddedToLibrary(title: handoff.source.title, itemId: itemId, alreadyHere: outcome == .alreadyHere)
                 return itemId
@@ -1292,7 +1293,11 @@ final class Gate1AppModel: ObservableObject {
                 startItem(id: importedItemId)
             } else {
                 screen = .item
-                reportConfirmation("Imported browser text from \(handoff.source.title).", naming: handoff.source.title)
+                if PaperPagePDF.isPageOnly(handoff.text) { // #7201
+                    reportConfirmation(PaperPagePDF.addedMessage)
+                } else {
+                    reportConfirmation("Imported browser text from \(handoff.source.title).", naming: handoff.source.title)
+                }
             }
             return importedItemId
         } catch {
@@ -2316,9 +2321,17 @@ final class Gate1AppModel: ObservableObject {
                     if let found = try? store.loadItemSummary(id: id), found.deletedAt == nil {
                         reportConfirmation("This article is already in your Library."); return
                     }
+                    switch await paperInstead(of: handoff) { // #7201
+                    case .paper:
+                        reportConfirmation("Added the paper from its original website.")
+                        return
+                    case .page(let page):
+                        handoff = page
+                    }
                     handoff.itemId = id
                     try await importBrowserTextInBackgroundReloadingOffMain(handoff)
-                    reportConfirmation("Added article from its original website.")
+                    reportConfirmation(PaperPagePDF.isPageOnly(handoff.text) // #7201
+                        ? PaperPagePDF.addedMessage : "Added article from its original website.")
                 }
             } catch { reportFailure(error, context: "Article import failed") }
         }
