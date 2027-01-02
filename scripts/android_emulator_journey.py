@@ -3,8 +3,8 @@
 
 Share a short text in, press Play, see the player reach PLAYING and its position move, record and save a Margin,
 close the app, reopen it, and see that the place and the Margin are still there. Then use the home screen widget and
-the two Quick Settings tiles, also with the app killed. Then two listeners share a book club
-(android_emulator_club_journey.py). Needs `adb` on PATH, one booted
+the two Quick Settings tiles, also with the app killed. Then each area's screens are
+tried (android_emulator_areas_journey.py), and two listeners share a book club (android_emulator_club_journey.py). Needs `adb` on PATH, one booted
 emulator and the debug APK installed with its permissions granted. Screenshots, screen dumps and the log go to --out,
 pass or fail. Usage: android_emulator_journey.py --out DIR
 """
@@ -397,38 +397,6 @@ class Journey:
         self.shot("all-margins")
 
 
-def quick(self):
-    shell("am", "start", "-W", "-n", SHARE, "-a", "android.intent.action.SEND", "-t", "text/plain",
-          "--es", "android.intent.extra.SUBJECT", TITLE, "--es", "android.intent.extra.TEXT", TEXT)
-    self.wait("Added to Library")
-    self.tap("Done")
-    self.open_app()
-    self.tap(re.escape(f"Play {TITLE}"))
-    self.state("PLAYING")
-    self.pause()
-    self.wait("Record a Margin")
-    self.shot("player-100")
-    shell("settings", "put", "system", "font_scale", "2.0")
-    time.sleep(8)
-    self.open_app()
-    self.wait("Next", seconds=60)
-    self.wait("Back")
-    self.shot("player-200")
-    for word, button in (("Back", "Skip back"), ("Next", "Skip forward")):
-        before = self.play() or self.pause()
-        self.play()
-        time.sleep(8)
-        before = self.pause()
-        self.tap(button)
-        time.sleep(3)
-        after = self.pause()
-        self.say(f"{word}: {before} ms -> {after} ms")
-    self.shot("after-taps")
-
-
-Journey.run = quick
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
@@ -438,7 +406,17 @@ def main():
     try:
         adb("logcat", "-c", check=False)
         journey.run()
-        # Imported here: that module takes its tools from this one.
+        # Imported here: those modules take their tools from this one.
+        from android_emulator_areas_journey import areas_journey
+        from android_emulator_club_journey import club_journey
+        failed = areas_journey(journey)
+        # The club journey starts from an app with no Library of its own to collide with.
+        shell("pm", "clear", PACKAGE)
+        for permission in ("RECORD_AUDIO", "POST_NOTIFICATIONS"):
+            shell("pm", "grant", PACKAGE, f"android.permission.{permission}", check=False)
+        club_journey(journey)
+        if failed:
+            raise Failed(f"Areas failed: {', '.join(failed)}")
         journey.say("PASS")
         return 0
     except (Failed, subprocess.TimeoutExpired, subprocess.CalledProcessError, ET.ParseError) as error:
