@@ -46,8 +46,8 @@ For each club, and only this:
 - A club holds at most 200 posts and 200 MB. A full club answers `409 club_full`; the app says "This club is full" and offers to start a new one.
 - **A club with no post in its first 7 days is deleted.** Nobody can fill the disk for 90 days with empty clubs.
 - **Clubs have their own cap of 5 GB, separate from share links**, so neither can crowd out the other. Past it, a new club or post gets `503 full`, which the app already treats as "couldn't right now" (the share-link rule).
-- **Per hashed network address, in memory only:** 30 requests an hour (as link uploads), and at most 200 MB of posts an hour. One address cannot fill 5 GB in less than a day.
-- Post uploads share the busy slot link uploads use, so a flood of uploads cannot starve memory (`linkSlots`). Since #6537 a post or link upload first arrives into an unlinked file in the state folder's `spool/` (at most three at once, else `503 busy`), and takes `linkSlots` only to read it back and store it, so a slow sender never holds that slot. While bytes keep coming, the 30 s read timeout moves on: an upload is cut off after 30 s with no new byte, below 4 KB/s on average, or at 3 minutes (`upload_spool.go`).
+- **Per hashed network address, in memory only:** 30 requests an hour (as link uploads), and at most 200 MB of posts an hour. One address cannot fill 5 GB in less than a day. An IPv6 /48 is counted a second time, at 8 times the requests and twice the bytes (2027-01-02). A try answered 503 is given back.
+- Post uploads share the busy slot link uploads use, so a flood of uploads cannot starve memory (`linkSlots`). Since #6537 a post or link upload first arrives into an unlinked file in the state folder's `spool/` (at most 16 at once, shared between networks by `internal/fairslots`, else `503 busy`), and takes `linkSlots` only to read it back and store it, so a slow sender never holds that slot. While bytes keep coming, the 30 s read timeout moves on: an upload is cut off after 30 s with no new byte, below 4 KB/s on average, or at 3 minutes (`upload_spool.go`).
 
 ## 4. What the server logs
 

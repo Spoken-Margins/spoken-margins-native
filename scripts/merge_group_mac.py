@@ -31,7 +31,8 @@ PARTS = {
 def verdict(part: str, mac_job: str, outcome: str, app_outcome: str = '') -> tuple[bool, str]:
     """(passed, one line) for <part> of the merge-group Mac job.
 
-    mac_job: the job's result as `needs.mac-group.result` gives it (success, failure, cancelled, skipped, or empty).
+    mac_job: the job's result as `needs.mac-group.result` gives it (success, failure, cancelled, skipped,
+    abandoned when GitHub gave it no Mac, #7074, or empty).
     outcome: that part's step outcome from the job's outputs (success, failure, cancelled, skipped, or empty when the
     job never reached it). app_outcome: the app build's outcome, read only to say why the guards did not run."""
     if part not in PARTS:
@@ -45,7 +46,7 @@ def verdict(part: str, mac_job: str, outcome: str, app_outcome: str = '') -> tup
         return True, f'{what} passed on the merge group\'s Mac.'
     if outcome == 'failure':
         return False, f'{what} failed on the merge group\'s Mac. {where}'
-    if mac_job == 'cancelled' or outcome == 'cancelled':
+    if mac_job in ('cancelled', 'abandoned') or outcome == 'cancelled':
         return False, (f'{what} did not finish: the merge group\'s Mac job was cancelled (no Mac came, it hit its '
                        f'time limit, or the run was cancelled). {where}')
     if mac_job in ('skipped', ''):

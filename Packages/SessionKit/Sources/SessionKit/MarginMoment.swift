@@ -118,6 +118,8 @@ public struct MarginMomentSequence: Sendable, Equatable {
     /// A Margin of this review had the floor before a restart put it back among the unplayed, so Stop still treats the
     /// review as one the listener has heard something of (`hasReachedAMargin`).
     private var reachedBeforeRestart = false
+    /// The source has played to its end under this review (`sourceEnded`), so no playback will reach a Margin again.
+    private var sourceHasEnded = false
 
     /// `otherMargins` are the item's spoken Margins when the moment starts. Margins recorded later aren't
     /// included, so a new Margin never replays right after it's saved.
@@ -308,6 +310,40 @@ public struct MarginMomentSequence: Sendable, Equatable {
         return first
     }
 
+    /// What a review does with the source's own end.
+    public enum SourceEnd: Sendable, Equatable {
+        /// Nothing left to play here: the end is an ordinary end of the source.
+        case notTaken
+        /// A Margin's voice is already sounding; the rest follow it.
+        case voiceHasTheFloor
+        /// Play this Margin now. It is the floor's from here.
+        case playNow(MarginMomentAnchor)
+    }
+
+    /// The source played to its end at `end` (#7170). A Margin placed there or past it (a friend's copy was longer, or
+    /// the reply was made after finishing) is never crossed by playback, so a review plays what is left now, each after
+    /// the one before. `from` is the last place playback was seen, nil after the listener moved the source: Margins the
+    /// listener skipped over stay unplayed (#1646).
+    public mutating func sourceEnded(atMediaTimeMs end: Int, playedFrom from: Int?) -> SourceEnd {
+        guard let review, review.leadInMs > 0 else { return .notTaken }
+        if isPlayingMargin {
+            sourceHasEnded = true
+            return .voiceHasTheFloor
+        }
+        let reachable = from.map { min($0, end) } ?? end - tickAdvanceLimitMs
+        let due = unplayed.filter { $0.mediaTimeMs >= reachable }
+        guard phase == .leadIn, let next = due.first else { return .notTaken }
+        sourceHasEnded = true
+        unplayed = due
+        target = next
+        return .playNow(play(next))
+    }
+
+    /// The listener moved the source after it ended: it can reach the Margins still to come by playing again.
+    public mutating func sourceMoved() {
+        sourceHasEnded = false
+    }
+
     /// "Play it now" during the lead-in: skip the rest of the lead-in and play the chosen Margin.
     public mutating func jumpToTarget() -> MarginMomentAnchor? {
         guard phase == .leadIn, unplayed.contains(target) else { return nil }
@@ -344,7 +380,7 @@ public struct MarginMomentSequence: Sendable, Equatable {
             return .reviewDone(returnToMediaTimeMs: nil, resumes: review.leadInMs == 0 ? review.resumesAtEnd : true)
         }
         target = next
-        if next.mediaTimeMs <= stoppedAt { return .playNow(play(next)) }
+        if sourceHasEnded || next.mediaTimeMs <= stoppedAt { return .playNow(play(next)) }
         phase = .leadIn
         return .continueSource
     }
@@ -397,6 +433,7 @@ public struct MarginMomentSequence: Sendable, Equatable {
         let later = unplayed.filter { $0.marginId != marginId && (review != nil || $0.mediaTimeMs > margin.mediaTimeMs) }
         unplayed = review != nil ? [margin] + later : Self.inPlaybackOrder([margin] + later)
         playing = nil
+        sourceHasEnded = false // the longer run-up plays the source again
         target = margin
         phase = .leadIn
         startMediaTimeMs = max(0, margin.mediaTimeMs - max(0, lengthened))

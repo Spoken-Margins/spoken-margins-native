@@ -18,11 +18,13 @@ extension Gate1AppModel {
             id: bookItemId, kind: session.kind, title: session.title, author: session.bookAuthor, createdAt: Date()
         )
         let appended = try await StoreReader(store).readInOrder(LiveSessionWrites.orderKey, priority: .userInitiated) { store in
+            if let directory { try? LiveSessionWrites.settleBookRecord(itemId: bookItemId, directory: directory, in: store) }
             let record = directory.flatMap { LiveSessionRecord.load(itemId: bookItemId, from: $0) }
             let appended = try LiveSessionWrites.appendToBook(session, bookItemId: bookItemId, newBook: newBook, record: record, in: store)
             if let directory {
-                // A record that failed to save shows no photo and loses the session's place lines, as for any session (#4180).
-                try? appended.record.save(in: directory)
+                // A record that failed to save stays owed: the next book write, or the next launch, writes it (#7236).
+                // Until then it shows no photo and no place lines, as for any session (#4180).
+                try? LiveSessionWrites.settleBookRecord(itemId: bookItemId, directory: directory, in: store)
                 OutsideBookShelf.saveEntry(OutsideBookIndex.entry(for: appended.item, record: appended.record), itemId: bookItemId, in: directory, store: store)
             }
             return appended
@@ -45,10 +47,11 @@ extension Gate1AppModel {
         let directory = Self.liveSessionDirectory
         // Its place in line is taken now, so a Resume and the next End stay in the order they were asked.
         let request = StoreReader(store).enqueueInOrder(LiveSessionWrites.orderKey, priority: .userInitiated) { store in
+            if let directory { try? LiveSessionWrites.settleBookRecord(itemId: bookItemId, directory: directory, in: store) }
             let record = directory.flatMap { LiveSessionRecord.load(itemId: bookItemId, from: $0) }
             let off = try LiveSessionWrites.takeOffBook(sessionId: session.id, bookItemId: bookItemId, record: record, in: store)
             guard off.removedSession != nil, let directory else { return off }
-            if let kept = off.record { try? kept.save(in: directory) } else { LiveSessionRecord.remove(itemId: bookItemId, from: directory) }
+            try? LiveSessionWrites.settleBookRecord(itemId: bookItemId, directory: directory, in: store)
             if let item = try? store.loadItem(id: bookItemId) {
                 OutsideBookShelf.saveEntry(OutsideBookIndex.entry(for: item, record: off.record), itemId: bookItemId, in: directory, store: store)
             }
@@ -102,7 +105,9 @@ extension Gate1AppModel {
     func changeOutsideBookStop(itemId: String, sessionId: String, kind: ElsewhereKind, text: String) async -> Bool {
         guard let directory = Self.liveSessionDirectory, let store else { return false }
         let read = OutsideBookField.read(kind: kind, text: text)
-        let changed = try? await StoreReader(store).readInOrder(LiveSessionWrites.orderKey, priority: .userInitiated) { _ -> Bool in
+        let changed = try? await StoreReader(store).readInOrder(LiveSessionWrites.orderKey, priority: .userInitiated) { store -> Bool in
+            // A record still owed would be written over this change.
+            try LiveSessionWrites.settleBookRecord(itemId: itemId, directory: directory, in: store)
             guard let record = LiveSessionRecord.load(itemId: itemId, from: directory),
                   let updated = OutsideBookAppend.changeStop(sessionId: sessionId, to: read, in: record) else { return false }
             try updated.save(in: directory)
@@ -130,7 +135,17 @@ extension Gate1AppModel {
     /// file is missing). Before it is loaded the start screen shows no Pick up group, never the first-run look.
     func loadOutsideBookShelf() {
         guard let store else { return }
-        Task { await OutsideBookShelf.shared.loadIfNeeded(store: store) }
+        let directory = Self.liveSessionDirectory
+        // First, in the book writes' order: a record a kill left owing is written before the shelf reads the files (#7236).
+        let settle = StoreReader(store).enqueueInOrder(LiveSessionWrites.orderKey) { store -> [String] in
+            guard let directory else { return [] }
+            return try LiveSessionWrites.settleBookRecords(directory: directory, in: store)
+        }
+        Task {
+            let settled = (try? await settle.value) ?? []
+            await OutsideBookShelf.shared.loadIfNeeded(store: store)
+            for itemId in settled { await OutsideBookShelf.shared.reload(itemId: itemId, store: store) }
+        }
     }
 }
 

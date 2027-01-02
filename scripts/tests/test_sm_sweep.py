@@ -218,6 +218,13 @@ class GatheringEvidence(unittest.TestCase):
         evidence = sweep.gather_claim(router, 7, NOW, self.ctx())
         self.assertEqual(sweep.claim_state(evidence, NOW)[0], 'active')
 
+    def test_a_commit_on_the_branch_the_claim_named_keeps_it(self):
+        # #6999: the sweep released "Stop queue row going blank" while its commits sat on a claude/ branch.
+        router = world(events={7: [label_event(at(days=2))]}, refs={'dates': {'abc123': at(hours=3)}})
+        router.on(r'^git/matching-refs/heads/claude/', [{'ref': 'refs/heads/claude/t-1', 'object': {'sha': 'abc123'}}])
+        evidence = sweep.gather_claim(router, 7, NOW, self.ctx(claim_branch={7: 'claude/t-1'}))
+        self.assertEqual(sweep.claim_state(evidence, NOW)[0], 'active')
+
     def test_an_old_label_and_an_old_branch_are_stale(self):
         router = world(events={7: [label_event(at(days=2))]},
                        refs={7: [{'ref': 'refs/heads/ws/7-x', 'object': {'sha': 'abc123'}}],
@@ -1603,6 +1610,89 @@ class QueueState(unittest.TestCase):
         self.assertIn('skipped', sweep.unblock(api, {'number': 7, 'recheck': False, 'blockers': []}))
         self.assertEqual(api.writes, [])
 
+
+
+class BlockedByLabelOnly(unittest.TestCase):
+    """Rule 23 (#7158): `blocked` with no native link sat for weeks after the blocker merged."""
+
+    def decide(self, rows, comments=None, states=None):
+        router = world(open_rest=rows)
+        router.on(r'^issues/(\d+)/comments$', lambda path: (comments or {}).get(
+            int(re.search(r'issues/(\d+)', path).group(1)), []))
+        router.on(r'^issues/(\d+)$', lambda path: (states or {})[int(path.split('/')[1])])
+        router.on(r'^issues/589$', {'body': DIAL_BODY})
+        actions, _ = sweep.decide(facts_of(router))
+        return router, {a['rule']: a for a in actions if a['rule'].startswith('blocked-')}
+
+    def said(self, body, day=1, association='MEMBER', login='uncomposed'):
+        return {'body': body, 'created_at': f'2026-10-0{day}T00:00:00Z', 'author_association': association,
+                'user': {'login': login}}
+
+    MERGED = {'state': 'closed', 'pull_request': {'merged_at': '2026-10-02T00:00:00Z'}}
+    OPEN = {'state': 'open'}
+
+    def held(self, number=7, **kw):
+        return rest_issue(number, labels=['area: x', 'blocked'], **kw)
+
+    def test_a_merged_blocker_clears_though_a_newer_comment_names_another_number(self):
+        comments = {7: [self.said('Moved to `blocked`; it goes back to `ready` when #5215 merges.'),
+                        self.said('#5215 was closed without merging, replaced by #5236. This issue stays `blocked` and '
+                                  'goes back to `ready` when #5236 merges.', day=2),
+                        self.said('**Required cases from #5238** (its PR adds the wiring). The note is held '
+                                  '(`heldAt`) at the end.', day=3)]}
+        _, found = self.decide([self.held()], comments, {5236: self.MERGED})
+        self.assertEqual(found['blocked-cleared']['issues'], [7])
+        self.assertIn('#5236 merged', found['blocked-cleared']['detail'])
+        self.assertNotIn('#5238', found['blocked-cleared']['detail'])
+
+    def test_closed_blockers_are_listed_first_and_counted_apart_from_open_ones(self):
+        rows = [self.held(7), self.held(8), self.held(9)]
+        comments = {7: [self.said('Waits on #5.')], 8: [self.said('Blocked until #6 lands. Part of #2.')],
+                    9: [self.said('Depends on #5 and #6.')]}
+        router, found = self.decide(rows, comments, {5: {'state': 'closed'}, 6: self.OPEN})
+        self.assertEqual(list(found), ['blocked-cleared', 'blocked-held'])
+        self.assertEqual(found['blocked-cleared']['issues'], [7])
+        self.assertEqual(found['blocked-held']['issues'], [8, 9])
+        self.assertTrue(found['blocked-cleared']['detail'].startswith('1 `blocked`'))
+        self.assertIn('native "blocked by" link', found['blocked-cleared']['detail'])
+        self.assertEqual(router.reads.count('issues/5'), 1)
+        self.assertNotIn('issues/2', router.reads)
+
+    def test_a_hold_that_names_no_number_is_listed_as_not_judged(self):
+        comments = {7: [self.said('Waits on #5.'),
+                        self.said('**Default taken:** swapped for `blocked`. This waits for a Diagnostics export.', day=2),
+                        self.said('Seen again, details on #5.', day=3)], 8: []}
+        _, found = self.decide([self.held(7), self.held(8)], comments, {})
+        self.assertNotIn('blocked-cleared', found)
+        self.assertEqual(found['blocked-held']['issues'], [7, 8])
+        self.assertEqual(found['blocked-held']['detail'].count('cannot judge'), 2)
+
+    def test_a_later_hold_or_a_second_condition_is_never_cleared_by_an_old_number(self):
+        later = ('Still waiting for the Diagnostics export.', 'Now held until the next upload.',
+                 'Blocked: needs an upload.', 'Waits on:\n- #6', 'Blocked until an upload contains #5.',
+                 'Waits for a phone-build cut that has #5.', 'This is blocked. It also blocks #5.')
+        for body in later:
+            with self.subTest(body=body):
+                comments = {7: [self.said('Waits on #5.'), self.said(body, day=2)]}
+                _, found = self.decide([self.held()], comments, {5: self.MERGED, 6: self.OPEN})
+                self.assertNotIn('blocked-cleared', found)
+
+    def test_a_strangers_comment_is_ignored(self):
+        comments = {7: [self.said('Blocked until #6 merges.'),
+                        self.said('Blocked until #5 merges.', day=2, association='NONE', login='stranger')]}
+        router, found = self.decide([self.held()], comments, {5: self.MERGED, 6: self.OPEN})
+        self.assertEqual(found['blocked-held']['issues'], [7])
+        self.assertNotIn('issues/5', router.reads)
+
+    def test_an_unreadable_number_is_never_cleared(self):
+        _, found = self.decide([self.held()], {7: [self.said('Waits on #5.')]}, {})
+        self.assertIn('#5 unreadable', found['blocked-held']['detail'])
+
+    def test_a_native_link_is_left_to_rule_18_and_nothing_is_written(self):
+        router, found = self.decide([self.held(7, total=1), self.held(8, blocked_by=1)])
+        self.assertEqual(found, {})
+        self.assertNotIn('issues/7/comments', router.reads)
+        self.assertEqual(router.writes, [])
 
 
 class OwnerAskNeverWaitsOnDesign(unittest.TestCase):

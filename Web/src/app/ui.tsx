@@ -1,5 +1,6 @@
 // Small shared UI: the toast, the relay consent pop-up, and `useRelay`, which wraps any feed read so a
 // feed the browser can't read asks the listener once before anything goes through the server.
+import { CloseIcon } from './icons.tsx';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useData } from './data.tsx';
 import { useRestoreFocus } from './focus.ts';
@@ -44,7 +45,7 @@ const UiContext = createContext<UiApi | null>(null);
 
 export function UiProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [notices, setNotices] = useState<Record<string, { text: string; onClose?: () => void }>>({});
+  const [notices, setNotices] = useState<Record<string, { id: number; text: string; onClose?: () => void }>>({});
   const [asking, setAsking] = useState<{ answer: (yes: boolean) => void; privateLink: boolean } | null>(null);
   const nextId = useRef(1);
 
@@ -73,7 +74,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
         const { [key]: _gone, ...rest } = now;
         return rest;
       }
-      return now[key]?.text === text ? now : { ...now, [key]: { text, onClose } };
+      return now[key]?.text === text ? now : { ...now, [key]: { id: now[key]?.id ?? nextId.current++, text, onClose } };
     });
   }, []);
 
@@ -83,45 +84,38 @@ export function UiProvider({ children }: { children: ReactNode }) {
   );
 
   const api = useMemo(() => ({ toast, notice, askRelay }), [toast, notice, askRelay]);
+  // Oldest first, at the edge of the screen: a later one stacks beyond it, and the info note, which leaves by itself, is
+  // outermost, so neither moves another's Close (#7203).
+  const problems = [
+    ...Object.entries(notices).map(([key, n]) => ({
+      id: n.id,
+      text: n.text,
+      close: () => {
+        n.onClose?.();
+        notice(key, undefined);
+      },
+    })),
+    ...toasts.filter((t) => t.tone === 'problem').map((t) => ({ id: t.id, text: t.text, close: () => dismiss(t.id) })),
+  ].sort((a, b) => a.id - b.id);
   return (
     <UiContext.Provider value={api}>
       {children}
       <div className="toasts">
         {/* role="alert" is announced when it arrives with its text, so it exists only while there is a
             problem; the status region below stays in place so polite notes are heard. */}
-        {(toasts.some((t) => t.tone === 'problem') || Object.keys(notices).length > 0) && (
+        {problems.length > 0 && (
         <div role="alert">
-          {Object.entries(notices).map(([key, n]) => (
-            <p key={key} className="toast toast-problem">
+          {problems.map((p) => (
+            <p key={p.id} className="toast toast-problem">
               <span className="toast-mark" aria-hidden="true">
                 !
               </span>
-              <span>{n.text}</span>
-              <button
-                type="button"
-                className="toast-close"
-                onClick={() => {
-                  n.onClose?.();
-                  notice(key, undefined);
-                }}
-              >
+              <span>{p.text}</span>
+              <button type="button" className="toast-close" onClick={p.close}>
                 Close
               </button>
             </p>
           ))}
-          {toasts
-            .filter((t) => t.tone === 'problem')
-            .map((t) => (
-              <p key={t.id} className="toast toast-problem">
-                <span className="toast-mark" aria-hidden="true">
-                  !
-                </span>
-                <span>{t.text}</span>
-                <button type="button" className="toast-close" onClick={() => dismiss(t.id)}>
-                  Close
-                </button>
-              </p>
-            ))}
         </div>
         )}
         <div role="status">
@@ -146,8 +140,9 @@ export function UiProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * One info toast with its own timer: 6 s, fixed, for a plain note; 10 s for one with a button, paused while keyboard
- * focus or the pointer is inside it (#4424, WCAG 2.2.1). The action runs once and closes the toast.
+ * One info toast with its own timer: 6 s for a plain note; 10 s for one with a button (#4424). Every one has a ✕
+ * (#7136: what covers a button can be put away), and its timer waits while keyboard focus or the pointer is inside it
+ * (WCAG 2.2.1). The action runs once and closes the toast.
  */
 function InfoToast({ text, action, onDone }: { text: string; action?: ToastAction; onDone: () => void }) {
   const hasAction = action !== undefined;
@@ -157,7 +152,7 @@ function InfoToast({ text, action, onDone }: { text: string; action?: ToastActio
   const ran = useRef(false);
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
-  const paused = hasAction && (focused || hovered);
+  const paused = focused || hovered;
 
   useEffect(() => {
     timer.current = paused ? pause(timer.current, performance.now()) : resume(timer.current, performance.now());
@@ -181,20 +176,33 @@ function InfoToast({ text, action, onDone }: { text: string; action?: ToastActio
   return (
     <p
       className={hasAction ? 'toast toast-info toast-with-action' : 'toast toast-info'}
-      onPointerEnter={hasAction ? () => setHovered(true) : undefined}
-      onPointerLeave={hasAction ? () => setHovered(false) : undefined}
-      onFocus={hasAction ? () => setFocused(true) : undefined}
-      onBlur={hasAction ? () => setFocused(false) : undefined}
+      // A mouse only: a finger that taps the note "enters" it and may never leave, which would keep it up.
+      onPointerEnter={(e) => e.pointerType === 'mouse' && setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
     >
       <span className="toast-mark" aria-hidden="true">
         i
       </span>
-      {hasAction ? <span>{text}</span> : text}
+      <span>{text}</span>
       {action && (
         <button type="button" className="toast-action" onClick={onAction}>
           {action.label}
         </button>
       )}
+      <button
+        type="button"
+        className="toast-dismiss"
+        aria-label="Close"
+        onClick={() => {
+          // The button goes with the note: in the player, focus goes to its own close button, not to the page (2.4.3).
+          document.querySelector<HTMLElement>('.now-playing .np-header button')?.focus();
+          onDone();
+        }}
+      >
+        <CloseIcon />
+      </button>
     </p>
   );
 }

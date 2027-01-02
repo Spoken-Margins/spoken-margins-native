@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Which halves of the Android app a change can stop compiling (the Android steps of hosted-portable.yml).
+"""Which halves of the Android app a change can break (the Android steps of hosted-portable.yml).
 
 Prints `android_core=` (the Swift core) and `android_app=` (the Kotlin app) for a file of changed paths, one a line.
 No list, or an empty one, is unsure and says true for both. Usage: android_compile_scope.py [changed-files]
@@ -10,7 +10,9 @@ from pathlib import Path
 
 # This check's own files run both halves, so a change to the check is proved by the check.
 OWN = r'\.github/workflows/hosted-portable\.yml|Android/scripts/|scripts/android_compile_scope\.py'
-CORE = re.compile(rf'(?:{OWN}|Android/bridge/|Packages/SessionKit/(?:Sources/|Linux/|Package))')
+# The last two are files the bridge's tests read from outside their package.
+CORE = re.compile(rf'(?:{OWN}|Android/bridge/|Packages/SessionKit/(?:Sources/|Linux/|Package)'
+                  r'|Contracts/fixtures/web-packets/|Site/onboarding/catalog/)')
 APP = re.compile(rf'(?:{OWN}|Android/(?!bridge/)(?!.*\.md$))')
 
 

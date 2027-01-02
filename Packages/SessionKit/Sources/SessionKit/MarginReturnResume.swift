@@ -11,6 +11,9 @@ import Foundation
 /// The first attempt runs at once. A refusal is recorded and retried with the retrier's growing waits while the source
 /// is still paused where it was. If every retry is refused, `report` gets `.gaveUp` and the caller tells the listener
 /// and offers a button.
+///
+/// A written Margin open over the source takes the return instead (#6913): navigation is refused while it is, so every
+/// try would fail, and Save or Cancel play the source.
 @MainActor
 public final class MarginReturnResume {
     public enum Event: Equatable, Sendable {
@@ -22,6 +25,8 @@ public final class MarginReturnResume {
         case gaveUp(attempts: Int, reason: String)
         /// The listener or a new item took over, or the retry window passed, before a retry ran.
         case abandoned(attempts: Int)
+        /// A written Margin is open, so its Save or Cancel owns the return (#6913). `attempts` retries had run.
+        case deferredToWrittenMargin(attempts: Int)
 
         /// The playback-event record kind.
         public static let recordKind = "margin.return_resume"
@@ -35,6 +40,7 @@ public final class MarginReturnResume {
             case .retryFailed(let attempt, let reason): return ["outcome": "retry_failed", "attempt": String(attempt), "error": reason]
             case .gaveUp(let attempts, let reason): return ["outcome": "gave_up", "attempt": String(attempts), "error": reason]
             case .abandoned(let attempts): return ["outcome": "abandoned", "attempt": String(attempts)]
+            case .deferredToWrittenMargin(let attempts): return ["outcome": "deferred_to_written_margin", "attempt": String(attempts)]
             }
         }
     }
@@ -49,24 +55,35 @@ public final class MarginReturnResume {
 
     /// Resumes now. Returns true when that worked. On a refusal returns false after reporting `.failed` and starting the
     /// retries, so the caller shows nothing yet.
+    ///
+    /// `writtenMarginTakesIt` is asked before the first try (`retrying: false`) and before each retry (`true`). True means
+    /// an open written Margin now owns the return (the engine's `deferResumeToWrittenCapture()`): nothing is tried, the
+    /// result is false and `.deferredToWrittenMargin` is reported. On a retry it must also check that the listener hasn't
+    /// taken the source over since the refusal.
     @discardableResult
     public func resume(
         stillWaiting: @escaping @MainActor () -> Bool,
+        writtenMarginTakesIt: @escaping @MainActor (_ retrying: Bool) -> Bool = { _ in false },
         attempt: @escaping @MainActor () throws -> Void,
         report: @escaping @MainActor (Event) -> Void
     ) -> Bool {
         retrier.cancel() // a return that starts over replaces one still retrying
+        if writtenMarginTakesIt(false) {
+            report(.deferredToWrittenMargin(attempts: 0))
+            return false
+        }
         do {
             try attempt()
             return true
         } catch {
             report(.failed(reason: SafeErrorText.describe(error)))
-            retrier.begin(after: error, stillWaiting: stillWaiting, attempt: attempt) { outcome in
+            retrier.begin(after: error, stillWaiting: stillWaiting, handOver: { writtenMarginTakesIt(true) }, attempt: attempt) { outcome in
                 switch outcome {
                 case .resumed(let n): report(.resumedOnRetry(attempt: n))
                 case .retryFailed(let n, let reason): report(.retryFailed(attempt: n, reason: reason))
                 case .gaveUp(let n, let reason): report(.gaveUp(attempts: n, reason: reason))
-                case .abandoned(let n), .deferred(let n): report(.abandoned(attempts: n)) // no handOver is passed here, so only .abandoned occurs
+                case .abandoned(let n): report(.abandoned(attempts: n))
+                case .deferred(let n): report(.deferredToWrittenMargin(attempts: n))
                 }
             }
             return false

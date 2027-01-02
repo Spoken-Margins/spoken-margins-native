@@ -11,7 +11,7 @@ act on what it prints, then reply:
   scripts/sm_sweep.py --json           the same facts for scripts
   scripts/sm_sweep.py --status-json F  use a saved `scripts/sm_status.py --json` output (F or - for stdin)
 
-It looks for twenty-two things:
+It looks for twenty-three things:
   1. free Claude slots against the Dial (#589): its Threads box less the Claude threads active from their claim
      and stop notes (ops/dial/dial_gate.py's own reading), with the ready issues to start; Codex workers are
      counted against Codex's box and never against Claude's
@@ -95,6 +95,12 @@ It looks for twenty-two things:
   22. a workflow whose last STARTUP_STREAK runs on one event all ended `startup_failure`, the newest in the last 24
      hours (#6453): from 2026-12-02 GitHub refused every `pull_request_target` run in this public repository, and
      four workflows failed at startup for 16 days, about 95 red runs a day, before anyone saw it
+  23. an open `blocked` issue with no native "blocked by" link (#7158, report only): rule 18 reads only links, so four
+     issues sat `blocked` for weeks after their blocker merged (#5214, #5198, #4587, #3902; found by hand on
+     2026-12-30). The hold is read from the newest trusted comment that states one (a sentence with a hold word and
+     a number, or one that names `blocked`). Issues whose named numbers are all closed or merged are listed first;
+     the rest, including a hold that is no number (an upload, a phone-build cut, the owner's evidence), after them.
+     No label changes from prose: the line asks for the link or the issue's real state
   Silent `in-progress` claims (#3247, #1507) are rule 3.
 
 --apply also closes those (rule 8), commenting once and removing only `ready` and `in-progress`. Every other label,
@@ -125,6 +131,8 @@ Rule 16 adds one page of open PRs, one commit read per unarmed PR, one issue rea
 timeline read per stalled PR with no issue of its own
 Rule 3 adds one commit read per unarmed PR that names a claim nothing else proved active (#5699; none on 2026-12-13).
 (about 10 calls on 2026-12-02); --apply files at most three issues, each with three more writes and two reads.
+Rule 23 adds one comment read per `blocked` issue without a link and one read per number its hold names (about 15
+calls on 2026-12-30, with eight such issues).
 Rule 22 adds one read of the last day's startup failures and one short runs read per workflow and event in it.
 """
 from __future__ import annotations
@@ -204,6 +212,17 @@ _HOLD = r'\b(?:hold|holds|held|holding|blocked|blocker|behind|until|waits?|waiti
 HOLD_ON_PR = re.compile(_HOLD + r'(?:\s+(?:on|for|by|behind))?\s+(?:the\s+)?(?:PR\s+)?#(\d+)', re.I)
 HOLD_ON_NEXT = re.compile(_HOLD + r'\b[^.\n]{0,60}?(?:`next`|\binto next\b|\bnext branch\b)', re.I)
 
+# Rule 23: what makes a sentence state a hold, and how a comment names the label itself.
+HOLD_WORD = re.compile(r'\b(?:blocked|blocker|block on|waits?|waiting|held (?:by|until|on|for|behind)|holds? (?:on|for|until)|'
+                       r'behind|until|depends?|depending|needs(?= (?:PR )?#))\b|#\d+ (?:still )?blocks this\b|'
+                       r'\b(?:when|once|after)\b[^\n]{0,60}?#\d+\s+(?:is |has )?(?:merges|merged|lands|closes|closed|ships|settles)\b',
+                       re.I)
+BLOCKED_NAMED = re.compile(r'`blocked`|\bblocked\b', re.I)
+OTHER_HOLD = re.compile(r'\b(?:uploads?|testflight|phone[- ]build|next build|cuts?|exports?|diagnostics|evidence|owner|cole|'
+                        r'phone|device)\b', re.I)   # rule 23: a hold that is more than a number
+SENTENCE_END = re.compile(r'(?<=[.;!?])\s+|\n| · ')
+NOT_A_HOLD_REF = re.compile(r'\b(?:part\s+of|closes|fixes|resolves)\s+#\d+', re.I)
+NUMBER = re.compile(r'(?<![\w/])#(\d+)\b')
 DESIGN_COMMENT = re.compile(r'^\s*\*\*Design\*\*', re.I)   # rule 18: how a Design pass starts its comment
 QUEUELESS_MARK = '<!-- sm-sweep:queueless -->'
 UNBLOCKED_MARK = '<!-- sm-sweep:unblocked -->'
@@ -389,7 +408,9 @@ def gather_claim(api, number, now, ctx):
             commit = api.get(f'commits/{ref["object"]["sha"]}')
             date = ((commit.get('commit') or {}).get('committer') or {}).get('date')
             newest = max(newest, date) if newest and date else (date or newest)
-        evidence['branch_commit_at'] = newest
+        own = ctx.get('claim_branch', {}).get(number)    # a cloud thread's branch, named in its claim note (#6999)
+        date = dial_gate.branch_commit(api.get, own) if own else None
+        evidence['branch_commit_at'] = max([d for d in (newest, date) if d], default=None)
     except (sm_status.GitHubError, KeyError, TypeError) as error:
         evidence['unknown'].append(f'branches unreadable: {error}')
     return evidence
@@ -853,6 +874,73 @@ def unblocked(api, issues, landed, now, built_by=None):
                           'recheck': bool(design_at and finished and design_at < finished),
                           'old': bool(finished and (now - when(finished)) > FRESH)})
     return found
+
+
+def named_hold(comments, own):
+    """(numbers, said_at, other) of the hold the newest trusted comment states. A comment states one with a sentence that
+    has a hold word or says `blocked`; a later comment that merely mentions a number (#5214's list of cases from #5238)
+    doesn't replace it, and a later hold that names no number does. `other` is True when a hold sentence also names
+    something no number stands for (an upload, the owner's evidence), so the numbers alone can't clear it."""
+    for comment in reversed(comment_trust.trusted_only(comments)):
+        body = comment.get('body') or ''
+        if '<!-- sm-sweep:' in body:
+            continue
+        numbers, states, other = [], False, False
+        for sentence in SENTENCE_END.split(body):
+            if HOLD_WORD.search(sentence):
+                numbers += [int(n) for n in NUMBER.findall(NOT_A_HOLD_REF.sub('', sentence)) if int(n) != own]
+                other = other or bool(OTHER_HOLD.search(sentence))
+                states = True
+            states = states or bool(BLOCKED_NAMED.search(sentence))
+        if states:
+            return list(dict.fromkeys(numbers)), comment.get('created_at') or '', other
+    return [], None, False
+
+
+def number_state(api, number):
+    """(done, words) for an issue or PR number a hold names. One that can't be read is not done."""
+    try:
+        row = api.get(f'issues/{number}')
+        state, pull = row['state'], row.get('pull_request')
+    except (sm_status.GitHubError, KeyError, TypeError):
+        return False, 'unreadable'
+    if state != 'closed':
+        return False, 'open'
+    if pull is None:
+        return True, 'closed'
+    return True, 'merged' if pull.get('merged_at') else 'closed without merging'
+
+
+def blocked_holds(api, issues):
+    """Rule 23: every open `blocked` issue with no native "blocked by" link (with one, rule 18 reads it), with what
+    its trusted comments name as the hold. `cleared` only when at least one number is named and all are done."""
+    rows, states = [], {}
+    for issue in issues:
+        if 'blocked' not in issue['labels'] or issue.get('total_blockers'):
+            continue
+        row = {'number': issue['number'], 'title': issue['title'], 'blockers': [], 'said_at': None, 'unread': False}
+        try:
+            numbers, row['said_at'], row['other'] = named_hold(api.pages(f'issues/{issue["number"]}/comments'),
+                                                               issue['number'])
+        except (sm_status.GitHubError, KeyError, TypeError):
+            numbers, row['unread'], row['other'] = [], True, False
+        for number in numbers:
+            if number not in states:
+                states[number] = number_state(api, number)
+            row['blockers'].append({'number': number, 'done': states[number][0], 'state': states[number][1]})
+        row['cleared'] = not row['other'] and bool(row['blockers']) and all(b['done'] for b in row['blockers'])
+        rows.append(row)
+    return sorted(rows, key=lambda row: row['number'])
+
+
+def hold_words(row):
+    if row['unread']:
+        return f'#{row["number"]}: its comments could not be read'
+    if not row['blockers']:
+        return f'#{row["number"]}: names no issue or PR, so the sweep cannot judge it'
+    named = ', '.join(f'#{b["number"]} {b["state"]}' for b in row['blockers'])
+    more = ', and on something that is no number, which the sweep cannot judge' if row['other'] else ''
+    return f'#{row["number"]}: held on {named}{more} (said {row["said_at"][:10]})'
 
 
 def designs_on_trackers(issues, comments):
@@ -1343,7 +1431,19 @@ def collect(api, now, snapshot=None, ops_api=None):
         events = api.pages('events', limit=3, partial=True)
     except sm_status.GitHubError:
         events = []
-    threads = dial_gate.parse_threads(comments, events, now)
+    claimed = api.pages('issues?state=open&labels=in-progress')
+    try:
+        tapping = api.pages('issues?state=open&labels=needs-owner-tap')
+    except sm_status.GitHubError:
+        tapping = []
+
+    def branch_date(branch):
+        try:
+            return dial_gate.branch_commit(api.get, branch)
+        except (sm_status.GitHubError, KeyError, TypeError):
+            return None    # gather_claim reads it again and reports the claim unreadable
+
+    threads = dial_gate.parse_threads(comments, events, now, dial_gate.held_issues(claimed + tapping), branch_date)
 
     last_comment, desk_seen = {}, None
     for comment in comments:
@@ -1359,7 +1459,7 @@ def collect(api, now, snapshot=None, ops_api=None):
     def listing(label):
         found = api.pages(f'issues?state=open&labels={urllib.parse.quote(label)}')
         return [issue_row(i) for i in found if 'pull_request' not in i]
-    ready, in_progress = listing('ready'), listing('in-progress')
+    ready, in_progress = listing('ready'), [issue_row(i) for i in claimed if 'pull_request' not in i]
     try:    # every open issue, however old: the daily triage once looked only at new ones. REST, not the GraphQL scan
         # rules 9 to 13 use, because GraphQL is not available from a Claude Code cloud session and rule 7 must work there
         open_rows = [issue_row(i) for i in api.pages('issues?state=open') if 'pull_request' not in i]
@@ -1376,7 +1476,8 @@ def collect(api, now, snapshot=None, ops_api=None):
            'pr_for_issue': {n: row['number'] for row in snapshot['prs']
                             for n in (row.get('issues') or ([row['issue']] if row.get('issue') else []))},
            'prs_for_issue': prs_by_issue(snapshot['prs']),
-           'thread_for_issue': {n: t['title'] for t in active + codex_active for n in t['issues']}}
+           'thread_for_issue': {n: t['title'] for t in active + codex_active for n in t['issues']},
+           'claim_branch': {t['issues'][-1]: t['branch'] for t in threads if t['issues'] and t['branch']}}
     ctx['now'] = now
     ctx['proved'] = proof_reader(api)
     trunk_pulls, pulls = None, None
@@ -1424,6 +1525,7 @@ def collect(api, now, snapshot=None, ops_api=None):
     if open_rows is not None and comments_complete:
         designs = designs_on_trackers(open_rows, comments)
     owner_design = owner_asks_in_design(open_rows) if open_rows is not None else None   # rule 21
+    holds = blocked_holds(api, open_rows) if open_rows is not None else None   # rule 23
     queue_less = free = None      # rules 17 and 18; None means the issue listing (or the dependencies read) failed
     if open_rows is not None:
         queue_less = queueless(open_rows)
@@ -1440,7 +1542,7 @@ def collect(api, now, snapshot=None, ops_api=None):
             'desk_seen': desk_seen, 'comments_complete': comments_complete, 'schedule_gaps': gaps,
             'startup_failures': startups,
             'stalled_prs': drafts, 'tracker_designs': designs, 'queueless': queue_less, 'unblocked': free,
-            'owner_design': owner_design}
+            'owner_design': owner_design, 'blocked_holds': holds}
 
 
 # ---- Deciding what to do ----------------------------------------------------------------------------------------
@@ -1546,6 +1648,21 @@ def decide(facts, window=STALE_AFTER):
               'a pass checks it first' if row['recheck'] else '`ready`')
         act('unblocked', LOOK, f'#{row["number"]} {row["title"][:60]}: every blocker is done ({done}); '
             f'set {to}', issues=[row['number']], unblock=row)
+
+    holds = facts.get('blocked_holds')      # rule 23
+    if 'blocked_holds' in facts and holds is None:
+        act('blocked-unreadable', LOOK, 'rule 23 could not read the open issues, so a cleared `blocked` hold would not '
+            'show.')
+    fix = ('add the native "blocked by" link (an open issue) or give the issue its real state (`ready`, `needs-owner`, '
+           '`needs-design`, `deferred`) and take `blocked` off; the sweep changes no label from a comment')
+    for rule, rows, lead in (
+            ('blocked-cleared', [r for r in holds or [] if r['cleared']],
+             'whose named blockers are all closed or merged: check the hold is really over, then'),
+            ('blocked-held', [r for r in holds or [] if not r['cleared']],
+             'with no "blocked by" link still held or not judged: check each, and')):
+        if rows:
+            act(rule, LOOK, f'{len(rows)} `blocked` issue(s) {lead} {fix}. ' + '; '.join(map(hold_words, rows)) + '.',
+                issues=[row['number'] for row in rows])
 
     outside = facts.get('outside') or []
     if outside:

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { LinkNotesSection, QuoteCard, QuoteDiamonds, QuoteOpenInApp } from './QuoteLink.tsx';
 import { formatClock } from '../../shared/clock.ts';
 import type { Episode, Margin, Show } from '../../shared/model.ts';
@@ -14,7 +14,7 @@ import { landingOffer, type Landing } from '../logic/import.ts';
 import { marginRows, nextMargin, opensOnMarginsTab, playQueue, startFor, unheardCount, type NextMargin, type Row } from '../logic/margins-control-center.ts';
 import { nextSpeed, timelineFraction, timelinePosts } from '../logic/library.ts';
 import {
-  allPicked, candidateLabel, currentPicks, marginsToShare, preselected, nowCard, replyBackOffer, savedFileNextStep, shareCaption, selectAllLabel, selectAllTap,
+  allPicked, candidateLabel, currentPicks, marginsToShare, preselected, nowCard, replyBackOffer, savedFileNextStep, deliveryLine, shareCaption, selectAllLabel, selectAllTap,
   starredPicks, starredShareList, whyNotShared,
 } from '../logic/reply-back.ts';
 import { plainError } from '../logic/messages.ts';
@@ -23,7 +23,7 @@ import { isStarred } from '../logic/star.ts';
 import { answerLeft, canRunApp, offerAfter, type OfferMoment, type ShareEnd } from '../logic/app-invite.ts';
 import { answerWords, linkSender, markAnswered, shouldOffer } from '../logic/answer-prompt.ts';
 import { answerAsFile, answerFileLabel, answerFitsBox, sendAnswer, type AnswerSent, type ReadyBox } from '../answer-send.ts';
-import { AnsweredCard, AppOffer, LaneAnswer, LevelWave, Pitch, SentCard, sentParts } from './AnswerOffer.tsx';
+import { AnsweredCard, AppOffer, LaneAnswer, LevelWave, Pitch, RecordingClock, SentCard, sentParts } from './AnswerOffer.tsx';
 import { ArrivedStatus, GuardedSwap, NowStatus, playingFacts } from './NowLane.tsx';
 import { keepsLane, laneItem } from '../logic/now-status.ts';
 import { AnswerFailure, AnswerNameField, WhoHears, useSendAnswer, type SendTo } from './AnswerSend.tsx';
@@ -39,6 +39,7 @@ import {
   type FileFallback,
 } from '../logic/reply-send.ts';
 import { forgetReplyBox, useReplyBox } from '../reply-boxes.ts';
+import { KeepsRoom } from '../KeepsRoom.tsx';
 import { usePlayer } from '../player.tsx';
 import type { RecordedVoice, VoiceRecording } from '../ports.ts';
 import { services } from '../services.ts';
@@ -497,7 +498,7 @@ export function NowPlaying({
       quiet: player.quiet,
     },
   };
-  const arrivedNote = arrived && !arrived.blocked ? arrivedLengthNote(arrived.margin, margins, player.measuredLengthSeconds) : undefined;
+  const arrivedNote = arrived && !arrived.blocked ? arrivedLengthNote(arrived.margin, player.measuredLengthSeconds) : undefined;
 
   return (
     <div
@@ -566,20 +567,60 @@ export function NowPlaying({
           {margins.length > 0 && (
             <div className="timeline-ticks" aria-hidden="true">
               {/* A Margin that plays after the others has no place on the track (as in the app, which gives it no time). */}
-              {timelinePosts(margins.filter((m) => !playsAfterOthers(m, copyLength(player.measuredDuration, player.time))), duration, 44 / Math.max(trackWidth, 44)).map((post) => (
-                <button
-                  key={post.margins[0].id}
-                  type="button"
-                  tabIndex={-1}
-                  className={`tick${post.margins.length > 1 ? ' tick-shared' : ''}${arrived && post.margins.some((m) => m.id === arrived.margin.id) ? ' tick-playing' : ''}`}
-                  data-at={post.atSeconds}
-                  style={{ left: `${post.fraction * 100}%` }}
-                  title={post.margins.map((m) => `${formatClock(m.atSeconds)} ${m.text ?? 'Voice Margin'}`).join('\n')}
-                  onClick={() => {
-                    if (!gone) player.seek(post.atSeconds);
-                  }}
-                />
-              ))}
+              {timelinePosts(margins.filter((m) => !playsAfterOthers(m, copyLength(player.measuredDuration, player.time))), duration, 24 / Math.max(trackWidth - 22, 24)).map((post, p, posts) => {
+                const end = post.fractions[post.fractions.length - 1];
+                const span = end - post.fraction;
+                const count = post.margins.length;
+                const playing = post.margins.some((m) => m.id === arrived?.margin.id);
+                // 22 px either side of the group, but never past halfway to its neighbour's nearest mark, so no
+                // target covers another's marks.
+                const before = p > 0 ? (posts[p - 1].fractions[posts[p - 1].fractions.length - 1] + post.fraction) / 2 : undefined;
+                const after = p + 1 < posts.length ? (end + posts[p + 1].fraction) / 2 : undefined;
+                const from = before === undefined ? `calc(${post.fraction * 100}% - 22px)` : `max(${post.fraction * 100}% - 22px, ${before * 100}%)`;
+                const to = after === undefined ? `calc(${end * 100}% + 22px)` : `min(${end * 100}% + 22px, ${after * 100}%)`;
+                const seek = (atSeconds: number) => {
+                  if (!gone) player.seek(atSeconds);
+                };
+                return (
+                  <Fragment key={post.margins[0].id}>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      className="tick"
+                      data-at={post.atSeconds}
+                      style={{ left: from, right: `calc(100% - ${to})` }}
+                      title={post.margins.map((m) => `${formatClock(m.atSeconds)} ${m.text ?? 'Voice Margin'}`).join('\n')}
+                      onClick={(event) => {
+                        // A tap goes to the mark nearest the finger. One on the number (the top 18 px of the row), or
+                        // a click with no pointer, goes to the group's first.
+                        const row = event.currentTarget.parentElement!.getBoundingClientRect();
+                        const at = (event.clientX - row.left) / row.width;
+                        const nearest = post.fractions.reduce((best, f, i) => (Math.abs(f - at) < Math.abs(post.fractions[best] - at) ? i : best), 0);
+                        const first = event.detail === 0 || (count > 1 && event.clientY < row.top + 18);
+                        seek(post.margins[first ? 0 : nearest].atSeconds);
+                      }}
+                    />
+                    {/* One mark for every Margin, each at its own moment (#4094). */}
+                    {post.margins.map((m, i) => (
+                      <span
+                        key={m.id}
+                        className={`tick-mark${count > 1 ? ' tick-mark-grouped' : ''}${arrived?.margin.id === m.id ? ' tick-playing' : ''}`}
+                        data-at={m.atSeconds}
+                        style={{ left: `${post.fractions[i] * 100}%` }}
+                      />
+                    ))}
+                    {count > 1 && (
+                      <>
+                        {/* A line joins the group's marks, so it is plain which ones the number counts. */}
+                        <span className="tick-span" style={{ left: `${post.fraction * 100}%`, width: `${span * 100}%` }} />
+                        <span className={`tick-count${playing ? ' tick-count-playing' : ''}`} style={{ left: `${(post.fraction + span / 2) * 100}%` }}>
+                          {count}
+                        </span>
+                      </>
+                    )}
+                  </Fragment>
+                );
+              })}
             </div>
           )}
           <input
@@ -636,7 +677,6 @@ export function NowPlaying({
         {answered && <AnsweredCard key={answered.id} margin={answered} who={marginSenderName(answered, flow.sender)} />}
 
         <LinkNotesSection episodeId={episode.id} />
-        <QuoteOpenInApp episodeId={episode.id} />
 
         <section className="np-margins" aria-labelledby="np-margins-title">
           <h3 id="np-margins-title">Margins in this episode</h3>
@@ -661,6 +701,7 @@ export function NowPlaying({
             </>
           )}
         </section>
+        <QuoteOpenInApp episodeId={episode.id} />
         {/* "A good part next" (#6490): a friend's episode heard to its end, none of their Margins unheard (those come first,
             as the second listen offers them) and nothing asked of them any more (#5802). Not while a Margin sounds: one
             that ends the episode counts as heard when it starts, and its answer offer follows it. Last on the page, so
@@ -933,9 +974,11 @@ function ShareMargins({
       // Remember which Margin went out under which packet name, so a reply to it can be found later (#4174). Hidden, and
       // never a reason to hold the file back: if the browser can't save it, the link is simply missing.
       data.addSharedAs(written).catch((error: unknown) => console.warn('Could not keep which packet a Margin was shared in.', error));
+      const delivery = deliveryLine(margins, written.included, box?.box.audience === true);
       if (bridge) {
         if ((await shareNativePacket(bridge, written.bytes, written.fileName, episode.title)) === 'cancelled') return;
         const count = written.included.length === 1 ? '1 Margin' : `${written.included.length} Margins`;
+        setNextStep(delivery);
         toast(`Shared ${count} as ${written.fileName}.${written.notice ? ` ${written.notice}` : ''}`);
         return;
       }
@@ -958,7 +1001,8 @@ function ShareMargins({
       }
       const count = written.included.length === 1 ? '1 Margin' : `${written.included.length} Margins`;
       const next = how === 'save' && offer ? savedFileNextStep(offer) : undefined;
-      setNextStep(next);
+      // The delivery line stays on the panel only: with it, the toast covered a small phone at large text (#3902).
+      setNextStep([next, delivery].filter(Boolean).join(' ') || undefined);
       toast(`${how === 'save' ? 'Saved' : 'Shared'} ${count} as ${written.fileName}.${written.notice ? ` ${written.notice}` : ''}${next ? ` ${next}` : ''}`);
     } catch (error) {
       toast(`These Margins weren’t shared. ${plainError(error)}`, 'problem');
@@ -1659,7 +1703,9 @@ function RecordMargin({
 
   if (recorded) {
     // On a link whose box takes it, the saved Margin can go to the sender from here too (#5802).
-    const canSendSaved = sendTo !== undefined && saving === 'saved' && saved.current !== undefined && sendTo.fits(saved.current);
+    // Its button is there, off, while the Margin is still being saved: arriving later it would move Undo and Done (#7203).
+    const sendsSaved = sendTo !== undefined && saving !== 'not-saved' && sendTo.fits(saved.current ?? withReplyChoice({ id: '', episodeId, atSeconds: at, createdAt: '' }, reply));
+    const canSendSaved = sendsSaved && saving === 'saved' && saved.current !== undefined;
     // Stop has saved the Margin (#3038). The iPhone app shares a voice Margin only with words, so the box starts with
     // placeholder words (#3025), shown muted; a transcript (transcription on) or the listener's own words replace
     // them, and each change goes on the saved Margin. Undo takes the Margin away again.
@@ -1672,6 +1718,20 @@ function RecordMargin({
           else void done();
         }}
       >
+        {/* First, because the panel grows upward: what it says by itself pushes nothing under it (#7203). */}
+        <TranscriptionNote
+          transcription={transcription}
+          prefilled={prefilled}
+          {...(suggestion !== undefined && { suggestion })}
+          onUseSuggestion={() => {
+            if (suggestion) {
+              setWords(suggestion);
+              void storeWords(suggestion);
+            }
+            setSuggestion(undefined);
+            setPrefilled(true);
+          }}
+        />
         <ReplyRow choice={reply} onToggle={onToggleReply} />
         <p className="saved-line" role="status" data-testid="voice-saved">
           {saving === 'saved' && (
@@ -1719,30 +1779,25 @@ function RecordMargin({
             if (wordsTimer.current !== undefined) void storeWords(wordsRef.current);
           }}
         />
-        <TranscriptionNote
-          transcription={transcription}
-          prefilled={prefilled}
-          {...(suggestion !== undefined && { suggestion })}
-          onUseSuggestion={() => {
-            if (suggestion) {
-              setWords(suggestion);
-              void storeWords(suggestion);
-            }
-            setSuggestion(undefined);
-            setPrefilled(true);
-          }}
-        />
         {canSendSaved && <AnswerFailure failure={sender.failure} who={sendTo.who} audience={sendTo.audience} />}
         <div className="composer-actions">
           <button type="button" className="button" disabled={saving === 'saving' || sender.sending} onClick={() => void undo()}>
             {saving === 'not-saved' ? 'Discard' : 'Undo'}
           </button>
-          <button type="submit" className={canSendSaved ? 'button' : 'button button-primary'} disabled={saving === 'saving' || sender.sending}>
+          <button type="submit" className={sendsSaved ? 'button' : 'button button-primary'} disabled={saving === 'saving' || sender.sending}>
             {saving === 'not-saved' ? 'Save Margin' : 'Done'}
           </button>
-          {canSendSaved && sender.failure !== 'ended' && (
-            <button type="button" className="button button-primary" disabled={sender.sending} onClick={() => void sendSaved()}>
-              {sender.sending ? REPLY_SEND_WORDS.sending : sender.failure ? REPLY_SEND_WORDS.tryAgain : answerWords(sendTo.who).send}
+          {sendsSaved && (
+            <button
+              type="button"
+              className="button button-primary"
+              style={{ visibility: sender.failure === 'ended' ? 'hidden' : undefined }}
+              disabled={!canSendSaved || sender.sending}
+              onClick={() => void sendSaved()}
+            >
+              <KeepsRoom words={[REPLY_SEND_WORDS.sending, REPLY_SEND_WORDS.tryAgain, answerWords(sendTo.who).send]}>
+                {sender.sending ? REPLY_SEND_WORDS.sending : sender.failure ? REPLY_SEND_WORDS.tryAgain : answerWords(sendTo.who).send}
+              </KeepsRoom>
             </button>
           )}
         </div>
@@ -1750,6 +1805,7 @@ function RecordMargin({
     );
   }
 
+  const recordingTitle = oneTap ? answerWords(sendTo.who).panelTitle : 'Recording';
   return (
     <div className="composer composer-recording">
       {/* Announced once when recording starts; the running clock is not a live region, so a screen
@@ -1757,15 +1813,11 @@ function RecordMargin({
       <ReplyRow choice={reply} onToggle={onToggleReply} />
       <p className="recording-line" role="status">
         <span className="rec-dot" aria-hidden="true" />
-        {recording ? (oneTap ? answerWords(sendTo.who).panelTitle : 'Recording') : 'Starting the microphone…'}
-        {recording && (
-          <span className="recording-clock" aria-hidden="true">
-            {formatClock(elapsed)} so far
-          </span>
-        )}
+        <KeepsRoom words={['Starting the microphone…', recordingTitle]}>{recording ? recordingTitle : 'Starting the microphone…'}</KeepsRoom>
+        <RecordingClock seconds={recording ? elapsed : undefined} />
       </p>
       {/* An answer shows the microphone's level as it records (#5802); own Margins keep today's panel. */}
-      {answering && recording && <LevelWave level={recording.level} />}
+      {answering && <LevelWave level={recording?.level} />}
       {oneTap ? (
         <>
           {!data.settings.senderName && <AnswerNameField who={sendTo.who} value={typedName ?? ''} onChange={setTypedName} />}

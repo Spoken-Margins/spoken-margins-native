@@ -156,7 +156,7 @@ class DockDynamicTypeTests(unittest.TestCase):
         # Test Desk on f6c8651 (#5803): the pill follows the clock itself and turned empty before the lane's fade-out.
         dock = _strip((APP / "PlaybackCompactDock.swift").read_text())
         lane = dock[dock.index("struct NextMarginPillLane"):]
-        self.assertIn("NextMarginPill(holdsLastShapeWhileHidden: true)", lane)
+        self.assertIn("NextMarginPill(holdsLastShapeWhileHidden: !returnsToSource", lane)
         pill = _strip((APP / "NextMarginPill.swift").read_text())
         self.assertIn("live == .hidden && holdsLastShapeWhileHidden ? lastShown : live", pill)
         self.assertIn(".allowsHitTesting(state == live)", pill)

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -177,7 +178,7 @@ func TestTheVectorsUploadMakesABoxItsPartIsServedAndItsAnswerPostsAndReads(t *te
 	}
 	ans := mustB64(t, v.Answer.SealedBase64)
 	r = c.req("POST", postsPath(v.ID), ans, v.PostProof, "", nil)
-	if r.code != 201 || strings.TrimSpace(string(r.body)) != `{"seq":1}` {
+	if r.code != 201 || strings.TrimSpace(string(r.body)) != `{}` {
 		t.Fatalf("post the vector's answer: %d %s", r.code, r.body)
 	}
 	r = c.req("GET", postsPath(v.ID)+"?after=0", nil, v.ReadProof, "", nil)
@@ -440,7 +441,7 @@ func TestATakedownOrTheLinksEndStopsPosts(t *testing.T) {
 		end  func(c *clubHarness, id string)
 	}{
 		{"owner takedown", func(c *clubHarness, id string) { c.srv.Links.Takedown(id) }},
-		{"link expiry", func(c *clubHarness, _ string) { c.clock.Advance(links.Lifetime) }},
+		{"link expiry", func(c *clubHarness, _ string) { c.clock.Advance(links.Lifetime + time.Hour) }},
 	}
 	for _, e := range ends {
 		name := e.name
@@ -495,11 +496,9 @@ func TestReplyPostCORSIsForListedOriginsAndReplyBoxesOnly(t *testing.T) {
 		"lookalike origin":         pre(v.ID, webApp+".evil.example", "POST", ""),
 		"GET":                      pre(v.ID, webApp, "GET", ""),
 		"extra header":             pre(v.ID, webApp, "POST", "authorization, x-sm-key-id"),
-		"ordinary club":            pre(k.id, webApp, "POST", "authorization"),
 		"unknown id, other origin": pre(deriveClub(t, secretK(64)).id, "https://evil.example", "POST", "authorization"),
 		"unknown id post, other origin": c.req("POST", postsPath(deriveClub(t, secretK(64)).id), ans, v.PostProof,
 			"https://evil.example", nil),
-		"ordinary club post": c.req("POST", postsPath(k.id), sealedPart(links.PartPacket, 100, "p"), k.post, webApp, nil),
 		"ordinary club list": c.req("GET", postsPath(k.id), nil, k.read, webApp, nil),
 		"reply list":         c.req("GET", postsPath(v.ID), nil, v.ReadProof, webApp, nil),
 		"other origin post":  c.req("POST", postsPath(v.ID), ans, v.PostProof, "https://evil.example", nil),
@@ -513,6 +512,27 @@ func TestReplyPostCORSIsForListedOriginsAndReplyBoxesOnly(t *testing.T) {
 		if len(r.hdr.Values("Access-Control-Allow-Credentials")) != 0 {
 			t.Errorf("%s: credentials allowed", name)
 		}
+	}
+	// A club, a reply box and an unknown id answer a browser alike, so the answer doesn't say which an id is.
+	unknown := deriveClub(t, secretK(64)).id
+	for _, origin := range []string{webApp, "https://evil.example", ""} {
+		want, wantPre := c.req("POST", postsPath(unknown), ans, "", origin, nil), pre(unknown, origin, "POST", "authorization")
+		for name, id := range map[string]string{"club": k.id, "reply box": v.ID} {
+			if got := pre(id, origin, "POST", "authorization"); got.code != wantPre.code || !reflect.DeepEqual(got.hdr, wantPre.hdr) {
+				t.Errorf("preflight from %q to a %s: %d %v, an unknown id %d %v", origin, name, got.code, got.hdr, wantPre.code, wantPre.hdr)
+			}
+			if got := c.req("POST", postsPath(id), ans, "", origin, nil); got.code != want.code || !reflect.DeepEqual(got.hdr, want.hdr) || string(got.body) != string(want.body) {
+				t.Errorf("post from %q to a %s with no proof: %d %v, an unknown id %d %v", origin, name, got.code, got.hdr, want.code, want.hdr)
+			}
+		}
+	}
+	// With clubs off, only someone with a club's proof is told it is switched off.
+	c.setSwitch(config.ServiceClubs, false)
+	if r := c.req("GET", postsPath(k.id), nil, k.read, "", nil); r.code != 503 {
+		t.Errorf("a member's list with clubs off: %d, want 503", r.code)
+	}
+	if r := c.req("GET", postsPath(k.id), nil, v.ReadProof, "", nil); r.code != 404 {
+		t.Errorf("a stranger's list of a club with clubs off: %d, want 404", r.code)
 	}
 	// Every answer the post route gives a browser is readable: success and each error.
 	readable := func(label string, r reply, code int, errCode string) {
@@ -668,21 +688,43 @@ func TestRepliesIsAKnownSwitchAndOffByDefault(t *testing.T) {
 }
 
 // "Try again" after an answer the friend never saw (#6538): the page posts the sealed bytes it kept, and the server
-// answers 201 with the first post's number, so the sender's phone collects the answer once.
-func TestARetriedAnswerIsAnsweredWithItsFirstNumber(t *testing.T) {
+// answers 201 again and stores nothing more, so the sender's phone collects the answer once.
+func TestARetriedAnswerIsStoredOnce(t *testing.T) {
 	c := newReplyHarness(t)
 	v := loadReplyVector(t)
 	c.uploaded(vectorHeaders(v))
 	ans := mustB64(t, v.Answer.SealedBase64)
-	for try := 1; try <= 2; try++ {
+	// Room for two answers today: a repeat stores nothing, so it uses none of it.
+	c.srv.ShareBytesPerNetworkPerDay = 2 * len(ans)
+	for try := 1; try <= 4; try++ {
 		r := c.req("POST", postsPath(v.ID), ans, v.PostProof, webApp, nil)
-		if r.code != 201 || strings.TrimSpace(string(r.body)) != `{"seq":1}` {
-			t.Fatalf("try %d: %d %s, want 201 {\"seq\":1}", try, r.code, r.body)
+		if r.code != 201 || strings.TrimSpace(string(r.body)) != `{}` {
+			t.Fatalf("try %d: %d %s, want 201 {}", try, r.code, r.body)
 		}
 	}
 	var l listing
 	json.Unmarshal(c.req("GET", postsPath(v.ID), nil, v.ReadProof, "", nil).body, &l)
 	if len(l.Posts) != 1 {
 		t.Fatalf("the sender's phone lists %d answers, want 1", len(l.Posts))
+	}
+}
+
+// A box stores when its link stops taking answers to the hour, as the link does (#7214).
+func TestABoxStoresItsLinksEndToTheHour(t *testing.T) {
+	c := newReplyHarness(t)
+	v := loadReplyVector(t)
+	c.uploaded(vectorHeaders(v))
+	data, err := os.ReadFile(filepath.Join(c.stateDir, "clubs", v.ID, "meta.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var meta struct {
+		PostsUntil time.Time `json:"postsUntil"`
+	}
+	if err := json.Unmarshal(data, &meta); err != nil {
+		t.Fatal(err)
+	}
+	if !meta.PostsUntil.Equal(meta.PostsUntil.Truncate(time.Hour)) || meta.PostsUntil.IsZero() {
+		t.Fatalf("postsUntil %v", meta.PostsUntil)
 	}
 }

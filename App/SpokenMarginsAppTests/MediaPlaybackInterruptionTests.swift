@@ -576,6 +576,59 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
         XCTAssertTrue(model.newSharedMargins(itemId: "real-source").isEmpty, "both are heard now")
     }
 
+    /// #7170: a friend's Margin at the end of this copy, or past it (theirs was longer). The source ends first: the
+    /// review still plays it, and the queued item waits until the review is done.
+    func testAReviewPlaysAMarginAtOrPastTheEndBeforeTheQueueMovesOn() throws {
+        for (atMs, atTheEnd) in [(30_000, "waits"), (31_000, "waits"), (31_000, "margins off"), (31_000, "skim back")] {
+            let fixture = try SharedMarginHearingFixture(itemID: "real-source", makeWAV: makeTestWAV, secondMarginAtMs: atMs)
+            defer { fixture.cleanUp() }
+            let model = fixture.model
+            let next = try makeTestWAV(duration: 30)
+            defer { try? FileManager.default.removeItem(at: next) }
+            try fixture.store.seed(item: Item(
+                id: "queued-source", title: "Queued", mediaType: "audiobook", text: nil, externalReference: next.absoluteString,
+                status: "ready", externalReferenceType: "audiobook",
+                media: ItemMedia(sourceType: .nativeMediaFile, url: next.absoluteString, durationMs: 30_000, nativeMediaId: "queued-audio")))
+            try model.refreshLibraryRows(store: fixture.store)
+            PlayQueueController.update(model) { $0.clear(); $0.append("queued-source") }
+            defer { PlayQueueController.update(model) { $0.clear() } }
+
+            model.reviewNewMargins(itemId: "real-source", thenContinue: false)
+            defer { model.endMarginMoment(); model.pause() }
+            try waitUntil("the first Margin is heard (\(atMs))", timeout: 20) { try fixture.storedRecord("note")?.firstHeardAt != nil }
+            try waitUntil("its voice is done (\(atMs))", timeout: 10) { model.marginMomentConductor?.isPlayingVoice == false }
+            model.goToNextMargin() // the card's Next Margin: to the run-up of the one at the end
+            if atTheEnd != "waits" {
+                try waitUntil("the voice at the end sounds", timeout: 60) {
+                    model.snapshot.phase == .finished && model.marginMomentConductor?.isPlayingVoice == true
+                }
+            }
+            if atTheEnd == "skim back" {
+                // The press goes back within this item, so the queue stays where it is.
+                model.skimBackward()
+                // fixed-sleep ok: time is the subject; nothing says the queue has decided not to start the next item.
+                RunLoop.main.run(until: Date().addingTimeInterval(3))
+                XCTAssertEqual(model.snapshot.itemId, "real-source")
+                continue
+            }
+            if atTheEnd == "margins off" {
+                // Turning Margins off cuts the voice at the end; the queue still moves on.
+                model.startQuietListen(itemId: "real-source")
+                defer { model.endQuietListen(itemId: "real-source", reason: .pill) }
+                try waitUntil("the queue moves on with Margins off", timeout: 10) { model.snapshot.itemId == "queued-source" }
+                continue
+            }
+            try waitUntil("the Margin at the end is heard (\(atMs)); \(fixture.heardWriteNote("note2"))", timeout: 60) {
+                if try fixture.storedRecord("note2")?.firstHeardAt == nil {
+                    XCTAssertEqual(model.snapshot.itemId, "real-source", "the queue waits for the review (\(atMs))")
+                }
+                return try fixture.storedRecord("note2")?.firstHeardAt != nil
+            }
+            try waitUntil("the queue moves on once the review is done (\(atMs))", timeout: 10) { model.snapshot.itemId == "queued-source" }
+            XCTAssertNil(model.marginMoment)
+        }
+    }
+
     /// #474: Stop on the review card stops the voice and leaves the source paused; nothing else plays. Stop comes at
     /// the first Margin's first sound, so that Margin was never heard (#5701) and goes back to the automatic prompts
     /// with the one Stop never reached (#5756: this test still expected "heard at its first sound").
@@ -733,13 +786,13 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
     }
 
     /// #474 with #1672: Write instead, tapped while Add Margin's microphone line is up (always on the first Add Margin
-    /// after install), opens a written Margin at the friend's Margin and leaves that Margin's voice held where it
-    /// stopped. The review stays alive and paused, and ending it still gives the listener's place back.
-    func testWriteInsteadDuringAReviewLeavesTheReviewPausedAtTheMargin() throws {
+    /// after install), opens a written Margin at the friend's Margin and holds that Margin's voice until Save or Cancel,
+    /// which play it on (#6777). The review stays alive, and ending it still gives the listener's place back.
+    func testWriteInsteadDuringAReviewPlaysTheMarginOnAfterSave() throws {
         try writeInsteadDuringAReview(saving: true)
     }
 
-    func testCancellingWriteInsteadDuringAReviewLeavesTheReviewPausedToo() throws {
+    func testCancellingWriteInsteadDuringAReviewPlaysTheMarginOnToo() throws {
         try writeInsteadDuringAReview(saving: false)
     }
 
@@ -771,7 +824,7 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
 
         if saving { model.saveWrittenMargin(text: "Answering in writing") } else { model.cancelWrittenMargin() }
         XCTAssertNil(model.writtenMarginDraft)
-        XCTAssertEqual(model.marginMomentConductor?.isVoicePaused, true, "the Margin stays where it stopped, for Play")
+        try waitUntil("the Margin's voice plays on", timeout: 10) { model.marginMomentConductor?.isVoicePaused == false }
         if saving {
             let saved = try XCTUnwrap(fixture.store.loadSessions(itemId: "real-source")
                 .flatMap { try fixture.store.loadInterjections(sessionId: $0.id) }.first)
@@ -1649,8 +1702,8 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
     }
 
     /// #1672 audit: Add a Margin over a sounding Margin, then "Write instead" while the microphone question is up,
-    /// leaves no hold behind. A later Add a Margin over the same Margin, which the listener left paused, must not
-    /// play it on after Save.
+    /// plays the Margin on after Cancel (#6777) and leaves no hold behind. A later Add a Margin over the same Margin,
+    /// which the listener then paused, must not play it on after Save.
     func testWritingInsteadLeavesNoHoldThatPlaysAPausedMarginAfterALaterSave() throws {
         // The first tap waits on the microphone primer, so the question stays up with no async answer to time; the
         // second finds the microphone granted. (This runs as a plain test: the waits below spin the main run loop,
@@ -1678,7 +1731,9 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
         model.switchPendingVoiceCaptureToWrittenMargin()
         model.cancelWrittenMargin()
         XCTAssertNil(model.writtenMarginDraft)
-        XCTAssertTrue(model.ownMarginVoiceIsPaused, "it stays where it stopped")
+        try waitUntil("your Margin plays on") { !model.ownMarginVoiceIsPaused }
+        model.setOwnMarginPaused(true)
+        XCTAssertTrue(model.ownMarginVoiceIsPaused, "the listener paused it")
 
         microphone.status = .granted
         model.beginInterjection()
@@ -1835,143 +1890,6 @@ private final class InterruptionEventRecorder: @unchecked Sendable {
         lock.withLock {
             storage.append(event)
         }
-    }
-}
-
-/// A native-media item with one shared podcast Margin whose voice is a real WAV file (#469).
-@MainActor
-private struct SharedMarginHearingFixture {
-    let model: Gate1AppModel
-    let store: SQLiteSessionStore
-    let layer: ImportedCommentaryLayer
-    let record: ImportedCommentaryInterjection
-    /// A second Margin from the same friend ("note2"), when `secondMarginAtMs` is given (#474).
-    let secondRecord: ImportedCommentaryInterjection?
-    /// The friend's Margins that wait for the end of the episode, when `endMargins` is given (#4356): "end-1", "end-2", ...
-    /// With them, `record` is the first and the fixture has no placed Margin.
-    let endRecords: [ImportedCommentaryInterjection]
-    /// Where this fixture's model keeps the place a review owes the listener (#474), so a test never touches the app's own.
-    let reviewPlaceDefaults: UserDefaults
-    private let reviewPlaceSuite: String
-    private let root: URL
-    private let files: [URL]
-
-    var databaseURL: URL { root.appending(path: "library.sqlite") }
-
-    /// A friend's Margin that waits for the end of the episode (#4356).
-    enum EndMargin {
-        /// A two-second recording on this phone.
-        case playable
-        /// Its recording is gone from this phone: it can't play, and the listener is told so.
-        case recordingGone
-    }
-
-    init(
-        itemID: String,
-        makeWAV: (TimeInterval) throws -> URL,
-        recordingClient: RecordingClient? = nil,
-        microphonePermissionStatus: (() -> PermissionPromptStatus)? = nil,
-        layerIsMuted: Bool = true,
-        secondMarginAtMs: Int? = nil,
-        seedsItem: Bool? = nil,
-        endMargins: [EndMargin] = [],
-        senderID: String? = nil
-    ) throws {
-        root = FileManager.default.temporaryDirectory.appending(path: "margin-heard-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let sourceURL = try makeWAV(30)
-        let voiceURL = try makeWAV(2)
-        let secondVoiceURL = try secondMarginAtMs.map { _ in try makeWAV(2) }
-        // Margins with no usable time play after the others, when the episode ends (#4347): no time of the sender's, no
-        // placement. Each has a two-second voice, or none on this phone at all (`recordingGone`).
-        var endVoiceFiles: [URL] = []
-        var builtEndRecords: [ImportedCommentaryInterjection] = []
-        for (offset, kind) in endMargins.enumerated() {
-            let id = "end-\(offset + 1)"
-            let audioPath: String
-            switch kind {
-            case .playable:
-                let url = try makeWAV(2)
-                endVoiceFiles.append(url)
-                audioPath = url.path
-            case .recordingGone:
-                audioPath = root.appending(path: "\(id)-gone.wav").path // never written
-            }
-            builtEndRecords.append(ImportedCommentaryInterjection(
-                id: id, layerId: "received", packageScopedId: id, createdAt: Date(),
-                anchorEvidence: PortableAnchorEvidence(anchorType: .media),
-                approvedTranscript: "Words \(id)", audioPath: audioPath, audioDurationMs: 2_000,
-                resolution: ImportedAnchorResolution(evidenceClass: .unresolved)))
-        }
-        endRecords = builtEndRecords
-        files = [sourceURL, voiceURL] + [secondVoiceURL].compactMap { $0 } + endVoiceFiles
-        let db = root.appending(path: "library.sqlite")
-        let routed = RoutedAudioPlaybackClient(speech: NoopAudioPlaybackClient(), media: AVPlayerStreamPlaybackClient())
-        model = Gate1AppModel(
-            audioPlaybackClient: routed, recordingClient: recordingClient,
-            microphonePermissionStatus: microphonePermissionStatus, databaseURLOverride: db
-        )
-        let placeSuite = "review-places-\(UUID().uuidString)"
-        reviewPlaceSuite = placeSuite
-        reviewPlaceDefaults = UserDefaults(suiteName: placeSuite)!
-        model.reviewPlaces = ReviewReturnPlaces(defaults: reviewPlaceDefaults)
-        model.resetAndSeed()
-        store = try SQLiteSessionStore(path: db.path)
-        if seedsItem ?? (itemID == "real-source") {
-            try store.seed(item: Item(id: itemID, title: "Real source", mediaType: "audiobook", text: nil,
-                externalReference: sourceURL.absoluteString, status: "ready", externalReferenceType: "audiobook",
-                media: ItemMedia(sourceType: .nativeMediaFile, url: sourceURL.absoluteString, durationMs: 30_000, nativeMediaId: "source-audio")))
-        }
-        layer = ImportedCommentaryLayer(id: "received", itemId: itemID, packageDigest: "digest-\(UUID().uuidString)", packageId: "package",
-            itemIdentity: SharedItemIdentity(itemType: .podcast, title: "Source"),
-            displayLabel: "Reviewer", importedAt: Date(), sourceResolutionStatus: .resolved,
-            isEnabled: true, isMuted: layerIsMuted, revealMode: .companion, senderId: senderID)
-        let placedRecord = ImportedCommentaryInterjection(id: "note", layerId: layer.id, packageScopedId: "note", createdAt: Date(),
-            anchorEvidence: PortableAnchorEvidence(anchorType: .media),
-            approvedTranscript: "Reviewed words", audioPath: voiceURL.path, audioDurationMs: 2_000,
-            resolution: ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: 1_000, confidence: 1))
-        record = builtEndRecords.first ?? placedRecord
-        secondRecord = builtEndRecords.count > 1 ? builtEndRecords[1] : (secondMarginAtMs.map { atMs in
-            ImportedCommentaryInterjection(id: "note2", layerId: "received", packageScopedId: "note2", createdAt: Date(),
-                anchorEvidence: PortableAnchorEvidence(anchorType: .media),
-                approvedTranscript: "More reviewed words", audioPath: secondVoiceURL?.path, audioDurationMs: 2_000,
-                resolution: ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: atMs, confidence: 1))
-        })
-        let records: [ImportedCommentaryInterjection] = builtEndRecords.isEmpty ? ([record] + [secondRecord].compactMap { $0 }) : builtEndRecords
-        _ = try store.importCommentaryLayer(layer, interjections: records)
-        model.selectedItem.importedCommentaryLayers = [layer]
-        model.selectedItem.importedCommentaryInterjections = [layer.id: records]
-    }
-
-    /// One of your own spoken Margins on the item, at 1 s, with the shared Margin's two-second voice.
-    func addOwnMargin(sessionID: String) throws -> Interjection {
-        let own = Interjection(
-            id: "own-margin", itemId: "real-source", sessionId: sessionID,
-            targetType: .item, targetId: "real-source", createdAt: Date(), roughPercent: 3,
-            anchor: Anchor(anchorType: .transcript, startChar: 0, endChar: 0, anchorBefore: "", anchorAfter: "", mediaTimeMs: 1_000),
-            audioPath: record.audioPath, audioStatus: "recorded", transcriptionStatus: "complete",
-            transcript: nil, cleanedTranscript: nil, displayText: "My Margin", status: "active"
-        )
-        try store.saveInterjection(own)
-        return own
-    }
-
-    func storedRecord(_ id: String? = nil) throws -> ImportedCommentaryInterjection? {
-        try store.loadImportedCommentaryInterjections(layerId: layer.id).first { $0.id == (id ?? record.id) }
-    }
-
-    /// What a timed-out wait for a stored heard mark reports, so a lane failure says whether the write failed or never
-    /// ran (#3195).
-    func heardWriteNote(_ id: String? = nil) -> String {
-        let id = id ?? record.id
-        let shown = model.sharedMarginRows.first { $0.interjection.id == id }.map { $0.isNew ? "shown new" : "shown heard" } ?? "no row"
-        return "\(shown), write: \(model.diagnostics["sharedMarginHeard:\(id)"] ?? "no failure recorded")"
-    }
-
-    func cleanUp() {
-        model.stopInterjectionAudioPlayback()
-        reviewPlaceDefaults.removePersistentDomain(forName: reviewPlaceSuite)
-        for url in files + [root] { try? FileManager.default.removeItem(at: url) }
     }
 }
 

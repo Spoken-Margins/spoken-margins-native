@@ -110,7 +110,7 @@ public enum TypeIIIAudioNarration {
         do {
             (data, status) = try await fetch(request)
         } catch {
-            return .failed(error.localizedDescription)
+            return .failed(SafeErrorText.describe(error))
         }
         return interpret(data: data, status: status, post: post, itemId: itemId)
     }

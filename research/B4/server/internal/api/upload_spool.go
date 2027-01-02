@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"os"
 	"time"
+
+	"spokenmargins.dev/bridge/internal/fairslots"
 )
 
 // Packet uploads (share links and club posts, replies included) arrive at the sender's pace. On a weak signal
@@ -28,7 +30,12 @@ const (
 	uploadWriteGrace = 30 * time.Second
 	// spoolSlotCount bounds the packets being received at once, so at most this many files of up to
 	// 20 MB sit in SpoolDir (and in the page cache the service's memory limit counts until written back).
-	spoolSlotCount = 3
+	// spoolSlotsKnown of them are kept for a sender with a permit or a box's post proof. One network may hold
+	// spoolSlotsPerNetwork while the pool is quiet, and gets no second one once it is half full (fairslots).
+	spoolSlotCount       = 16
+	spoolSlotsKnown      = 4
+	spoolSlotsPerNetwork = 4
+	spoolSlotsPerWide    = 6
 	// uploadMinBytesPerSec is the slowest average an upload may keep after its first UploadIdle: 32 kbit/s,
 	// a sixteenth of the 0.5 Mbit/s weak signal #6537 was about.
 	uploadMinBytesPerSec = 4 << 10
@@ -52,18 +59,20 @@ func (s *Server) uploadCeiling() time.Duration {
 }
 
 // spoolUpload receives r's body, at most limit bytes, into an unlinked file in SpoolDir and points r.Body at
-// it. On false it has already answered: 503 busy when every spool slot is taken, 413 too_large past limit,
-// 400 bad_request for a body that broke off or stalled. On true the caller must call release when done.
-func (s *Server) spoolUpload(w http.ResponseWriter, r *http.Request, limit int64) (release func(), ok bool) {
-	select {
-	case s.spoolSlots <- struct{}{}:
-	default:
+// it. On false it has already answered: 503 busy when there is no spool slot for from, 413 too_large past
+// limit, 400 bad_request for a body that broke off or stalled. busy is called before every 503, so a request
+// the server couldn't take costs its sender nothing. On true the caller must call release when done.
+func (s *Server) spoolUpload(w http.ResponseWriter, r *http.Request, limit int64, from fairslots.Client, busy func()) (release func(), ok bool) {
+	free, ok := s.spoolSlots.Try(from)
+	if !ok {
+		busy()
 		fail(w, http.StatusServiceUnavailable, "busy")
 		return nil, false
 	}
 	f, err := os.CreateTemp(s.SpoolDir, "upload-*")
 	if err != nil {
-		<-s.spoolSlots
+		free()
+		busy()
 		fail(w, http.StatusServiceUnavailable, "busy")
 		return nil, false
 	}
@@ -72,7 +81,7 @@ func (s *Server) spoolUpload(w http.ResponseWriter, r *http.Request, limit int64
 	os.Remove(f.Name())
 	release = func() {
 		f.Close()
-		<-s.spoolSlots
+		free()
 	}
 	body := http.MaxBytesReader(w, r.Body, limit)
 	disk := &spoolWriter{f: f}
@@ -84,6 +93,7 @@ func (s *Server) spoolUpload(w http.ResponseWriter, r *http.Request, limit int64
 			fail(w, http.StatusRequestEntityTooLarge, "too_large")
 		case disk.err != nil:
 			// Our disk, not the sender's body: worth trying again.
+			busy()
 			fail(w, http.StatusServiceUnavailable, "busy")
 		default:
 			fail(w, http.StatusBadRequest, "bad_request")
@@ -92,6 +102,7 @@ func (s *Server) spoolUpload(w http.ResponseWriter, r *http.Request, limit int64
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		release()
+		busy()
 		fail(w, http.StatusServiceUnavailable, "busy")
 		return nil, false
 	}
@@ -161,14 +172,15 @@ func (d *deadlineReader) Read(p []byte) (int, error) {
 }
 
 // takeLinkSlot takes the one buffered-packet slot for a packet already received, waiting up to linkSlotWait
-// while another is stored. On false it has answered 503 busy, or the client has gone.
-func (s *Server) takeLinkSlot(w http.ResponseWriter, r *http.Request) (release func(), ok bool) {
+// while another is stored. On false it has answered 503 busy, after calling busy, or the client has gone.
+func (s *Server) takeLinkSlot(w http.ResponseWriter, r *http.Request, busy func()) (release func(), ok bool) {
 	timer := time.NewTimer(linkSlotWait)
 	defer timer.Stop()
 	select {
 	case s.linkSlots <- struct{}{}:
 		return func() { <-s.linkSlots }, true
 	case <-timer.C:
+		busy()
 		fail(w, http.StatusServiceUnavailable, "busy")
 	case <-r.Context().Done():
 	}

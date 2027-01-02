@@ -772,12 +772,12 @@ extension MarginOutputCoordinator {
 
     /// The item and Margin Screen 1's paper is drawn from: the same values the first note is written from. Read off the
     /// main thread.
-    func grownPreview(itemID: String, marginID: String) async -> (item: GrownItem, margin: GrownMargin)? {
+    func grownPreview(itemID: String, marginKey: String) async -> (item: GrownItem, margin: GrownMargin)? {
         guard let store = store() else { return nil }
         let items = try? await Task.detached(priority: .userInitiated) {
             try GrownNotesComposer.items(store: store, onlyItemID: itemID)
         }.value
-        guard let item = items?.first(where: { $0.id == itemID }), let margin = item.margins.first(where: { $0.id == marginID }) else { return nil }
+        guard let item = items?.first(where: { $0.id == itemID }), let margin = item.margins.first(where: { $0.key == marginKey }) else { return nil }
         return (item, margin)
     }
 
@@ -1020,7 +1020,7 @@ extension MarginOutputCoordinator {
     /// Rule 4: the first note is composed from that one item and written before delivery is switched on. Delivery starts
     /// as soon as it is written, for a folder this pick made; a folder picked again keeps delivering or stays paused, as
     /// the listener left it (#5641: only Start Delivery starts a paused folder). On failure the line says why; the caller removes a destination this pick created.
-    func writeFirstGrownNote(_ pick: GrownPick, itemID: String, marginID: String) async -> Result<String?, GrownFirstWriteFailure> {
+    func writeFirstGrownNote(_ pick: GrownPick, itemID: String, marginKey: String) async -> Result<String?, GrownFirstWriteFailure> {
         // An older folder picked again: its own pass delivers the Margin, as it always did.
         if grownDestination(pick.destinationID) == nil, destination(pick.destinationID) != nil {
             deliverSoon()
@@ -1042,7 +1042,7 @@ extension MarginOutputCoordinator {
             accessURL = access
             let notesFolder = destination.notesFolder(in: access)
             let since = destination.marginsSince
-            let earlier = Set(destination.earlierMargins ?? [])
+            let earlier = destination.owedMargins
             // A folder picked again may hold this item's note already: its tags and "Filed in" line stay (#6062).
             guard let extras = try await grownExtras(for: destination) else {
                 if pick.created { setGrownEnabled(destination.id, true) } // the normal pass writes it once it can
@@ -1055,11 +1055,11 @@ extension MarginOutputCoordinator {
                     tagLines: extras.tagLines, filedElsewhere: extras.filed)
             }.value
             let items = try await keepingNoteTags(
-                composed, vaultKey: extras.vaultKey, destinationID: destination.id)
+                composed, vaultKey: extras.vaultKey, destinationID: destination.id, notesFolder: notesFolder, access: access)
             let writer = try currentGrownWriter()
             let report = try await writer.deliver(items: items, destination: destination, access: access, notesFolder: notesFolder)
-            var fileName = report.fileByMargin[marginID]
-            if fileName == nil { fileName = try await writer.fileName(holding: marginID, destinationID: destination.id) }
+            var fileName = report.fileByMargin[marginKey]
+            if fileName == nil { fileName = try await writer.fileName(holding: marginKey, destinationID: destination.id) }
             if pick.created { setGrownEnabled(destination.id, true) }
             return .success(fileName)
         } catch {
@@ -1084,7 +1084,7 @@ extension MarginOutputCoordinator {
     /// tick on the connected-first screen.
     @discardableResult
     func finishGrown(_ id: String, shape: GrownNotesShape?, firstWrite: Bool, sendEarlier: Bool? = nil,
-                     itemID: String? = nil, marginID: String? = nil) async -> GrownOpenTarget {
+                     itemID: String? = nil, marginKey: String? = nil) async -> GrownOpenTarget {
         guard let destination = grownDestination(id) else { return GrownOpenTarget() }
         // Never a project: its notes hold only filed Margins, and this writes the item's every Margin (#6061 rule 7).
         guard !destination.filedOnly else {
@@ -1107,22 +1107,22 @@ extension MarginOutputCoordinator {
                 $0.awaitingFirstNote = false
             }
             grownPlanners[id] = nil
-            if let marginID {
+            if let marginKey {
                 var fileName: String?
                 if firstWrite, changed, let itemID, let store = store(), let current = grownDestination(id),
                    let extras = try await grownExtras(for: current) {
                     let since = current.marginsSince
-                    let earlier = Set(current.earlierMargins ?? [])
+                    let earlier = current.owedMargins
                     let composed = try await Task.detached(priority: .userInitiated) {
                         try GrownNotesComposer.items(
                             store: store, marginsSince: since, onlyItemID: itemID, earlierMargins: earlier,
                             tagLines: extras.tagLines, filedElsewhere: extras.filed)
                     }.value
                     let items = try await keepingNoteTags(
-                        composed, vaultKey: extras.vaultKey, destinationID: id)
-                    fileName = try await writer.deliver(items: items, destination: current, access: access, notesFolder: notesFolder).fileByMargin[marginID]
+                        composed, vaultKey: extras.vaultKey, destinationID: id, notesFolder: notesFolder, access: access)
+                    fileName = try await writer.deliver(items: items, destination: current, access: access, notesFolder: notesFolder).fileByMargin[marginKey]
                 }
-                if fileName == nil { fileName = try await writer.fileName(holding: marginID, destinationID: id) }
+                if fileName == nil { fileName = try await writer.fileName(holding: marginKey, destinationID: id) }
                 if let fileName { target = Self.openTarget(grownDestination(id) ?? destination, notesFolder: notesFolder, fileName: fileName) }
             }
         } catch {
@@ -1177,11 +1177,11 @@ extension MarginOutputCoordinator {
     }
 
     /// Open on Screen 2 for a folder picked again: the note holding `marginID`, already written by `writeFirstGrownNote`.
-    func grownOpenTarget(_ id: String, marginID: String) async -> GrownOpenTarget {
+    func grownOpenTarget(_ id: String, marginKey: String) async -> GrownOpenTarget {
         guard let destination = grownDestination(id) else { return GrownOpenTarget() }
         do {
             let access = try MainThreadOperationLabels.shared.scoped("grownNotesResolveFolder") { try resolveGrownFolder(of: destination) }
-            guard let fileName = try await currentGrownWriter().fileName(holding: marginID, destinationID: id) else { return GrownOpenTarget() }
+            guard let fileName = try await currentGrownWriter().fileName(holding: marginKey, destinationID: id) else { return GrownOpenTarget() }
             return Self.openTarget(grownDestination(id) ?? destination, notesFolder: destination.notesFolder(in: access), fileName: fileName)
         } catch {
             return GrownOpenTarget()
@@ -1460,7 +1460,7 @@ extension MarginOutputCoordinator {
             let key = [
                 "grown", destination.id, path, extras.signature, destination.shape.rawValue, String(destination.linksNotes),
                 String(destination.includesContext), String(destination.marginsSince?.timeIntervalSince1970 ?? 0),
-                (destination.earlierMargins ?? []).joined(separator: ","), String(destination.filedOnly),
+                destination.owedMargins.sorted().joined(separator: ","), String(destination.filedOnly),
             ].joined(separator: "|")
             let planner = grownPlanners[destination.id] ?? MarginNotePassPlanner()
             let pass = try await Task.detached(priority: .utility) { try planner.plan(store: store, targetKey: key) }.value
@@ -1470,7 +1470,7 @@ extension MarginOutputCoordinator {
                 var sessionIds: Set<String>?
                 if case .sessions(let changed) = pass.scope { sessionIds = changed }
                 let since = destination.marginsSince
-                let earlier = Set(destination.earlierMargins ?? [])
+                let earlier = destination.owedMargins
                 let only = projectOnly
                 deliveredFilings = only
                 // Composed on a background task; the writer is an actor, so the writes stay off the main thread too.
@@ -1480,7 +1480,7 @@ extension MarginOutputCoordinator {
                         tagLines: extras.tagLines, filedElsewhere: extras.filed)
                 }.value
                 let items = try await keepingNoteTags(
-                    composed, vaultKey: extras.vaultKey, destinationID: destination.id)
+                    composed, vaultKey: extras.vaultKey, destinationID: destination.id, notesFolder: notesFolder, access: access)
                 guard isCurrentGrown(destination) else { return }
                 let recreate = grownRecreate.remove(destination.id) != nil
                 let report = try await currentGrownWriter().deliver(
@@ -1500,6 +1500,11 @@ extension MarginOutputCoordinator {
                 // 30-minute repair pass: the pass is not committed.
                 if report.waitingForDownload > 0 || !report.failures.isEmpty {
                     grownPlanners[destination.id] = nil
+                    return
+                }
+                if report.needsFullPass {
+                    grownPlanners[destination.id] = nil
+                    deliverSoon()
                     return
                 }
             } else if statuses[destination.id] == nil {
@@ -1740,14 +1745,14 @@ extension MarginOutputCoordinator {
     /// The items with the tags lines last written in their notes put back where the picks file has nothing of the listener's
     /// (a restored phone: that file is in no backup). Run before every write, so a rewrite never drops a line.
     func keepingNoteTags(
-        _ items: [GrownItem], vaultKey: String?, destinationID: String
+        _ items: [GrownItem], vaultKey: String?, destinationID: String, notesFolder: URL, access: URL
     ) async throws -> [GrownItem] {
         guard let vaultKey else { return items }
         let book = try await vaultTagsStore.load()
         let open = items.flatMap(\.margins).filter {
             $0.tagsLine == nil && book.mayTakeBack(Interjection.sessionScopedId(sessionId: $0.sessionId, id: $0.id))
         }
-        let lines = try await currentGrownWriter().tagLines(of: open, destinationID: destinationID)
+        let lines = try await currentGrownWriter().tagLines(of: open, destinationID: destinationID, notesFolder: notesFolder, access: access)
         guard !lines.isEmpty else { return items }
         try await vaultTagsStore.update { tags in
             for (id, line) in lines { tags.takeBack(VaultPick.picks(fromLine: line, vaultKeys: [vaultKey]) ?? [], for: id) }

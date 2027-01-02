@@ -10,10 +10,22 @@ final class PlayerDockMarginRowsTests: XCTestCase {
             for compact in [false, true] {
                 let rows = PlayerDockMarginRows.rows(friendMarginPlaying: true, skimPlaying: false, finished: finished, compact: compact)
                 XCTAssertEqual(rows.first, .addMargin, "finished \(finished) compact \(compact)")
-                XCTAssertTrue(rows.contains(.returnToSourceLine), "Return to Source stays on offer")
+                XCTAssertEqual(rows.contains(.returnToSourceLine), !compact, "Under the row only where its room is kept (#6349)")
+                XCTAssertEqual(PlayerDockMarginRows.returnsToSourceAboveDock(friendMarginPlaying: true, compact: compact), compact,
+                               "Return to Source stays on offer: above a compact dock")
                 XCTAssertFalse(rows.contains(.markComplete), "Mark complete stays hidden while a friend's Margin plays")
             }
         }
+    }
+
+    /// #6349: on a compact dock the rows under a friend's Margin are exactly the rows without one, so Add a Margin stays.
+    func testAFriendsMarginAddsNothingToACompactDocksRows() {
+        for finished in [false, true] {
+            XCTAssertEqual(
+                PlayerDockMarginRows.rows(friendMarginPlaying: true, skimPlaying: false, finished: finished, compact: true),
+                PlayerDockMarginRows.rows(friendMarginPlaying: false, skimPlaying: false, finished: finished, compact: true))
+        }
+        XCTAssertFalse(PlayerDockMarginRows.returnsToSourceAboveDock(friendMarginPlaying: false, compact: true))
     }
 
     func testSkimStillReplacesTheRowWithItsReturn() {

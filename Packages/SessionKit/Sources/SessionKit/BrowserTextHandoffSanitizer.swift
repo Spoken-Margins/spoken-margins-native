@@ -24,14 +24,20 @@ public enum BrowserTextHandoffSanitizer {
         return sanitized
     }
 
-    /// Attributes after a tag name: quoted values may hold anything but their own quote; outside quotes,
-    /// no "<" or ">".
-    private static let attributes = #"(?:"[^"]*"|'[^']*'|[^"'<>])*"#
+    /// Attributes after a tag name, read one whole attribute at a time: a quote opens a value only after `name=`, and
+    /// a word with no value is a plain name that never follows a blank line. A scan's stray "<l0" used to take any
+    /// apostrophe as an opening quote and walk quote to quote for pages, over half a report (#7228). An apostrophe,
+    /// comma or full stop in the words now ends the match. The groups are atomic or possessive, so a failed match
+    /// never retries other ways to split the words.
+    private static let attributes = #"(?>[\s/]*(?:[^\s"'<>/=]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>`]+(?=[\s>])))|"#
+        + gap + #"[A-Za-z_:@#*\[\(][-A-Za-z0-9_:\[\]\(\)]*(?=[\s/>]))*"# + gap
+    /// Space or "/" inside one paragraph.
+    private static let gap = #"(?:(?!\n[ \t]*\n)[\s/])*+"#
 
     /// Any real tag, comment, CDATA section, declaration or processing instruction. Unlike the speech
-    /// normalizer's `MarkupTag.pattern` it takes valueless attributes (`<details open>`, `<td nowrap>`), which the
-    /// old catch-all removed too; a match still ends before the next "<", so it never crosses other markup.
-    static let tag = #"(?s)<!--.*?-->|<!\[CDATA\[.*?\]\]>|<![A-Za-z][^<>]*>|<\?[A-Za-z][^<>]*\?>|</?[A-Za-z][-A-Za-z0-9:_]*(?=[\s/>])"# + attributes + ">"
+    /// normalizer's `MarkupTag.pattern` it takes valueless attributes anywhere (`<details open>`, `<td nowrap>`),
+    /// which the old catch-all removed too; a match still ends before the next "<", so it never crosses other markup.
+    static let tag = #"(?s)<!--.*?-->|<!\[CDATA\[.*?\]\]>|<!(?i:doctype)\b[^<>]*>|<\?[A-Za-z][^<>]*\?>|</?[A-Za-z][-A-Za-z0-9:_]*(?=[\s/>])"# + attributes + ">"
 
     static func stripEmbeddedHTMLPreservingMarkdown(_ markdown: String) -> String {
         var result = markdown

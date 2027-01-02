@@ -128,8 +128,8 @@ final class MarginDestinationSettingsSheetRehostTests: XCTestCase {
     }
 
     private func waitForTheSheet() async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < deadline {
+        let deadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < deadline {
             if mountedWindow?.rootViewController?.presentedViewController != nil { return }
             try await Task.sleep(for: .milliseconds(40))
         }

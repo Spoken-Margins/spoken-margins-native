@@ -292,7 +292,8 @@ class WorkflowScopeTests(unittest.TestCase):
                 job = self.jobs[name]
                 # And on `guards` (merge groups only), whose red cancels the run (#5281); no guards result skips them.
                 # #6486: `mac-rest` also waits for `mac-group`, whose guard part it reports in a merge group.
-                self.assertEqual(job['needs'], ['scope', 'guards'] + (['mac-group'] if name == 'mac-rest' else []))
+                self.assertEqual(job['needs'], ['scope', 'guards'] + (['mac-group', 'mac-group-again'] if name == 'mac-rest'
+                                                                      else []))
                 self.assertIn("needs.scope.outputs.mac != 'false'", job['if'])
                 # Without a status function GitHub adds success(), so a failed scope job would skip the Mac jobs
                 # (audit on 07cedaa). They run unless the scope job was cancelled, skipped or said mac=false.
@@ -335,6 +336,7 @@ class WorkflowScopeTests(unittest.TestCase):
         import ci_model
         rule = ci_model.docs_only_rule((ROOT / '.github/workflows/hosted-portable.yml').read_text())
         cases = {('Site/quiz/page.js',): 1, ('Site/quiz/quiz.js',): 1, ('Site/quiz/v1/find-something.json',): 1,
+                 ('Site/onboarding/catalog/v1/catalog.json',): 1,
                  ('Site/privacy/index.html', 'Site/quiz/index.html'): 1, ('Site/quiz/page.js', 'docs/a.md'): 1,
                  ('Site/privacy/index.html',): 0, ('Site/join/index.html',): 0, ('Site/quizzes/index.html',): 0,
                  ('docs/a.md', 'Design/x.png', 'Contracts/docs/y.txt'): 0, ('README.md',): 0,

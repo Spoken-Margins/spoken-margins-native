@@ -28,7 +28,8 @@ Two jobs, independent of each other:
    the PR keeps `automerge`, gets no `needs-fix`, and is set to merge again here with the queue token, so it goes
    back in without waiting for the bridge's sweep, which runs only when the VPS backstop or a schedule GitHub often
    drops starts it (#4937). A second such removal of the same PR is treated as a failure, so a job that hangs every
-   time costs one retry, not a loop. A group whose every failed job failed in a setup step, or in a plan step on a
+   time costs one retry, not a loop. A group whose only fault is a job GitHub never gave a hosted runner (#7074) is not
+   counted there: it goes back in each time, up to NO_RUNNER_LIMIT times for one commit, and never gets `needs-fix`. A group whose every failed job failed in a setup step, or in a plan step on a
    network error from a host outside GitHub (a package, model or Homebrew download that a flaky runner or a host outage
    broke), failed nothing in the PR either (#4940): the same one retry, but after SETUP_RETRY_DELAY, so a short outage
    can end first. The retry is the label bridge's sweep, which queues the PR once the `not-before` time in this
@@ -67,6 +68,12 @@ MARKER = '<!-- merge-queue-dequeued head={head} -->'
 # On a comment that let a cancelled group's PR stay armed; a second cancelled removal with one already there is
 # treated as a failure.
 RETRY_MARKER = '<!-- merge-queue-dequeued retry-after-cancel -->'
+# #7074: a merge group whose only fault was that GitHub gave its job no hosted runner. It says nothing about the PR, so
+# it is queued again without `needs-fix` and without spending the cancel retry above. The marker names the PR's head.
+# From 2026-12-22 to 12-28 GitHub dropped 4 in 10 `xcode-27` jobs, and the PRs so held (#7033, #7067) had nothing to
+# fix. After the limit the PR rests with `automerge` off, still without `needs-fix`: a shortage that long needs a person.
+NO_RUNNER_MARKER = '<!-- merge-queue-dequeued no-runner head={head} -->'
+NO_RUNNER_LIMIT = 6
 ACTIVE = ('queued', 'in_progress', 'waiting', 'pending', 'requested')
 FAILED = ('failure', 'timed_out', 'action_required', 'startup_failure')
 # Event reasons that mean the PR itself needs work; anything else (merged, removed by hand) gets no label.
@@ -128,7 +135,7 @@ RECORD_STEPS = frozenset({
 PLAN_STEPS = frozenset({
     'Portable fast plan', 'SessionKitCoreTests on Linux', 'SessionKit build and SessionKitCoreTests',
     'Build the app for the simulator (build-for-testing, no tests)', 'Mac rest of the fast plan',
-    'Mac build (merge queue, no tests)', 'The Android core compiles', 'The Android app compiles',
+    'Mac build (merge queue, no tests)', 'The Android core compiles and its tests pass', 'The Android app compiles',
     'Caddy and smserver for the Caddyfile tests', 'Python tools and Node packages', 'Python tools',
     'List LFS objects', 'Fetch LFS files', 'Install packages', 'Install Playwright browsers',
 })
@@ -411,6 +418,26 @@ def outside_network_error(log):
     return False
 
 
+def only_no_runner(github, sha):
+    """True when every bad check run of the group is a job GitHub never gave a hosted runner, or a gate red only over
+    such a job (no_runner.never_started), and one of them is a gate the queue requires. A drop the group's second ask
+    made good stays `cancelled` on the commit with its gates green: what failed that group is something else. A job that failed, hit its time limit or was cancelled by hand makes it False,
+    and so does a read that fails: then it is judged as before."""
+    try:  # merge-queue-label-bridge.yml checks no_runner.py out beside this file
+        import no_runner
+    except ImportError:  # pragma: no cover
+        return False
+    try:
+        checks = github.get(f'commits/{sha}/check-runs?per_page=100').get('check_runs', [])
+        bad = [check for check in checks if check.get('conclusion') in no_runner.ENDED_BADLY]
+        idle = no_runner.never_started(bad, lambda check_id: github.get(f'check-runs/{check_id}/annotations?per_page=100'),
+                                       no_runner.GROUP_GATES)
+        return all(check.get('id') in idle for check in bad) and \
+            any(check.get('name') in no_runner.GROUP_GATES for check in bad)
+    except (ReadFailed, AttributeError, TypeError, KeyError):
+        return False
+
+
 def job_id_of(check):
     match = JOB_IN_URL.search(str(check.get('details_url') or check.get('html_url') or ''))
     if match:
@@ -631,11 +658,28 @@ def setup_sentence(setup):
 
 
 def comment_body(number, reason, head, check, armed=True, cancelled=None, retry=False, requeued=None, setup=None,
-                 own=None):
+                 own=None, no_runner=None):
     lines = [MARKER.format(head=head),
              f'**Left the merge queue** ({reason or "no reason given"}).']
     if own:
         lines[0] += '\n' + OWN_FAILURE_MARKER.format(head=own['head'])
+    if no_runner:
+        lines[0] += '\n' + NO_RUNNER_MARKER.format(head=no_runner['head'])
+        lines.append(f'GitHub had no free machine for "{(cancelled or {}).get("name", "?")}" on the merge group `{head[:7]}` '
+                     f'and dropped it before it ran: {(cancelled or {}).get("html_url", "")}. Nothing needs fixing in the PR.')
+        if not armed:
+            lines.append(f'It has no `{ARM_LABEL}` label, so nothing queues it again: tap Merge again, or add '
+                         f'`{ARM_LABEL}`.')
+        elif not retry:
+            lines.append(f'That has now happened {no_runner["count"]} times to this commit, so `{ARM_LABEL}` came off until '
+                         f'GitHub has machines again. To queue it again, add `{ARM_LABEL}`; no push is needed.')
+        elif requeued:
+            lines.append(f'It keeps `{ARM_LABEL}` and is set to merge again now (time {no_runner["count"]} of '
+                         f'{NO_RUNNER_LIMIT}).')
+        else:
+            lines.append(f'It keeps `{ARM_LABEL}`; setting it to merge again failed here, so the label bridge\'s sweep '
+                         f'will queue it.')
+        return '\n\n'.join(lines)
     if setup and setup.get('when'):
         lines[0] += '\n' + SETUP_RETRY_MARKER.format(when=setup['when'])
         lines.append(f'{setup_sentence(setup)} That is a setup step or a download (a runner problem or a host that was '
@@ -739,6 +783,7 @@ def notify(github, event, out=sys.stdout):
             cancelled, check = check, None   # a gate red only because a half was cancelled: a cancel (#6080)
         if not cancelled and nothing_failed(reason, check) and run and run.get('head_sha'):
             cancelled = cancelled_check(github, run['head_sha'])
+        dropped = bool(cancelled) and reason.upper() not in MANUAL_REASONS and only_no_runner(github, run['head_sha'])
         outside, steps = False, []
         if check and reason.upper() not in NO_LABEL_REASONS and not is_conflict(reason):
             try:
@@ -781,6 +826,13 @@ def notify(github, event, out=sys.stdout):
         and (bool(cancelled) or 'TIME' in reason.upper()) \
         and not any(RETRY_MARKER in body for body in told)
     armed = carries_arm_label(pr)
+    idle = None
+    if dropped:
+        # #7074: GitHub had no machine. Not the PR's, and not the cancel retry, which is for a job that may hang.
+        pr_head = (pr.get('head') or {}).get('sha') or 'unknown'
+        count = sum(NO_RUNNER_MARKER.format(head=pr_head) in body for body in told) + 1
+        idle = {'head': pr_head, 'count': count}
+        retry = not armed or count < NO_RUNNER_LIMIT
     # A PR with no `automerge` (an owner-tap PR, or a Merge tapped by hand) is never retried here: the bridge would queue
     # an owner-tap PR without his tap, and a hand tap would spend its one retry on nothing.
     outside = outside and armed
@@ -797,7 +849,7 @@ def notify(github, event, out=sys.stdout):
             return 'told: setup retry'
         requeued = github.requeue(number) if retry and armed and hasattr(github, 'requeue') else None
         body = keyed + comment_body(number, reason, head, check, armed, cancelled, retry, requeued, setup,
-                                    None if outside else own)
+                                    None if outside else own, idle)
         if retry:
             github.post(f'issues/{number}/comments', {'body': body})
             print(f'#{number}: nothing failed in group {head[:7]}; left armed for one retry'
@@ -812,7 +864,7 @@ def notify(github, event, out=sys.stdout):
             # `needs-fix` now would land after it and hold the PR until a second re-arm (review of #6485).
             print(f'#{number}: armed again since it left the queue; nothing to do.', file=out)
             return 'skipped: re-armed'
-        stop(github, pr, reason, armed, out)
+        stop(github, pr, reason, armed, out, needs_fix=not idle)
         if removal_id:
             github.post(f'issues/{number}/comments', {'body': body})
     except (subprocess.SubprocessError, OSError) as error:
@@ -833,11 +885,11 @@ def rearmed_after(github, number, when):
     return latest_label_event({'timelineItems': page}, 'LabeledEvent', ARMING_LABELS) > when
 
 
-def stop(github, pr, reason, armed, out):
+def stop(github, pr, reason, armed, out, needs_fix=True):
     """`needs-fix` for a removal that is the PR's, and `automerge` off for every removal left: merged PRs and a first
-    cancelled group never get here, so each of these means "stop"."""
+    cancelled group never get here, so each of these means "stop". `needs_fix` is False when GitHub ran out of machines (#7074): the PR only rests."""
     number = pr.get('number')
-    if reason.upper() not in NO_LABEL_REASONS:
+    if needs_fix and reason.upper() not in NO_LABEL_REASONS:
         github.post(f'issues/{number}/labels', {'labels': [LABEL]})
     if armed:
         github.delete(f'issues/{number}/labels/{ARM_LABEL}')
@@ -957,6 +1009,19 @@ def sweep(github, out=sys.stdout):
 
 
 # --- cancel -------------------------------------------------------------------------------------------------------
+
+def of_live_groups(runs, get):
+    """The runs whose merge group still has its queue branch, or None when the branches can't be read (#7179). A run
+    of a destroyed group can stay `queued` for weeks, and GitHub refuses to cancel one that never got as far as its
+    jobs (409), so no reader may take `queued` to mean someone is waiting. `get(path)` reads the repository's REST API.
+    Read the runs before calling this, so a group made between the two reads is never judged dead."""
+    if not runs:
+        return []
+    refs = get(f'git/matching-refs/heads/{QUEUE_PREFIX.rstrip("/")}')
+    if not isinstance(refs, list):
+        return None
+    heads = {(ref.get('object') or {}).get('sha') for ref in refs}
+    return [run for run in runs if run.get('head_sha') in heads]
 
 def active_queue_runs(github):
     runs = {}

@@ -9,6 +9,7 @@
 import { readZip, writeZip, type ZipInput } from '../../packet/zip.ts';
 import type { Episode, Margin, Show } from '../../shared/model.ts';
 import type { PacketWritten } from '../ports.ts';
+import type { Snapshot } from '../store/db.ts';
 import { UNNAMED_SENDER } from './import.ts';
 import { canStar } from './star.ts';
 
@@ -54,6 +55,42 @@ export function uniqueName(name: string, taken: Set<string>): string {
 export function backupFileName(now: Date): string {
   const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   return `Spoken-Margins-backup-${day}.zip`;
+}
+
+type Held = Pick<Snapshot, 'shows' | 'episodes' | 'margins' | 'library' | 'positions' | 'dismissed'>;
+
+/**
+ * What the store holds that this tab's memory doesn't, added to the memory (#7240). Another tab writes to the same
+ * store, and a tab reads it only once, on load. Only adds: nothing this tab holds is changed or dropped, and nothing is
+ * written back, so stale memory never undoes another tab's change.
+ */
+export function withMissing<T extends Held>(memory: T, stored: Held): T {
+  const add = <R extends { id: string }>(held: R[], more: readonly R[]): R[] => {
+    const ids = new Set(held.map((r) => r.id));
+    const missing = more.filter((r) => !ids.has(r.id));
+    return missing.length ? [...held, ...missing] : held;
+  };
+  const placed = new Set(memory.positions.map((p) => p.episodeId));
+  return {
+    ...memory,
+    // With its episode comes the other tab's place in it, so playing it here doesn't start over and write that away.
+    positions: [...memory.positions, ...stored.positions.filter((p) => !placed.has(p.episodeId))],
+    dismissed: { ...stored.dismissed, ...memory.dismissed },
+    shows: add(memory.shows, stored.shows),
+    episodes: add(memory.episodes, stored.episodes),
+    margins: add(memory.margins, stored.margins),
+    library: { ...stored.library, ...memory.library },
+  };
+}
+
+/**
+ * What a backup is built from: every Margin the store holds now, not the ones this tab read when it loaded (#7240). The
+ * episodes and shows they name come from the store too, with this tab's added for any the store never kept (an episode
+ * whose write failed).
+ */
+export function backupSource(memory: Held, stored: Held): Pick<Snapshot, 'shows' | 'episodes' | 'margins'> {
+  const both = withMissing(stored, memory);
+  return { shows: both.shows, episodes: both.episodes, margins: stored.margins };
 }
 
 export async function buildBackup(
@@ -108,8 +145,8 @@ export async function buildBackup(
     }
   }
 
-  // Always a .zip, even for one packet: how a file arrives is what tells a backup (the listener's own Margins, left
-  // unsigned) from a friend's packet (#4226), because the packet manifest has no room for a marker.
+  // Always a .zip, even for one packet. The packet manifest has no room for a marker, so nothing in a file says it is a
+  // backup; the listener does, by choosing it under Restore a backup in Settings.
   if (packets.length > 0) {
     result.file = { name: backupFileName(now), bytes: await writeZip(packets), mimeType: 'application/zip' };
   }
@@ -156,20 +193,20 @@ export function backupSummary(result: BackupResult, describe: (error: unknown) =
 }
 
 /**
- * What to open for one file that arrived, however it arrived (picker, drop, the installed app's share target, or a
- * file Android opens the Android app with): a backup `.zip`'s packets, or the file itself. A file with no name (an
- * opaque Android content URI) is looked inside, so a backup still unpacks. Anything that isn't a backup goes to the
- * packet reader as it is, which says plainly when it isn't a Margin file.
+ * The packets in one file, however it came: a `.zip`'s packets, or the file itself. A file with no name (an opaque
+ * Android content URI) is looked inside. Anything that isn't a `.zip` of packets goes to the packet reader as it is,
+ * which says plainly when it isn't a Margin file. `archived` says the packets came out of a `.zip`, never that they are
+ * the listener's own: only Restore a backup in Settings opens a file as that.
  */
-export async function packetsToOpen(bytes: Uint8Array, fileName: string | undefined): Promise<Array<{ name: string | undefined; bytes: Uint8Array; fromBackup: boolean }>> {
+export async function packetsToOpen(bytes: Uint8Array, fileName: string | undefined): Promise<Array<{ name: string | undefined; bytes: Uint8Array; archived: boolean }>> {
   if (isBackupArchive(fileName) || fileName === undefined) {
     const packets = await packetsInBackup(bytes).catch(() => []);
-    if (packets.length > 0) return packets.map((p) => ({ ...p, fromBackup: true }));
+    if (packets.length > 0) return packets.map((p) => ({ ...p, archived: true }));
   }
-  return [{ name: fileName, bytes, fromBackup: false }];
+  return [{ name: fileName, bytes, archived: false }];
 }
 
-/** Whether a picked file is a backup `.zip` rather than a single packet. */
+/** Whether a file is named as a `.zip` of packets, as a backup is, rather than a single packet. */
 export function isBackupArchive(fileName: string | undefined): boolean {
   return /\.zip$/i.test(fileName ?? '');
 }

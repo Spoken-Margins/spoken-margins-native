@@ -592,6 +592,8 @@ DEFECT_CATCHERS = {  # (workflow, job) -> defects that make it fail (A15)
     # #6486: in a merge group the one Mac job does both parts; the two checks above then report its outputs
     # (b_mac_part), and agree with it.
     ('hosted-portable.yml', 'mac-group'): {'app_compile_error', 'sessionkit_compile_error', 'sessionkit_test_failure'},
+    ('hosted-portable.yml', 'mac-group-again'): {'app_compile_error', 'sessionkit_compile_error',
+                                                 'sessionkit_test_failure'},  # its second ask for a Mac (#7074)
     ('hosted-web.yml', 'web-shard'): {'web_failure'},  # a half of the suite; the gate `web` follows it (#6080)
     ('hosted-app-macos.yml', 'app'): {'app_compile_error', 'sessionkit_compile_error'},
     ('main-t3.yml', 't3'): {'app_compile_error', 'sessionkit_compile_error', 'app_test_failure'},
@@ -1203,6 +1205,9 @@ def b_mac_part(world, run, job, ctx, cause):
     part = 'app' if job['id'] == 'app-compile' else 'guards'
     module = world.tree.module('merge_group_mac', 'scripts/merge_group_mac.py')
     mac = _need(run, ctx, 'mac-group')
+    again = _need(run, ctx, 'mac-group-again') if 'mac-group-again' in job['needs'] else {}
+    if again.get('result') not in (None, '', 'skipped'):  # GitHub dropped the first ask (#7074)
+        mac = again
     passed, _ = module.verdict(part, mac.get('result'), (mac.get('outputs') or {}).get(part, ''),
                                (mac.get('outputs') or {}).get('app', ''))
     if passed:
@@ -1357,6 +1362,8 @@ class FakeDequeueGitHub:
         if path.startswith('actions/runs?event=merge_group'):
             return {'workflow_runs': [{'head_branch': 'gh-readonly-queue/main/pr-1-base', 'head_sha': r['sha'],
                                        'created_at': f'{r["id"]:06d}'} for r in w.runs if r['event'] == 'merge_group']}
+        if path == 'git/matching-refs/heads/gh-readonly-queue/main':
+            return [{'object': {'sha': r['sha']}} for r in w.runs if r['event'] == 'merge_group']
         if path.startswith('commits/'):
             sha = path.split('/')[1]
             rows = []
@@ -1509,6 +1516,7 @@ BEHAVIOURS = {
     ('hosted-web.yml', 'changes'): b_web_changes,
     ('hosted-web.yml', 'web'): b_web_gate,
     ('hosted-portable.yml', 'mac-group'): b_mac_group,
+    ('hosted-portable.yml', 'mac-group-again'): b_mac_group,
     ('hosted-portable.yml', 'app-compile'): b_mac_part,
     ('hosted-portable.yml', 'mac-rest'): b_mac_part,
     ('merge-policy.yml', 'policy'): b_merge_policy,

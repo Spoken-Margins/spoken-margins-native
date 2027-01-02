@@ -126,12 +126,17 @@ class WrapperTests(Fakes):
         self.assertFalse(any(alive(pid) for pid in self.fake_pids()))
 
     def test_the_slot_is_free_for_the_next_build_afterwards(self):
-        self.wrapper('test')
-        sys.path.insert(0, str(SCRIPTS))
+        result, _ = self.wrapper('test')
+        self.assertIn('build slot 1/2 acquired', result.stderr)  # the wrapper did take one
         import lane_slots
         with unittest.mock.patch.dict(os.environ, {'SM_LANE_STATE_DIR': self.env['SM_LANE_STATE_DIR']}):
-            with open(os.devnull, 'w') as quiet, lane_slots.build_slot('next', out=quiet, max_wait=2) as held:
-                self.assertEqual(held['waited_seconds'], 0)
+            # Each slot by name: build_slot() takes whichever is free, so a leaked first slot would go unseen.
+            # max_wait=0 tries once and raises TimeoutError if the slot is held. It reads no
+            # clock difference, which a busy machine rounds up to 0.1 s with the slot free (#7131).
+            for index in range(lane_slots.SLOTS):
+                with self.subTest(slot=index), open(os.devnull, 'w') as quiet, \
+                        lane_slots.build_slot_file(index, 'next', out=quiet, max_wait=0):
+                    pass
 
     def test_a_descendant_holding_the_output_does_not_hold_the_wrapper(self):
         result, seconds = self.wrapper(ONE, 'test', FAKE_GRANDCHILD='1')

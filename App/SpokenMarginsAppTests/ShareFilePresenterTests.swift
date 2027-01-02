@@ -232,8 +232,8 @@ final class ShareFilePresenterTests: XCTestCase {
     private func scrollToNode(_ description: String, in window: UIWindow,
                               _ matches: (AccessibilityNode) -> Bool) async throws -> AccessibilityNode {
         let tree = MountedTree(window: window, previousKeyWindow: nil)
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             if let node = tree.nodes().first(where: matches) { return node }
             if let list = Self.longestScrollView(in: window) {
                 let bottom = max(0, list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height)
@@ -287,8 +287,8 @@ final class ShareFilePresenterTests: XCTestCase {
     private func waitUntilQuiet(_ read: () -> Int) async throws {
         var last = read()
         var quiet = 0
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             try await Task.sleep(for: .milliseconds(40))
             let now = read()
             quiet = now == last ? quiet + 1 : 0
@@ -299,8 +299,8 @@ final class ShareFilePresenterTests: XCTestCase {
     }
 
     private func presentedActivitySheet(in window: UIWindow) async throws -> UIActivityViewController {
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             if let sheet = window.rootViewController?.presentedViewController as? UIActivityViewController { return sheet }
             try await Task.sleep(for: .milliseconds(40))
         }

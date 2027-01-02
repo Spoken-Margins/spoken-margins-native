@@ -42,25 +42,25 @@ export function copyLengthDifference(senderMs: number | null | undefined, listen
   return { direction: listener < sender ? 'shorter' : 'longer', farApart, amount };
 }
 
-/** The words, as a frozen table like `ARRIVAL_WORDS`. `whose` is the possessive name, ready-made: "Cole’s", "your friend’s". */
+/**
+ * The words, as a frozen table like `ARRIVAL_WORDS`. They live on the one line under Play, which ends in "…" (#6682),
+ * so what the listener needs comes first and only the amount may be cut off at large text. The old sentence began with
+ * the lengths ("Your copy is about 15 seconds longer than your friend’s, so …") and lost its point at 390 px (#4614).
+ */
 export const COPY_LENGTH_WORDS = Object.freeze({
-  off: (amount: string, direction: 'shorter' | 'longer', whose: string): string =>
-    `Your copy is ${amount} ${direction} than ${whose}, so Margins may be that far off.`,
-  farApart: (amount: string, direction: 'shorter' | 'longer', whose: string): string =>
-    `Your copy is ${amount} ${direction} than ${whose}, so Margins may not line up.`,
+  off: (amount: string): string => `Margins may be off by ${amount}`,
+  farApart: (): string => 'Margins may not line up',
 });
 
-/** The sentence for a friend's Margin, from the sender's and the listener's lengths in seconds; `undefined` for no note. */
+/** The line for a friend's Margin, from the sender's and the listener's lengths in seconds; `undefined` for no note. */
 export function copyLengthNote(
   senderSeconds: number | null | undefined,
   listenerSeconds: number | null | undefined,
-  whose: string,
 ): string | undefined {
   const toMs = (s: number | null | undefined): number | undefined => (usable(s) ? Math.round(s * 1000) : undefined);
   const difference = copyLengthDifference(toMs(senderSeconds), toMs(listenerSeconds));
   if (!difference) return undefined;
-  const words = difference.farApart ? COPY_LENGTH_WORDS.farApart : COPY_LENGTH_WORDS.off;
-  return words(difference.amount, difference.direction, whose);
+  return difference.farApart ? COPY_LENGTH_WORDS.farApart() : COPY_LENGTH_WORDS.off(difference.amount);
 }
 
 /** The Margin with the length of the copy it was made on, when that length is usable; otherwise the Margin as it was. */

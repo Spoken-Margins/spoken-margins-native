@@ -41,7 +41,7 @@ const showTitles = (page: Page) => showList(page).locator('.row-title');
 const more = (page: Page, title: string) => page.getByRole('button', { name: `More for ${title}`, exact: true });
 const sheet = (page: Page, title: string) => page.getByRole('dialog', { name: title });
 const openShowButton = (page: Page) => page.getByRole('button', { name: new RegExp(`^Open ${SHOW}`) });
-// A toast with Undo keeps its words in their own span, so they match exactly; a plain toast's paragraph starts with its mark.
+// A toast's words are in their own span, so they match exactly; its paragraph starts with the mark.
 const toastText = (page: Page, text: string) => page.getByText(text, { exact: true });
 const plainToast = (page: Page, text: string) => page.locator('.toast').filter({ hasText: text });
 
@@ -318,6 +318,10 @@ test('12. A refused write: Unfollow and Dismiss change nothing, name the problem
   await expect(page.getByRole('heading', { name: SHOW, level: 1 })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Unfollow' })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+
+  // Close the note first, as a listener would: it floats over the foot of the list, and on a narrow phone with dated
+  // rows (any year after the feed's) it covers this row's button.
+  await page.locator('.toast-problem').getByRole('button', { name: 'Close' }).click();
 
   await failStore(page, 'settings');
   await more(page, EP1).click();

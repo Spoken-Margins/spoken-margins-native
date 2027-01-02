@@ -6,6 +6,8 @@ import Foundation
 public enum MarginWayTip: String, CaseIterable, Sendable {
     /// In the order they are offered.
     case write, lockScreen, headphones, backTap, watch
+    /// Not a way: this Margin has pauses a share can take out (#7152). Never picked by `next`; see `offersPauses`.
+    case hearPauses
 
     public var words: String {
         switch self {
@@ -14,6 +16,7 @@ public enum MarginWayTip: String, CaseIterable, Sendable {
         case .headphones: "Headphones: a double-press can add one."
         case .backTap: "A tap on the back of your phone can record."
         case .watch: "Record from your Watch."
+        case .hearPauses: "Thinking out loud is fine."
         }
     }
 
@@ -22,6 +25,7 @@ public enum MarginWayTip: String, CaseIterable, Sendable {
         switch self {
         case .headphones, .backTap: "Set it up"
         case .write, .lockScreen, .watch: "All the ways"
+        case .hearPauses: "Hear this without the pauses"
         }
     }
 
@@ -54,6 +58,7 @@ public struct MarginWayTipContext: Equatable, Sendable {
         case .headphones: doublePressStillSkips
         case .backTap: isPhone
         case .watch: watchAppReady
+        case .hearPauses: false
         }
     }
 }
@@ -80,6 +85,13 @@ public struct MarginWayTipHistory: Codable, Equatable, Sendable {
         return MarginWayTip.allCases
             .filter { !isRetired($0) && context.offers($0) }
             .min { showings[$0.rawValue, default: 0] < showings[$1.rawValue, default: 0] }
+    }
+
+    /// Whether the card may offer to play a just-saved Margin without its pauses (#7152). It is about that Margin, so it
+    /// may follow the first one and doesn't wait for another day; it still counts as the day's tip. Never once the
+    /// first-share question is answered: this card asks the same thing.
+    public func offersPauses(_ comparison: MarginPauseComparison, hasAnsweredShareQuestion: Bool) -> Bool {
+        comparison.isWorthOffering && !hasAnsweredShareQuestion && !isRetired(.hearPauses)
     }
 
     public mutating func shown(_ tip: MarginWayTip, day: String) {

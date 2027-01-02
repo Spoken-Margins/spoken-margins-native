@@ -11,6 +11,7 @@
 //   `Authorization: Bearer <post proof>`.
 import { PART, openPart } from '../../packet/share-link.ts';
 import type { Margin } from '../../shared/model.ts';
+import { readCapped } from './capped-body.ts';
 import type { ShareLinkRef } from './share-link.ts';
 
 /** The share-link part numbers with the reply part, which the landing page's own module doesn't know about. */
@@ -46,6 +47,8 @@ export function isAudienceHeader(value: string | null): boolean {
 
 /** A reply fetch that hasn't answered in this long counts as none, so the friend can always act (Default taken 16). */
 export const REPLY_FETCH_CEILING_MS = 5_000;
+/** The most a sealed reply part takes: the link server's 1 KB (`MaxReplyBytes`), with room to spare. */
+export const MAX_SEALED_REPLY_BYTES = 2 << 10;
 /** A post that hasn't answered in this long is "Couldn't send": a 10 MB answer on a slow phone line still fits. */
 export const REPLY_POST_CEILING_MS = 120_000;
 
@@ -200,7 +203,7 @@ export function fetchReplyOutcome(
       if (response.status === 404 || response.status === 410) return GONE;
       if (response.status !== 200) return UNREACHABLE;
       const audience = isAudienceHeader(response.headers.get(LINK_AUDIENCE_HEADER));
-      const opened = await openReplyPart(new Uint8Array(await response.arrayBuffer()), link.key);
+      const opened = await openReplyPart(await readCapped(response, MAX_SEALED_REPLY_BYTES), link.key);
       return opened
         ? { kind: 'box', box: { origin: link.origin, linkId: link.id, ...opened, ...(audience && { audience: true as const }) } }
         : UNREACHABLE;

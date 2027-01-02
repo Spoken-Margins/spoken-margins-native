@@ -72,4 +72,27 @@ final class PlaybackSourceLabelsTests: XCTestCase {
                            "without the title above, chapter \(String(describing: chapter))")
         }
     }
+
+    /// #7146: a chapterless item's chapter line is its own title, so the Lock Screen card said it twice.
+    func testASecondLineThatOnlySaysTheTitleAgainIsARepeat() {
+        let rows: [(String?, String?, Bool)] = [
+            ("An article", "An article", true),
+            ("20261229140355", "20261229140355", true),
+            (" An  article\n", "An article", true),
+            ("AN ARTICLE", "An article", true),
+            ("It begins here", "It begins here.", true),
+            ("Cafe\u{301}", "Caf\u{E9}", true),
+            ("Part two", "An article", false),
+            ("An article, part two", "An article", false),
+            ("An article", "An article, part two", false),
+            (nil, "An article", false),
+            (nil, nil, false),
+            ("", "", false),
+            ("...", "", false),
+        ]
+        for (chapter, title, repeats) in rows {
+            XCTAssertEqual(PlaybackSourceLabels.repeatsTitle(chapter, title: title), repeats,
+                           "chapter \(String(describing: chapter)), title \(String(describing: title))")
+        }
+    }
 }

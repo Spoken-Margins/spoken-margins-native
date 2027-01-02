@@ -197,8 +197,8 @@ final class AccessibilityFixProofTests: XCTestCase {
             }
             var note = try await mounted.waitForNode("the Spoken Note tile", isNote)
             var steady = 0
-            let pollDeadline = ContinuousClock.now + .seconds(30)
-            while ContinuousClock.now < pollDeadline, steady < 3 {
+            let pollDeadline = SuspendingClock.now + .seconds(30)
+            while SuspendingClock.now < pollDeadline, steady < 3 {
                 let end = max(-scroll.adjustedContentInset.top,
                               scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
                 let moved = abs(scroll.contentOffset.y - end) > 0.5
@@ -444,6 +444,12 @@ final class AccessibilityFixProofTests: XCTestCase {
         let mounted = try mount(root)
         defer { mounted.close() }
 
+        // #6008: the pictures come first; the four doors are on the screen after Just listen.
+        for path in FirstRunPath.allCases {
+            let node = try await mounted.waitForNode("the \(path.rawValue) picture") { $0.identifier == "firstRun.picture.\(path.rawValue)" }
+            XCTAssertEqual(node.label, path.title)
+        }
+        guide.pickStep = .hear(nil)
         for tile in FirstRunGuide.Tile.allCases {
             let node = try await mounted.waitForNode("the \(tile.rawValue) tile") { $0.identifier == "firstRun.tile.\(tile.rawValue)" }
             XCTAssertTrue(node.traits.contains(.button), "\(tile.rawValue) is not a button")
@@ -636,8 +642,8 @@ struct MountedTree {
     func waitForNode(_ description: String, file: StaticString = #filePath, line: UInt = #line,
                      _ matches: (AccessibilityNode) -> Bool) async throws -> AccessibilityNode {
         var seen: [AccessibilityNode] = []
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             seen = nodes()
             if let node = seen.first(where: matches) { return node }
             try await Task.sleep(for: .milliseconds(50))

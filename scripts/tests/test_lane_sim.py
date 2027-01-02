@@ -342,6 +342,22 @@ class CrashPolicyTests(unittest.TestCase):
         self.assertEqual(lane_sim.late_report(self.folder, UDID, (now - 10, now + 10)), report)
 
 
+class ReleaseTests(unittest.TestCase):
+    def test_release_does_not_wait_for_a_watcher_of_its_own_that_has_already_exited(self):
+        """#6176: the watcher is this process's child, so once it exits it stays a zombie, which os.kill(pid, 0) still
+        finds. Every hosted T3 waited out RELEASE_WAIT (130 s) twice, for the template and at the end."""
+        with tempfile.TemporaryDirectory() as temporary, \
+                mock.patch.dict(os.environ, {'SM_LANE_STATE_DIR': temporary, 'SM_LANE_SIMCTL': 'true'}):
+            helper = Path(temporary) / 'watcher.py'
+            stop_flag, _, pid_file = lane_sim.watch_files('BAD-0001')
+            helper.write_text(f'import os, time\nwhile not os.path.exists({str(stop_flag)!r}):\n    time.sleep(0.01)\n')
+            lane_sim.start_watcher('BAD-0001', helper)
+            started = time.monotonic()
+            lane_sim.release('BAD-0001', wait=40)
+            self.assertLess(time.monotonic() - started, 30)
+            self.assertFalse(pid_file.exists() or stop_flag.exists())
+
+
 class TemplateTests(unittest.TestCase):
     def test_failed_template_is_deleted_without_clone_or_completion_marker(self):
         commands = []

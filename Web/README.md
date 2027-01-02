@@ -32,7 +32,9 @@ One writer per folder while the first wave runs in parallel.
   `src/app/no-link-creation.test.ts` fails if the web bundle reaches them, and the last journey in
   `e2e/link-open.spec.ts` fails if the page ever POSTs or PUTs to `/api/v1/links`.
   - Opening a link: a `/l/<id>#<key>` address, or the same pasted under Margins › Open a link,
-    fetches `/l/<id>/packet` from the link's own server and opens it with the key in the `#` part.
+    fetches `/l/<id>/packet` from the link's own server and opens it with the key in the `#` part. That server must be
+    a Spoken Margins one, the one the build names (`VITE_RELAY_ORIGIN`) or the page's own (`isLinkServer`), and at most
+    20 MB and its seal are read.
   - **A page loaded at a link starts on the arrival page** (`src/app/screens/Arrival.tsx`, #2168): "From Cole", the
     episode, how many Margins and how long, the one-time explanation of "Margin", and one Play. Play starts the episode
     from the beginning inside the friend's own tap (so every browser allows sound), and Now Playing shows the countdown
@@ -45,6 +47,11 @@ One writer per folder while the first wave runs in parallel.
     `deploy-web.sh` writes `link.html` (the app with `<base href="/">`) and `caddy-web.caddy` serves it at `/l/<id>`.
   - A host that serves the app at `/l/<id>` adds `<base href="<app root>">`, as the stub server does. The arrival page
     reads the packet from the link server (`VITE_RELAY_ORIGIN`), which allows the app's origin through `-link-origins`.
+- **A file from outside is shown before it is added** (`useFileWays` in `src/app/import.tsx`). A file the share target or
+  Android hands over, and any `.zip` however it came, opens a card (`src/app/screens/FileArrival.tsx`); nothing in it is
+  stored, fetched or played until "Add Margins". One picked, dropped or double-clicked `.spokenmargins` file opens at
+  once. Only **Settings › Restore a backup** opens a file as the listener's own, so unsigned Margins stay theirs; any
+  other way they read as "Your friend".
 - **Feeds:** read directly from the browser first. Only when a feed blocks that, ask once and then read
   it through the Spoken Margins server, which keeps a public feed for up to half an hour
   and never a link that looks private (#6458). A Substack post page is read only when the
@@ -106,7 +113,7 @@ every rule about what is read and when stays in `read.ts` and `search.ts`.
   shows every file there, because Android reports `.spokenmargins` as `application/octet-stream`. The choice is
   `src/app/logic/native-packets.ts`; the browser keeps its download link and Web Share. Settings' "Back up all
   Margins" takes the same route (`saveFile` in `src/app/download.ts`), and a backup `.zip` opened with the app or
-  shared to the installed web app unpacks its packets as a picked one does (`packetsToOpen`).
+  shared to the installed web app unpacks its packets as a picked one does (`packetsToOpen`), behind the card below.
 - **Transcription in the app.** The worker fetches the model with the WebView's own `fetch` (CapacitorHttp stays
   off), which Hugging Face allows from any origin. It needs a WebView with WebAssembly SIMD (Chrome 91 or later)
   and Cache Storage, which current Android System WebView has. Not tried on a device.
