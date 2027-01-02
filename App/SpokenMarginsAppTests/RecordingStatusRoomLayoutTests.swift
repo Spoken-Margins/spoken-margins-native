@@ -42,6 +42,18 @@ final class RecordingStatusRoomLayoutTests: XCTestCase {
         try await assertStaysPut(Self.reply, lead: nil, reply: reply)
     }
 
+    /// Playback passes a reply choice to every recording, with nothing to answer in most. No row is drawn then, so no
+    /// room is kept either: the timer sits where it does with no choice at all.
+    func testAnEmptyReplyChoiceKeepsNoRoom() async throws {
+        for window in Self.windows {
+            let without = try await frame(of: "recording.duration.label", window: window, size: .accessibility5,
+                                          phase: .recording, isFinishing: false, lead: nil, reply: nil)
+            let empty = try await frame(of: "recording.duration.label", window: window, size: .accessibility5,
+                                        phase: .recording, isFinishing: false, lead: nil, reply: MarginReplyChoice())
+            XCTAssertEqual(without.minY, empty.minY, accuracy: 0.5, "\(Int(window.width)) points")
+        }
+    }
+
     private func replyDraft() throws -> MarginReplyDraft {
         let layer = ImportedCommentaryLayer(
             id: "layer", itemId: "item", packageDigest: String(repeating: "a", count: 64), packageId: "p",
