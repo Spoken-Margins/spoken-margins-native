@@ -174,6 +174,8 @@ extension Gate1AppModel {
             return "the page moved to an address that isn't secure."
         case ReadablePageExtractionError.handedToAnotherApp:
             return "the site tried to open the page in another app instead of showing it here."
+        case ReadablePageExtractionError.browserCheck:
+            return "the site showed a browser check instead of the page."
         case ReadablePageExtractionError.signInRequired:
             return "the site asked for a sign-in."
         case ReadablePageExtractionError.invalidResult:

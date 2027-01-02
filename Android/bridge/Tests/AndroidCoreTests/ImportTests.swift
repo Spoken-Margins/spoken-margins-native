@@ -27,4 +27,12 @@ struct ImportTests {
     @Test func aPacketSharedWithoutAnExtensionIsStillAPacket() {
         #expect(ImportHandlers.fileExtension(forMimeType: InterjectionPackageArchive.mimeType) == "spokenmargins")
     }
+
+    @Test func aBrowserCheckPageIsRefused() throws {
+        let outcome = try ImportHandlers.page(ImportHandlers.Page(
+            requestedURL: "https://www.jstor.org/stable/1914185", url: "https://www.jstor.org/stable/1914185",
+            title: "Client Challenge", text: "A required part of this site couldn\u{2019}t load."))
+        #expect(outcome.status == "failed")
+        #expect(outcome.message == BrowserCheckPage.reason)
+    }
 }
