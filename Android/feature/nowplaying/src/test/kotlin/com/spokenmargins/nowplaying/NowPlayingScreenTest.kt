@@ -1,6 +1,10 @@
 package com.spokenmargins.nowplaying
 
 import android.graphics.Bitmap
+import kotlinx.coroutines.runBlocking
+import com.spokenmargins.contracts.MarginPlace
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
@@ -530,6 +534,21 @@ class NowPlayingScreenTest {
             val whole = ink(word)
             assertTrue("$word draws $inPlayer of $whole pixels", whole > 0 && inPlayer >= whole * 0.99)
         }
+    }
+
+    /** A two-figure count and its chevron are wider than an icon button's 40 dp circle, which squeezed the chevron. */
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aFoldedChaptersCountAndChevronHaveRoomAtTheLargestText() {
+        runBlocking { repeat(12) { services.margins.addWritten(Samples.episode.id, MarginPlace(mediaTimeMs = 700_000L + it), "Note $it") } }
+        show(fontScale = 2f, content = screen(Pane.Timeline))
+        compose.onNodeWithContentDescription("Fold The salt roads").performScrollTo().performClick()
+        compose.waitForIdle()
+        val button = compose.onNodeWithContentDescription("Show The salt roads").fetchSemanticsNode()
+        val hidden = button.config[SemanticsProperties.Text].single().text
+        val count = compose.onNodeWithText(hidden, useUnmergedTree = true).fetchSemanticsNode()
+        val chevron = with(compose.density) { 24.dp.toPx() }
+        assertTrue("$hidden and its chevron need ${count.size.width + chevron} px of ${button.size.width}",
+            hidden.length == 2 && button.size.width >= count.size.width + chevron - 1)
     }
 
     /** The pixels the word's letters cover, as far as anything lets them show. */
