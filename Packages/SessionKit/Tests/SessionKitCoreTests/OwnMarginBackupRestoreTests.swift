@@ -149,6 +149,14 @@ final class OwnMarginBackupRestoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: support.appending(path: "SpokenMargins/interjections").path))
     }
 
+    func testAMarginWhoseWordsTheListenerFixedIsNotAddedAgain() throws {
+        try restore("monday")
+        let written = try XCTUnwrap(own().first { $0.audioPath == nil })
+        _ = try store.updateInterjection(id: written.id, sessionId: written.sessionId) { $0.displayText = "Fixed words." }
+        XCTAssertEqual(try restore("friday"), [.init(added: 1, kept: 3)])
+        XCTAssertEqual(try own().count, 4)
+    }
+
     func testMarginsLeftOutAreSaidAndAreNoFailure() {
         XCTAssertEqual(MarginsBackupImportSummary.text(for: [.leftOut, .leftOut]), "Margins with no name were left out.")
     }

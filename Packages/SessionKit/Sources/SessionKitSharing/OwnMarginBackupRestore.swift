@@ -151,8 +151,9 @@ public enum OwnMarginBackupRestore {
             let stored = path.hasPrefix("/") ? URL(fileURLWithPath: path) : support.appending(path: path)
             return FileManager.default.contentsEqual(atPath: stored.path, andPath: voice.path)
         }
-        return own.displayText?.trimmingCharacters(in: .whitespacesAndNewlines)
-            == representation.approvedTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+        // As it reads now, or as it was before the listener fixed its words: the backup still holds the first words.
+        let words = representation.approvedTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+        return [own.displayText, own.transcript].contains { $0?.trimmingCharacters(in: .whitespacesAndNewlines) == words }
     }
 
     /// An item the listener has never played has no session to hold a Margin. This one only holds them: it is set aside
