@@ -767,7 +767,7 @@ def render_page(catalog: dict, sources: dict) -> str:
     return (
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
         "<title>Voices - Spoken Margins</title>"
-        f"<link rel=\"stylesheet\" href=\"{_esc(sources['site']['baseURL'])}assets/site.css\">"
+        '<link rel="stylesheet" href="/assets/site.css">'
         "<style>table{border-collapse:collapse;font:13px/1.4 ui-sans-serif,system-ui;margin-top:12px;max-width:100%}td,th{border-top:1px solid var(--line);padding:4px 8px;text-align:left;overflow-wrap:anywhere}h3{font:600 16px ui-sans-serif,system-ui;margin-top:1.4em}</style></head>\n"
         "<body><main><header><div class=\"mark\"><a href=\"/\">Spoken Margins</a></div><h1>Voices</h1>"
         f"<p class=\"meta\">Catalog version {_esc(catalog['catalogVersion'])}, issued {_esc(catalog['issuedAt'])}</p></header>\n"
