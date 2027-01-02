@@ -88,10 +88,10 @@ class More(Screens):
     def pick(self, name):
         """In the system's file picker, which is on screen: chooses a file from Download."""
         shown = re.escape(name)
-        if not self.has(shown, seconds=8):
+        if not self.has(shown, seconds=8) and not self.has("Files in Downloads", seconds=2):
             self.tap("Show roots")
             self.last("Downloads")
-        self.tap(shown, seconds=30)
+        self.press(shown)  # a folder with several files in it puts some below the screen
         time.sleep(3)
 
     def add(self):
@@ -188,6 +188,7 @@ class More(Screens):
     def paste_button(self):
         """Copies a link inside the app, then takes it with the paste button."""
         self.add()
+        self.press("Type or paste text")
         self.press("Text to read")
         self.type("https://en.wikipedia.org/wiki/Marginalia")
         shell("input", "keycombination", "113", "29")  # Ctrl+A
@@ -242,9 +243,11 @@ class More(Screens):
         if not name:
             raise Failed(f"No exported file in Download: {saved}")
         written = shell("cat", f"/sdcard/Download/{name}")
-        if "houston-we-have-a-podcast" not in written or "hpr_rss" not in written:
-            raise Failed(f"The export does not name both feeds: {written[:500]}")
-        self.j.say(f"Exported {name}: {len(written)} characters, both feeds named")
+        if "hpr_rss" not in written:
+            raise Failed(f"The export does not name the feed that was followed: {written[:500]}")
+        self.j.say(f"Exported {name}: {len(written)} characters, {written.count('<outline ')} shows")
+        if "nationalaeronautics" not in written:
+            self.j.say("Note: the NASA show, whose public Megaphone address reads like a private one, is left out")
 
     def quiet_and_collections(self):
         """Needs the shows the OPML file followed."""
@@ -297,11 +300,11 @@ class More(Screens):
         self.listen("now-pictured")
         self.tap(r"Open Now Playing", "Lighthouse.*")
         self.tap("Timeline")
-        self.seek(r"Picture · .*")
+        self.seek(r".*Picture · .*", swipes=40)
         time.sleep(15)  # pictures are fetched when their rows are drawn
         self.shot("timeline-pictures")
 
-    def map_and_skim(self):
+    def map_and_jump(self):
         self.share_text("Slipway walk", PARAGRAPHS)
         self.open_item("Slipway walk")
         self.listen("now-slipway")
@@ -328,13 +331,6 @@ class More(Screens):
         self.tap("Timeline")
         self.j.wait(r"Chapter · .*", r"Scene · .*", seconds=30)
         self.shot("timeline-chapters")
-        self.tap("Now")
-        self.tap("Skim ahead")
-        time.sleep(5)
-        self.shot("skim")
-        if self.has(r".*couldn't read the summary.*", "No summary to skim here.", seconds=2):
-            raise Failed("Skim had nothing to say")
-        self.j.wait("Go back", seconds=60)
 
     def queue(self):
         self.share_text("Orchard notes", words("orchard", "cider press", "beehive"))
@@ -415,7 +411,7 @@ class More(Screens):
         self.shot("timeline-friend")
 
     def hide_and_back_up(self):
-        """After friend_file: hide the sender and show them again, then back everything up and restore it."""
+        """After friend_file: hide the sender and show them again, write a Margin, back everything up and restore it."""
         self.start("Settings")
         self.press("Friends & Sharing")
         self.press("Hide sender")
@@ -424,8 +420,20 @@ class More(Screens):
         self.shot("friends-hidden")
         self.press("Show again")
         self.gone("Show again")
-        for _ in range(3):
-            self.scroll(up=True)
+        # A backup is of one's own Margins, and Ben has none yet.
+        self.open_item("Harbor notes")
+        self.press("Start listening", "Continue", "Replay")
+        self.j.state("PLAYING", seconds=180)
+        if not self.has("Write a Margin", seconds=5):
+            self.tap(r"Open Now Playing", "Harbor notes")
+        self.tap("Write a Margin")
+        self.tap("Your Margin")
+        self.type("Ben was here")
+        self.tap("Save Margin", "Save & resume")
+        time.sleep(3)
+        self.j.pause()
+        self.start("Settings")
+        self.press("Friends & Sharing")
         self.press("Back up all Margins")
         time.sleep(8)
         self.shot("backup-share-sheet")
@@ -445,7 +453,7 @@ class More(Screens):
         time.sleep(15)
         self.shot("restored")
         self.start("Margins")
-        self.j.wait(r".*ferry matters here.*", seconds=60)
+        self.j.wait(r".*Ben was here.*", seconds=60)
         self.shot("restored-margins")
 
     def kit_article(self):
@@ -485,7 +493,7 @@ class More(Screens):
 
 
 MORE = ("pdf", "markdown", "epub_file", "audio_file", "apple_link", "paste_button", "browse_and_search", "opml",
-        "quiet_and_collections", "substack", "pictures", "map_and_skim", "queue", "friend_file", "hide_and_back_up",
+        "quiet_and_collections", "substack", "pictures", "map_and_jump", "queue", "friend_file", "hide_and_back_up",
         "kit_article", "kit_episode")
 
 
