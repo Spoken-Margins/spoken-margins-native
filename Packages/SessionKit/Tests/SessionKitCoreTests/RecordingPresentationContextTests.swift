@@ -29,6 +29,15 @@ final class RecordingPresentationContextTests: XCTestCase {
         }
     }
 
+    func testAChapterThatOnlyRepeatsTheTitleIsNotNamedAsThePlace() {
+        var snapshot = SessionSnapshot()
+        snapshot.title = "20261229140355"
+        snapshot.chapterTitle = "20261229140355"
+        let context = RecordingPresentationContext(snapshot: snapshot, startedAt: Date())
+        XCTAssertEqual(context.itemTitle, "20261229140355")
+        XCTAssertEqual(context.locationTitle, "Current listening position")
+    }
+
     /// #1527: browsing B must not relabel a Margin captured on A, or give B that Margin.
     func testBrowsingAnotherItemKeepsRecordingPresentationAndSavedMarginOnPlayingSession() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -60,7 +69,8 @@ final class RecordingPresentationContextTests: XCTestCase {
         let started = RecordingPresentationContext(snapshot: recording, startedAt: date)
         for context in [requested, started] {
             XCTAssertEqual(context.itemTitle, a.title)
-            XCTAssertEqual(context.locationTitle, playing.chapterTitle)
+            XCTAssertEqual(playing.chapterTitle, a.title, "a chapterless item's chapter is its title")
+            XCTAssertEqual(context.locationTitle, "Current listening position", "which is not said twice (#7146)")
             XCTAssertEqual(context.progressPercent, recording.currentPlaybackProgressPercent)
             XCTAssertGreaterThan(context.progressPercent, 0, "exercise a saved position within the item")
             XCTAssertEqual(context.startedAt, date)
