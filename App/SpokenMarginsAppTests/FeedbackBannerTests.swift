@@ -458,6 +458,18 @@ final class FeedbackBannerTests: XCTestCase {
         }
     }
 
+    /// #7148's Design: the banner for a cut article draws no title; VoiceOver hears it.
+    func testTheFreeOpeningBannerKeepsTheTitleForVoiceOver() throws {
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+        var row = LibraryItemRow(id: "cut", title: "Sure Looks Like Insider Trading", status: "ready", canDelete: true)
+        row.openingMark = true
+        model.libraryItems = [row]
+        XCTAssertTrue(model.reportFreeOpening(title: row.title, itemId: row.id))
+        let feedback = try XCTUnwrap(model.feedbackEvent)
+        XCTAssertEqual(feedback.wholeSentence ?? feedback.message, FreeOpening.addedMessage)
+        XCTAssertEqual(feedback.spoken, FreeOpening.addedSpokenMessage(title: row.title))
+    }
+
     private func textDrawn(_ feedback: UserFeedbackEvent, model: Gate1AppModel, width: CGFloat) async throws -> String {
         let content = VStack {
             UserFeedbackBanner(feedback: feedback).padding(.horizontal, 16)

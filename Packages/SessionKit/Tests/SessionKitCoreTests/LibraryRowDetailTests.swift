@@ -73,4 +73,11 @@ final class LibraryRowDetailTests: XCTestCase {
         XCTAssertNil(bare.lead, "an empty place adds nothing")
         XCTAssertEqual(bare.restAfterLead, "Text")
     }
+
+    /// #7148's Design: "2 min · Opening only · 404media.co", so a long source cuts itself, not the label.
+    func testAKindThatLeadsComesBeforeTheByline() {
+        let detail = LibraryRowDetail(byline: "404media.co", kind: FreeOpening.rowLabel, length: "2 min",
+                                      listening: nil, status: nil, kindLeads: true)
+        XCTAssertEqual(detail.fullLine, "2 min · Opening only · 404media.co")
+    }
 }

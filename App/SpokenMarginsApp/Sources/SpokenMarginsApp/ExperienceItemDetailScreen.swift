@@ -1749,11 +1749,14 @@ struct ExperienceItemDetailScreen: View {
             .accessibilityLabel(accessibilityLabel ?? text)
             .font(.caption.weight(.semibold))
             .foregroundStyle(AppColors.secondaryText)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
+            // At accessibility sizes a pill wraps: held on one line, "Opening · about 2 min" was wider than the screen and
+            // took the whole page with it (#7148). An episode's title can be longer still.
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+            .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
             .padding(.horizontal, 9)
+            .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 6 : 0)
             .frame(minHeight: 30)
-            .background(AppColors.panel, in: Capsule())
+            .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
     }
 
     private func formatPlaybackTime(_ milliseconds: Int) -> String {

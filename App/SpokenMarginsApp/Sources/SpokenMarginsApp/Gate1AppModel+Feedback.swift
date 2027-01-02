@@ -16,9 +16,11 @@ extension Gate1AppModel {
     /// Records a successful outcome and presents it only when the result is not
     /// otherwise apparent from the current interface. `answersRetryTap` marks the outcome of a Retry the listener just
     /// tapped, which may cover an older Retry banner (#5418).
-    func reportConfirmation(_ message: String, action: UserFeedbackEvent.Action? = nil, savesMargin: Bool = false, answersRetryTap: Bool = false, naming: String? = nil, wholeSentence: String? = nil, fileID: String = #fileID, line: Int = #line) {
+    func reportConfirmation(_ message: String, action: UserFeedbackEvent.Action? = nil, savesMargin: Bool = false, answersRetryTap: Bool = false, naming: String? = nil, wholeSentence: String? = nil, spoken: String? = nil, fileID: String = #fileID, line: Int = #line) {
         reportSuccess(message)
-        presentFeedback(UserFeedbackEvent(kind: .success, message: message, action: action, savesMargin: savesMargin, answersRetryTap: answersRetryTap, wholeSentence: wholeSentence).naming(naming), fileID: fileID, line: line)
+        var event = UserFeedbackEvent(kind: .success, message: message, action: action, savesMargin: savesMargin, answersRetryTap: answersRetryTap, wholeSentence: wholeSentence).naming(naming)
+        event.spokenMessage = spoken
+        presentFeedback(event, fileID: fileID, line: line)
     }
 
     /// Presents degraded-but-successful behavior without styling it as either a
@@ -82,7 +84,7 @@ extension Gate1AppModel {
         if event.kind == .success, event.action == nil, event.retry == nil, questionCardIsOnScreen {
             feedbackEvent = nil
             #if canImport(UIKit)
-            UIAccessibility.post(notification: .announcement, argument: event.message)
+            UIAccessibility.post(notification: .announcement, argument: event.spoken)
             #endif
             return
         }

@@ -1384,7 +1384,8 @@ struct ExperienceLibraryCompactRow: View {
         LibraryRowDetail(byline: sourceByline, kind: mediaLabel, length: lines.progress, listening: nil,
                          status: LibraryCollectionListEngine.detailLine(statusDetail ?? "", collectionNames: row.collectionNames),
                          matched: matched, place: place?.visible,
-                         draft: LibraryRowDetail.draftLabel(draftNumber: row.draftNumber, asked: row.draftAsked)) // #5523
+                         draft: LibraryRowDetail.draftLabel(draftNumber: row.draftNumber, asked: row.draftAsked), // #5523
+                         kindLeads: row.openingOnly)
     }
 
     private var openAccessibilityLabel: String {

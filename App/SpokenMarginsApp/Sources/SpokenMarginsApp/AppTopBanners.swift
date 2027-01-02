@@ -26,7 +26,7 @@ struct AppFeedbackPresentation: ViewModifier {
 
     private func deliver(_ event: UserFeedbackEvent) async {
         // A VoiceOver listener hears that the banner holds a button, not only its message (#784).
-        let announcement = event.action.map { "\(event.message) \($0.title) is available." } ?? event.message
+        let announcement = event.action.map { "\(event.spoken) \($0.title) is available." } ?? event.spoken
         effects.announce(announcement)
         // A touch from the previous banner can't carry over; VoiceOver focus stays where it is.
         hold.setTouched(false)

@@ -52,7 +52,7 @@ extension Gate1AppModel {
         let confirmation = AddedToLibraryConfirmation(title: title, nowPlayingIsEmpty: nowPlayingIsEmpty, opening: opening)
         reportConfirmation(confirmation.message, action: nextStepAction(confirmation.nextStep, title: title, itemId: itemId),
                            naming: title,
-                           wholeSentence: opening == .added ? FreeOpening.addedSpokenMessage(title: title) : nil)
+                           spoken: opening == .added ? FreeOpening.addedSpokenMessage(title: title) : nil)
         return true
     }
 

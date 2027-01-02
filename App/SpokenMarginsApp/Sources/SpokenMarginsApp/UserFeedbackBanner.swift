@@ -11,7 +11,10 @@ struct UserFeedbackEvent: Identifiable, Equatable {
     let kind: Kind
     /// Settable only for a rewording before the banner is drawn (`reworkBannerJustPosted`, #6406).
     var message: String {
-        didSet { wholeSentence = nil }
+        didSet {
+            wholeSentence = nil
+            spokenMessage = nil
+        }
     }
     /// Repeats the failed action. Only an error offers it, and the banner then shows Retry. The key names
     /// the action, so trying it again another way can withdraw a stale offer.
@@ -54,6 +57,10 @@ struct UserFeedbackEvent: Identifiable, Equatable {
     /// A sentence about an item's title, drawn whole at ordinary text sizes: the banner gives it the full width, puts its
     /// buttons underneath and sets no line limit (#7026). The title in it is already cut (`bannerMessage`, `naming`).
     var wholeSentence: String? = nil
+
+    /// What VoiceOver hears where it says more than the banner draws, such as the item's title (#7148).
+    var spokenMessage: String? = nil
+    var spoken: String { spokenMessage ?? message }
 
     /// This event with its sentence drawn whole, `title` (an item's, a show's or a collection's) cut inside it (#7061).
     /// Unchanged for a nil title, or when `wholeSentence` is already set.
@@ -205,7 +212,7 @@ struct UserFeedbackBanner: View {
                     : FeedbackBannerSurroundings.messageLineLimit(kind: feedback.kind, accessibilitySize: largeText))
                 .truncationMode(.middle) // "Added Losing The Human… Arts to Library." keeps what happened at both ends
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(feedback.message)
+                .accessibilityLabel(feedback.spoken)
             Spacer(minLength: 8)
         }
         .accessibilityElement(children: .combine)
