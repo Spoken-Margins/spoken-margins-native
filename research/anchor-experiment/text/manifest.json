@@ -1,0 +1,4522 @@
+{
+ "book-alice": {
+  "copies": {
+   "a": {
+    "file": "book-alice.a.json",
+    "gutenberg_id": 11,
+    "sha256": "b24eabe1364eb3c184b3b0289fa3eb1568311897742ca6c3c7df465df8a49d01",
+    "title": "Alice's Adventures in Wonderland",
+    "url": "https://www.gutenberg.org/cache/epub/11/pg11.txt",
+    "words": 26525
+   },
+   "b": {
+    "file": "book-alice.b.json",
+    "gutenberg_id": 28885,
+    "sha256": "1df62d7018150cff5ea810a19c136764cd3ba775b64240bd2ffb7310b72ee056",
+    "title": "Alice's Adventures in Wonderland",
+    "url": "https://www.gutenberg.org/cache/epub/28885/pg28885.txt",
+    "words": 27320
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Alice's Adventures in Wonderland",
+  "type": "book"
+ },
+ "book-ballads-kipling": {
+  "copies": {
+   "a": {
+    "file": "book-ballads-kipling.a.json",
+    "gutenberg_id": 7846,
+    "sha256": "79e20bfeb468db1ba69117131eb696b8f97882b7958074d6a51ddfdb9c81e88b",
+    "title": "Departmental ditties and Ballads and Barrack-room ballads",
+    "url": "https://www.gutenberg.org/cache/epub/7846/pg7846.txt",
+    "words": 29053
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Departmental ditties and Ballads and Barrack-room ballads",
+  "type": "book"
+ },
+ "book-christmas-carol": {
+  "copies": {
+   "a": {
+    "file": "book-christmas-carol.a.json",
+    "gutenberg_id": 46,
+    "sha256": "3297ba23250131b5161ab9acbbd87fffb843e124ce5cc574988ad8813a6d9337",
+    "title": "A Christmas Carol in Prose; Being a Ghost Story of Christmas",
+    "url": "https://www.gutenberg.org/cache/epub/46/pg46.txt",
+    "words": 28541
+   },
+   "b": {
+    "file": "book-christmas-carol.b.json",
+    "gutenberg_id": 19337,
+    "sha256": "53a1689e52dd8e4ff1bb1bada493bec467b49d9513905e986673cb8ea52ea618",
+    "title": "A Christmas Carol",
+    "url": "https://www.gutenberg.org/cache/epub/19337/pg19337.txt",
+    "words": 29301
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "A Christmas Carol in Prose; Being a Ghost Story of Christmas",
+  "type": "book"
+ },
+ "book-communist-manifesto": {
+  "copies": {
+   "a": {
+    "file": "book-communist-manifesto.a.json",
+    "gutenberg_id": 61,
+    "sha256": "3c3a6013654fc26d30ebf6d8a48ff2c69220d7ffa2219731c0a1b808c655f63f",
+    "title": "The Communist Manifesto",
+    "url": "https://www.gutenberg.org/cache/epub/61/pg61.txt",
+    "words": 11467
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "The Communist Manifesto",
+  "type": "book"
+ },
+ "book-dorian-gray": {
+  "copies": {
+   "a": {
+    "file": "book-dorian-gray.a.json",
+    "gutenberg_id": 174,
+    "sha256": "c2812101d452fc6e1201fe512557ed079ae2887c1f939c10ace691f27e79a9b7",
+    "title": "The Picture of Dorian Gray",
+    "url": "https://www.gutenberg.org/cache/epub/174/pg174.txt",
+    "words": 78979
+   },
+   "b": {
+    "file": "book-dorian-gray.b.json",
+    "gutenberg_id": 4078,
+    "sha256": "a023266d640176f968e47231e5601690f2f6b78da6482203604b6d91f17d16a1",
+    "title": "The Picture of Dorian Gray",
+    "url": "https://www.gutenberg.org/cache/epub/4078/pg4078.txt",
+    "words": 54658
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "The Picture of Dorian Gray",
+  "type": "book"
+ },
+ "book-dracula": {
+  "copies": {
+   "a": {
+    "file": "book-dracula.a.json",
+    "gutenberg_id": 345,
+    "sha256": "076b0a593c63c02ee05242a769a0e32afc67218d4a7e94d69056a31b1ae83a81",
+    "title": "Dracula",
+    "url": "https://www.gutenberg.org/cache/epub/345/pg345.txt",
+    "words": 161321
+   },
+   "b": {
+    "file": "book-dracula.b.json",
+    "gutenberg_id": 45839,
+    "sha256": "60f950529b1a3415f5cf1599ed8345b92480991100f882b100e9c92d49d2f9b2",
+    "title": "Dracula",
+    "url": "https://www.gutenberg.org/cache/epub/45839/pg45839.txt",
+    "words": 160717
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Dracula",
+  "type": "book"
+ },
+ "book-federalist": {
+  "copies": {
+   "a": {
+    "file": "book-federalist.a.json",
+    "gutenberg_id": 1404,
+    "sha256": "8ec7940b96e2ea148f51be3cdffd9a95d785166905fb8b19265b887ed8123ba2",
+    "title": "The Federalist Papers",
+    "url": "https://www.gutenberg.org/cache/epub/1404/pg1404.txt",
+    "words": 192347
+   },
+   "b": {
+    "file": "book-federalist.b.json",
+    "gutenberg_id": 18,
+    "sha256": "4664878f18331037a855acf2b2f8f2af335436f1aa53723c5f391d667832ff51",
+    "title": "The Federalist Papers",
+    "url": "https://www.gutenberg.org/cache/epub/18/pg18.txt",
+    "words": 196444
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "The Federalist Papers",
+  "type": "book"
+ },
+ "book-frankenstein": {
+  "copies": {
+   "a": {
+    "file": "book-frankenstein.a.json",
+    "gutenberg_id": 84,
+    "sha256": "b08b493d5d83d5e15a8def6ba6ed6f758a54e2a72cad30a729618a0eb7430ad6",
+    "title": "Frankenstein; or, The modern Prometheus",
+    "url": "https://www.gutenberg.org/cache/epub/84/pg84.txt",
+    "words": 75042
+   },
+   "b": {
+    "file": "book-frankenstein.b.json",
+    "gutenberg_id": 42324,
+    "sha256": "733613ca522f6dfd100b0547ff13b0035133d195bde632337cddfdc811e6fde8",
+    "title": "Frankenstein; or, The modern Prometheus",
+    "url": "https://www.gutenberg.org/cache/epub/42324/pg42324.txt",
+    "words": 77965
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Frankenstein; or, The modern Prometheus",
+  "type": "book"
+ },
+ "book-gilbert-sullivan-plays": {
+  "copies": {
+   "a": {
+    "file": "book-gilbert-sullivan-plays.a.json",
+    "gutenberg_id": 808,
+    "sha256": "7b8f083cad72804720855b1d64ea38ed0468859f43618bf18c8c99bc9f02a6c5",
+    "title": "The Complete Plays of Gilbert and Sullivan",
+    "url": "https://www.gutenberg.org/cache/epub/808/pg808.txt",
+    "words": 161715
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "The Complete Plays of Gilbert and Sullivan",
+  "type": "book"
+ },
+ "book-grimm": {
+  "copies": {
+   "a": {
+    "file": "book-grimm.a.json",
+    "gutenberg_id": 2591,
+    "sha256": "03933a41e44ca58f02fad709143ff01ee560a191fea793bdca07225d7be9567c",
+    "title": "Grimms' Fairy Tales",
+    "url": "https://www.gutenberg.org/cache/epub/2591/pg2591.txt",
+    "words": 101111
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Grimms' Fairy Tales",
+  "type": "book"
+ },
+ "book-gulliver": {
+  "copies": {
+   "a": {
+    "file": "book-gulliver.a.json",
+    "gutenberg_id": 829,
+    "sha256": "61934c59e7ad4c839a7c18d00f232601393d344dc75071c04f8d0b0e305f65c7",
+    "title": "Gulliver's Travels into Several Remote Nations of the World",
+    "url": "https://www.gutenberg.org/cache/epub/829/pg829.txt",
+    "words": 105079
+   },
+   "b": {
+    "file": "book-gulliver.b.json",
+    "gutenberg_id": 17157,
+    "sha256": "7bb97ebc671dde8f9a55ffa903da325c08d7400f98807798f7a53ea99510ef98",
+    "title": "Gulliver's Travels into Several Remote Regions of the World",
+    "url": "https://www.gutenberg.org/cache/epub/17157/pg17157.txt",
+    "words": 52119
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Gulliver's Travels into Several Remote Nations of the World",
+  "type": "book"
+ },
+ "book-hamlet": {
+  "copies": {
+   "a": {
+    "file": "book-hamlet.a.json",
+    "gutenberg_id": 1524,
+    "sha256": "115304dbdb520d43cdfe3e6d87be2727ad3c563f6a5376e864ad4291e41f6129",
+    "title": "Hamlet",
+    "url": "https://www.gutenberg.org/cache/epub/1524/pg1524.txt",
+    "words": 31960
+   },
+   "b": {
+    "file": "book-hamlet.b.json",
+    "gutenberg_id": 1122,
+    "sha256": "8ad4d861760214040f4fd938f1a436dc9528ccc12536dc1edb2f8409b78fe36c",
+    "title": "Hamlet",
+    "url": "https://www.gutenberg.org/cache/epub/1122/pg1122.txt",
+    "words": 30252
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Hamlet",
+  "type": "book"
+ },
+ "book-heart-of-darkness": {
+  "copies": {
+   "a": {
+    "file": "book-heart-of-darkness.a.json",
+    "gutenberg_id": 219,
+    "sha256": "5ced202dd4f8e6e9f18163e0e4d86cd482b039252ea149c1f388095a3af49d51",
+    "title": "Heart of Darkness",
+    "url": "https://www.gutenberg.org/cache/epub/219/pg219.txt",
+    "words": 37917
+   },
+   "b": {
+    "file": "book-heart-of-darkness.b.json",
+    "gutenberg_id": 526,
+    "sha256": "0c2b90113986c71d6edc9184f0ad6181fe0c4581a04dc11a205105ed7be4a54e",
+    "title": "Heart of Darkness",
+    "url": "https://www.gutenberg.org/cache/epub/526/pg526.txt",
+    "words": 38129
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Heart of Darkness",
+  "type": "book"
+ },
+ "book-hiawatha": {
+  "copies": {
+   "a": {
+    "file": "book-hiawatha.a.json",
+    "gutenberg_id": 19,
+    "sha256": "23e143cc5b61a8b9ff335706b788afbe333edc47dc742b190b064156a1e7d7c1",
+    "title": "The Song of Hiawatha",
+    "url": "https://www.gutenberg.org/cache/epub/19/pg19.txt",
+    "words": 32135
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "The Song of Hiawatha",
+  "type": "book"
+ },
+ "book-huckleberry-finn": {
+  "copies": {
+   "a": {
+    "file": "book-huckleberry-finn.a.json",
+    "gutenberg_id": 76,
+    "sha256": "958d813803d15687e6e70e301dd2e589d52654a76af04f3c1c415a04a72485c2",
+    "title": "Adventures of Huckleberry Finn",
+    "url": "https://www.gutenberg.org/cache/epub/76/pg76.txt",
+    "words": 111085
+   },
+   "b": {
+    "file": "book-huckleberry-finn.b.json",
+    "gutenberg_id": 32325,
+    "sha256": "665d499a7c1559777c91f52127ded978ce6249810e13eb8a4dbd1deb7a296fa1",
+    "title": "The Adventures of Huckleberry Finn (Tom Sawyer's Comrade)",
+    "url": "https://www.gutenberg.org/cache/epub/32325/pg32325.txt",
+    "words": 110614
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Adventures of Huckleberry Finn",
+  "type": "book"
+ },
+ "book-importance-earnest": {
+  "copies": {
+   "a": {
+    "file": "book-importance-earnest.a.json",
+    "gutenberg_id": 844,
+    "sha256": "508956fe64ffe65a32b5c2474a6dfe2e16b82658407db96124b65fe96cc62f93",
+    "title": "The Importance of Being Earnest: A Trivial Comedy for Serious People",
+    "url": "https://www.gutenberg.org/cache/epub/844/pg844.txt",
+    "words": 20714
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "The Importance of Being Earnest: A Trivial Comedy for Serious People",
+  "type": "book"
+ },
+ "book-inaugural-addresses": {
+  "copies": {
+   "a": {
+    "file": "book-inaugural-addresses.a.json",
+    "gutenberg_id": 925,
+    "sha256": "2dba49540c7a092a52a9ca8544ff9c6ac5b9e4b7380dc093861ee5a114254e2e",
+    "title": "United States Presidents' Inaugural Speeches: From Washington to George W. Bush",
+    "url": "https://www.gutenberg.org/cache/epub/925/pg925.txt",
+    "words": 134890
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "United States Presidents' Inaugural Speeches: From Washington to George W. Bush",
+  "type": "book"
+ },
+ "book-jekyll-hyde": {
+  "copies": {
+   "a": {
+    "file": "book-jekyll-hyde.a.json",
+    "gutenberg_id": 43,
+    "sha256": "c1b321bde6601f4c1fa19c231f4f754e791e18318711aea249efaee21c56f2ab",
+    "title": "The strange case of Dr. Jekyll and Mr. Hyde",
+    "url": "https://www.gutenberg.org/cache/epub/43/pg43.txt",
+    "words": 25631
+   },
+   "b": {
+    "file": "book-jekyll-hyde.b.json",
+    "gutenberg_id": 42,
+    "sha256": "93df24b0fd1073f55b6df6f431ba386757e20989b092ee28f7efa0a4dade3c48",
+    "title": "The strange case of Dr. Jekyll and Mr. Hyde",
+    "url": "https://www.gutenberg.org/cache/epub/42/pg42.txt",
+    "words": 25685
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "The strange case of Dr. Jekyll and Mr. Hyde",
+  "type": "book"
+ },
+ "book-jungle-book": {
+  "copies": {
+   "a": {
+    "file": "book-jungle-book.a.json",
+    "gutenberg_id": 236,
+    "sha256": "9894c9f23240692ba882aef0a27005a1fcfc591413ff9c432577aca0544190a3",
+    "title": "The Jungle Book",
+    "url": "https://www.gutenberg.org/cache/epub/236/pg236.txt",
+    "words": 50839
+   },
+   "b": {
+    "file": "book-jungle-book.b.json",
+    "gutenberg_id": 35997,
+    "sha256": "3097d615e39acb3e53070025b766553866a41cd212a2db4747f87054ae9c1f3d",
+    "title": "The Jungle Book",
+    "url": "https://www.gutenberg.org/cache/epub/35997/pg35997.txt",
+    "words": 51827
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "The Jungle Book",
+  "type": "book"
+ },
+ "book-just-so-stories": {
+  "copies": {
+   "a": {
+    "file": "book-just-so-stories.a.json",
+    "gutenberg_id": 2781,
+    "sha256": "739da0872b196d9bdc6fbfa9b63aa598bbaf39e589ffb2fc812cdade5b23d2d2",
+    "title": "Just so stories",
+    "url": "https://www.gutenberg.org/cache/epub/2781/pg2781.txt",
+    "words": 28789
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Just so stories",
+  "type": "book"
+ },
+ "book-leaves-of-grass": {
+  "copies": {
+   "a": {
+    "file": "book-leaves-of-grass.a.json",
+    "gutenberg_id": 1322,
+    "sha256": "8a2f9ee0f7902b4ae57872aa31c3513fe5e2bad7c7da2a990fb91cac6a7d8cb7",
+    "title": "Leaves of Grass",
+    "url": "https://www.gutenberg.org/cache/epub/1322/pg1322.txt",
+    "words": 121712
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Leaves of Grass",
+  "type": "book"
+ },
+ "book-macbeth": {
+  "copies": {
+   "a": {
+    "file": "book-macbeth.a.json",
+    "gutenberg_id": 1533,
+    "sha256": "aebe7f44fcbc564db288d5681da5dabca2c6d7ddb42e9894b3a89cf59d6c758d",
+    "title": "Macbeth",
+    "url": "https://www.gutenberg.org/cache/epub/1533/pg1533.txt",
+    "words": 18393
+   },
+   "b": {
+    "file": "book-macbeth.b.json",
+    "gutenberg_id": 1129,
+    "sha256": "5db5c7a0570376235a87d6e47b6e63eeaa64baa7a271a063b1845b9ea8099bef",
+    "title": "The Tragedy of Macbeth",
+    "url": "https://www.gutenberg.org/cache/epub/1129/pg1129.txt",
+    "words": 18391
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Macbeth",
+  "type": "book"
+ },
+ "book-midsummer": {
+  "copies": {
+   "a": {
+    "file": "book-midsummer.a.json",
+    "gutenberg_id": 1514,
+    "sha256": "21fe4091f982a33808da856c1ad1e70716a1bdb42403babddf4afb54b8eb265c",
+    "title": "A Midsummer Night's Dream",
+    "url": "https://www.gutenberg.org/cache/epub/1514/pg1514.txt",
+    "words": 17284
+   },
+   "b": {
+    "file": "book-midsummer.b.json",
+    "gutenberg_id": 1113,
+    "sha256": "8f4f0163d1bad2559cb2e049a405184065d2da4e6133191878c13d03782d6992",
+    "title": "A Midsummer Night's Dream",
+    "url": "https://www.gutenberg.org/cache/epub/1113/pg1113.txt",
+    "words": 17639
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "A Midsummer Night's Dream",
+  "type": "book"
+ },
+ "book-moby-dick": {
+  "copies": {
+   "a": {
+    "file": "book-moby-dick.a.json",
+    "gutenberg_id": 2701,
+    "sha256": "90766674009a97664f2165821354c581d7e14b539c1979ae43a0a5da638287ee",
+    "title": "Moby Dick; Or, The Whale",
+    "url": "https://www.gutenberg.org/cache/epub/2701/pg2701.txt",
+    "words": 212796
+   },
+   "b": {
+    "file": "book-moby-dick.b.json",
+    "gutenberg_id": 15,
+    "sha256": "dbc7f0178afd818aacfbbb9c98890c9511af1041edf6d10703308ee06ca73f9b",
+    "title": "Moby-Dick; or, The Whale",
+    "url": "https://www.gutenberg.org/cache/epub/15/pg15.txt",
+    "words": 212670
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Moby Dick; Or, The Whale",
+  "type": "book"
+ },
+ "book-origin-species": {
+  "copies": {
+   "a": {
+    "file": "book-origin-species.a.json",
+    "gutenberg_id": 1228,
+    "sha256": "c900e8ff4186d96a85b1f248d5abaebfde519489a2178e152bd70db57f5cd4d3",
+    "title": "On the Origin of Species By Means of Natural Selection",
+    "url": "https://www.gutenberg.org/cache/epub/1228/pg1228.txt",
+    "words": 155526
+   },
+   "b": {
+    "file": "book-origin-species.b.json",
+    "gutenberg_id": 22764,
+    "sha256": "750d0a9ab6effa7daa12883849bc550349722bac6175274d3c25ff7d1573c0d9",
+    "title": "On the Origin of Species by Means of Natural Selection",
+    "url": "https://www.gutenberg.org/cache/epub/22764/pg22764.txt",
+    "words": 157089
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "On the Origin of Species By Means of Natural Selection",
+  "type": "book"
+ },
+ "book-origin-species-6th": {
+  "copies": {
+   "a": {
+    "file": "book-origin-species-6th.a.json",
+    "gutenberg_id": 1228,
+    "sha256": "c900e8ff4186d96a85b1f248d5abaebfde519489a2178e152bd70db57f5cd4d3",
+    "title": "On the Origin of Species By Means of Natural Selection",
+    "url": "https://www.gutenberg.org/cache/epub/1228/pg1228.txt",
+    "words": 155526
+   },
+   "b": {
+    "file": "book-origin-species-6th.b.json",
+    "gutenberg_id": 2009,
+    "sha256": "f8e8163b50794f3f6d861079ac2a6505366a9c0a151fcb7542d9cab5f0c4b520",
+    "title": "The Origin of Species by Means of Natural Selection",
+    "url": "https://www.gutenberg.org/cache/epub/2009/pg2009.txt",
+    "words": 208570
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "On the Origin of Species By Means of Natural Selection",
+  "type": "book"
+ },
+ "book-paradise-lost": {
+  "copies": {
+   "a": {
+    "file": "book-paradise-lost.a.json",
+    "gutenberg_id": 20,
+    "sha256": "4e44206de1306e091326d6552aa1b4567181e1d12678b54859843471ee0a0831",
+    "title": "Paradise Lost",
+    "url": "https://www.gutenberg.org/cache/epub/20/pg20.txt",
+    "words": 80045
+   },
+   "b": {
+    "file": "book-paradise-lost.b.json",
+    "gutenberg_id": 26,
+    "sha256": "bdd6b63b8394ae95b07df8c86ee0deacdfbc15eba7ce6a4d260745771ec2ff03",
+    "title": "Paradise Lost",
+    "url": "https://www.gutenberg.org/cache/epub/26/pg26.txt",
+    "words": 80284
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Paradise Lost",
+  "type": "book"
+ },
+ "book-plato-republic": {
+  "copies": {
+   "a": {
+    "file": "book-plato-republic.a.json",
+    "gutenberg_id": 1497,
+    "sha256": "0741baa8186fa001339b1ca20331a93b64970e42f5a2976707b8ba4dc29713a8",
+    "title": "The Republic",
+    "url": "https://www.gutenberg.org/cache/epub/1497/pg1497.txt",
+    "words": 216285
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "The Republic",
+  "type": "book"
+ },
+ "book-pride-and-prejudice": {
+  "copies": {
+   "a": {
+    "file": "book-pride-and-prejudice.a.json",
+    "gutenberg_id": 1342,
+    "sha256": "d89dbea5b0466ccd829c0a5ef2a8240e3d25285b44dc05dbb2968c3ede6715b4",
+    "title": "Pride and Prejudice",
+    "url": "https://www.gutenberg.org/cache/epub/1342/pg1342.txt",
+    "words": 127360
+   },
+   "b": {
+    "file": "book-pride-and-prejudice.b.json",
+    "gutenberg_id": 42671,
+    "sha256": "9c0df5c976e586c4a988a3208557e7f86202e515ae802a6a6d6fbf38b171c0de",
+    "title": "Pride and Prejudice",
+    "url": "https://www.gutenberg.org/cache/epub/42671/pg42671.txt",
+    "words": 121942
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Pride and Prejudice",
+  "type": "book"
+ },
+ "book-psalms-metrical-blake": {
+  "copies": {
+   "a": {
+    "file": "book-psalms-metrical-blake.a.json",
+    "gutenberg_id": 1934,
+    "sha256": "b3aa1f6e67c84509986e2b42b6dd99b90d6ce8954572c6213bec99b64410fea7",
+    "title": "Songs of Innocence and of Experience",
+    "url": "https://www.gutenberg.org/cache/epub/1934/pg1934.txt",
+    "words": 5539
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Songs of Innocence and of Experience",
+  "type": "book"
+ },
+ "book-romeo-juliet": {
+  "copies": {
+   "a": {
+    "file": "book-romeo-juliet.a.json",
+    "gutenberg_id": 1513,
+    "sha256": "ab8c524b10da43970e666fce913b4219cc00c36dcd10b96b98df14c0c9e02b61",
+    "title": "Romeo and Juliet",
+    "url": "https://www.gutenberg.org/cache/epub/1513/pg1513.txt",
+    "words": 25958
+   },
+   "b": {
+    "file": "book-romeo-juliet.b.json",
+    "gutenberg_id": 1112,
+    "sha256": "371c479cad521fd7e11a12bf6bc6d32860112a3ab15b5139aebd87b35a51e830",
+    "title": "Romeo and Juliet",
+    "url": "https://www.gutenberg.org/cache/epub/1112/pg1112.txt",
+    "words": 25857
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Romeo and Juliet",
+  "type": "book"
+ },
+ "book-scarlet-letter": {
+  "copies": {
+   "a": {
+    "file": "book-scarlet-letter.a.json",
+    "gutenberg_id": 33,
+    "sha256": "b2553b4cac5b0d8166a70f37b805e6178d2a0578948536cb90abdd1f5529e6ca",
+    "title": "The Scarlet Letter",
+    "url": "https://www.gutenberg.org/cache/epub/33/pg33.txt",
+    "words": 83020
+   },
+   "b": {
+    "file": "book-scarlet-letter.b.json",
+    "gutenberg_id": 25344,
+    "sha256": "f95aed3294d73b888272077001a2b8a73df749d0bcff0a7a4c18466010b21ea9",
+    "title": "The Scarlet Letter",
+    "url": "https://www.gutenberg.org/cache/epub/25344/pg25344.txt",
+    "words": 83826
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "The Scarlet Letter",
+  "type": "book"
+ },
+ "book-shakespeare-sonnets": {
+  "copies": {
+   "a": {
+    "file": "book-shakespeare-sonnets.a.json",
+    "gutenberg_id": 1041,
+    "sha256": "42a072001cbfdc8368730163489aba713be2badefa721814776e1707eb0e3de9",
+    "title": "Shakespeare's Sonnets",
+    "url": "https://www.gutenberg.org/cache/epub/1041/pg1041.txt",
+    "words": 17676
+   },
+   "b": {
+    "file": "book-shakespeare-sonnets.b.json",
+    "gutenberg_id": 1105,
+    "sha256": "4202f24102a53100fb4d7e16a2ff963c2571890fe9514b8ea8f69524a9595c57",
+    "title": "The Sonnets",
+    "url": "https://www.gutenberg.org/cache/epub/1105/pg1105.txt",
+    "words": 17743
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Shakespeare's Sonnets",
+  "type": "book"
+ },
+ "book-sherlock-adventures": {
+  "copies": {
+   "a": {
+    "file": "book-sherlock-adventures.a.json",
+    "gutenberg_id": 1661,
+    "sha256": "832a78d336554b80ea979478024104dd6926f99c4dca4dc933d9454f221ef924",
+    "title": "The Adventures of Sherlock Holmes",
+    "url": "https://www.gutenberg.org/cache/epub/1661/pg1661.txt",
+    "words": 104506
+   },
+   "b": {
+    "file": "book-sherlock-adventures.b.json",
+    "gutenberg_id": 48320,
+    "sha256": "c6b8113d899f8bb9299019a968752dd9c2139c36aa90e169d75550b740365956",
+    "title": "Adventures of Sherlock Holmes",
+    "url": "https://www.gutenberg.org/cache/epub/48320/pg48320.txt",
+    "words": 106404
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "The Adventures of Sherlock Holmes",
+  "type": "book"
+ },
+ "book-tale-two-cities": {
+  "copies": {
+   "a": {
+    "file": "book-tale-two-cities.a.json",
+    "gutenberg_id": 98,
+    "sha256": "d4f69b374fbfd2da17d5a528bb27f6e4c8bfd8bcdbc75c49ea56051fde8c0c8a",
+    "title": "A Tale of Two Cities",
+    "url": "https://www.gutenberg.org/cache/epub/98/pg98.txt",
+    "words": 135886
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "A Tale of Two Cities",
+  "type": "book"
+ },
+ "book-treasure-island": {
+  "copies": {
+   "a": {
+    "file": "book-treasure-island.a.json",
+    "gutenberg_id": 120,
+    "sha256": "9bd4893d4389362b4df894ec0d897bd229edcff2a3e4fb2959252b93d669b6d2",
+    "title": "Treasure Island",
+    "url": "https://www.gutenberg.org/cache/epub/120/pg120.txt",
+    "words": 68637
+   },
+   "b": {
+    "file": "book-treasure-island.b.json",
+    "gutenberg_id": 27780,
+    "sha256": "cdcd67d4a8a673bd96ce3b1c2c01a2f093fbbae8c3b8d7debc9589277e408527",
+    "title": "Treasure Island",
+    "url": "https://www.gutenberg.org/cache/epub/27780/pg27780.txt",
+    "words": 68833
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Treasure Island",
+  "type": "book"
+ },
+ "book-walden": {
+  "copies": {
+   "a": {
+    "file": "book-walden.a.json",
+    "gutenberg_id": 205,
+    "sha256": "3ce17402e7ac3bce81b34e29c7a722354e3c57cb5bc9ab8085dc80d0ea1a7dd7",
+    "title": "Walden, and On The Duty Of Civil Disobedience",
+    "url": "https://www.gutenberg.org/cache/epub/205/pg205.txt",
+    "words": 115813
+   }
+  },
+  "licence": "public domain in the US",
+  "source": "Project Gutenberg",
+  "title": "Walden, and On The Duty Of Civil Disobedience",
+  "type": "book"
+ },
+ "paper-pbio-3002274": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pbio-3002274.pdf.json",
+    "sha256": "c289302a51a07822139cc856f50e075cce9e3bffdab7589ff078edca93075b3a",
+    "url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002274&type=printable",
+    "words": 14075
+   },
+   "xml": {
+    "file": "paper-pbio-3002274.xml.json",
+    "sha256": "5465f1df4558230f212fa768b56d8d1e056d345e2e54e4e3de6dedbb7dcf2760",
+    "url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002274&type=manuscript",
+    "words": 12956
+   }
+  },
+  "journal": "PLOS Biology",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Autism-related KLHL17 and SYNPO act in concert to control activity-dependent dendritic spine enlargement and the spine apparatus",
+  "type": "paper"
+ },
+ "paper-pbio-3002275": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pbio-3002275.pdf.json",
+    "sha256": "1285170f6143dfe06c86315d87ef86ff1efe9e067e9a62ec4f69d1c1430d536f",
+    "url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002275&type=printable",
+    "words": 14808
+   },
+   "xml": {
+    "file": "paper-pbio-3002275.xml.json",
+    "sha256": "1a41b8db34bd0b07a09ca780184992aec0d71cf3b164d33e449e61a1dea095a9",
+    "url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002275&type=manuscript",
+    "words": 13393
+   }
+  },
+  "journal": "PLOS Biology",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Taxane chemotherapy induces stromal injury that leads to breast cancer dormancy escape",
+  "type": "paper"
+ },
+ "paper-pbio-3002276": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pbio-3002276.pdf.json",
+    "sha256": "e1967726dcf2d9d0e70c40e1d701d3ecca5eac33d88cbb8b217d98cc65deda03",
+    "url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002276&type=printable",
+    "words": 17482
+   },
+   "xml": {
+    "file": "paper-pbio-3002276.xml.json",
+    "sha256": "d3d17df760c54be578b180ee8e669b9bef6c66c9521f2b132df488f834e9d32a",
+    "url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002276&type=manuscript",
+    "words": 16092
+   }
+  },
+  "journal": "PLOS Biology",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Inhibition of ribosome biogenesis in the epidermis is sufficient to trigger organism-wide growth quiescence independently of nutritional status in C. elegans",
+  "type": "paper"
+ },
+ "paper-pbio-3002277": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pbio-3002277.pdf.json",
+    "sha256": "99250e5ec3908c3f6c752a75e17a159b5587a6ad62226e314f8d9af1df817689",
+    "url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002277&type=printable",
+    "words": 14084
+   },
+   "xml": {
+    "file": "paper-pbio-3002277.xml.json",
+    "sha256": "de663b8cdf6940357ca7e9214dbb286ac571f442037189b3072c0ff243a99e44",
+    "url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002277&type=manuscript",
+    "words": 12830
+   }
+  },
+  "journal": "PLOS Biology",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Auditory cortex ensembles jointly encode sound and locomotion speed to support sound perception during movement",
+  "type": "paper"
+ },
+ "paper-pbio-3002281": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pbio-3002281.pdf.json",
+    "sha256": "02f9f4178e21c42fb8da56b1d45b407cfc5cc775c3d444ecd9586a2a877c20ed",
+    "url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002281&type=printable",
+    "words": 14663
+   },
+   "xml": {
+    "file": "paper-pbio-3002281.xml.json",
+    "sha256": "53092ac85fbaf403d99e2af3a2d34cac087882d4d75d19da3f925056be96e7f6",
+    "url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002281&type=manuscript",
+    "words": 13341
+   }
+  },
+  "journal": "PLOS Biology",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "In vivo recording of suprachiasmatic nucleus dynamics reveals a dominant role of arginine vasopressin neurons in circadian pacesetting",
+  "type": "paper"
+ },
+ "paper-pbio-3002282": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pbio-3002282.pdf.json",
+    "sha256": "cdf9851be010260633b8059d72231c6c2a38a137c3c356af54a7807ac6918d45",
+    "url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002282&type=printable",
+    "words": 17201
+   },
+   "xml": {
+    "file": "paper-pbio-3002282.xml.json",
+    "sha256": "f1d17f04783de062b3835d4f2f53adb94cd8e18492b97fd3515678bbfac13260",
+    "url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002282&type=manuscript",
+    "words": 15697
+   }
+  },
+  "journal": "PLOS Biology",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Bright light treatment counteracts stress-induced sleep alterations in mice, via a visual circuit related to the rostromedial tegmental nucleus",
+  "type": "paper"
+ },
+ "paper-pbio-3002289": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pbio-3002289.pdf.json",
+    "sha256": "fb11abe112b36c90423daab16cef5fd020a3a610328ef2b399b8f56d586e94da",
+    "url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002289&type=printable",
+    "words": 8969
+   },
+   "xml": {
+    "file": "paper-pbio-3002289.xml.json",
+    "sha256": "8c81bf4cbd82d714d000296113fff078f71d5bc0c6f8d459c329c4c0a4ae02e5",
+    "url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002289&type=manuscript",
+    "words": 7953
+   }
+  },
+  "journal": "PLOS Biology",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Vaccination against microbiota motility protects mice from the detrimental impact of dietary emulsifier consumption",
+  "type": "paper"
+ },
+ "paper-pbio-3002290": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pbio-3002290.pdf.json",
+    "sha256": "ba633d1cdad8bf0b52fdd59b1d36b8259a2f87fa285da0bf0f375af5a8c82189",
+    "url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002290&type=printable",
+    "words": 21479
+   },
+   "xml": {
+    "file": "paper-pbio-3002290.xml.json",
+    "sha256": "6da79cd3ec05ee1510ec7f2651c389074531bff23a49c4884bc93173a204577a",
+    "url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002290&type=manuscript",
+    "words": 19874
+   }
+  },
+  "journal": "PLOS Biology",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "ATG9A regulates the dissociation of recycling endosomes from microtubules to form liquid influenza A virus inclusions",
+  "type": "paper"
+ },
+ "paper-pcbi-1012128": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pcbi-1012128.pdf.json",
+    "sha256": "b1fece1bd3bf7f4ae9d3b86282844372c4a399902bcf860a78446a8913949761",
+    "url": "https://journals.plos.org/ploscompbiol/article/file?id=10.1371/journal.pcbi.1012128&type=printable",
+    "words": 7758
+   },
+   "xml": {
+    "file": "paper-pcbi-1012128.xml.json",
+    "sha256": "4f7ebe6538d60b2562d31de666f2f2f2cdb8242fad15cee58e7680adf344ae68",
+    "url": "https://journals.plos.org/ploscompbiol/article/file?id=10.1371/journal.pcbi.1012128&type=manuscript",
+    "words": 6679
+   }
+  },
+  "journal": "PLOS Computational Biology",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Evaluating targeted COVID-19 vaccination strategies with agent-based modeling",
+  "type": "paper"
+ },
+ "paper-pcbi-1012130": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pcbi-1012130.pdf.json",
+    "sha256": "b1b0a446d73b19a821a80dc1cb947ce43368361db1c322c7becbd91cdac93a58",
+    "url": "https://journals.plos.org/ploscompbiol/article/file?id=10.1371/journal.pcbi.1012130&type=printable",
+    "words": 17711
+   },
+   "xml": {
+    "file": "paper-pcbi-1012130.xml.json",
+    "sha256": "af37cab4e5a1d988847d280a09eaa6f427a71e37487ce5d8d93cffc0cf51970b",
+    "url": "https://journals.plos.org/ploscompbiol/article/file?id=10.1371/journal.pcbi.1012130&type=manuscript",
+    "words": 16085
+   }
+  },
+  "journal": "PLOS Computational Biology",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Network representation of multicellular activity in pancreatic islets: Technical considerations for functional connectivity analysis",
+  "type": "paper"
+ },
+ "paper-pcbi-1012131": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pcbi-1012131.pdf.json",
+    "sha256": "a99e3c5cb5de3cced2469a6bb0f5594e47f047e0bd866bc108e56835678d02d9",
+    "url": "https://journals.plos.org/ploscompbiol/article/file?id=10.1371/journal.pcbi.1012131&type=printable",
+    "words": 12939
+   },
+   "xml": {
+    "file": "paper-pcbi-1012131.xml.json",
+    "sha256": "460239c748281f401b31d068fb693c0e06bf8a11680cdaf728ac6cffc2caac73",
+    "url": "https://journals.plos.org/ploscompbiol/article/file?id=10.1371/journal.pcbi.1012131&type=manuscript",
+    "words": 11825
+   }
+  },
+  "journal": "PLOS Computational Biology",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Machine learning prediction of malaria vaccine efficacy based on antibody profiles",
+  "type": "paper"
+ },
+ "paper-pcbi-1012135": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pcbi-1012135.pdf.json",
+    "sha256": "aa2af8c7784bf3a1a4bdecd2a340c480bea0dd636d6580228cb5263a029870ca",
+    "url": "https://journals.plos.org/ploscompbiol/article/file?id=10.1371/journal.pcbi.1012135&type=printable",
+    "words": 11929
+   },
+   "xml": {
+    "file": "paper-pcbi-1012135.xml.json",
+    "sha256": "83bfa04f19240e5501ef2bebf25b9756cf2c48b350574fec30ccf8691623e22c",
+    "url": "https://journals.plos.org/ploscompbiol/article/file?id=10.1371/journal.pcbi.1012135&type=manuscript",
+    "words": 11355
+   }
+  },
+  "journal": "PLOS Computational Biology",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Leveraging conformal prediction to annotate enzyme function space with limited false positives",
+  "type": "paper"
+ },
+ "paper-pcbi-1012136": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pcbi-1012136.pdf.json",
+    "sha256": "0ab6f766af61340d0384487471a8ebac607639df2d5412dbb6c51455c70eb137",
+    "url": "https://journals.plos.org/ploscompbiol/article/file?id=10.1371/journal.pcbi.1012136&type=printable",
+    "words": 9988
+   },
+   "xml": {
+    "file": "paper-pcbi-1012136.xml.json",
+    "sha256": "c0c4353c8ab9bac5db5c1fb4ab253a46b326f6e760183f06446a20a5b363c6ea",
+    "url": "https://journals.plos.org/ploscompbiol/article/file?id=10.1371/journal.pcbi.1012136&type=manuscript",
+    "words": 9012
+   }
+  },
+  "journal": "PLOS Computational Biology",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Learning Micro-C from Hi-C with diffusion models",
+  "type": "paper"
+ },
+ "paper-pcbi-1012137": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pcbi-1012137.pdf.json",
+    "sha256": "e65796a8eb9c5d1fc8ce22579781f19d7bc88ef22da50e6b3cc718f38ff3f419",
+    "url": "https://journals.plos.org/ploscompbiol/article/file?id=10.1371/journal.pcbi.1012137&type=printable",
+    "words": 12681
+   },
+   "xml": {
+    "file": "paper-pcbi-1012137.xml.json",
+    "sha256": "512e018183646f44584947af0667f38abbc8aee6ece2a004757ed731b4c34125",
+    "url": "https://journals.plos.org/ploscompbiol/article/file?id=10.1371/journal.pcbi.1012137&type=manuscript",
+    "words": 10842
+   }
+  },
+  "journal": "PLOS Computational Biology",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Systematic evaluation of lecithin:cholesterol acyltransferase binding sites in apolipoproteins via peptide based nanodiscs: regulatory role of charged residues at positions 4 and 7",
+  "type": "paper"
+ },
+ "paper-pcbi-1012140": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pcbi-1012140.pdf.json",
+    "sha256": "aff5650c8e9efa31381ecc9578c93aef57eff51e2a1d3da6819cd7319031a92a",
+    "url": "https://journals.plos.org/ploscompbiol/article/file?id=10.1371/journal.pcbi.1012140&type=printable",
+    "words": 16365
+   },
+   "xml": {
+    "file": "paper-pcbi-1012140.xml.json",
+    "sha256": "a18e1a7d1498a00261fcb81d78ecd0e28073a4fff852a6c848f6a8c2118a87d0",
+    "url": "https://journals.plos.org/ploscompbiol/article/file?id=10.1371/journal.pcbi.1012140&type=manuscript",
+    "words": 14294
+   }
+  },
+  "journal": "PLOS Computational Biology",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "A computational analysis of the role of integrins and Rho-GTPases in the emergence and disruption of apical-basal polarization in renal epithelial cells",
+  "type": "paper"
+ },
+ "paper-pcbi-1012141": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pcbi-1012141.pdf.json",
+    "sha256": "7396c3dd5ad1f33992f6addec0e8de049c9f01ef84d6bba1fd0bfe87db9ff681",
+    "url": "https://journals.plos.org/ploscompbiol/article/file?id=10.1371/journal.pcbi.1012141&type=printable",
+    "words": 7216
+   },
+   "xml": {
+    "file": "paper-pcbi-1012141.xml.json",
+    "sha256": "793237aa32d0a6547f50235beef3aa76dd3402bdfdc3a5b16ccd7ef0bc86b18a",
+    "url": "https://journals.plos.org/ploscompbiol/article/file?id=10.1371/journal.pcbi.1012141&type=manuscript",
+    "words": 6338
+   }
+  },
+  "journal": "PLOS Computational Biology",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "The impact of health inequity on spatial variation of COVID-19 transmission in England",
+  "type": "paper"
+ },
+ "paper-pgen-1011054": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pgen-1011054.pdf.json",
+    "sha256": "eac547222be5a3ac703d9a666c51b35f906d7ad69dfa1100e32d6f33ddecae94",
+    "url": "https://journals.plos.org/plosgenetics/article/file?id=10.1371/journal.pgen.1011054&type=printable",
+    "words": 17140
+   },
+   "xml": {
+    "file": "paper-pgen-1011054.xml.json",
+    "sha256": "ffc0e94b930944120c679ff080e831990c692d01d4a1747319b3fe02fe87115c",
+    "url": "https://journals.plos.org/plosgenetics/article/file?id=10.1371/journal.pgen.1011054&type=manuscript",
+    "words": 15014
+   }
+  },
+  "journal": "PLOS Genetics",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Failure to mate enhances investment in behaviors that may promote mating reward and impairs the ability to cope with stressors via a subpopulation of Neuropeptide F receptor neurons",
+  "type": "paper"
+ },
+ "paper-pgen-1011055": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pgen-1011055.pdf.json",
+    "sha256": "13414a26558ad870ba89aaa33e6b74603a6c985508fac92e611fd8aca779b2e0",
+    "url": "https://journals.plos.org/plosgenetics/article/file?id=10.1371/journal.pgen.1011055&type=printable",
+    "words": 10713
+   },
+   "xml": {
+    "file": "paper-pgen-1011055.xml.json",
+    "sha256": "1f41926a0d5ff1b71410e3dceb636407dede30c289638059c4fcc62fddb7c30d",
+    "url": "https://journals.plos.org/plosgenetics/article/file?id=10.1371/journal.pgen.1011055&type=manuscript",
+    "words": 9078
+   }
+  },
+  "journal": "PLOS Genetics",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Expression, not sequence, distinguishes miR-238 from its miR-239ab sister miRNAs in promoting longevity in Caenorhabditis elegans",
+  "type": "paper"
+ },
+ "paper-pgen-1011056": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pgen-1011056.pdf.json",
+    "sha256": "13d5e0a8c0c7890e9ca4c48eddea3aa90700aa51daf53aaac019e56c497e45a0",
+    "url": "https://journals.plos.org/plosgenetics/article/file?id=10.1371/journal.pgen.1011056&type=printable",
+    "words": 9749
+   },
+   "xml": {
+    "file": "paper-pgen-1011056.xml.json",
+    "sha256": "4c553726ac01ef6bb9cd92724666c5f97184ea5f8cd8e5a9dc98dabcc25f833d",
+    "url": "https://journals.plos.org/plosgenetics/article/file?id=10.1371/journal.pgen.1011056&type=manuscript",
+    "words": 8380
+   }
+  },
+  "journal": "PLOS Genetics",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Kin-recognition and predation shape collective behaviors in the cannibalistic nematode Pristionchus pacificus",
+  "type": "paper"
+ },
+ "paper-pgen-1011058": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pgen-1011058.pdf.json",
+    "sha256": "f9089218462ce8f860e9d8ebbd30109e62910890d7462b673d9571ee72c13bed",
+    "url": "https://journals.plos.org/plosgenetics/article/file?id=10.1371/journal.pgen.1011058&type=printable",
+    "words": 15594
+   },
+   "xml": {
+    "file": "paper-pgen-1011058.xml.json",
+    "sha256": "57236d9552c1a1c7581aecce4d1d7bf68a6156843d259058f2b0c5d15e641971",
+    "url": "https://journals.plos.org/plosgenetics/article/file?id=10.1371/journal.pgen.1011058&type=manuscript",
+    "words": 12101
+   }
+  },
+  "journal": "PLOS Genetics",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Accurate phenotypic classification and exome sequencing allow identification of novel genes and variants associated with adult-onset hearing loss",
+  "type": "paper"
+ },
+ "paper-pgen-1011059": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pgen-1011059.pdf.json",
+    "sha256": "f1d5301eb2fc906378b4cce148875cdb02757ce3d94fa70fb7c162aa673dced9",
+    "url": "https://journals.plos.org/plosgenetics/article/file?id=10.1371/journal.pgen.1011059&type=printable",
+    "words": 16167
+   },
+   "xml": {
+    "file": "paper-pgen-1011059.xml.json",
+    "sha256": "922e98b6e5f77b3135d4256189a4ba2dfe9f19cdbdba0d252a68dd6a1b1bfc26",
+    "url": "https://journals.plos.org/plosgenetics/article/file?id=10.1371/journal.pgen.1011059&type=manuscript",
+    "words": 15138
+   }
+  },
+  "journal": "PLOS Genetics",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "A negative feedback loop is critical for recovery of RpoS after stress in Escherichia coli",
+  "type": "paper"
+ },
+ "paper-pgen-1011060": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pgen-1011060.pdf.json",
+    "sha256": "53344f9a0f4af503d9178768feea03366d8eccd3e295dea45a210939f7636162",
+    "url": "https://journals.plos.org/plosgenetics/article/file?id=10.1371/journal.pgen.1011060&type=printable",
+    "words": 10453
+   },
+   "xml": {
+    "file": "paper-pgen-1011060.xml.json",
+    "sha256": "c613123cfe9e95942e5b532dd99e80a4dbdc35fbe4d393cc678a80ae6ab0bc76",
+    "url": "https://journals.plos.org/plosgenetics/article/file?id=10.1371/journal.pgen.1011060&type=manuscript",
+    "words": 8461
+   }
+  },
+  "journal": "PLOS Genetics",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Hierarchy and interconnected networks in the WhiB7 mediated transcriptional response to antibiotic stress in Mycobacterium abscessus",
+  "type": "paper"
+ },
+ "paper-pgen-1011063": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pgen-1011063.pdf.json",
+    "sha256": "54d83175d3e16443262fff5adf9c3c1e4c51116ef9d2f500ec475da427e91ab2",
+    "url": "https://journals.plos.org/plosgenetics/article/file?id=10.1371/journal.pgen.1011063&type=printable",
+    "words": 15902
+   },
+   "xml": {
+    "file": "paper-pgen-1011063.xml.json",
+    "sha256": "42c707e0fd838b205f75aca581009e09cbfdce086e13be21f3302b7f2c098a34",
+    "url": "https://journals.plos.org/plosgenetics/article/file?id=10.1371/journal.pgen.1011063&type=manuscript",
+    "words": 14421
+   }
+  },
+  "journal": "PLOS Genetics",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Autophagic dysfunction and gut microbiota dysbiosis cause chronic immune activation in a Drosophila model of Gaucher disease",
+  "type": "paper"
+ },
+ "paper-pgen-1011064": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pgen-1011064.pdf.json",
+    "sha256": "6df46edce3f9a9e75ea8e2b354142c79231158f7e0c8a1761059844b96a83d93",
+    "url": "https://journals.plos.org/plosgenetics/article/file?id=10.1371/journal.pgen.1011064&type=printable",
+    "words": 12030
+   },
+   "xml": {
+    "file": "paper-pgen-1011064.xml.json",
+    "sha256": "ffbb3a07e58d524e2f7a88c94017614657c530c0b2da11dc416ddc453cd53876",
+    "url": "https://journals.plos.org/plosgenetics/article/file?id=10.1371/journal.pgen.1011064&type=manuscript",
+    "words": 9901
+   }
+  },
+  "journal": "PLOS Genetics",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Genetically dissecting the electron transport chain of a soil bacterium reveals a generalizable mechanism for biological phenazine-1-carboxylic acid oxidation",
+  "type": "paper"
+ },
+ "paper-pmed-1004074": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pmed-1004074.pdf.json",
+    "sha256": "8b136834b5a8f8ca155dae5b2c19f4c86403cdee45bf2f3401043083cb75c21d",
+    "url": "https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.1004074&type=printable",
+    "words": 18795
+   },
+   "xml": {
+    "file": "paper-pmed-1004074.xml.json",
+    "sha256": "ea716e0474f47f2af82998be064b2169cdf937555a487fffa03c7b15cb65237d",
+    "url": "https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.1004074&type=manuscript",
+    "words": 12224
+   }
+  },
+  "journal": "PLOS Medicine",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Factors influencing appropriate use of interventions for management of women experiencing preterm birth: A mixed-methods systematic review and narrative synthesis",
+  "type": "paper"
+ },
+ "paper-pmed-1004077": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pmed-1004077.pdf.json",
+    "sha256": "01af9426e33d97bb2fd9b22ee8a66a434885653f26ded2108f48a33835505f35",
+    "url": "https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.1004077&type=printable",
+    "words": 10641
+   },
+   "xml": {
+    "file": "paper-pmed-1004077.xml.json",
+    "sha256": "405fe749cedb30f6e75755ca63214c7d507a7afe86ec05c8f8eeebbdcd6de713",
+    "url": "https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.1004077&type=manuscript",
+    "words": 7766
+   }
+  },
+  "journal": "PLOS Medicine",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Crude and adjusted comparisons of cesarean delivery rates using the Robson classification: A population-based cohort study in Canada and Sweden, 2004 to 2016",
+  "type": "paper"
+ },
+ "paper-pmed-1004078": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pmed-1004078.pdf.json",
+    "sha256": "9e0f913018dce40d8cf17e4a9c9f61783793154dae3f1aca645191dd880969ea",
+    "url": "https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.1004078&type=printable",
+    "words": 11424
+   },
+   "xml": {
+    "file": "paper-pmed-1004078.xml.json",
+    "sha256": "755e44b53cd2d09a4dc81ff5923439cd587751442f09a65a666b72a7ced0a5d4",
+    "url": "https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.1004078&type=manuscript",
+    "words": 7371
+   }
+  },
+  "journal": "PLOS Medicine",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Cancer in children born after frozen-thawed embryo transfer: A cohort study",
+  "type": "paper"
+ },
+ "paper-pmed-1004079": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pmed-1004079.pdf.json",
+    "sha256": "779a824578b95a579098ad5ff5f88919181d03d6ec34ee17c42e6a6f2e7b8981",
+    "url": "https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.1004079&type=printable",
+    "words": 8906
+   },
+   "xml": {
+    "file": "paper-pmed-1004079.xml.json",
+    "sha256": "45538377c76c6bbc729488870af03d5682270b5149d7d447546246fae32d4a73",
+    "url": "https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.1004079&type=manuscript",
+    "words": 7443
+   }
+  },
+  "journal": "PLOS Medicine",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Urban-rural differences in hypertension prevalence in low-income and middle-income countries, 1990–2020: A systematic review and meta-analysis",
+  "type": "paper"
+ },
+ "paper-pmed-1004081": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pmed-1004081.pdf.json",
+    "sha256": "feda541f84ab472e8845384b56b31d67c90937c7e45c33e6873b6bd8301e0aeb",
+    "url": "https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.1004081&type=printable",
+    "words": 12269
+   },
+   "xml": {
+    "file": "paper-pmed-1004081.xml.json",
+    "sha256": "c2ae7a5e8d177b7a7dff8c4241a6deb90f67b4930c6f17b4fdb55ab69a597322",
+    "url": "https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.1004081&type=manuscript",
+    "words": 10339
+   }
+  },
+  "journal": "PLOS Medicine",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "COVID-19 and mental health in 8 low- and middle-income countries: A prospective cohort study",
+  "type": "paper"
+ },
+ "paper-pmed-1004082": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pmed-1004082.pdf.json",
+    "sha256": "5a8f1681d5dd28edfbfee3db67b6e8a27943d161f39024e1ecf34dc91ce586ed",
+    "url": "https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.1004082&type=printable",
+    "words": 22947
+   },
+   "xml": {
+    "file": "paper-pmed-1004082.xml.json",
+    "sha256": "931c55714e98678122e92efcf7b29ad0a8f5f5b376e018cafa8edc3103972317",
+    "url": "https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.1004082&type=manuscript",
+    "words": 19220
+   }
+  },
+  "journal": "PLOS Medicine",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Exercise and aerobic capacity in individuals with spinal cord injury: A systematic review with meta-analysis and meta-regression",
+  "type": "paper"
+ },
+ "paper-pmed-1004083": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pmed-1004083.pdf.json",
+    "sha256": "efaa4e95701fa14170de5cba1e5f17b3b1fa93630a7becd2120953047b2066c3",
+    "url": "https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.1004083&type=printable",
+    "words": 9485
+   },
+   "xml": {
+    "file": "paper-pmed-1004083.xml.json",
+    "sha256": "35e436551bca6db54b4e61f00828ba8cb4aa5e58a4df72f19fdd4bd1afd2888f",
+    "url": "https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.1004083&type=manuscript",
+    "words": 6950
+   }
+  },
+  "journal": "PLOS Medicine",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Medicare eligibility and healthcare access, affordability, and financial strain for low- and higher-income adults in the United States: A regression discontinuity analysis",
+  "type": "paper"
+ },
+ "paper-pmed-1004086": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pmed-1004086.pdf.json",
+    "sha256": "f5aded01d10d0a44bc52ef9706382f843cf651cdd3dc4be886e80c142db7d90a",
+    "url": "https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.1004086&type=printable",
+    "words": 10048
+   },
+   "xml": {
+    "file": "paper-pmed-1004086.xml.json",
+    "sha256": "6813c309b0271a3f6a799e0a8d808b18736b3aed9d9b68463308ca8349373fae",
+    "url": "https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.1004086&type=manuscript",
+    "words": 6683
+   }
+  },
+  "journal": "PLOS Medicine",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Outcome of COVID-19 in hospitalised immunocompromised patients: An analysis of the WHO ISARIC CCP-UK prospective cohort study",
+  "type": "paper"
+ },
+ "paper-pntd-0012290": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pntd-0012290.pdf.json",
+    "sha256": "fbf178cfa61a15819abd4d7ae32fe13fcf4d8e9bf6fd06281893223e0c048123",
+    "url": "https://journals.plos.org/plosntds/article/file?id=10.1371/journal.pntd.0012290&type=printable",
+    "words": 7388
+   },
+   "xml": {
+    "file": "paper-pntd-0012290.xml.json",
+    "sha256": "835695409381ba9f9fbf0fe647a603aff04a2be66463da885f46a17a0368db02",
+    "url": "https://journals.plos.org/plosntds/article/file?id=10.1371/journal.pntd.0012290&type=manuscript",
+    "words": 5911
+   }
+  },
+  "journal": "PLOS Neglected Tropical Diseases",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Leishmania spp. in equids and their potential vectors in endemic areas of canine leishmaniasis",
+  "type": "paper"
+ },
+ "paper-pntd-0012291": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pntd-0012291.pdf.json",
+    "sha256": "2fcdb118b4e00442c8a66414e0a6b6371d163ea4406b51f727402b74cd91c50b",
+    "url": "https://journals.plos.org/plosntds/article/file?id=10.1371/journal.pntd.0012291&type=printable",
+    "words": 10015
+   },
+   "xml": {
+    "file": "paper-pntd-0012291.xml.json",
+    "sha256": "423b17b9f05d1d39ea255bd2b8f62a9087296fe1b9b6e7fb4c08b1e3a8bd0c50",
+    "url": "https://journals.plos.org/plosntds/article/file?id=10.1371/journal.pntd.0012291&type=manuscript",
+    "words": 8149
+   }
+  },
+  "journal": "PLOS Neglected Tropical Diseases",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Mapping the distribution of sandflies and sandfly-associated pathogens in China",
+  "type": "paper"
+ },
+ "paper-pntd-0012292": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pntd-0012292.pdf.json",
+    "sha256": "ed999c84067b801cfcdad853e6a6d48df98807ea06a38345a55a5517d0a943ab",
+    "url": "https://journals.plos.org/plosntds/article/file?id=10.1371/journal.pntd.0012292&type=printable",
+    "words": 9140
+   },
+   "xml": {
+    "file": "paper-pntd-0012292.xml.json",
+    "sha256": "0344584658594e99e983d35397cfffd9d0832f3c352fe4a9033b08b9f1f8bce3",
+    "url": "https://journals.plos.org/plosntds/article/file?id=10.1371/journal.pntd.0012292&type=manuscript",
+    "words": 7221
+   }
+  },
+  "journal": "PLOS Neglected Tropical Diseases",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Blastocystis colonization and associations with population parameters in Thai adults",
+  "type": "paper"
+ },
+ "paper-pntd-0012295": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pntd-0012295.pdf.json",
+    "sha256": "b6266aff67088060ac652cd54b72ec45f0c4eb453fd99e1f6c5806f70c6bb6a7",
+    "url": "https://journals.plos.org/plosntds/article/file?id=10.1371/journal.pntd.0012295&type=printable",
+    "words": 10419
+   },
+   "xml": {
+    "file": "paper-pntd-0012295.xml.json",
+    "sha256": "23b9891227ad54017cc9b92287fd244cc7f8e0ba253aecf647ab198779a119dc",
+    "url": "https://journals.plos.org/plosntds/article/file?id=10.1371/journal.pntd.0012295&type=manuscript",
+    "words": 9049
+   }
+  },
+  "journal": "PLOS Neglected Tropical Diseases",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Virulence and transmission vary between Usutu virus lineages in Culex pipiens",
+  "type": "paper"
+ },
+ "paper-pntd-0012296": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pntd-0012296.pdf.json",
+    "sha256": "bfc2ecfe3d4e8aae24ee067aa8cd0bd6e0b7ed57e89e56172bd8de6c63d00444",
+    "url": "https://journals.plos.org/plosntds/article/file?id=10.1371/journal.pntd.0012296&type=printable",
+    "words": 9231
+   },
+   "xml": {
+    "file": "paper-pntd-0012296.xml.json",
+    "sha256": "58f2961968af313c199bd7fd441f9b06c6a1dcd469a8e4027720fecaa393f82f",
+    "url": "https://journals.plos.org/plosntds/article/file?id=10.1371/journal.pntd.0012296&type=manuscript",
+    "words": 7568
+   }
+  },
+  "journal": "PLOS Neglected Tropical Diseases",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Factors associated with the spatiotemporal distribution of dog rabies in Tunisia",
+  "type": "paper"
+ },
+ "paper-pntd-0012297": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pntd-0012297.pdf.json",
+    "sha256": "1b9d44a655b7713d9510afe881a2bc5cea2b63a294f65d4c3a7cc01c5e886acc",
+    "url": "https://journals.plos.org/plosntds/article/file?id=10.1371/journal.pntd.0012297&type=printable",
+    "words": 13919
+   },
+   "xml": {
+    "file": "paper-pntd-0012297.xml.json",
+    "sha256": "0af3ebdf64bdcac8f94300a3e3dc0051c9a2aa278320ff1a17eed342ecf0ef9c",
+    "url": "https://journals.plos.org/plosntds/article/file?id=10.1371/journal.pntd.0012297&type=manuscript",
+    "words": 12279
+   }
+  },
+  "journal": "PLOS Neglected Tropical Diseases",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Widespread human exposure to ledanteviruses in Uganda: A population study",
+  "type": "paper"
+ },
+ "paper-pntd-0012299": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pntd-0012299.pdf.json",
+    "sha256": "11c613e7e43c563b940bc68549307ce5f19acfb21f3dc41cc076d73736f4437a",
+    "url": "https://journals.plos.org/plosntds/article/file?id=10.1371/journal.pntd.0012299&type=printable",
+    "words": 9128
+   },
+   "xml": {
+    "file": "paper-pntd-0012299.xml.json",
+    "sha256": "8abcdfe92c8c3123372a445bd78c97598588103895e819176edf738ca823a9f6",
+    "url": "https://journals.plos.org/plosntds/article/file?id=10.1371/journal.pntd.0012299&type=manuscript",
+    "words": 7781
+   }
+  },
+  "journal": "PLOS Neglected Tropical Diseases",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Plasmodium vivax populations in the western Greater Mekong Subregion evaluated using a genetic barcode",
+  "type": "paper"
+ },
+ "paper-pntd-0012300": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pntd-0012300.pdf.json",
+    "sha256": "3911b04bb8ce3a2007b9a00908eafd766a2440f8ae6875dd6beae7986bbc74c3",
+    "url": "https://journals.plos.org/plosntds/article/file?id=10.1371/journal.pntd.0012300&type=printable",
+    "words": 8618
+   },
+   "xml": {
+    "file": "paper-pntd-0012300.xml.json",
+    "sha256": "af7c926034bca5174dff48dbd0896ecaba73ea84933d4d3207d06cacabf86ee3",
+    "url": "https://journals.plos.org/plosntds/article/file?id=10.1371/journal.pntd.0012300&type=manuscript",
+    "words": 6936
+   }
+  },
+  "journal": "PLOS Neglected Tropical Diseases",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Diagnostic serology test comparison for Q fever and Rift Valley fever in humans and livestock from pastoral communities",
+  "type": "paper"
+ },
+ "paper-pone-0315429": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pone-0315429.pdf.json",
+    "sha256": "cf3b8b3c6219e9964bf23dbe23bc3652c05f137cdca9d9587ad5609fb9dd4a90",
+    "url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0315429&type=printable",
+    "words": 12949
+   },
+   "xml": {
+    "file": "paper-pone-0315429.xml.json",
+    "sha256": "d1661af850ca77f1db48d198b7de85b8f7a7a17b32adc123a38a1068c6f4e930",
+    "url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0315429&type=manuscript",
+    "words": 12044
+   }
+  },
+  "journal": "PLOS ONE",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Calibration verification for stochastic agent-based disease spread models",
+  "type": "paper"
+ },
+ "paper-pone-0315432": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pone-0315432.pdf.json",
+    "sha256": "c2fcec4365999edcc2a6b07e1799b6918cf9b401cf1d71f116ef829481ad8c03",
+    "url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0315432&type=printable",
+    "words": 8560
+   },
+   "xml": {
+    "file": "paper-pone-0315432.xml.json",
+    "sha256": "0d44c9b6834c44aeec168b3df5e0345d35c903ebcbd9b22aee6ea7b82d24e268",
+    "url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0315432&type=manuscript",
+    "words": 7698
+   }
+  },
+  "journal": "PLOS ONE",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Enriched microbial consortia from natural environments reveal core groups of microbial taxa able to degrade terephthalate and terphthalamide",
+  "type": "paper"
+ },
+ "paper-pone-0315433": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pone-0315433.pdf.json",
+    "sha256": "f2a41f4eda430192b97841c123c10d90b28e619e7c5a078276463608e4fae85e",
+    "url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0315433&type=printable",
+    "words": 8041
+   },
+   "xml": {
+    "file": "paper-pone-0315433.xml.json",
+    "sha256": "5b0cd19fcff1080d69d6ba1d9821ebb3aaf17f5589edc8923c92b5afec31795e",
+    "url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0315433&type=manuscript",
+    "words": 5631
+   }
+  },
+  "journal": "PLOS ONE",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "A systematic review exploring the factors that contribute to increased primary care physician turnover in socio-economically deprived areas",
+  "type": "paper"
+ },
+ "paper-pone-0315434": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pone-0315434.pdf.json",
+    "sha256": "b82ab8cd09a5d6a7c861099fdd7da3cb53c416a1dc8f00919fa6014df8d0647f",
+    "url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0315434&type=printable",
+    "words": 6616
+   },
+   "xml": {
+    "file": "paper-pone-0315434.xml.json",
+    "sha256": "bfc6920023ecaed263bbc95596057fdb0c6ca2393937c6b200257e7f6623f322",
+    "url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0315434&type=manuscript",
+    "words": 5463
+   }
+  },
+  "journal": "PLOS ONE",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "BUSClean: Open-source software for breast ultrasound image pre-processing and knowledge extraction for medical AI",
+  "type": "paper"
+ },
+ "paper-pone-0315437": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pone-0315437.pdf.json",
+    "sha256": "d718f02c280ffb75af0b48752b98e9c99f4dd912ea8b4e2692d957347124fb38",
+    "url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0315437&type=printable",
+    "words": 6628
+   },
+   "xml": {
+    "file": "paper-pone-0315437.xml.json",
+    "sha256": "ad343609c31f38f72bdb75f4f3f72d19a7b82d10df2ad281fcf74d249c828f23",
+    "url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0315437&type=manuscript",
+    "words": 5898
+   }
+  },
+  "journal": "PLOS ONE",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Development of a spontaneous model of renal interstitial fibrosis in NOD/SCID mice: Aging-induced pathogenesis",
+  "type": "paper"
+ },
+ "paper-pone-0315438": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pone-0315438.pdf.json",
+    "sha256": "05fcac16953d7578faea04cb691ecab3d034fcad2b1a7004aeb020c9bc0dbe73",
+    "url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0315438&type=printable",
+    "words": 7845
+   },
+   "xml": {
+    "file": "paper-pone-0315438.xml.json",
+    "sha256": "0644378b6507657b7e15f6bf47e1e70cbbf3d5f6a74d09ba064b907a4c553f0e",
+    "url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0315438&type=manuscript",
+    "words": 5858
+   }
+  },
+  "journal": "PLOS ONE",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Towards 90-70-90 targets: Individual and community level factors associated with cervical cancer screening among women of reproductive age in Tanzania: A multi-level analysis based on 2022 Tanzania demographic and health survey",
+  "type": "paper"
+ },
+ "paper-pone-0315439": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pone-0315439.pdf.json",
+    "sha256": "65409de166eb9ef52cb95bf8604c435df15bbe682c0d24639ca54fdc9de5655e",
+    "url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0315439&type=printable",
+    "words": 13723
+   },
+   "xml": {
+    "file": "paper-pone-0315439.xml.json",
+    "sha256": "a2e0aa30309af00bde3facbaed24661aec30fc10aa81b4ed84248fc6629aba25",
+    "url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0315439&type=manuscript",
+    "words": 11465
+   }
+  },
+  "journal": "PLOS ONE",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Effect of traffic volumes on polycyclic aromatic hydrocarbons of particulate matter: A comparative study from urban and rural areas in Malaysia",
+  "type": "paper"
+ },
+ "paper-pone-0315444": {
+  "copies": {
+   "pdf": {
+    "file": "paper-pone-0315444.pdf.json",
+    "sha256": "2a70103aa18a6b70949a7e6fb933c7c0d015391cca81d10507f3d7e4fd979ee1",
+    "url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0315444&type=printable",
+    "words": 9493
+   },
+   "xml": {
+    "file": "paper-pone-0315444.xml.json",
+    "sha256": "580701bb92ec4d647a76312b7f1b2d5909b6863848017d9b37890f9b230873bf",
+    "url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0315444&type=manuscript",
+    "words": 8041
+   }
+  },
+  "journal": "PLOS ONE",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "A drop dispenser for simplifying on-farm detection of foodborne pathogens",
+  "type": "paper"
+ },
+ "paper-ppat-1012295": {
+  "copies": {
+   "pdf": {
+    "file": "paper-ppat-1012295.pdf.json",
+    "sha256": "7dc0261f4ae215ab768f286a491741aa6bce2a26a44f5de6a8b96c74a7e62953",
+    "url": "https://journals.plos.org/plospathogens/article/file?id=10.1371/journal.ppat.1012295&type=printable",
+    "words": 8606
+   },
+   "xml": {
+    "file": "paper-ppat-1012295.xml.json",
+    "sha256": "4e494e2c3be688543fb6765cc247a2caa8ef7dfef5253255718f0038da966354",
+    "url": "https://journals.plos.org/plospathogens/article/file?id=10.1371/journal.ppat.1012295&type=manuscript",
+    "words": 7402
+   }
+  },
+  "journal": "PLOS Pathogens",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Advances in an In Vitro Tuberculosis Infection Model Using Human Lung Organoids for Host-Directed Therapies",
+  "type": "paper"
+ },
+ "paper-ppat-1012296": {
+  "copies": {
+   "pdf": {
+    "file": "paper-ppat-1012296.pdf.json",
+    "sha256": "722ad46efc93c1c88ce7e7e8c760c0f0063af81a15b35b1efdcb4e7d4168383f",
+    "url": "https://journals.plos.org/plospathogens/article/file?id=10.1371/journal.ppat.1012296&type=printable",
+    "words": 14330
+   },
+   "xml": {
+    "file": "paper-ppat-1012296.xml.json",
+    "sha256": "6131a49bbee85b94e442cd112e426954294919f512477862f8162aaa44fc2cc1",
+    "url": "https://journals.plos.org/plospathogens/article/file?id=10.1371/journal.ppat.1012296&type=manuscript",
+    "words": 13127
+   }
+  },
+  "journal": "PLOS Pathogens",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Wolbachia mediates crosstalk between miRNA and Toll pathways to enhance resistance to dengue virus in Aedes aegypti",
+  "type": "paper"
+ },
+ "paper-ppat-1012300": {
+  "copies": {
+   "pdf": {
+    "file": "paper-ppat-1012300.pdf.json",
+    "sha256": "2d2dfe812a2cdb84a6edcaabda082a7e4a24fb5a66df142da45bc43d651052b8",
+    "url": "https://journals.plos.org/plospathogens/article/file?id=10.1371/journal.ppat.1012300&type=printable",
+    "words": 20394
+   },
+   "xml": {
+    "file": "paper-ppat-1012300.xml.json",
+    "sha256": "257aa2443b13e70c60b4b6c380c4e9f6b964fed64e8b4b2d9252b7e2143042a9",
+    "url": "https://journals.plos.org/plospathogens/article/file?id=10.1371/journal.ppat.1012300&type=manuscript",
+    "words": 18356
+   }
+  },
+  "journal": "PLOS Pathogens",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Human cytomegalovirus deploys molecular mimicry to recruit VPS4A to sites of virus assembly",
+  "type": "paper"
+ },
+ "paper-ppat-1012303": {
+  "copies": {
+   "pdf": {
+    "file": "paper-ppat-1012303.pdf.json",
+    "sha256": "b354cae2c6148d6d0407890ff51348ab3d9a894f68d9e05dbde7f72b02a884e6",
+    "url": "https://journals.plos.org/plospathogens/article/file?id=10.1371/journal.ppat.1012303&type=printable",
+    "words": 10050
+   },
+   "xml": {
+    "file": "paper-ppat-1012303.xml.json",
+    "sha256": "82779882a97f25132bdcb3f59bd9883a5459fc471df9429d46a4195ee58389af",
+    "url": "https://journals.plos.org/plospathogens/article/file?id=10.1371/journal.ppat.1012303&type=manuscript",
+    "words": 9234
+   }
+  },
+  "journal": "PLOS Pathogens",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Chlamydia trachomatis induces disassembly of the primary cilium to promote the intracellular infection",
+  "type": "paper"
+ },
+ "paper-ppat-1012305": {
+  "copies": {
+   "pdf": {
+    "file": "paper-ppat-1012305.pdf.json",
+    "sha256": "8a9faf538fe8dfd1bc6b43ded2d4441002bcf1e153cdc0b8bf1d85cb1375d6b4",
+    "url": "https://journals.plos.org/plospathogens/article/file?id=10.1371/journal.ppat.1012305&type=printable",
+    "words": 14815
+   },
+   "xml": {
+    "file": "paper-ppat-1012305.xml.json",
+    "sha256": "440f8df4fd56409bd50a5a211bf83c6a71606ef6383098c47ba8406f6a7cd43a",
+    "url": "https://journals.plos.org/plospathogens/article/file?id=10.1371/journal.ppat.1012305&type=manuscript",
+    "words": 13580
+   }
+  },
+  "journal": "PLOS Pathogens",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "PoRVA G9P[23] and G5P[7] infections differentially promote PEDV replication by reprogramming glutamine metabolism",
+  "type": "paper"
+ },
+ "paper-ppat-1012306": {
+  "copies": {
+   "pdf": {
+    "file": "paper-ppat-1012306.pdf.json",
+    "sha256": "496170a683fe21fd018a828b5699b8f2d93fa6413aaae98437900c2567f6fd5f",
+    "url": "https://journals.plos.org/plospathogens/article/file?id=10.1371/journal.ppat.1012306&type=printable",
+    "words": 8677
+   },
+   "xml": {
+    "file": "paper-ppat-1012306.xml.json",
+    "sha256": "2adf00df695fba60442c3e90003dcbc47b8d1a54562db710d4901db389a8abe3",
+    "url": "https://journals.plos.org/plospathogens/article/file?id=10.1371/journal.ppat.1012306&type=manuscript",
+    "words": 7723
+   }
+  },
+  "journal": "PLOS Pathogens",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "Deficiency in non-classical major histocompatibility class II-like molecule, H2-O confers protection against Staphylococcus aureus in mice",
+  "type": "paper"
+ },
+ "paper-ppat-1012307": {
+  "copies": {
+   "pdf": {
+    "file": "paper-ppat-1012307.pdf.json",
+    "sha256": "4f6d6c93c7fb001dfc2a60f8e9ff7754d16019bdbcbe0cb4fa1fdb9e9ac46102",
+    "url": "https://journals.plos.org/plospathogens/article/file?id=10.1371/journal.ppat.1012307&type=printable",
+    "words": 11203
+   },
+   "xml": {
+    "file": "paper-ppat-1012307.xml.json",
+    "sha256": "be39d1a255c092a27d0ef426fa76c6574e9fbab89cae0d48b65c9ec235c44747",
+    "url": "https://journals.plos.org/plospathogens/article/file?id=10.1371/journal.ppat.1012307&type=manuscript",
+    "words": 10236
+   }
+  },
+  "journal": "PLOS Pathogens",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "The anti-apoptotic function of HSV-1 LAT in neuronal cell cultures but not its function during reactivation correlates with expression of two small non-coding RNAs, sncRNA1&2",
+  "type": "paper"
+ },
+ "paper-ppat-1012308": {
+  "copies": {
+   "pdf": {
+    "file": "paper-ppat-1012308.pdf.json",
+    "sha256": "5c404359f1a9c50094e5c765fbbbb7cbd303e9769cc74f418d6756dc4779108b",
+    "url": "https://journals.plos.org/plospathogens/article/file?id=10.1371/journal.ppat.1012308&type=printable",
+    "words": 12338
+   },
+   "xml": {
+    "file": "paper-ppat-1012308.xml.json",
+    "sha256": "11636465cae0afa7a59253697588ab12f07a98557ddeee8994a19a82fcfe5253",
+    "url": "https://journals.plos.org/plospathogens/article/file?id=10.1371/journal.ppat.1012308&type=manuscript",
+    "words": 11221
+   }
+  },
+  "journal": "PLOS Pathogens",
+  "licence": "CC BY 4.0",
+  "source": "PLOS",
+  "title": "IMD-mediated innate immune priming increases Drosophila survival and reduces pathogen transmission",
+  "type": "paper"
+ },
+ "wiki-abraham-lincoln": {
+  "copies": {
+   "m3": {
+    "file": "wiki-abraham-lincoln.m3.json",
+    "revid": 1377115412,
+    "sha256": "b123a6ba62204c56134f97c29e8b3254ca3bf1ad213b52021a91eedc37b3149f",
+    "timestamp": "2026-09-27T23:42:45Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377115412",
+    "words": 11496
+   },
+   "now": {
+    "file": "wiki-abraham-lincoln.now.json",
+    "revid": 1394376848,
+    "sha256": "ab0323956918645e6b6bc7066ca615206ecabc0ce0c24003e0a829e289b54758",
+    "timestamp": "2027-01-01T13:31:23Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394376848",
+    "words": 11541
+   },
+   "y1": {
+    "file": "wiki-abraham-lincoln.y1.json",
+    "revid": 1330701598,
+    "sha256": "2a71a832d6c0ca3420d4791c98ef1f47a225b34d323bb92a7a0051fb2f52a6b2",
+    "timestamp": "2026-01-02T00:07:30Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330701598",
+    "words": 11789
+   },
+   "y3": {
+    "file": "wiki-abraham-lincoln.y3.json",
+    "revid": 1192717823,
+    "sha256": "3f0ac7598d387ffebfc2aef1ec9d4c689dcb6e18fad5f836c0c75e00abd393ea",
+    "timestamp": "2023-12-30T23:18:24Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192717823",
+    "words": 14673
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Abraham Lincoln",
+  "type": "wiki"
+ },
+ "wiki-amazon-rainforest": {
+  "copies": {
+   "m3": {
+    "file": "wiki-amazon-rainforest.m3.json",
+    "revid": 1377214628,
+    "sha256": "e77cc266f3e465effb9cf075f19864ca29a20515f652916f4e186777e6717839",
+    "timestamp": "2026-09-28T09:46:17Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377214628",
+    "words": 5777
+   },
+   "now": {
+    "file": "wiki-amazon-rainforest.now.json",
+    "revid": 1390585779,
+    "sha256": "00213d8df581f3439a41aa15e754045e7c9f7252b3ff5f0949afc5902230563c",
+    "timestamp": "2026-12-10T02:49:20Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1390585779",
+    "words": 5818
+   },
+   "y1": {
+    "file": "wiki-amazon-rainforest.y1.json",
+    "revid": 1330276170,
+    "sha256": "3cdb0c2adea61744c411cdd0b51377ddd0baa761d2ad6adae1b316ad682f428b",
+    "timestamp": "2025-12-30T13:12:55Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330276170",
+    "words": 5651
+   },
+   "y3": {
+    "file": "wiki-amazon-rainforest.y3.json",
+    "revid": 1192702049,
+    "sha256": "a8b3b47ed9765571c064db8feb0d5613bde30f8630bb02caf3d91f1f018e4b6d",
+    "timestamp": "2023-12-30T21:44:10Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192702049",
+    "words": 5381
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Amazon rainforest",
+  "type": "wiki"
+ },
+ "wiki-apollo-11": {
+  "copies": {
+   "m3": {
+    "file": "wiki-apollo-11.m3.json",
+    "revid": 1371120273,
+    "sha256": "cdcfa85f9c9b116783e7eef8d1d914ebbf62d9411b8757eed27eecf9609455b5",
+    "timestamp": "2026-08-24T18:22:02Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1371120273",
+    "words": 12595
+   },
+   "now": {
+    "file": "wiki-apollo-11.now.json",
+    "revid": 1391145865,
+    "sha256": "53309fb5a9ad71407a73dac26f2c9fa911b32d027eafaa0d94cc45a99e891b86",
+    "timestamp": "2026-12-12T17:12:36Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1391145865",
+    "words": 12761
+   },
+   "y1": {
+    "file": "wiki-apollo-11.y1.json",
+    "revid": 1330269637,
+    "sha256": "0debd5654684b4e63d7bb4d182d0f5d083fd7bc3ad8ac1d7ca4f94a29b6f9ecf",
+    "timestamp": "2025-12-30T11:57:07Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330269637",
+    "words": 12265
+   },
+   "y3": {
+    "file": "wiki-apollo-11.y3.json",
+    "revid": 1191771826,
+    "sha256": "ade3a24cf051fcb73484594a5a0dc9e110d286043554fa27e9445a10e29345ac",
+    "timestamp": "2023-12-25T18:07:43Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1191771826",
+    "words": 11784
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Apollo 11",
+  "type": "wiki"
+ },
+ "wiki-artificial-intelligence": {
+  "copies": {
+   "m3": {
+    "file": "wiki-artificial-intelligence.m3.json",
+    "revid": 1377950039,
+    "sha256": "449477a13c986c888e8499280968a57248c58d4985cb2d88b81c5b8f9ae4bdeb",
+    "timestamp": "2026-10-02T02:44:08Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377950039",
+    "words": 13400
+   },
+   "now": {
+    "file": "wiki-artificial-intelligence.now.json",
+    "revid": 1394274660,
+    "sha256": "ad54404825dd5e9f792d5c40e16c9daae865b096074ec598aaeb10453faf896c",
+    "timestamp": "2026-12-31T21:32:02Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394274660",
+    "words": 13569
+   },
+   "y1": {
+    "file": "wiki-artificial-intelligence.y1.json",
+    "revid": 1329850544,
+    "sha256": "2e5437162515a6c53878573838bd72214c95bcb9d40ec319d9205f820b1b10b5",
+    "timestamp": "2025-12-28T07:05:31Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1329850544",
+    "words": 13434
+   },
+   "y3": {
+    "file": "wiki-artificial-intelligence.y3.json",
+    "revid": 1193086012,
+    "sha256": "6eeee279ea6c1cf5596a87f09f0e06f47e2cca2f945d4f575c1e69ec491088e9",
+    "timestamp": "2024-01-02T00:09:12Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1193086012",
+    "words": 10241
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Artificial intelligence",
+  "type": "wiki"
+ },
+ "wiki-association-football": {
+  "copies": {
+   "m3": {
+    "file": "wiki-association-football.m3.json",
+    "revid": 1377835803,
+    "sha256": "f9922c32fd26bcd5e14ae50e81dc95aa87372c297827877a2dd14918f25aa521",
+    "timestamp": "2026-10-01T12:00:07Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377835803",
+    "words": 7993
+   },
+   "now": {
+    "file": "wiki-association-football.now.json",
+    "revid": 1393354734,
+    "sha256": "430c614dabfe51e0bd1829cc21e453283abb7a639d98a7d88fba0bfb95f5822b",
+    "timestamp": "2026-12-26T07:33:09Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393354734",
+    "words": 7992
+   },
+   "y1": {
+    "file": "wiki-association-football.y1.json",
+    "revid": 1330266427,
+    "sha256": "8baa81268ada2f5b429563e3707c83ec11683b4ce962db8fd8e1865fdea2bbf6",
+    "timestamp": "2025-12-30T11:19:46Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330266427",
+    "words": 8119
+   },
+   "y3": {
+    "file": "wiki-association-football.y3.json",
+    "revid": 1192631345,
+    "sha256": "b1bddd7b3f240a6a05b77c9f358584b08c647c802281ebf2550cf5a14e72ac4d",
+    "timestamp": "2023-12-30T13:02:43Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192631345",
+    "words": 7279
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Association football",
+  "type": "wiki"
+ },
+ "wiki-autism": {
+  "copies": {
+   "m3": {
+    "file": "wiki-autism.m3.json",
+    "revid": 1376474922,
+    "sha256": "3ea6268ba5e5d453e961c74bbaa88f24e96a400e19bb52c00d8cdd561474bc74",
+    "timestamp": "2026-09-24T10:23:23Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1376474922",
+    "words": 8676
+   },
+   "now": {
+    "file": "wiki-autism.now.json",
+    "revid": 1393798431,
+    "sha256": "fd4bf83ce01d6545577af5ec6ac54eba5f6fe32346a9dfdfb7557f11f1060d34",
+    "timestamp": "2026-12-29T04:36:56Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393798431",
+    "words": 8898
+   },
+   "y1": {
+    "file": "wiki-autism.y1.json",
+    "revid": 1330714945,
+    "sha256": "ec89f2be6f9a3a6e4f455e34a32a25569111b884d167bba624704d0d2b07f8ae",
+    "timestamp": "2026-01-02T01:47:45Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330714945",
+    "words": 7593
+   },
+   "y3": {
+    "file": "wiki-autism.y3.json",
+    "revid": 1192697061,
+    "sha256": "4e897e3f2d246f31734aff4b124b7583617b6a494456ff08e49f3c7f131aa3a7",
+    "timestamp": "2023-12-30T21:13:23Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192697061",
+    "words": 10070
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Autism",
+  "type": "wiki"
+ },
+ "wiki-bacteria": {
+  "copies": {
+   "m3": {
+    "file": "wiki-bacteria.m3.json",
+    "revid": 1376800995,
+    "sha256": "567ec97ba4ccf60178ef91e373f6450d3dfb9de08babb028be03b0b617a19035",
+    "timestamp": "2026-09-26T08:13:38Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1376800995",
+    "words": 8126
+   },
+   "now": {
+    "file": "wiki-bacteria.now.json",
+    "revid": 1385548356,
+    "sha256": "567ec97ba4ccf60178ef91e373f6450d3dfb9de08babb028be03b0b617a19035",
+    "timestamp": "2026-11-13T21:58:53Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1385548356",
+    "words": 8126
+   },
+   "y1": {
+    "file": "wiki-bacteria.y1.json",
+    "revid": 1330234767,
+    "sha256": "5e52d955dc57a43d9b9c8248e54c5ca37576e5c7de2be5593093af3d1bc7bc82",
+    "timestamp": "2025-12-30T05:08:11Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330234767",
+    "words": 8097
+   },
+   "y3": {
+    "file": "wiki-bacteria.y3.json",
+    "revid": 1191329196,
+    "sha256": "fc6c07b7e6e95ae20c05eefaa0f4ffcb5dc468aef82bc2c00984d859c12a77aa",
+    "timestamp": "2023-12-22T21:34:22Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1191329196",
+    "words": 7694
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Bacteria",
+  "type": "wiki"
+ },
+ "wiki-bicycle": {
+  "copies": {
+   "m3": {
+    "file": "wiki-bicycle.m3.json",
+    "revid": 1375091239,
+    "sha256": "9b28e31432a2101914157918e57e8a63d9b9a0f2d7c00e9872d37927dfd6ed15",
+    "timestamp": "2026-09-15T20:44:21Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1375091239",
+    "words": 5873
+   },
+   "now": {
+    "file": "wiki-bicycle.now.json",
+    "revid": 1391606886,
+    "sha256": "9b28e31432a2101914157918e57e8a63d9b9a0f2d7c00e9872d37927dfd6ed15",
+    "timestamp": "2026-12-15T05:51:21Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1391606886",
+    "words": 5873
+   },
+   "y1": {
+    "file": "wiki-bicycle.y1.json",
+    "revid": 1325732484,
+    "sha256": "e8fd2d058008c7705b168041321b435cdcffc8f22a08c898bc3d7766b1da52a2",
+    "timestamp": "2025-12-04T21:18:07Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1325732484",
+    "words": 7231
+   },
+   "y3": {
+    "file": "wiki-bicycle.y3.json",
+    "revid": 1189077491,
+    "sha256": "38cfd29d3d3aff796d5d5ecc370058fca0c7f9d3a90ee1e732f7cdf2d8e6a5c2",
+    "timestamp": "2023-12-09T15:21:00Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1189077491",
+    "words": 7194
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Bicycle",
+  "type": "wiki"
+ },
+ "wiki-bitcoin": {
+  "copies": {
+   "m3": {
+    "file": "wiki-bitcoin.m3.json",
+    "revid": 1374642993,
+    "sha256": "6d931aa417a9098b385865544dc3d8b46727272c4747151398068057e0920233",
+    "timestamp": "2026-09-13T07:45:27Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1374642993",
+    "words": 4334
+   },
+   "now": {
+    "file": "wiki-bitcoin.now.json",
+    "revid": 1394379820,
+    "sha256": "5286fcbef6775ac794941c3ff8974649fa0b11bab9367743d10874252c982df1",
+    "timestamp": "2027-01-01T14:08:01Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394379820",
+    "words": 4397
+   },
+   "y1": {
+    "file": "wiki-bitcoin.y1.json",
+    "revid": 1329320215,
+    "sha256": "8615bf31fc65632a30f0c7ca1eea95098b70c53ed7ee92f898e53a5644294754",
+    "timestamp": "2025-12-25T07:53:14Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1329320215",
+    "words": 4329
+   },
+   "y3": {
+    "file": "wiki-bitcoin.y3.json",
+    "revid": 1193028719,
+    "sha256": "2fee653519882289fba36852d821d3b1a47a2d7e9d10871b2dd5b942398752e3",
+    "timestamp": "2024-01-01T17:51:34Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1193028719",
+    "words": 3565
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Bitcoin",
+  "type": "wiki"
+ },
+ "wiki-black-hole": {
+  "copies": {
+   "m3": {
+    "file": "wiki-black-hole.m3.json",
+    "revid": 1377553102,
+    "sha256": "193c62250a451d8c6273806aa3c2f484d5dfc91d5304d88695ffa059465d1177",
+    "timestamp": "2026-09-30T00:07:55Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377553102",
+    "words": 11303
+   },
+   "now": {
+    "file": "wiki-black-hole.now.json",
+    "revid": 1392392601,
+    "sha256": "a57b874c79d8498060380edce93461de150cb4b0fb0723951b823afe12b16dd9",
+    "timestamp": "2026-12-19T15:17:23Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1392392601",
+    "words": 11306
+   },
+   "y1": {
+    "file": "wiki-black-hole.y1.json",
+    "revid": 1330708136,
+    "sha256": "a3369ee6d8f7518b29216769ca3e0d6c4022665443ff1503a6a21720f0afc8e0",
+    "timestamp": "2026-01-02T00:54:19Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330708136",
+    "words": 13221
+   },
+   "y3": {
+    "file": "wiki-black-hole.y3.json",
+    "revid": 1191964062,
+    "sha256": "dc99941c47eb61f0e3d8504e8f7ae4370779f9953ed6f69d598a86a8e4c7dbc2",
+    "timestamp": "2023-12-26T21:16:58Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1191964062",
+    "words": 10032
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Black hole",
+  "type": "wiki"
+ },
+ "wiki-blue-whale": {
+  "copies": {
+   "m3": {
+    "file": "wiki-blue-whale.m3.json",
+    "revid": 1375542390,
+    "sha256": "f49a5e949e0c5a54a59828ebd872c9486fbd281d2e432c9c9d290cab02b58173",
+    "timestamp": "2026-09-18T12:47:09Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1375542390",
+    "words": 5544
+   },
+   "now": {
+    "file": "wiki-blue-whale.now.json",
+    "revid": 1392663898,
+    "sha256": "f4bc1eb91d8b7bcde4808d9265f0e18a2bcbcfa9117777a644d5992ba97bd38f",
+    "timestamp": "2026-12-21T10:06:57Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1392663898",
+    "words": 5604
+   },
+   "y1": {
+    "file": "wiki-blue-whale.y1.json",
+    "revid": 1329689994,
+    "sha256": "766798ee589c0fa733d094ab8806d2aceb98d6ccc4a25dc5bf706701a16a958e",
+    "timestamp": "2025-12-27T13:19:09Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1329689994",
+    "words": 5284
+   },
+   "y3": {
+    "file": "wiki-blue-whale.y3.json",
+    "revid": 1191519585,
+    "sha256": "c87289dac8bdc0be78956e1f95416fd3b3d980847b780f79505e9b62a60cf835",
+    "timestamp": "2023-12-24T01:36:07Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1191519585",
+    "words": 4212
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Blue whale",
+  "type": "wiki"
+ },
+ "wiki-brazil": {
+  "copies": {
+   "m3": {
+    "file": "wiki-brazil.m3.json",
+    "revid": 1377272711,
+    "sha256": "d725d412b903ea1dd4faf6cb05aaffcaf903373d29ef550db8825d886d001919",
+    "timestamp": "2026-09-28T17:01:57Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377272711",
+    "words": 13920
+   },
+   "now": {
+    "file": "wiki-brazil.now.json",
+    "revid": 1393708268,
+    "sha256": "c7409c763d07db416e7c73eba34e487c536cbd416f1e324a682b5f11dae96d06",
+    "timestamp": "2026-12-28T16:41:46Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393708268",
+    "words": 13835
+   },
+   "y1": {
+    "file": "wiki-brazil.y1.json",
+    "revid": 1330493189,
+    "sha256": "40073281b780c68bd0faca4841e54e8b53cb5b2a2fa1cd36bde5ebbc477e7979",
+    "timestamp": "2025-12-31T19:27:34Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330493189",
+    "words": 14019
+   },
+   "y3": {
+    "file": "wiki-brazil.y3.json",
+    "revid": 1191672191,
+    "sha256": "aab3e018eaf80ef1f72e141ce9d117f5b5677726dcb0172ed2b68c8c88bc58c7",
+    "timestamp": "2023-12-25T00:26:04Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1191672191",
+    "words": 13191
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Brazil",
+  "type": "wiki"
+ },
+ "wiki-buddhism": {
+  "copies": {
+   "m3": {
+    "file": "wiki-buddhism.m3.json",
+    "revid": 1377837652,
+    "sha256": "2540cfc048f49eeecb18a63c7855fa00863985a0aea1ef6c80536c8b94a1f852",
+    "timestamp": "2026-10-01T12:23:56Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377837652",
+    "words": 14618
+   },
+   "now": {
+    "file": "wiki-buddhism.now.json",
+    "revid": 1393663320,
+    "sha256": "a0077698fa1dd85e7d72b6b7f54f4ba81ea585b06017d36f5a4950eb6dfd128a",
+    "timestamp": "2026-12-28T08:24:09Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393663320",
+    "words": 15469
+   },
+   "y1": {
+    "file": "wiki-buddhism.y1.json",
+    "revid": 1329342360,
+    "sha256": "70ee61534e82b8f51337bfcab9bdedf4d3e1c81190db803736f90a1b230d4239",
+    "timestamp": "2025-12-25T13:21:43Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1329342360",
+    "words": 15130
+   },
+   "y3": {
+    "file": "wiki-buddhism.y3.json",
+    "revid": 1192141515,
+    "sha256": "7ad6c86c9815060b9cbc75070c74b315f7403ef6aa9496bf8772711e42920f6a",
+    "timestamp": "2023-12-27T21:00:21Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192141515",
+    "words": 14186
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Buddhism",
+  "type": "wiki"
+ },
+ "wiki-cancer": {
+  "copies": {
+   "m3": {
+    "file": "wiki-cancer.m3.json",
+    "revid": 1375643832,
+    "sha256": "ad43432876a8c450cfab8e6572802500f1eeefc4ad9fc2ee4b5d56eef079e116",
+    "timestamp": "2026-09-19T03:03:58Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1375643832",
+    "words": 11374
+   },
+   "now": {
+    "file": "wiki-cancer.now.json",
+    "revid": 1393740089,
+    "sha256": "f57938c427e58c94586ee506f60cc428e901a3a554c1333f0af12e65dd4534a1",
+    "timestamp": "2026-12-28T20:45:05Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393740089",
+    "words": 11505
+   },
+   "y1": {
+    "file": "wiki-cancer.y1.json",
+    "revid": 1329332730,
+    "sha256": "73a57d4c2ad7ebc7b71095431f3ffe6c9c687ef6f1a8a0008dcb8b4716267750",
+    "timestamp": "2025-12-25T11:23:13Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1329332730",
+    "words": 10641
+   },
+   "y3": {
+    "file": "wiki-cancer.y3.json",
+    "revid": 1192546089,
+    "sha256": "a97c07cd8fea1069b2e64d2e68426b152d3f2642e5c9b36786b25652973ff5d0",
+    "timestamp": "2023-12-29T23:48:05Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192546089",
+    "words": 10472
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Cancer",
+  "type": "wiki"
+ },
+ "wiki-capitalism": {
+  "copies": {
+   "m3": {
+    "file": "wiki-capitalism.m3.json",
+    "revid": 1376518836,
+    "sha256": "4d2b830ad4bdabf563c0841c459f039a39b1bf910c1aa0984a4e82507a242b4b",
+    "timestamp": "2026-09-24T17:14:58Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1376518836",
+    "words": 7323
+   },
+   "now": {
+    "file": "wiki-capitalism.now.json",
+    "revid": 1393896098,
+    "sha256": "41264dcec02ab5fdf2d8b6d9b1c5850517aea9bf119e35cf135823eb332ed255",
+    "timestamp": "2026-12-29T18:41:39Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393896098",
+    "words": 7321
+   },
+   "y1": {
+    "file": "wiki-capitalism.y1.json",
+    "revid": 1328896689,
+    "sha256": "2c1731e27e8badd519431508d8d53fa1bce77519dca6705a17094dcbee14efc9",
+    "timestamp": "2025-12-22T12:19:31Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1328896689",
+    "words": 8392
+   },
+   "y3": {
+    "file": "wiki-capitalism.y3.json",
+    "revid": 1192920596,
+    "sha256": "e589000796bf252d04f8c0f2aa0dc0ca94af8a49bb828a8f23d4106156028be1",
+    "timestamp": "2024-01-01T02:09:06Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192920596",
+    "words": 8194
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Capitalism",
+  "type": "wiki"
+ },
+ "wiki-chess": {
+  "copies": {
+   "m3": {
+    "file": "wiki-chess.m3.json",
+    "revid": 1376110183,
+    "sha256": "5af7ba25aa576b0558d649495c5e4e87d2ca1b03ca51f435a26b3d1a581e6e33",
+    "timestamp": "2026-09-22T03:29:48Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1376110183",
+    "words": 12686
+   },
+   "now": {
+    "file": "wiki-chess.now.json",
+    "revid": 1394312925,
+    "sha256": "80bdccc549248c879f641cf3ab6cd9e1dae9054e3f32981eb3c8e5f7cdbdab74",
+    "timestamp": "2027-01-01T03:29:07Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394312925",
+    "words": 12717
+   },
+   "y1": {
+    "file": "wiki-chess.y1.json",
+    "revid": 1330403730,
+    "sha256": "27ed1a6abaccce8d794477ff2c993c78471db4618e3bb23b5e46f1db02fb8de1",
+    "timestamp": "2025-12-31T05:34:34Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330403730",
+    "words": 12097
+   },
+   "y3": {
+    "file": "wiki-chess.y3.json",
+    "revid": 1190270257,
+    "sha256": "1c9c1dd0a3256d0112d905ead101fef38584e588a75760133c85769c6aaa3277",
+    "timestamp": "2023-12-16T23:11:25Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1190270257",
+    "words": 12294
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Chess",
+  "type": "wiki"
+ },
+ "wiki-chocolate": {
+  "copies": {
+   "m3": {
+    "file": "wiki-chocolate.m3.json",
+    "revid": 1377728169,
+    "sha256": "e4cfb1aeed195a31296a07d55c6267cf7f7cf06f64f1994e2827d444229503f0",
+    "timestamp": "2026-09-30T20:44:33Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377728169",
+    "words": 5218
+   },
+   "now": {
+    "file": "wiki-chocolate.now.json",
+    "revid": 1394285531,
+    "sha256": "8fa0c4aeb03329e122e312567742770ce3f6b65a94d698060868d3863e483065",
+    "timestamp": "2026-12-31T23:07:44Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394285531",
+    "words": 5386
+   },
+   "y1": {
+    "file": "wiki-chocolate.y1.json",
+    "revid": 1327608544,
+    "sha256": "63bc5a40bd8bce3c0537773b78d5a94f32785ecff26e7c91932587152dd02b42",
+    "timestamp": "2025-12-15T07:02:01Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1327608544",
+    "words": 5214
+   },
+   "y3": {
+    "file": "wiki-chocolate.y3.json",
+    "revid": 1192923931,
+    "sha256": "1927be3824289424eb7352ac79d0c5794ca40955d5a1057c9a76ddf0cece0435",
+    "timestamp": "2024-01-01T02:34:00Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192923931",
+    "words": 7787
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Chocolate",
+  "type": "wiki"
+ },
+ "wiki-citizen-kane": {
+  "copies": {
+   "m3": {
+    "file": "wiki-citizen-kane.m3.json",
+    "revid": 1371514230,
+    "sha256": "96472ff8a70eb769659e2c8d15cbac42046645954c0f654cf2948fcad8433e0a",
+    "timestamp": "2026-08-26T22:37:52Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1371514230",
+    "words": 9572
+   },
+   "now": {
+    "file": "wiki-citizen-kane.now.json",
+    "revid": 1393645585,
+    "sha256": "2445d235bf4ef137f2978dc3dae1590fe9e26aaae9d6ccc418b2a39355e2b244",
+    "timestamp": "2026-12-28T05:40:59Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393645585",
+    "words": 9567
+   },
+   "y1": {
+    "file": "wiki-citizen-kane.y1.json",
+    "revid": 1329864875,
+    "sha256": "871981844e894a612b3570e71577b4f9eda0d517037326074e285bf1bcc58e3a",
+    "timestamp": "2025-12-28T09:22:06Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1329864875",
+    "words": 9675
+   },
+   "y3": {
+    "file": "wiki-citizen-kane.y3.json",
+    "revid": 1193073064,
+    "sha256": "e722e4e32eb5f8e2b24a498327870aade69c7c06770e6d74ec6c9ffe5ed067a1",
+    "timestamp": "2024-01-01T22:41:50Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1193073064",
+    "words": 9400
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Citizen Kane",
+  "type": "wiki"
+ },
+ "wiki-climate-change": {
+  "copies": {
+   "m3": {
+    "file": "wiki-climate-change.m3.json",
+    "revid": 1377826917,
+    "sha256": "d1140861befdd2de6834d09dde6dfbaa1c25ec03a1e488c065d34fcdd8148f13",
+    "timestamp": "2026-10-01T10:04:24Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377826917",
+    "words": 10491
+   },
+   "now": {
+    "file": "wiki-climate-change.now.json",
+    "revid": 1394195289,
+    "sha256": "471f46ebaba2fdd6e57c882e55ba7ab9e3494ffab24c9c7ad19d51bfd182d18d",
+    "timestamp": "2026-12-31T08:02:03Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394195289",
+    "words": 10432
+   },
+   "y1": {
+    "file": "wiki-climate-change.y1.json",
+    "revid": 1330693782,
+    "sha256": "c00628ebb1a3ad11c790000ebe5bee053f4497da9d9fb46af95813295252bc32",
+    "timestamp": "2026-01-01T23:15:47Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330693782",
+    "words": 10387
+   },
+   "y3": {
+    "file": "wiki-climate-change.y3.json",
+    "revid": 1192363300,
+    "sha256": "4238c5ccc8cbe4a30a9df82f26d8f026d58e5631b1c4adee9073b50cbf4c19f9",
+    "timestamp": "2023-12-28T23:34:10Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192363300",
+    "words": 9431
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Climate change",
+  "type": "wiki"
+ },
+ "wiki-coffee": {
+  "copies": {
+   "m3": {
+    "file": "wiki-coffee.m3.json",
+    "revid": 1371799424,
+    "sha256": "a1094cee571ce2f98abac6d5b0f9c498ae4c6801387894bb0d21febfeb0bef22",
+    "timestamp": "2026-08-28T14:28:49Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1371799424",
+    "words": 8707
+   },
+   "now": {
+    "file": "wiki-coffee.now.json",
+    "revid": 1393997983,
+    "sha256": "74c1e9682eb501f43f3db8d0aefa868c2869e40396cf0a05dcc336f025052251",
+    "timestamp": "2026-12-30T05:47:56Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393997983",
+    "words": 8685
+   },
+   "y1": {
+    "file": "wiki-coffee.y1.json",
+    "revid": 1329028509,
+    "sha256": "5f8ee3e2aaca4eeeb8205ab99f562baff475a8322649491ce15619ed8c70aaf7",
+    "timestamp": "2025-12-23T05:50:06Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1329028509",
+    "words": 8778
+   },
+   "y3": {
+    "file": "wiki-coffee.y3.json",
+    "revid": 1191909558,
+    "sha256": "b81d5fd84b3b59e781193193e97b2cfd655297e04004f71d4572529f13c6e9ac",
+    "timestamp": "2023-12-26T15:00:05Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1191909558",
+    "words": 8439
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Coffee",
+  "type": "wiki"
+ },
+ "wiki-covid-19-pandemic": {
+  "copies": {
+   "m3": {
+    "file": "wiki-covid-19-pandemic.m3.json",
+    "revid": 1377364812,
+    "sha256": "ab462ab48597232fe9c1e1301af1445e0f3b3a60bdd11e712221ddfd642c3630",
+    "timestamp": "2026-09-29T02:37:04Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377364812",
+    "words": 13619
+   },
+   "now": {
+    "file": "wiki-covid-19-pandemic.now.json",
+    "revid": 1394357210,
+    "sha256": "0b8b3442dc8053b4666ac87c9d591bd6cb04a205513b1cd109714ba0af9bfc35",
+    "timestamp": "2027-01-01T10:01:15Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394357210",
+    "words": 13568
+   },
+   "y1": {
+    "file": "wiki-covid-19-pandemic.y1.json",
+    "revid": 1330667799,
+    "sha256": "d343040c8b04b8682a292bf99baf3a8e618b7e47d48dec7387aaae55ceb7df7c",
+    "timestamp": "2026-01-01T20:21:21Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330667799",
+    "words": 13191
+   },
+   "y3": {
+    "file": "wiki-covid-19-pandemic.y3.json",
+    "revid": 1193062595,
+    "sha256": "f462617dc493b6dd18cd56d532ec0c7061d6bf489c57c3c60663bf9d9c79a57d",
+    "timestamp": "2024-01-01T21:33:50Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1193062595",
+    "words": 12681
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "COVID-19 pandemic",
+  "type": "wiki"
+ },
+ "wiki-cricket": {
+  "copies": {
+   "m3": {
+    "file": "wiki-cricket.m3.json",
+    "revid": 1375657719,
+    "sha256": "58c4df413f8ebd3dcf8c327cbfe1eaab05ca159d7d69c42e22871a150957d679",
+    "timestamp": "2026-09-19T04:37:34Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1375657719",
+    "words": 10263
+   },
+   "now": {
+    "file": "wiki-cricket.now.json",
+    "revid": 1394291804,
+    "sha256": "58c4df413f8ebd3dcf8c327cbfe1eaab05ca159d7d69c42e22871a150957d679",
+    "timestamp": "2027-01-01T00:15:11Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394291804",
+    "words": 10263
+   },
+   "y1": {
+    "file": "wiki-cricket.y1.json",
+    "revid": 1330663843,
+    "sha256": "3af19bd407f6b2c0d2789b45aec939a12a28a24a0d0c4fd4c13fa98c62606944",
+    "timestamp": "2026-01-01T19:55:31Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330663843",
+    "words": 10261
+   },
+   "y3": {
+    "file": "wiki-cricket.y3.json",
+    "revid": 1192283957,
+    "sha256": "93faddccb08326a65fbcf4a96ee6cbe18ced206fc9ba22d6742070002f41b236",
+    "timestamp": "2023-12-28T15:50:54Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192283957",
+    "words": 9212
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Cricket",
+  "type": "wiki"
+ },
+ "wiki-democracy": {
+  "copies": {
+   "m3": {
+    "file": "wiki-democracy.m3.json",
+    "revid": 1377750496,
+    "sha256": "5794c0215bc8ff2e265b3d1aedaedfea0514be03fb47bf962d40a111c863be2f",
+    "timestamp": "2026-09-30T23:50:09Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377750496",
+    "words": 12487
+   },
+   "now": {
+    "file": "wiki-democracy.now.json",
+    "revid": 1394252496,
+    "sha256": "ccc5decf8ce164d485b8162bbd8b05c6541710be3d6d4e194ec1b11ea04710a3",
+    "timestamp": "2026-12-31T17:48:39Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394252496",
+    "words": 11630
+   },
+   "y1": {
+    "file": "wiki-democracy.y1.json",
+    "revid": 1330026447,
+    "sha256": "e038dd59f0c0d17cd5acc99859ded30048f1ef694a6306d3245512423eea9f37",
+    "timestamp": "2025-12-29T02:47:32Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330026447",
+    "words": 12023
+   },
+   "y3": {
+    "file": "wiki-democracy.y3.json",
+    "revid": 1191607461,
+    "sha256": "9136b08b44a21ec71139dd130d6cbbfe4da231d3220ecda080c92f1a18a6da9c",
+    "timestamp": "2023-12-24T15:20:03Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1191607461",
+    "words": 13265
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Democracy",
+  "type": "wiki"
+ },
+ "wiki-diabetes": {
+  "copies": {
+   "m3": {
+    "file": "wiki-diabetes.m3.json",
+    "revid": 1377846014,
+    "sha256": "68f6bdca64e4750ce1ec07dc3bfe796eae0937acef3061845d6d9f98c8f56d64",
+    "timestamp": "2026-10-01T13:41:32Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377846014",
+    "words": 7631
+   },
+   "now": {
+    "file": "wiki-diabetes.now.json",
+    "revid": 1394368684,
+    "sha256": "b657c8f7ef1ad77fca1f63c6502ef37a1acf6cf6c9c087d5e59b6f4942252948",
+    "timestamp": "2027-01-01T11:38:34Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394368684",
+    "words": 7739
+   },
+   "y1": {
+    "file": "wiki-diabetes.y1.json",
+    "revid": 1330720996,
+    "sha256": "11c262ddb780c7dd1a5b73c198e2e311ff9447a8f84cbce2b8c343a788f3a8cf",
+    "timestamp": "2026-01-02T02:34:15Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330720996",
+    "words": 7093
+   },
+   "y3": {
+    "file": "wiki-diabetes.y3.json",
+    "revid": 1192857593,
+    "sha256": "143b276e221bbeadad2c39f168812ea1a6d02d7ba752188a404f7a2b4c4c9912",
+    "timestamp": "2023-12-31T18:50:32Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192857593",
+    "words": 5921
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Diabetes",
+  "type": "wiki"
+ },
+ "wiki-dna": {
+  "copies": {
+   "m3": {
+    "file": "wiki-dna.m3.json",
+    "revid": 1374720238,
+    "sha256": "f6947748651ed8b3bf4c404d14bb2e4d61023d06fe12c3961a5f5ef2fa309c99",
+    "timestamp": "2026-09-13T19:03:31Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1374720238",
+    "words": 9587
+   },
+   "now": {
+    "file": "wiki-dna.now.json",
+    "revid": 1393023544,
+    "sha256": "ad17455b7fd8a203991bbac3272e53f6eef929f1710f0585b46828bfdac04df4",
+    "timestamp": "2026-12-23T19:48:01Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393023544",
+    "words": 9546
+   },
+   "y1": {
+    "file": "wiki-dna.y1.json",
+    "revid": 1329082382,
+    "sha256": "03ba2682c6f9e398814b6dfe661202c732d306cc183468d4284370168e2639ce",
+    "timestamp": "2025-12-23T16:07:14Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1329082382",
+    "words": 9545
+   },
+   "y3": {
+    "file": "wiki-dna.y3.json",
+    "revid": 1191960509,
+    "sha256": "210a6d981e89e26ed94a2422ea95d7c8c2f3b0b730af6d94fd58d4db57c2e7ee",
+    "timestamp": "2023-12-26T20:49:06Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1191960509",
+    "words": 9660
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "DNA",
+  "type": "wiki"
+ },
+ "wiki-evolution": {
+  "copies": {
+   "m3": {
+    "file": "wiki-evolution.m3.json",
+    "revid": 1377532993,
+    "sha256": "fb2e5fd49638aab73f17261ba4b2500e1d5af4dfcf7f634865aa13d60806b3ba",
+    "timestamp": "2026-09-29T22:13:02Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377532993",
+    "words": 10716
+   },
+   "now": {
+    "file": "wiki-evolution.now.json",
+    "revid": 1393263130,
+    "sha256": "b24beeebc4443e7f6534d4440f0949fb78c0c7ebc455ed2f9a477f8ccfdad92b",
+    "timestamp": "2026-12-25T12:51:09Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393263130",
+    "words": 10751
+   },
+   "y1": {
+    "file": "wiki-evolution.y1.json",
+    "revid": 1328347359,
+    "sha256": "6a4ac17c92471227b607f8f026d391c908ba24ff695f704a9d154f850427e3af",
+    "timestamp": "2025-12-19T09:14:48Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1328347359",
+    "words": 10491
+   },
+   "y3": {
+    "file": "wiki-evolution.y3.json",
+    "revid": 1192268552,
+    "sha256": "e26d17860368c4bd36201601286adcafa2e5956b963cb7d202506da4c4eb87c8",
+    "timestamp": "2023-12-28T14:23:19Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192268552",
+    "words": 10237
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Evolution",
+  "type": "wiki"
+ },
+ "wiki-feminism": {
+  "copies": {
+   "m3": {
+    "file": "wiki-feminism.m3.json",
+    "revid": 1376497559,
+    "sha256": "6b8fb5e6ea1032f7db5f49e6746263fe9564bbef990f5ce37c68d5fca0e256b2",
+    "timestamp": "2026-09-24T14:18:20Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1376497559",
+    "words": 11214
+   },
+   "now": {
+    "file": "wiki-feminism.now.json",
+    "revid": 1394381773,
+    "sha256": "06b93b99dc41016c56e12f62b3dbfb4f35519d1151424caf909bd880a451e3de",
+    "timestamp": "2027-01-01T14:30:57Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394381773",
+    "words": 10972
+   },
+   "y1": {
+    "file": "wiki-feminism.y1.json",
+    "revid": 1329198290,
+    "sha256": "deb796fff9ea8be2656dceb3cbde96bd8166aefb4ee0a19213c16afa962371cc",
+    "timestamp": "2025-12-24T10:25:17Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1329198290",
+    "words": 10773
+   },
+   "y3": {
+    "file": "wiki-feminism.y3.json",
+    "revid": 1189948810,
+    "sha256": "036793663102f290fb664693210ad7f6475ab417e1882a84fb3c0dca48ffb165",
+    "timestamp": "2023-12-15T00:47:44Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1189948810",
+    "words": 10869
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Feminism",
+  "type": "wiki"
+ },
+ "wiki-french-revolution": {
+  "copies": {
+   "m3": {
+    "file": "wiki-french-revolution.m3.json",
+    "revid": 1376576100,
+    "sha256": "51c5f1730820355dc8257851909bedae5e83c6870f9e3b196d99d7db63c9ae0b",
+    "timestamp": "2026-09-25T01:18:13Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1376576100",
+    "words": 13327
+   },
+   "now": {
+    "file": "wiki-french-revolution.now.json",
+    "revid": 1394100789,
+    "sha256": "047f781822967275c96f4f2f852b106fdb526dda6b335ab87bf09c51d73fbe95",
+    "timestamp": "2026-12-30T19:04:08Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394100789",
+    "words": 13310
+   },
+   "y1": {
+    "file": "wiki-french-revolution.y1.json",
+    "revid": 1328831985,
+    "sha256": "1e61ff6f1a0f3fc8ba7685dc7b5a33016d28c0b51071cab28c6a55f7202a1ce1",
+    "timestamp": "2025-12-22T02:05:32Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1328831985",
+    "words": 13318
+   },
+   "y3": {
+    "file": "wiki-french-revolution.y3.json",
+    "revid": 1193009205,
+    "sha256": "c9994265a0480682811c909947d8a1c206be0b6523d13175fa179696a5ee5665",
+    "timestamp": "2024-01-01T15:31:45Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1193009205",
+    "words": 13462
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "French Revolution",
+  "type": "wiki"
+ },
+ "wiki-great-wall-of-china": {
+  "copies": {
+   "m3": {
+    "file": "wiki-great-wall-of-china.m3.json",
+    "revid": 1374512030,
+    "sha256": "e206474c85bd426fa39c75a685d323dcbeae9e4fc066ae4bfcb97fa110943fde",
+    "timestamp": "2026-09-12T14:41:42Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1374512030",
+    "words": 3919
+   },
+   "now": {
+    "file": "wiki-great-wall-of-china.now.json",
+    "revid": 1392165127,
+    "sha256": "56c0b3339b9122ba657e30a29df8eb99029fdaa7688cb159d738d676878c38d4",
+    "timestamp": "2026-12-18T02:15:17Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1392165127",
+    "words": 3918
+   },
+   "y1": {
+    "file": "wiki-great-wall-of-china.y1.json",
+    "revid": 1329151008,
+    "sha256": "d30189a40dcc0dffeb5b48b48d5f4debf818bcf3754bd08d9c077b4ca4a9bed9",
+    "timestamp": "2025-12-24T01:44:45Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1329151008",
+    "words": 3844
+   },
+   "y3": {
+    "file": "wiki-great-wall-of-china.y3.json",
+    "revid": 1189674418,
+    "sha256": "6db7640d371641eb5990481f026c25356c5f09679d3e00ed0521e5818f99002c",
+    "timestamp": "2023-12-13T08:28:37Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1189674418",
+    "words": 4059
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Great Wall of China",
+  "type": "wiki"
+ },
+ "wiki-human-rights": {
+  "copies": {
+   "m3": {
+    "file": "wiki-human-rights.m3.json",
+    "revid": 1377015633,
+    "sha256": "84b408fb2cedbef1f6155aea20848cd565bdbdb851395a2bd755634210463b6e",
+    "timestamp": "2026-09-27T13:02:46Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377015633",
+    "words": 8460
+   },
+   "now": {
+    "file": "wiki-human-rights.now.json",
+    "revid": 1392009283,
+    "sha256": "450a7c53bf1cb6573e1a704b9b1d1aa4a26e9a1c08c62e8d4111089538d5ea67",
+    "timestamp": "2026-12-17T06:26:31Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1392009283",
+    "words": 8378
+   },
+   "y1": {
+    "file": "wiki-human-rights.y1.json",
+    "revid": 1330528523,
+    "sha256": "daf6c8c0e6dd592bfe176048f9bd8c41f3a630926f0f1397e20eebc859bc8ee0",
+    "timestamp": "2025-12-31T23:56:49Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330528523",
+    "words": 8417
+   },
+   "y3": {
+    "file": "wiki-human-rights.y3.json",
+    "revid": 1191411937,
+    "sha256": "9b3d48fe6be465fb8dfa02e6e46db71d7b9506efcd4cc9cb113a9c6b15238cbb",
+    "timestamp": "2023-12-23T11:13:18Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1191411937",
+    "words": 7757
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Human rights",
+  "type": "wiki"
+ },
+ "wiki-impressionism": {
+  "copies": {
+   "m3": {
+    "file": "wiki-impressionism.m3.json",
+    "revid": 1376612980,
+    "sha256": "a3a899ae7c745e278ce01dcf033cf87a81ee49075c96ea73ad34aebdda0d05e4",
+    "timestamp": "2026-09-25T04:56:37Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1376612980",
+    "words": 5969
+   },
+   "now": {
+    "file": "wiki-impressionism.now.json",
+    "revid": 1393770497,
+    "sha256": "e30dddf49ae672ab5cd3d896879ee0057de02f25a1e7491f28ab485b28d0f6c7",
+    "timestamp": "2026-12-29T00:43:15Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393770497",
+    "words": 5970
+   },
+   "y1": {
+    "file": "wiki-impressionism.y1.json",
+    "revid": 1326481213,
+    "sha256": "43671306827bfbd6fcb0f5862dc54d5c9a414ed403fc7bb88ca00c1f80f703ed",
+    "timestamp": "2025-12-09T05:17:08Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1326481213",
+    "words": 5796
+   },
+   "y3": {
+    "file": "wiki-impressionism.y3.json",
+    "revid": 1192982245,
+    "sha256": "ce97126a5932a8350fca2419ba4f5252ee256b9f24231fa4cbedb06c64d69d3f",
+    "timestamp": "2024-01-01T12:07:16Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192982245",
+    "words": 5406
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Impressionism",
+  "type": "wiki"
+ },
+ "wiki-inflation": {
+  "copies": {
+   "m3": {
+    "file": "wiki-inflation.m3.json",
+    "revid": 1377062796,
+    "sha256": "73ef6e8d029dca6b2b1c7e6f357e93fc251c906d99ab1f6950cb3a6bf46ccbf3",
+    "timestamp": "2026-09-27T18:49:02Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377062796",
+    "words": 10159
+   },
+   "now": {
+    "file": "wiki-inflation.now.json",
+    "revid": 1393918282,
+    "sha256": "77420d51d8f460d248c1177665c61aeaa767dd2f0c880dc780770621ba4cf461",
+    "timestamp": "2026-12-29T21:09:36Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393918282",
+    "words": 10415
+   },
+   "y1": {
+    "file": "wiki-inflation.y1.json",
+    "revid": 1330641148,
+    "sha256": "880045fb77de6e4935097fb788ae3b2afa686d68419ec35ee3750fbeb56ee8b9",
+    "timestamp": "2026-01-01T17:25:24Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330641148",
+    "words": 9726
+   },
+   "y3": {
+    "file": "wiki-inflation.y3.json",
+    "revid": 1193010655,
+    "sha256": "5f0dbc6e341ec05ea0f02b9eabb2ff10a4d7426ad140af3d1d68e7f86bca8499",
+    "timestamp": "2024-01-01T15:42:08Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1193010655",
+    "words": 9285
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Inflation",
+  "type": "wiki"
+ },
+ "wiki-insulin": {
+  "copies": {
+   "m3": {
+    "file": "wiki-insulin.m3.json",
+    "revid": 1378048092,
+    "sha256": "cbdc5c1f921464c6bfb93fc7fd95ed960d0c7ab746a7ebd47eec250d0202de98",
+    "timestamp": "2026-10-02T17:23:08Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1378048092",
+    "words": 8270
+   },
+   "now": {
+    "file": "wiki-insulin.now.json",
+    "revid": 1393955754,
+    "sha256": "fbc6e56742364a76b79439675a2c1cc52e9da231138d94079d1c8140bdc8a2b8",
+    "timestamp": "2026-12-30T01:03:26Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393955754",
+    "words": 8167
+   },
+   "y1": {
+    "file": "wiki-insulin.y1.json",
+    "revid": 1330366805,
+    "sha256": "432ca5de6e5ced2e618f9cac528ef19470cc4b328b4c0596b53e18951508c860",
+    "timestamp": "2025-12-31T00:50:57Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330366805",
+    "words": 8177
+   },
+   "y3": {
+    "file": "wiki-insulin.y3.json",
+    "revid": 1187754684,
+    "sha256": "dacc3600f2b8a36ed11fd266c13c65765fb9dbfd21a19585336595449b8f87cd",
+    "timestamp": "2023-12-01T06:08:39Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1187754684",
+    "words": 8229
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Insulin",
+  "type": "wiki"
+ },
+ "wiki-internet": {
+  "copies": {
+   "m3": {
+    "file": "wiki-internet.m3.json",
+    "revid": 1376382969,
+    "sha256": "fee34c84f4fb5dfb99e5393438e8eeee00a2c5476fc38b70f5ee6da504bc1891",
+    "timestamp": "2026-09-23T21:17:05Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1376382969",
+    "words": 7961
+   },
+   "now": {
+    "file": "wiki-internet.now.json",
+    "revid": 1392900574,
+    "sha256": "17ee85f1bd605f0b3cd9812a741d80bb821431ae9adbfcdd962ac8577320b409",
+    "timestamp": "2026-12-22T21:57:01Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1392900574",
+    "words": 7944
+   },
+   "y1": {
+    "file": "wiki-internet.y1.json",
+    "revid": 1328769317,
+    "sha256": "106cb33ec85cfef9eae7754153faf4a13aad064b31b7b4622d8a3c83e702232e",
+    "timestamp": "2025-12-21T19:37:29Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1328769317",
+    "words": 7909
+   },
+   "y3": {
+    "file": "wiki-internet.y3.json",
+    "revid": 1192956358,
+    "sha256": "0ad50208d07164ca1c6cd831f367527bc4b04b23d04361f2cf09bd700cd55b8a",
+    "timestamp": "2024-01-01T07:54:42Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192956358",
+    "words": 11000
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Internet",
+  "type": "wiki"
+ },
+ "wiki-islam": {
+  "copies": {
+   "m3": {
+    "file": "wiki-islam.m3.json",
+    "revid": 1377688786,
+    "sha256": "b26f4468783e1c3e57bbabbf68c7b8791ca8a2f5aba3a647306eabe7053b7014",
+    "timestamp": "2026-09-30T16:05:09Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377688786",
+    "words": 10935
+   },
+   "now": {
+    "file": "wiki-islam.now.json",
+    "revid": 1393950159,
+    "sha256": "998cfa4f4625158e9078e2a1129b02de238e9b3ba87713e42fe4ac9da1821124",
+    "timestamp": "2026-12-30T00:28:20Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393950159",
+    "words": 10894
+   },
+   "y1": {
+    "file": "wiki-islam.y1.json",
+    "revid": 1330303351,
+    "sha256": "7a9e69ab7a2184783c806ee00d3b96fc3cb7bf3ad1d227fe5cdfcb3f8210ba0d",
+    "timestamp": "2025-12-30T17:25:04Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330303351",
+    "words": 10740
+   },
+   "y3": {
+    "file": "wiki-islam.y3.json",
+    "revid": 1192290624,
+    "sha256": "08c74db760161f07c85f3086460977af77670ccf9b6082aa6772251a0f83a1cc",
+    "timestamp": "2023-12-28T16:29:01Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192290624",
+    "words": 10194
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Islam",
+  "type": "wiki"
+ },
+ "wiki-japan": {
+  "copies": {
+   "m3": {
+    "file": "wiki-japan.m3.json",
+    "revid": 1377757382,
+    "sha256": "c8fb8a20f76a6ea05a2fd76e46a1036fe6b535c8f770ff7047fd77527a4926cc",
+    "timestamp": "2026-10-01T00:31:35Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377757382",
+    "words": 8227
+   },
+   "now": {
+    "file": "wiki-japan.now.json",
+    "revid": 1394316892,
+    "sha256": "29e062a817d9c9267bf5b0ee95882d828b752533dc2ce0573901037cc3c5af34",
+    "timestamp": "2027-01-01T04:04:49Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394316892",
+    "words": 8284
+   },
+   "y1": {
+    "file": "wiki-japan.y1.json",
+    "revid": 1330240045,
+    "sha256": "7b685148e0084cd7d64db737e9e3096b60aec72c4cdc19bc073f7c1ce09369be",
+    "timestamp": "2025-12-30T06:03:39Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330240045",
+    "words": 8172
+   },
+   "y3": {
+    "file": "wiki-japan.y3.json",
+    "revid": 1193016016,
+    "sha256": "108f1f18329a6a1eabf99eb4a63535412a5e8f33de77489b30ecc256337f7beb",
+    "timestamp": "2024-01-01T16:22:43Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1193016016",
+    "words": 8339
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Japan",
+  "type": "wiki"
+ },
+ "wiki-jazz": {
+  "copies": {
+   "m3": {
+    "file": "wiki-jazz.m3.json",
+    "revid": 1377513461,
+    "sha256": "753e6ed4aa22b75c648c38e8f80b4d30555bbe4a924a54ec85100ce3fde3a6b4",
+    "timestamp": "2026-09-29T20:08:34Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377513461",
+    "words": 15964
+   },
+   "now": {
+    "file": "wiki-jazz.now.json",
+    "revid": 1392433027,
+    "sha256": "abff32bbca6a497456369fa42117ee12bd0b1f598575ce8bb8dc816b4207351c",
+    "timestamp": "2026-12-19T21:36:51Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1392433027",
+    "words": 15922
+   },
+   "y1": {
+    "file": "wiki-jazz.y1.json",
+    "revid": 1330423627,
+    "sha256": "428bdcbf162330dea4f84786de9f32b6fdf0ddbadad86cc52f1cc961896e773c",
+    "timestamp": "2025-12-31T08:59:28Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330423627",
+    "words": 15904
+   },
+   "y3": {
+    "file": "wiki-jazz.y3.json",
+    "revid": 1190566248,
+    "sha256": "99cd6be78ab11a45bd20aab80597b2079379cd7c26132509569860ed01eb9d80",
+    "timestamp": "2023-12-18T16:37:12Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1190566248",
+    "words": 15991
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Jazz",
+  "type": "wiki"
+ },
+ "wiki-kenya": {
+  "copies": {
+   "m3": {
+    "file": "wiki-kenya.m3.json",
+    "revid": 1374638842,
+    "sha256": "32403f0635a70a01393ebadfd0abce3e996f4141a512e1144c5335de1a83db5e",
+    "timestamp": "2026-09-13T07:08:04Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1374638842",
+    "words": 13128
+   },
+   "now": {
+    "file": "wiki-kenya.now.json",
+    "revid": 1394273643,
+    "sha256": "36f30727e4a0872c26e6a137f6f8a2ef40dd1168085d652508a263ab72e3cce4",
+    "timestamp": "2026-12-31T21:21:09Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394273643",
+    "words": 13118
+   },
+   "y1": {
+    "file": "wiki-kenya.y1.json",
+    "revid": 1330134929,
+    "sha256": "afcf893757cf5ccf34d6c37d543d569399a7ff19019787f2ce82438641f42ab3",
+    "timestamp": "2025-12-29T17:29:49Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330134929",
+    "words": 12840
+   },
+   "y3": {
+    "file": "wiki-kenya.y3.json",
+    "revid": 1192057955,
+    "sha256": "55c06858523c7ef93f29a47523c29f2f9259aef127625f37a0ba1a68e5fbce0f",
+    "timestamp": "2023-12-27T11:04:46Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192057955",
+    "words": 12881
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Kenya",
+  "type": "wiki"
+ },
+ "wiki-london": {
+  "copies": {
+   "m3": {
+    "file": "wiki-london.m3.json",
+    "revid": 1377785551,
+    "sha256": "f30b3ceafe58ebd91f2dc987fdac7c5b581503f39b5253822ef4458c51fcb08d",
+    "timestamp": "2026-10-01T03:05:20Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377785551",
+    "words": 9691
+   },
+   "now": {
+    "file": "wiki-london.now.json",
+    "revid": 1394037653,
+    "sha256": "5e90265eb2cf344a168d0bae86a32555a47d0be5c846296bf068959eff7dfd50",
+    "timestamp": "2026-12-30T10:45:05Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394037653",
+    "words": 9829
+   },
+   "y1": {
+    "file": "wiki-london.y1.json",
+    "revid": 1329121240,
+    "sha256": "68edc2d21e1039e352a36e07f64ec9cd3240e7dd084e18b7be727c1c1b6a3304",
+    "timestamp": "2025-12-23T21:32:41Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1329121240",
+    "words": 16015
+   },
+   "y3": {
+    "file": "wiki-london.y3.json",
+    "revid": 1191169478,
+    "sha256": "71c3cb419fc6af57027700c921647f9397f4a75dd9b1d67d4307acb7c045b97d",
+    "timestamp": "2023-12-21T23:01:38Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1191169478",
+    "words": 14676
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "London",
+  "type": "wiki"
+ },
+ "wiki-ludwig-van-beethoven": {
+  "copies": {
+   "m3": {
+    "file": "wiki-ludwig-van-beethoven.m3.json",
+    "revid": 1375816694,
+    "sha256": "32cc5bc8ae43b76e8bdb39d02f875625db16e9b906596e3318dc8684fcf4d044",
+    "timestamp": "2026-09-20T06:26:41Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1375816694",
+    "words": 10720
+   },
+   "now": {
+    "file": "wiki-ludwig-van-beethoven.now.json",
+    "revid": 1393661019,
+    "sha256": "9236a0aa93c81d54cd509380aa383c63041ad322789d7eb0d7af7676fd6ed231",
+    "timestamp": "2026-12-28T08:03:59Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393661019",
+    "words": 10788
+   },
+   "y1": {
+    "file": "wiki-ludwig-van-beethoven.y1.json",
+    "revid": 1329389655,
+    "sha256": "82e98e8b491053bcba49fc3e53ce575734ecbd6bd4ab7c6a3a89fdcb9ca1a6c1",
+    "timestamp": "2025-12-25T20:49:05Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1329389655",
+    "words": 10074
+   },
+   "y3": {
+    "file": "wiki-ludwig-van-beethoven.y3.json",
+    "revid": 1193001086,
+    "sha256": "5247c25b2d113db4fe10aa8a193896fc6278fe805acfe218d6642f0437f6d2bf",
+    "timestamp": "2024-01-01T14:36:44Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1193001086",
+    "words": 9948
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Ludwig van Beethoven",
+  "type": "wiki"
+ },
+ "wiki-marie-curie": {
+  "copies": {
+   "m3": {
+    "file": "wiki-marie-curie.m3.json",
+    "revid": 1377816410,
+    "sha256": "a98ab4c971cd698eaae00b63202da41e50a8143bfe1ec7f91129b0d48b1ae919",
+    "timestamp": "2026-10-01T07:40:29Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377816410",
+    "words": 6539
+   },
+   "now": {
+    "file": "wiki-marie-curie.now.json",
+    "revid": 1394431080,
+    "sha256": "6efef6a15afc5f21fb929f65fa0087513fc3618c446d3063249b6c95c2c1daa6",
+    "timestamp": "2027-01-01T20:58:02Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394431080",
+    "words": 6590
+   },
+   "y1": {
+    "file": "wiki-marie-curie.y1.json",
+    "revid": 1330663593,
+    "sha256": "ab0c37e91ba9c0e3a481e0396ac521bd6f5e05f6ae28b55298e878c5cee1b32b",
+    "timestamp": "2026-01-01T19:53:33Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330663593",
+    "words": 6370
+   },
+   "y3": {
+    "file": "wiki-marie-curie.y3.json",
+    "revid": 1189327177,
+    "sha256": "0ad1fe6c7e3e5c5dcb4429505ada88a67932c5ff46461ecdfaeca84fbbdfa8cf",
+    "timestamp": "2023-12-11T04:01:46Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1189327177",
+    "words": 6073
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Marie Curie",
+  "type": "wiki"
+ },
+ "wiki-mars": {
+  "copies": {
+   "m3": {
+    "file": "wiki-mars.m3.json",
+    "revid": 1375821898,
+    "sha256": "ad5291dcd313ae770b239f7b49cef875acc470b19876c737d42056bae69d18ce",
+    "timestamp": "2026-09-20T07:41:36Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1375821898",
+    "words": 9486
+   },
+   "now": {
+    "file": "wiki-mars.now.json",
+    "revid": 1392803379,
+    "sha256": "eb25890511130936c8326a218e43ec1dbcff697c26d771ab44d9dd7ec91f5adc",
+    "timestamp": "2026-12-22T06:34:50Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1392803379",
+    "words": 9821
+   },
+   "y1": {
+    "file": "wiki-mars.y1.json",
+    "revid": 1330696054,
+    "sha256": "d885262488f9db7d0d3c087faa51b400964fd451f66011748e28612d7d36d14a",
+    "timestamp": "2026-01-01T23:29:10Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330696054",
+    "words": 9371
+   },
+   "y3": {
+    "file": "wiki-mars.y3.json",
+    "revid": 1192485834,
+    "sha256": "99912f3c07dc0caa67bf6654509551073a6e3573d6a0557df1855fe576effc0e",
+    "timestamp": "2023-12-29T17:02:42Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192485834",
+    "words": 8817
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Mars",
+  "type": "wiki"
+ },
+ "wiki-mount-everest": {
+  "copies": {
+   "m3": {
+    "file": "wiki-mount-everest.m3.json",
+    "revid": 1376942985,
+    "sha256": "6be4319d40127620936b24d9acd9712c8c8d060f1cff537ca14a25d5c9ff5781",
+    "timestamp": "2026-09-27T02:29:28Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1376942985",
+    "words": 14408
+   },
+   "now": {
+    "file": "wiki-mount-everest.now.json",
+    "revid": 1393792638,
+    "sha256": "86ed32615d9a33d545b0f578934863978fc4c5b617c0953868b4f011b320d4d6",
+    "timestamp": "2026-12-29T03:30:33Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393792638",
+    "words": 14533
+   },
+   "y1": {
+    "file": "wiki-mount-everest.y1.json",
+    "revid": 1330578411,
+    "sha256": "aac2dd2d3b3a94e571ff48cc13c4db9e27d3a17a7ed624b2f4a312a87c269b58",
+    "timestamp": "2026-01-01T07:18:40Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330578411",
+    "words": 14243
+   },
+   "y3": {
+    "file": "wiki-mount-everest.y3.json",
+    "revid": 1192857191,
+    "sha256": "113dada1d7ce80605ba7040b1dd3164b4c313e652e036ed4e7d865d36cc1ad6a",
+    "timestamp": "2023-12-31T18:47:40Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192857191",
+    "words": 16622
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Mount Everest",
+  "type": "wiki"
+ },
+ "wiki-new-york-city": {
+  "copies": {
+   "m3": {
+    "file": "wiki-new-york-city.m3.json",
+    "revid": 1377966611,
+    "sha256": "193cf20db6786f043a90ae1a6d4f702f3a61743488cdf026e0aa214101feb43f",
+    "timestamp": "2026-10-02T04:19:25Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377966611",
+    "words": 15443
+   },
+   "now": {
+    "file": "wiki-new-york-city.now.json",
+    "revid": 1394203265,
+    "sha256": "62ec52c4ea4176e972e2d06a9abace6da0a635be1104d276e5850d9ad1ceb8a4",
+    "timestamp": "2026-12-31T09:15:06Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394203265",
+    "words": 15455
+   },
+   "y1": {
+    "file": "wiki-new-york-city.y1.json",
+    "revid": 1330696861,
+    "sha256": "05abf02783098f8f510b7e132d7b7c791efde36d425cbdce3fbcd347bb1b3ae3",
+    "timestamp": "2026-01-01T23:34:45Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330696861",
+    "words": 15214
+   },
+   "y3": {
+    "file": "wiki-new-york-city.y3.json",
+    "revid": 1193053241,
+    "sha256": "9b5890cae07877b20671ad0e2181d01b58e16ea584da65206961733fa69103ec",
+    "timestamp": "2024-01-01T20:29:57Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1193053241",
+    "words": 15076
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "New York City",
+  "type": "wiki"
+ },
+ "wiki-olympic-games": {
+  "copies": {
+   "m3": {
+    "file": "wiki-olympic-games.m3.json",
+    "revid": 1376486612,
+    "sha256": "61c8f2edc2a5c825a213650d760717050f54cb818412cf7da41365927140631c",
+    "timestamp": "2026-09-24T12:40:55Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1376486612",
+    "words": 14050
+   },
+   "now": {
+    "file": "wiki-olympic-games.now.json",
+    "revid": 1389079198,
+    "sha256": "391858b9cfeeccab035ec3232ac7516fcb82deb1df290af7d9b678edf8217a11",
+    "timestamp": "2026-12-01T18:06:58Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1389079198",
+    "words": 14054
+   },
+   "y1": {
+    "file": "wiki-olympic-games.y1.json",
+    "revid": 1329579300,
+    "sha256": "7f27649412664f5a1e38640c3818216b312fa9274a6d4022c32837d75290bd92",
+    "timestamp": "2025-12-26T22:08:14Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1329579300",
+    "words": 14029
+   },
+   "y3": {
+    "file": "wiki-olympic-games.y3.json",
+    "revid": 1192750610,
+    "sha256": "5469bc49a99bc916ac59fe76f2cfe7d72bdab9317398d6d337de645d5c6f0dd8",
+    "timestamp": "2023-12-31T03:13:01Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192750610",
+    "words": 12596
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Olympic Games",
+  "type": "wiki"
+ },
+ "wiki-photosynthesis": {
+  "copies": {
+   "m3": {
+    "file": "wiki-photosynthesis.m3.json",
+    "revid": 1371284103,
+    "sha256": "771580e1698c2718f212888767efb371ed21af870354e6e2ab17ccfc130c8b3f",
+    "timestamp": "2026-08-25T17:04:29Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1371284103",
+    "words": 7332
+   },
+   "now": {
+    "file": "wiki-photosynthesis.now.json",
+    "revid": 1393658225,
+    "sha256": "120b2e84c2358ee6fb10a71bdf93e9b89d54942d6fe817896bdaa3cd57dc59ce",
+    "timestamp": "2026-12-28T07:34:43Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393658225",
+    "words": 7332
+   },
+   "y1": {
+    "file": "wiki-photosynthesis.y1.json",
+    "revid": 1328455398,
+    "sha256": "79e5b112ce3effc420de4d74002387b132ea2e5c1ff3e461616582e406e69a84",
+    "timestamp": "2025-12-20T00:03:34Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1328455398",
+    "words": 7410
+   },
+   "y3": {
+    "file": "wiki-photosynthesis.y3.json",
+    "revid": 1190329434,
+    "sha256": "a78b9747772d61876fe7f2ac7a68878ff691086e8cb1a8cb30fa6586d0061f9a",
+    "timestamp": "2023-12-17T08:53:00Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1190329434",
+    "words": 7423
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Photosynthesis",
+  "type": "wiki"
+ },
+ "wiki-plate-tectonics": {
+  "copies": {
+   "m3": {
+    "file": "wiki-plate-tectonics.m3.json",
+    "revid": 1376119468,
+    "sha256": "ce3ce3897d65d7fa4b46d454568a75ebae13afcce04d466b7ee71bc15b349943",
+    "timestamp": "2026-09-22T04:38:20Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1376119468",
+    "words": 9061
+   },
+   "now": {
+    "file": "wiki-plate-tectonics.now.json",
+    "revid": 1390066015,
+    "sha256": "b2ccac40b83c5c905cdb3fe18e6df7938f15da6f495c7b4037f8c1bd00794328",
+    "timestamp": "2026-12-07T07:41:18Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1390066015",
+    "words": 9061
+   },
+   "y1": {
+    "file": "wiki-plate-tectonics.y1.json",
+    "revid": 1325631258,
+    "sha256": "1f632c4c6988f1afa7c9db2b16633d29e44f4c2cfe2b81c4dd903569cdae0005",
+    "timestamp": "2025-12-04T06:13:51Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1325631258",
+    "words": 9045
+   },
+   "y3": {
+    "file": "wiki-plate-tectonics.y3.json",
+    "revid": 1191104944,
+    "sha256": "fce6abe839ff446a14953b3528b9447f22f27543ac2959538032773c20747afd",
+    "timestamp": "2023-12-21T15:39:14Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1191104944",
+    "words": 8864
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Plate tectonics",
+  "type": "wiki"
+ },
+ "wiki-quantum-mechanics": {
+  "copies": {
+   "m3": {
+    "file": "wiki-quantum-mechanics.m3.json",
+    "revid": 1377463988,
+    "sha256": "14e65a6106e51e0fa43dd2f785e2fd44fc1af334f749afc0019a82bbd03d8163",
+    "timestamp": "2026-09-29T14:37:24Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377463988",
+    "words": 6884
+   },
+   "now": {
+    "file": "wiki-quantum-mechanics.now.json",
+    "revid": 1393580289,
+    "sha256": "c98c760f12259b40a826e3cb371ef01b18b0545a0fbf51ee115020ef5a089479",
+    "timestamp": "2026-12-27T20:02:51Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393580289",
+    "words": 6904
+   },
+   "y1": {
+    "file": "wiki-quantum-mechanics.y1.json",
+    "revid": 1325455880,
+    "sha256": "8b43f364f0961522b153ca7ffbedd61dc22bac045056254608facd69d64a2ee6",
+    "timestamp": "2025-12-03T05:06:28Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1325455880",
+    "words": 6960
+   },
+   "y3": {
+    "file": "wiki-quantum-mechanics.y3.json",
+    "revid": 1191695659,
+    "sha256": "52789ed144943577c9daddf5dba99e0d8081d2084f806c62407b8dabb44a2648",
+    "timestamp": "2023-12-25T04:04:48Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1191695659",
+    "words": 6863
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Quantum mechanics",
+  "type": "wiki"
+ },
+ "wiki-roman-empire": {
+  "copies": {
+   "m3": {
+    "file": "wiki-roman-empire.m3.json",
+    "revid": 1377987787,
+    "sha256": "09e318729077f9534fb52d015d3d4767bd00481aa292b74352b24f01153c5f51",
+    "timestamp": "2026-10-02T08:02:42Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377987787",
+    "words": 15637
+   },
+   "now": {
+    "file": "wiki-roman-empire.now.json",
+    "revid": 1394198906,
+    "sha256": "20b05dbe641a28b2023434c3714018ca2ca46873de72db95d40016fab0652149",
+    "timestamp": "2026-12-31T08:28:26Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394198906",
+    "words": 15459
+   },
+   "y1": {
+    "file": "wiki-roman-empire.y1.json",
+    "revid": 1330712027,
+    "sha256": "02d9b040810128605739c643b8f83bc38e4114394809cb7d09a6fef6ab536a28",
+    "timestamp": "2026-01-02T01:24:10Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330712027",
+    "words": 15706
+   },
+   "y3": {
+    "file": "wiki-roman-empire.y3.json",
+    "revid": 1192450518,
+    "sha256": "306b8e27837ff249a243332187f84327ae8d5826a4be5b71ffe46fc334a65144",
+    "timestamp": "2023-12-29T12:15:41Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192450518",
+    "words": 15799
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Roman Empire",
+  "type": "wiki"
+ },
+ "wiki-sahara": {
+  "copies": {
+   "m3": {
+    "file": "wiki-sahara.m3.json",
+    "revid": 1375086259,
+    "sha256": "0e18525f6f80959fdefca7c84a43dc84ead1d03fa3df1bdeffc2432c3a9e371f",
+    "timestamp": "2026-09-15T20:02:16Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1375086259",
+    "words": 8997
+   },
+   "now": {
+    "file": "wiki-sahara.now.json",
+    "revid": 1390044114,
+    "sha256": "0e18525f6f80959fdefca7c84a43dc84ead1d03fa3df1bdeffc2432c3a9e371f",
+    "timestamp": "2026-12-07T05:18:44Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1390044114",
+    "words": 8997
+   },
+   "y1": {
+    "file": "wiki-sahara.y1.json",
+    "revid": 1328288400,
+    "sha256": "01598f13ed99e77ab5c742f6e83f46b509d8ba0221fe963e8d4ae1e1a35c79a9",
+    "timestamp": "2025-12-19T00:06:42Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1328288400",
+    "words": 8340
+   },
+   "y3": {
+    "file": "wiki-sahara.y3.json",
+    "revid": 1190332210,
+    "sha256": "8483da653190f0cf02d4d9e7a7fa952b328c7400720b878c34f312569e8bdcc3",
+    "timestamp": "2023-12-17T09:17:50Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1190332210",
+    "words": 8200
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Sahara",
+  "type": "wiki"
+ },
+ "wiki-schizophrenia": {
+  "copies": {
+   "m3": {
+    "file": "wiki-schizophrenia.m3.json",
+    "revid": 1378025885,
+    "sha256": "78654d2516599ae4c20f7db6751883d9b8cb4e13e5b19a60e00c6ea6df61850c",
+    "timestamp": "2026-10-02T14:30:40Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1378025885",
+    "words": 8583
+   },
+   "now": {
+    "file": "wiki-schizophrenia.now.json",
+    "revid": 1393175028,
+    "sha256": "b18507ff127e4da1bc7dcc192894523b50b27530db6b8a6f92161a839cd2c58f",
+    "timestamp": "2026-12-24T20:32:00Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393175028",
+    "words": 8574
+   },
+   "y1": {
+    "file": "wiki-schizophrenia.y1.json",
+    "revid": 1330262059,
+    "sha256": "d30666e9b2ad6bd75d1a5f6d240ffb2bcf1245d42b87903a71636fcb7bef1ef6",
+    "timestamp": "2025-12-30T10:29:54Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330262059",
+    "words": 8460
+   },
+   "y3": {
+    "file": "wiki-schizophrenia.y3.json",
+    "revid": 1191700806,
+    "sha256": "ecdb6b16d8c0477af4042dddf6f604c9ff2b94a30fb7e99f9de75976f0dc3707",
+    "timestamp": "2023-12-25T04:55:55Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1191700806",
+    "words": 7982
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Schizophrenia",
+  "type": "wiki"
+ },
+ "wiki-shakespeare-authorship-question": {
+  "copies": {
+   "m3": {
+    "file": "wiki-shakespeare-authorship-question.m3.json",
+    "revid": 1376167460,
+    "sha256": "3c00cab1e670937efb18fbe5247b41e3bd67cbf37a8412b6d438a94dd9c9f0f7",
+    "timestamp": "2026-09-22T13:51:16Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1376167460",
+    "words": 11479
+   },
+   "now": {
+    "file": "wiki-shakespeare-authorship-question.now.json",
+    "revid": 1391501080,
+    "sha256": "7a3af84e80c4ab47a59875f35a523e22fc55682706e560558d1d1e54987159dd",
+    "timestamp": "2026-12-14T17:48:47Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1391501080",
+    "words": 11477
+   },
+   "y1": {
+    "file": "wiki-shakespeare-authorship-question.y1.json",
+    "revid": 1329518040,
+    "sha256": "2ae0f9d1b5498263bb5954c1c4869a98a3b1cfa05ae3bc99737d6523d5363d1d",
+    "timestamp": "2025-12-26T14:25:44Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1329518040",
+    "words": 11473
+   },
+   "y3": {
+    "file": "wiki-shakespeare-authorship-question.y3.json",
+    "revid": 1182305676,
+    "sha256": "669258b6a0a03f9a415d8057ac6f5e0fe4705484d392511347bf0dfbaf8e1367",
+    "timestamp": "2023-10-28T13:47:25Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1182305676",
+    "words": 11451
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Shakespeare authorship question",
+  "type": "wiki"
+ },
+ "wiki-silk-road": {
+  "copies": {
+   "m3": {
+    "file": "wiki-silk-road.m3.json",
+    "revid": 1376821937,
+    "sha256": "4aae66b87f12893d4b90817f6cb870b33d6262c4a64d22f231b98257f07fd2e4",
+    "timestamp": "2026-09-26T12:18:51Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1376821937",
+    "words": 8700
+   },
+   "now": {
+    "file": "wiki-silk-road.now.json",
+    "revid": 1392650112,
+    "sha256": "7038269ea25060917d22d1c3d20dfbd941031e44928f15c1b0edd31999fd0552",
+    "timestamp": "2026-12-21T07:03:34Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1392650112",
+    "words": 8704
+   },
+   "y1": {
+    "file": "wiki-silk-road.y1.json",
+    "revid": 1323368575,
+    "sha256": "01a733050625a6a42644a3a7bb4d892ae56c2714826e0ed894bd398381261dd8",
+    "timestamp": "2025-11-21T09:09:27Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1323368575",
+    "words": 8701
+   },
+   "y3": {
+    "file": "wiki-silk-road.y3.json",
+    "revid": 1191858775,
+    "sha256": "5ff8884a284436f843d32a4caf2fc9d11f74bd55d8cb4b9ae51908d3a922c44b",
+    "timestamp": "2023-12-26T06:45:45Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1191858775",
+    "words": 7950
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Silk Road",
+  "type": "wiki"
+ },
+ "wiki-sleep": {
+  "copies": {
+   "m3": {
+    "file": "wiki-sleep.m3.json",
+    "revid": 1376989155,
+    "sha256": "2970a05a946e4beffe4e707e74ea1759e2d54e6d748c2a0f19de4175fa95169f",
+    "timestamp": "2026-09-27T08:01:32Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1376989155",
+    "words": 7092
+   },
+   "now": {
+    "file": "wiki-sleep.now.json",
+    "revid": 1391768194,
+    "sha256": "aba92d7e26c87d40fd65522478a17a200f45a5b7ba15517e6b7baf2207ae8d19",
+    "timestamp": "2026-12-15T23:05:39Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1391768194",
+    "words": 7050
+   },
+   "y1": {
+    "file": "wiki-sleep.y1.json",
+    "revid": 1330490476,
+    "sha256": "6a379688fbd47a49cd02ce9927036c60e969d7dead3e163c421ccd4cfc148ef7",
+    "timestamp": "2025-12-31T19:05:57Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330490476",
+    "words": 7029
+   },
+   "y3": {
+    "file": "wiki-sleep.y3.json",
+    "revid": 1193098320,
+    "sha256": "acd669ee02ae3aa3fbe33e322185d7c6188ab6f16fe0096489b9e06885d55e68",
+    "timestamp": "2024-01-02T01:33:09Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1193098320",
+    "words": 6487
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Sleep",
+  "type": "wiki"
+ },
+ "wiki-solar-system": {
+  "copies": {
+   "m3": {
+    "file": "wiki-solar-system.m3.json",
+    "revid": 1377020987,
+    "sha256": "cfdf09619ffb8bb87b9497c888d2caeebccd9c86a34b509e44feca0e74132066",
+    "timestamp": "2026-09-27T13:55:01Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377020987",
+    "words": 10195
+   },
+   "now": {
+    "file": "wiki-solar-system.now.json",
+    "revid": 1392378064,
+    "sha256": "5976dac1435b8e62b8c20499c7792934534a2a74b78e33f950d1b2d87b256abe",
+    "timestamp": "2026-12-19T12:27:18Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1392378064",
+    "words": 10189
+   },
+   "y1": {
+    "file": "wiki-solar-system.y1.json",
+    "revid": 1330539128,
+    "sha256": "f34e9a50a28eb9f9bd710c452bdd0db1c5561581f67ef4139583480aaece9236",
+    "timestamp": "2026-01-01T01:03:10Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330539128",
+    "words": 10101
+   },
+   "y3": {
+    "file": "wiki-solar-system.y3.json",
+    "revid": 1192468335,
+    "sha256": "b4b4d44e1aaec710125c1b81e2ce1bea50d7489e9fbfcdc4633402898410a362",
+    "timestamp": "2023-12-29T14:57:14Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192468335",
+    "words": 9569
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Solar System",
+  "type": "wiki"
+ },
+ "wiki-star-wars-film": {
+  "copies": {
+   "m3": {
+    "file": "wiki-star-wars-film.m3.json",
+    "revid": 1377050726,
+    "sha256": "a66bdb3bf993a02232a898fe86afa1a8f2ae010f39904e867b7d9fd7d1b45942",
+    "timestamp": "2026-09-27T17:41:41Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377050726",
+    "words": 12742
+   },
+   "now": {
+    "file": "wiki-star-wars-film.now.json",
+    "revid": 1394391572,
+    "sha256": "a768d0e71227717d9f832bc843234814a7cd1a007b263c11accc18f53ed9d9a4",
+    "timestamp": "2027-01-01T16:11:00Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394391572",
+    "words": 10675
+   },
+   "y1": {
+    "file": "wiki-star-wars-film.y1.json",
+    "revid": 1330677538,
+    "sha256": "3de45bf28016f30a4f5187e524c4f230e8da4dffc69511bb4039b0b35d4ccc70",
+    "timestamp": "2026-01-01T21:18:59Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330677538",
+    "words": 13146
+   },
+   "y3": {
+    "file": "wiki-star-wars-film.y3.json",
+    "revid": 1191527216,
+    "sha256": "39772deee2ce8258c8054f12d237322a0ebc4594795d5af424fa031daab0df55",
+    "timestamp": "2023-12-24T02:38:03Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1191527216",
+    "words": 17146
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Star Wars (film)",
+  "type": "wiki"
+ },
+ "wiki-stoicism": {
+  "copies": {
+   "m3": {
+    "file": "wiki-stoicism.m3.json",
+    "revid": 1376675549,
+    "sha256": "a02e9d3c1312f81f5acb9f9b9622dee758e65815115ff0fead6be748c37a07e6",
+    "timestamp": "2026-09-25T16:18:30Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1376675549",
+    "words": 4451
+   },
+   "now": {
+    "file": "wiki-stoicism.now.json",
+    "revid": 1393315708,
+    "sha256": "3579ffa58c232321d6349febd2d3b26dbfdc5a09f790c62cee2bef237734b7eb",
+    "timestamp": "2026-12-25T23:33:26Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393315708",
+    "words": 4818
+   },
+   "y1": {
+    "file": "wiki-stoicism.y1.json",
+    "revid": 1329800771,
+    "sha256": "9a837983b40b541ec84bb2616c37bca806259543f3bffa093ba3997f53853223",
+    "timestamp": "2025-12-28T01:37:48Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1329800771",
+    "words": 4410
+   },
+   "y3": {
+    "file": "wiki-stoicism.y3.json",
+    "revid": 1192815620,
+    "sha256": "5d51d4490a02726e6d96a4434badae3544bb327b9edad58e56618f4fcf9105bd",
+    "timestamp": "2023-12-31T13:34:31Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192815620",
+    "words": 3426
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Stoicism",
+  "type": "wiki"
+ },
+ "wiki-tea": {
+  "copies": {
+   "m3": {
+    "file": "wiki-tea.m3.json",
+    "revid": 1374563032,
+    "sha256": "7cea8f6028509b3da522477697090dc658d3fbf95aa0b7114c52769d10260213",
+    "timestamp": "2026-09-12T20:27:11Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1374563032",
+    "words": 6788
+   },
+   "now": {
+    "file": "wiki-tea.now.json",
+    "revid": 1394291069,
+    "sha256": "80cdae899ee969b7e7c2f1de5c7fbe5fbf6c21c28e83617ce6ce5ff319607bf0",
+    "timestamp": "2027-01-01T00:08:11Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394291069",
+    "words": 6788
+   },
+   "y1": {
+    "file": "wiki-tea.y1.json",
+    "revid": 1326913564,
+    "sha256": "92f2a2d95e869a6de07feda9a1300a4aae2af752d9f33d410915c8d296d7a31a",
+    "timestamp": "2025-12-11T16:56:32Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1326913564",
+    "words": 6329
+   },
+   "y3": {
+    "file": "wiki-tea.y3.json",
+    "revid": 1189634926,
+    "sha256": "c838aa043d479fcdd9f0d56548f0cd87217fcab2f92ae594f7a7d59a06140f28",
+    "timestamp": "2023-12-13T02:03:13Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1189634926",
+    "words": 6246
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Tea",
+  "type": "wiki"
+ },
+ "wiki-tennis": {
+  "copies": {
+   "m3": {
+    "file": "wiki-tennis.m3.json",
+    "revid": 1375888835,
+    "sha256": "43f04fe005957742e4640af16fd698c34ce33bb0872dd214a8b8c8616aaa1b0d",
+    "timestamp": "2026-09-20T18:09:57Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1375888835",
+    "words": 11627
+   },
+   "now": {
+    "file": "wiki-tennis.now.json",
+    "revid": 1389779890,
+    "sha256": "8550421434790c2fb5dcb30fd0b3c8db70147ae3090559506782b4f9434065ed",
+    "timestamp": "2026-12-05T17:13:44Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1389779890",
+    "words": 11696
+   },
+   "y1": {
+    "file": "wiki-tennis.y1.json",
+    "revid": 1326241128,
+    "sha256": "8fd71f466b7132a7954876cd549ca16776658297e5e2b7ac24ad1cb4fe9089df",
+    "timestamp": "2025-12-07T22:50:20Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1326241128",
+    "words": 11545
+   },
+   "y3": {
+    "file": "wiki-tennis.y3.json",
+    "revid": 1193084159,
+    "sha256": "46baee94ac39e654f901e9586ad2f0ac0de401b8cfc6ddfd77d6e33abbc86319",
+    "timestamp": "2024-01-01T23:58:49Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1193084159",
+    "words": 11528
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Tennis",
+  "type": "wiki"
+ },
+ "wiki-the-beatles": {
+  "copies": {
+   "m3": {
+    "file": "wiki-the-beatles.m3.json",
+    "revid": 1377861453,
+    "sha256": "88e53f08a2ef0e3902d0b45ed37be25e12a18d4f36cfa4b8d829bb310a941347",
+    "timestamp": "2026-10-01T15:58:25Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377861453",
+    "words": 15870
+   },
+   "now": {
+    "file": "wiki-the-beatles.now.json",
+    "revid": 1393635695,
+    "sha256": "7dd7dd57e53c82b16c079761405d0cd191d373ca43ccf2e82a7c45d68fd9bb94",
+    "timestamp": "2026-12-28T03:46:18Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393635695",
+    "words": 15497
+   },
+   "y1": {
+    "file": "wiki-the-beatles.y1.json",
+    "revid": 1329916976,
+    "sha256": "b45ddaa4bb7f58d4764dc36aae8ecc15a333e4052d3200e57b1ea9db969032ed",
+    "timestamp": "2025-12-28T16:20:21Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1329916976",
+    "words": 15800
+   },
+   "y3": {
+    "file": "wiki-the-beatles.y3.json",
+    "revid": 1192717965,
+    "sha256": "ddbac2d742be880ed0ecfac2d90288c2e9ea8303fab0c4b7c791196fb59ff067",
+    "timestamp": "2023-12-30T23:19:27Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192717965",
+    "words": 15477
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "The Beatles",
+  "type": "wiki"
+ },
+ "wiki-tuberculosis": {
+  "copies": {
+   "m3": {
+    "file": "wiki-tuberculosis.m3.json",
+    "revid": 1378068931,
+    "sha256": "6ee8c967ee53550d2b9c55ef982cca3228e60721bb4d8fd312fa8c983d3cbcb7",
+    "timestamp": "2026-10-02T20:03:55Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1378068931",
+    "words": 8243
+   },
+   "now": {
+    "file": "wiki-tuberculosis.now.json",
+    "revid": 1393767797,
+    "sha256": "8bd7f4ec05af5dfb3a44a07f0c4ea60e2d0010713eb4832ccbe13173155fc556",
+    "timestamp": "2026-12-29T00:30:00Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393767797",
+    "words": 8528
+   },
+   "y1": {
+    "file": "wiki-tuberculosis.y1.json",
+    "revid": 1329894314,
+    "sha256": "49f704c69f58a322d207cc28421028c33f678b87080eda81e51294e3924175e9",
+    "timestamp": "2025-12-28T13:21:21Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1329894314",
+    "words": 8121
+   },
+   "y3": {
+    "file": "wiki-tuberculosis.y3.json",
+    "revid": 1192005980,
+    "sha256": "c12197349d9f15141bb3f4d8e71974fcb448a57fe442d751b743a30361ddaf50",
+    "timestamp": "2023-12-27T02:43:02Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192005980",
+    "words": 7502
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Tuberculosis",
+  "type": "wiki"
+ },
+ "wiki-vaccine": {
+  "copies": {
+   "m3": {
+    "file": "wiki-vaccine.m3.json",
+    "revid": 1376748103,
+    "sha256": "c38ef4e9965f0a03c231c7bc8ae70e17a3218548a2e103da5ab190b5b110ea6d",
+    "timestamp": "2026-09-26T01:02:05Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1376748103",
+    "words": 7686
+   },
+   "now": {
+    "file": "wiki-vaccine.now.json",
+    "revid": 1393423403,
+    "sha256": "dc4f59506d228333327ed3de635f925412146154a64b486bb861bb75c1804da5",
+    "timestamp": "2026-12-26T20:00:34Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1393423403",
+    "words": 7663
+   },
+   "y1": {
+    "file": "wiki-vaccine.y1.json",
+    "revid": 1329305306,
+    "sha256": "eb51b59425f950877bbf34753fc5810e95993e9664751adca439c170b99e7333",
+    "timestamp": "2025-12-25T04:36:38Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1329305306",
+    "words": 7693
+   },
+   "y3": {
+    "file": "wiki-vaccine.y3.json",
+    "revid": 1191537515,
+    "sha256": "760d4b42a2a3bdf8f75b77e686f0b60da48dbab12392b2ebad89c67ed894da53",
+    "timestamp": "2023-12-24T04:19:53Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1191537515",
+    "words": 7629
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Vaccine",
+  "type": "wiki"
+ },
+ "wiki-wine": {
+  "copies": {
+   "m3": {
+    "file": "wiki-wine.m3.json",
+    "revid": 1377248363,
+    "sha256": "571b948e7a80dbf44b35174d28ad480186f12f98148de711ffd6c98d7a213864",
+    "timestamp": "2026-09-28T14:11:44Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377248363",
+    "words": 4275
+   },
+   "now": {
+    "file": "wiki-wine.now.json",
+    "revid": 1394204810,
+    "sha256": "993d15b15d97b79fa2186c5e63c4d3740363002ad91742b393be555d802ffd74",
+    "timestamp": "2026-12-31T09:30:22Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394204810",
+    "words": 4301
+   },
+   "y1": {
+    "file": "wiki-wine.y1.json",
+    "revid": 1329548635,
+    "sha256": "a9ef6ab3730bae9da3a50988b27f867720447a49f72d078d679e9f345c2e5154",
+    "timestamp": "2025-12-26T18:30:09Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1329548635",
+    "words": 4245
+   },
+   "y3": {
+    "file": "wiki-wine.y3.json",
+    "revid": 1191861057,
+    "sha256": "24ac12a0a38110e9af0a457661acb9900370c4cfa5c61b6af34e6bcde34a3a51",
+    "timestamp": "2023-12-26T07:05:28Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1191861057",
+    "words": 6986
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "Wine",
+  "type": "wiki"
+ },
+ "wiki-world-war-i": {
+  "copies": {
+   "m3": {
+    "file": "wiki-world-war-i.m3.json",
+    "revid": 1377997755,
+    "sha256": "e9f4959395b49119c2c7de121d178aa1780a328101eebe8686bade47749e6b35",
+    "timestamp": "2026-10-02T10:18:03Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1377997755",
+    "words": 14029
+   },
+   "now": {
+    "file": "wiki-world-war-i.now.json",
+    "revid": 1394131591,
+    "sha256": "a6e15d28509461c92ec8953c379029a46dba2eaa4542aa2978e42382ed3e4054",
+    "timestamp": "2026-12-30T23:27:14Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1394131591",
+    "words": 14021
+   },
+   "y1": {
+    "file": "wiki-world-war-i.y1.json",
+    "revid": 1330688990,
+    "sha256": "f6ab8c1028a39f764da8797c2f04c1adb665e1ce0b111e91890c4e9a667c2158",
+    "timestamp": "2026-01-01T22:40:31Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1330688990",
+    "words": 14014
+   },
+   "y3": {
+    "file": "wiki-world-war-i.y3.json",
+    "revid": 1192976837,
+    "sha256": "5e638ef4a47b908aea93d16a554cb21c51bad26b49f86926ac87d37d39f9676f",
+    "timestamp": "2024-01-01T11:30:13Z",
+    "url": "https://en.wikipedia.org/w/index.php?oldid=1192976837",
+    "words": 14943
+   }
+  },
+  "licence": "CC BY-SA 4.0",
+  "source": "English Wikipedia",
+  "title": "World War I",
+  "type": "wiki"
+ }
+}

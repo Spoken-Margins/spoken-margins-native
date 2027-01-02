@@ -1,0 +1,1 @@
+../../../../../../Packages/SessionKit/Sources/SessionKit/TextFolding.swift
