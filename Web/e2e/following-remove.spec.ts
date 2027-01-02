@@ -319,6 +319,10 @@ test('12. A refused write: Unfollow and Dismiss change nothing, name the problem
   await expect(page.getByRole('button', { name: 'Unfollow' })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
 
+  // Close the note first, as a listener would: it floats over the foot of the list, and on a narrow phone with dated
+  // rows (any year after the feed's) it covers this row's button.
+  await page.locator('.toast-problem').getByRole('button', { name: 'Close' }).click();
+
   await failStore(page, 'settings');
   await more(page, EP1).click();
   await sheet(page, EP1).getByRole('button', { name: 'Dismiss' }).click();
