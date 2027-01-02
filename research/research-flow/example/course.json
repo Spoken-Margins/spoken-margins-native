@@ -1,0 +1,346 @@
+{
+ "schemaVersion": "spoken-margins.link-list.v1",
+ "by": "Claude",
+ "title": "Crash course: Is listening as good as reading?",
+ "entries": [
+  {
+   "url": "https://doi.org/10.3389/fpsyg.2013.00892",
+   "title": "The way we encounter reading material influences how frequently we mind wander",
+   "why": "Start here: one book, three ways, and listening comes off worst",
+   "stops": [
+    {
+     "quote": "A seemingly natural consequence of this freedom, however, is that one's ability to stay focused",
+     "note": "The worry in plain words: free eyes may pull your mind away"
+    },
+    {
+     "quote": "Another of our main goals was to directly compare rates of mind wandering",
+     "note": "Earlier studies hint that listeners drift more, but they used different settings"
+    },
+    {
+     "quote": "In summary, we examined mind wandering, memory performance and interest ratings across three",
+     "note": "Repeats the plan from the opening summary: three ways to take in a passage, then a test",
+     "heard": true
+    },
+    {
+     "quote": "As our study was exploratory in nature, two large independent samples",
+     "note": "Who took part: 235 students, in two batches to see if the result held"
+    },
+    {
+     "quote": "When listening to another person read, text stimuli were not displayed",
+     "note": "The catch: listeners stared at a blank screen. Measures and statistics follow until the next stop"
+    },
+    {
+     "quote": "The present study broadly supports the notion that a more physically engaged",
+     "note": "Repeats that listeners drifted most and remembered least. New here: reading aloud didn't improve memory over silent reading",
+     "heard": true
+    },
+    {
+     "quote": "During the review process we were made aware of a newly published study",
+     "note": "A rival study found the opposite, but only about reading aloud"
+    },
+    {
+     "quote": "Despite finding different outcomes from Franklin et al. (2013) when reading aloud",
+     "note": "Repeats that the more people drifted, the less they remembered. New here: that link to memory vanished when they read aloud",
+     "heard": true
+    },
+    {
+     "quote": "Our findings raise an interesting question, namely: why is it that under typical",
+     "note": "Two possible reasons, both about how busy your body is. Ideas, not proof"
+    },
+    {
+     "quote": "Regardless of the mechanism involved, the present findings certainly show",
+     "note": "Their blunt verdict on audiobooks and podcasts. Later papers give reasons to doubt it"
+    },
+    {
+     "quote": "This research was supported by a Natural Sciences and Engineering Research Council",
+     "note": "Only thanks, footnotes, references and the memory quiz from here",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://doi.org/10.3389/fpsyg.2017.02305",
+   "title": "Can Music Foster Learning – Effects of Different Text Modalities on Learning and Information Retrieval",
+   "why": "Adds to the first: reading wins on details, but understanding is less clear",
+   "stops": [
+    {
+     "quote": "Nevertheless, visual information is stable compared to transient auditory information so that with printed texts",
+     "note": "Why print might win: it stays still. Then, which texts suit listening"
+    },
+    {
+     "quote": "In fact, we propose that the relationship described above",
+     "note": "Repeats, as a prediction, that listeners get the gist and readers get the details",
+     "heard": true
+    },
+    {
+     "quote": "Sung text is also auditorily presented, but its processing differs from that of spoken",
+     "note": "About thirteen minutes on singing and melody. New, but little about plain listening"
+    },
+    {
+     "quote": "The first research question of this study is: (Q1) how do different text modalities",
+     "note": "Repeats the predictions you've heard: print for details, song for understanding, tune as a memory aid",
+     "heard": true
+    },
+    {
+     "quote": "We tested 112 students (61% females) from a German high school",
+     "note": "Who and what: teenagers and a short rhyme about Henry the Eighth. Tests and statistics follow"
+    },
+    {
+     "quote": "This study aimed to illustrate how three different types of learning material",
+     "note": "Repeats the summary: reading won on details, because readers set their own pace",
+     "heard": true
+    },
+    {
+     "quote": "Even though these are significant findings, we did not find any advantage of the sung",
+     "note": "An honest doubt: spoken-text listeners got less time, which may explain part of the gap"
+    },
+    {
+     "quote": "Our second assumption pertaining to the first hypothesis stated that the sung version",
+     "note": "Repeats that listening gives the gist, though only the song clearly beat reading. New here: song and speech didn't clearly differ",
+     "heard": true
+    },
+    {
+     "quote": "Another important factor in this investigation is the motivation induced by the sung text",
+     "note": "Listening as your main task differs from listening in the background"
+    },
+    {
+     "quote": "We cannot say whether it is possible to use the melody of a song",
+     "note": "Repeats why the tune didn't help memory. New here: a useful tune would need to change with every line",
+     "heard": true
+    },
+    {
+     "quote": "As a practical implication, we definitely do not recommend listening to a melody",
+     "note": "Practical advice, then the study's limits"
+    },
+    {
+     "quote": "JL designed and conducted this study and wrote this manuscript",
+     "note": "Only author statements and references from here",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://doi.org/10.3389/fpsyg.2019.02820",
+   "title": "The Interaction Between Text Modality and the Learner’s Modality Preference Influences Comprehension and Cognitive Load",
+   "why": "Same university as the last; adds personal preference, and finds listening more tiring",
+   "stops": [
+    {
+     "quote": "Visual and auditive texts are processed differently, and therefore a learner requires different strategies",
+     "note": "Repeats the music paper: print stays, speech vanishes, hard texts suit reading. New here: readers really do slow down for hard text",
+     "heard": true
+    },
+    {
+     "quote": "However, with regards to scientific texts, the learner is confronted with different challenges",
+     "note": "New: why science writing may be harder by ear. Then, where preferences come from"
+    },
+    {
+     "quote": "In summary, we wanted to investigate (Q1) the impact of the text modality",
+     "note": "Repeats, as a list of predictions, what they have just argued",
+     "heard": true
+    },
+    {
+     "quote": "In a pre-study, we tested the individual modality preferences of 223 students",
+     "note": "How they sorted people by preference. Only 42 came back, so evidence is thin"
+    },
+    {
+     "quote": "After each chapter in the auditive version, participants had the chance to listen again",
+     "note": "Listeners could replay each section. Scoring and statistics follow until the next stop"
+    },
+    {
+     "quote": "With respect to the overall effect of text modality, we found no influence",
+     "note": "The main answer: no clear difference between listening and reading in this small group"
+    },
+    {
+     "quote": "However, text modality influenced extraneous load, with the auditive version leading to more",
+     "note": "Listening felt more tiring, and why: you can't jump back to one spot"
+    },
+    {
+     "quote": "Giving empirical support to this idea, the interaction between text modality and the learner",
+     "note": "Repeats the summary: print-lovers did better with print. New here: the authors' explanation, reading practice, is only a guess",
+     "heard": true
+    },
+    {
+     "quote": "GCL was also significantly influenced by the interaction between the two factors",
+     "note": "A surprise: people tried harder in the form they liked less, and it didn't help"
+    },
+    {
+     "quote": "In conclusion, our results support the Learning-Styles Hypothesis",
+     "note": "Repeats the claim of partial support and the fair-test rules. New here: too few listening-lovers to test their half",
+     "heard": true
+    },
+    {
+     "quote": "Furthermore, all reported interactions can be classified as crossover interactions",
+     "note": "They say preference should shape teaching; the next paper disagrees. Then limits, including just three understanding questions"
+    },
+    {
+     "quote": "The datasets generated for this study are available on request to the corresponding author",
+     "note": "Only data, ethics and author statements, then references",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://doi.org/10.3389/fpsyg.2020.00164",
+   "title": "Providing Instruction Based on Students’ Learning Style Preferences Does Not Improve Learning",
+   "why": "Disputes the last: matching preference didn't help, and children scored slightly higher listening",
+   "stops": [
+    {
+     "quote": "Learning styles-based education, specifically targeting auditory and visual learners, is common practice",
+     "note": "Repeats the last paper: matching, teachers' belief in it, and a review finding no benefit. New here: later reviews agreed",
+     "heard": true
+    },
+    {
+     "quote": "In our review of the literature, we found two studies on learning styles",
+     "note": "New: children do have preferences. Whether those raise scores is another matter"
+    },
+    {
+     "quote": "Given the lack of empirical studies, Pashler et al. described the experiment that would need",
+     "note": "The fair test again, with a stricter rule: each group must do best its own way"
+    },
+    {
+     "quote": "prescribed experimental design and series of data analyses, was unable to find support",
+     "note": "The authors' earlier study of adults: no benefit from matching, even two weeks later"
+    },
+    {
+     "quote": "Given that learning styles-based instruction is most highly targeted to the K-12 environment",
+     "note": "Repeats the aim and the matching idea, now as four questions",
+     "heard": true
+    },
+    {
+     "quote": "Eligible participants included the entire population of 5th graders",
+     "note": "Who took part: 125 children aged ten and eleven, all at one rural school. Test details follow"
+    },
+    {
+     "quote": "Participants could not go back to a passage after completing it and could not proceed",
+     "note": "Once a passage was finished, nobody could return to it, heard or read"
+    },
+    {
+     "quote": "A significant main effect for instruction was found",
+     "note": "The surprise: children scored slightly higher listening. It's a small effect; statistics follow"
+    },
+    {
+     "quote": "Regardless of the mode of instruction, only text-based questions were used to test comprehension",
+     "note": "A fair doubt: even the listeners had to read the questions"
+    },
+    {
+     "quote": "It makes sense that visual learners would perform better when instruction is presented visually",
+     "note": "Repeats that matching didn't help and visual learners scored higher. New here: most children, 68 percent, had no clear style",
+     "heard": true
+    },
+    {
+     "quote": "By 5th grade and beyond, an individual’s preference for auditory learning may reflect difficulty",
+     "note": "A suggestion, not proven here: liking audio may signal trouble with reading"
+    },
+    {
+     "quote": "Learning styles-based instruction was based on a theory that gained acceptance despite evidence",
+     "note": "Repeats that the evidence is missing but the practice goes on, then statements and references",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://doi.org/10.1038/s42003-024-05909-z",
+   "title": "The cortical representation of language timescales is shared between reading and listening",
+   "why": "Leaves test scores behind: in brain scans, reading and listening look much alike",
+   "stops": [
+    {
+     "quote": "Both written and spoken language consist of a hierarchy of components, but to date",
+     "note": "The question: once words are in, does the brain treat both the same way?"
+    },
+    {
+     "quote": "We compared the organization of timescale representations between written and spoken language comprehension",
+     "note": "The main result, in heavy language: in all nine people the two brain maps were alike"
+    },
+    {
+     "quote": "In contrast to representations of language timescales, low-level sensory features are represented",
+     "note": "Where they differ: seeing and hearing start apart, then meaning uses similar areas"
+    },
+    {
+     "quote": "In order to consolidate results across all participants, we computed group-level estimates",
+     "note": "Not a repeat: specialist checks that the likeness holds on average and for each length of idea. Mostly method"
+    },
+    {
+     "quote": "This study tested whether representations of language timescales are organized similarly between reading and listening",
+     "note": "Repeats the main result: the two brain maps look alike",
+     "heard": true
+    },
+    {
+     "quote": "Prior work has studied brain representations of contextualized and non-contextualized language",
+     "note": "How this fits earlier brain studies, including some that found differences. Then method"
+    },
+    {
+     "quote": "One limitation of our study comes from the temporal resolution of BOLD data",
+     "note": "The limits: scanners are slow, so fine differences could be missed"
+    },
+    {
+     "quote": "In sum, we developed a sensitive, data-driven method to determine whether language timescales are represented",
+     "note": "Repeats the main finding once more: the two look alike",
+     "heard": true
+    },
+    {
+     "quote": "A remaining open question is whether a change in the temporal constraints",
+     "note": "New: an ordinary page might give a different answer"
+    },
+    {
+     "quote": "Functional data were collected on nine participants (six males and three females)",
+     "note": "Who took part: just nine people, each studied closely"
+    },
+    {
+     "quote": "During reading sessions, the words of each story were presented one by one",
+     "note": "The big catch: readers couldn't set their own pace. After this it's specialist method, not repeats"
+    },
+    {
+     "quote": "This study made use of data originally collected for separate studies",
+     "note": "Only data, thanks and licence statements, then references",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://doi.org/10.1371/journal.pone.0331299",
+   "title": "The impact of driving versus undistracted listening on podcast knowledge acquisition and retention using a driving simulator: A randomized, cross-over trial",
+   "why": "Returns to the first paper's worry, divided attention, using podcasts and a driving simulator",
+   "stops": [
+    {
+     "quote": "In today’s fast-paced world, podcasts have become increasingly popular as a convenient and accessible medium",
+     "note": "Why they asked, and their earlier study of real commutes"
+    },
+    {
+     "quote": "The study is grounded in threaded cognition theory",
+     "note": "Why it might work: driving uses your eyes, a podcast your ears"
+    },
+    {
+     "quote": "The city environment reproduced a high cognitive demand context that required drivers",
+     "note": "What the busy and quiet drives were like. Method and statistics follow until the next stop"
+    },
+    {
+     "quote": "This study explored and offered insights into the feasibility of podcast-based learning",
+     "note": "Repeats the reasons, the theory, and no clear cost from driving. New here: two tasks needing the same mental resource do clash",
+     "heard": true
+    },
+    {
+     "quote": "We also observed some interesting interactions. In the immediate assessment",
+     "note": "The exception: city drivers recalled less than country drivers at first, but not a month later"
+    },
+    {
+     "quote": "The accuracy of the medical residents in the assessments was higher",
+     "note": "Repeats the results, for beginners and as advice. New here: a tip for teachers to use recaps",
+     "heard": true
+    },
+    {
+     "quote": "While the experimental design was improved, it’s important to note",
+     "note": "The limits: arrows showed the way, so drivers never had to navigate"
+    },
+    {
+     "quote": "Additionally, while this study compared medical residents and undergraduate students to examine",
+     "note": "Be careful: with 41 people, a real but small cost could be missed"
+    },
+    {
+     "quote": "This study underscores the significance of aligning educational strategies with the cognitive realities",
+     "note": "Repeats the hopes for learning on the move, then an appendix note and references",
+     "end": true
+    }
+   ]
+  }
+ ]
+}
