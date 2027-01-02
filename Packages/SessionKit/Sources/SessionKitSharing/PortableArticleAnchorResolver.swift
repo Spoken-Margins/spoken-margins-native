@@ -136,7 +136,7 @@ public enum PortableArticleAnchorResolver {
         /// Letters and digits right before the quote that have to agree, three or four words.
         private static let agreeingLetters = 16
         /// A single word with fewer letters than this before the quote agrees by chance too easily, so it must be all
-        /// there is before the hit. Two words count however short ("I am."): a Listening Map sends only two.
+        /// there is since a line starts. Two words count however short ("I am."): a Listening Map sends only two.
         private static let minimumAgreeingLetters = 4
         private static let windowCharacters = 200
 
@@ -171,14 +171,23 @@ public enum PortableArticleAnchorResolver {
 
         private func agrees(endingAt end: String.Index) -> Bool {
             let start = text.index(end, offsetBy: -Self.windowCharacters, limitedBy: text.startIndex) ?? text.startIndex
-            let before = CompactLetterIndex.letters(in: String(text[start..<end])).map(\.letter)
+            func letters(from lower: String.Index) -> [Character] {
+                CompactLetterIndex.letters(in: String(text[lower..<end])).map(\.letter)
+            }
             if prefixIsEnough {
                 let compared = min(Self.agreeingLetters, prefix.count)
-                return before.suffix(compared) == prefix.suffix(compared)
+                return letters(from: start).suffix(compared) == prefix.suffix(compared)
             }
-            guard start == text.startIndex, before == prefix else { return false }
-            // No words on either side: only the same opening of both texts, at the same offset.
-            return !prefix.isEmpty || senderStart == text.distance(from: text.startIndex, to: end)
+            if prefix.isEmpty {
+                // No words on either side: only the same opening of both texts, at the same offset.
+                return start == text.startIndex && letters(from: start).isEmpty
+                    && senderStart == text.distance(from: text.startIndex, to: end)
+            }
+            // One short word: it must be all there is since a line starts, which is where the sender's words were cut
+            // under a heading (`SessionEngine.textAnchorShoulder`).
+            var lineStarts = text[start..<end].indices.filter { text[$0].isNewline }.map { text.index(after: $0) }
+            if start == text.startIndex { lineStarts.append(start) }
+            return lineStarts.contains { letters(from: $0) == prefix }
         }
     }
 

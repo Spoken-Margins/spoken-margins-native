@@ -177,6 +177,8 @@ final class ShortQuotePlacementTests: XCTestCase {
             ("long quote needs no words before", placed("the town would simply have to live", prefix: nil, in: "So the town would simply have to live."), 3),
             ("two short words before, as a map sends", placed("So it is up to me", prefix: "I am. ", in: "Far away. I am. So it is up to me."), 16),
             ("one short word before, mid-text", placed("rained.", prefix: "It ", in: "Well. It rained."), nil),
+            ("one short word under a heading, mid-text", placed("failed badly.", prefix: "It ", in: "By Ann.\n\nResults\n\nIt failed badly."), 21),
+            ("one short word that ends the paragraph before", placed("failed badly.", prefix: "No.\n\n", in: "Did it? No.\n\nfailed badly."), nil),
             ("opening after blank lines", placed("It rained.", prefix: nil, start: 2, in: "\n\nIt rained. Then not."), 2),
             ("unspaced script", placed("東京の天気は", prefix: "今日の朝の", in: "今日の朝の東京の天気は晴れ。"), 5),
         ]
