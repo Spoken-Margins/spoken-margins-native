@@ -254,7 +254,7 @@ struct AIBriefFlow: View {
             sizeQuestion($answers.size)
         case .courseTopic:
             VStack(alignment: .leading, spacing: 12) {
-                textQuestion(AIBriefJob.courseTopicPlaceholder, text: $answers.courseTopic, limit: AIBriefAnswers.limitedTopic,
+                textQuestion(AIBriefJob.courseTopicPlaceholder, text: $answers.courseTopic, limit: AIBriefAnswers.limitedQuestion,
                              examples: AIBriefJob.courseTopicExamples, id: "aiBrief.courseTopic")
                 // A syllabus goes to the AI, not here (#5872): the prompt asks it to build the course from one.
                 Text(AIBriefJob.courseTopicSyllabusHint)
@@ -270,7 +270,7 @@ struct AIBriefFlow: View {
             textQuestion(AIBriefJob.friendNamePlaceholder, text: $answers.friendName, limit: AIBriefAnswers.limitedFriendName,
                          examples: [], id: "aiBrief.friendName")
         case .interests:
-            textQuestion(AIBriefJob.interestsPlaceholder, text: $answers.interests, limit: AIBriefAnswers.limitedTopic,
+            textQuestion(AIBriefJob.interestsPlaceholder, text: $answers.interests, limit: AIBriefAnswers.limitedQuestion,
                          examples: AIBriefJob.interestsExamples, id: "aiBrief.interests")
         case .friendTime:
             choices(AIBriefJob.FriendTime.allCases, selection: answers.friendTime, id: "aiBrief.friendTime") { answers.friendTime = $0 }
@@ -475,7 +475,7 @@ struct AIBriefFlow: View {
     private var heardRows: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
-                Label(answers.topic, systemImage: "sparkles")
+                Label(answers.trimmedCourseTopic, systemImage: "sparkles")
                     .foregroundStyle(AppColors.text)
                 Text(AIBriefJob.crashCourseTopicDetail(answers))
                     .font(.subheadline)

@@ -96,8 +96,8 @@ extension NotesHandlers {
             let store = try CoreContext.current().store
             var answers = AIBriefAnswers(tile: tile)
             answers.topic = AIBriefAnswers.limitedTopic(input.topic)
-            answers.courseTopic = answers.topic
-            answers.interests = answers.topic
+            answers.courseTopic = AIBriefAnswers.limitedQuestion(input.topic)
+            answers.interests = answers.courseTopic
             answers.theme = answers.topic
             answers.friendName = AIBriefAnswers.limitedFriendName(input.name)
             answers.level = AIBriefJob.Level(rawValue: input.level) ?? .newToIt
