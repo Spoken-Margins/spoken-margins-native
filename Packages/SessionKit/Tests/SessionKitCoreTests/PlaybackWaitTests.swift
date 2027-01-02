@@ -157,6 +157,19 @@ final class PlaybackWaitTests: XCTestCase {
         XCTAssertNil(engine.snapshot.audioWait)
     }
 
+    func testSoundFoundByALateLookNearTheDeadlineIsNotStopped() throws {
+        let (engine, player) = try playing()
+        player.transport = .waiting
+        try run(engine, 116)
+        player.transport = .playing
+        player.ms += 6_000 // sound came back, and the app was too busy to look for six seconds
+        clock += 6
+        _ = try engine.syncPlaybackProgress(coalescingWrites: true)
+        XCTAssertEqual(engine.snapshot.status, .playing)
+        XCTAssertNil(engine.snapshot.audioWait)
+        XCTAssertEqual(player.log, [])
+    }
+
     func testTheDeadlineStopsWithWordsAndPlayRetriesOnce() throws {
         let (engine, player) = try playing()
         player.transport = .waiting

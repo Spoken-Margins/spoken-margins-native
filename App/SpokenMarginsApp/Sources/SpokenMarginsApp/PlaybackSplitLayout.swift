@@ -285,8 +285,8 @@ struct PlaybackScrubberStatusLine: View {
     }
 }
 
-/// The start's status inside the times' room under the pinned bar (#7196): one line, whole, shrunk to fit rather than
-/// making the room taller, so nothing moves when it comes or goes.
+/// The start's status inside the times' room under the pinned bar (#7196): shrunk to fit, on a second line where one
+/// would cut the longest words, rather than making the room taller, so nothing moves when it comes or goes.
 struct PlaybackScrubberTimesRoomStatus: View {
     let status: PlaybackScrubberStatus
 
@@ -296,7 +296,8 @@ struct PlaybackScrubberTimesRoomStatus: View {
             Text(status.text)
                 .accessibilityIdentifier(status.gaveUp ? "playback.startGaveUp.label" : "playback.starting.label")
         }
-        .lineLimit(1)
+        .lineLimit(2)
+        .multilineTextAlignment(.center)
         .minimumScaleFactor(0.4)
         .font(.subheadline)
         .foregroundStyle(AppColors.watchSecondary)

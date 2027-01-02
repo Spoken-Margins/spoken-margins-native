@@ -70,8 +70,14 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// coming and going must move neither play/pause nor a pane switch slot. Fails with the words in the chapter row,
     /// which is scrolled up behind the pinned bar.
     func testTheWaitingAndGaveUpWordsAreOnScreenAtAccessibility5AndMoveNothing() async throws {
+        try await assertWaitWordsOnScreen(kind: "podcast", model: makePodcastModel())
+        // An article's times fit beside the bar, so its words take a different path, and its give-up line is longer.
+        try await assertWaitWordsOnScreen(kind: "article", model: makeArticleModel())
+    }
+
+    private func assertWaitWordsOnScreen(kind: String, model: Gate1AppModel) async throws {
         let window = Self.windows[0]
-        let mounted = try mount(makePodcastModel(), size: window.size, textSize: .accessibility5)
+        let mounted = try mount(model, size: window.size, textSize: .accessibility5)
         defer { mounted.close() }
         let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
         _ = try await tree.waitForNode("the play button") { $0.identifier == "playback.play.button" }
@@ -90,7 +96,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         waiting.audioWait = .shown
         var gaveUp = playing
         gaveUp.status = .paused
-        gaveUp.lastFailure = "playback_waited_out:stream"
+        gaveUp.lastFailure = "playback_waited_out:\(kind == "article" ? "voice" : "stream")"
 
         mounted.model.snapshot = playing
         var before: [String: CGRect] = [:]
@@ -122,7 +128,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 if problem.isEmpty { problem = "a control moved from \(before) to \(now)" }
                 try await Task.sleep(for: .milliseconds(50))
             } while SuspendingClock.now < deadline
-            XCTAssertEqual(problem, "", "\(id), \(window.name), accessibility5")
+            XCTAssertEqual(problem, "", "\(kind) \(id), \(window.name), accessibility5")
         }
     }
 
