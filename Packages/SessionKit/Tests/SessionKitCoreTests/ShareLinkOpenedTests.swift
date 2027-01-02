@@ -295,7 +295,7 @@ final class ShareLinkOpenedTests: XCTestCase {
 
         let off = FriendLinkArrival.make(waiting: [entry(layer: "l1", link: id)], signals: signals, receiptsOn: false, ownLinkIDs: [])
         XCTAssertFalse(off.showsNotice)
-        XCTAssertEqual(off.toldNotText, "Ana won't be told, and you won't see when your own links are opened. Change this in Settings.", "after Don't tell the name stays")
+        XCTAssertEqual(off.toldNotText, "Spoken Margins won't tell Ana, and you won't see when your own links are opened. Change this in Settings.", "after Don't tell the name stays")
         XCTAssertFalse(FriendLinkArrival.make(waiting: [entry(layer: "l1", link: id)], signals: signals, receiptsOn: true, ownLinkIDs: [id]).showsNotice)
         XCTAssertFalse(FriendLinkArrival.make(waiting: [entry(layer: "l1", link: id)], signals: [id: FriendLinkSignal(importedAt: now, offered: false, token: token, sent: false)], receiptsOn: true, ownLinkIDs: []).showsNotice, "no header, no notice")
         XCTAssertFalse(FriendLinkArrival.make(waiting: [entry(layer: "l1", link: id)], signals: [id: FriendLinkSignal(importedAt: now, offered: true, token: token, sent: true)], receiptsOn: true, ownLinkIDs: []).showsNotice, "returning: already signalled")
@@ -307,7 +307,29 @@ final class ShareLinkOpenedTests: XCTestCase {
         let arrival = FriendLinkArrival.make(waiting: [entry(layer: "l1", link: id, name: nil)], signals: signals, receiptsOn: true, ownLinkIDs: [])
         XCTAssertEqual(arrival.noticeText, "When you open these Margins, your friend can see that you did.")
         XCTAssertEqual(arrival.dontTellTitle, "Don't tell them")
-        XCTAssertTrue(arrival.toldNotText.hasPrefix("Your friend won't be told"))
+        XCTAssertEqual(arrival.toldNotText, "Spoken Margins won't tell your friend, and you won't see when your own links are opened. Change this in Settings.")
+    }
+
+    /// After Don't tell the page also says which host the audio comes from, and claims nothing with no web address (#7285).
+    func testTheAudioHostLineNamesTheWholeHostOfAWebAddressAndNothingElse() {
+        let line = { (host: String) in "Audio from \(host), which sees when the app fetches it." }
+        let cases: [([String?], String?)] = [
+            (["https://media.example.com/ep/1.mp3"], line("media.example.com")),
+            (["HTTPS://Media.Example.COM:8443/1.mp3?x=1#t"], line("media.example.com")),
+            (["http://www.example.com/1.mp3"], line("www.example.com")),
+            (["https://someone:secret@cdn.example.com/1.mp3"], line("cdn.example.com")),
+            (["https://example.com.attacker.test/1.mp3"], line("example.com.attacker.test")),
+            (["https://\(String(repeating: "a", count: 60)).example.com/1.mp3"], line(String(repeating: "a", count: 60) + ".example.com")),
+            // The downloaded file's address says nothing; the download's record still names the web one.
+            (["file:///var/mobile/audio.mp3", "https://media.example.com/1.mp3"], line("media.example.com")),
+            ([nil, "https://media.example.com/1.mp3"], line("media.example.com")),
+            (["file:///var/mobile/audio.mp3"], nil),
+            ([nil, nil], nil), ([], nil), ([""], nil), (["not an address"], nil), (["https://"], nil), (["spokenmargins://open"], nil),
+        ]
+        for (addresses, expected) in cases {
+            XCTAssertEqual(FriendLinkArrival.audioHostLine(addresses: addresses), expected, "\(addresses)")
+        }
+        XCTAssertEqual(FriendLinkArrival.hostStillSeesText, "The audio's host still sees when the app fetches the audio.")
     }
 
     /// The Test Desk look of 9ad5f26 (#5351): a link with one written Margin on an article, and one with a voice Margin

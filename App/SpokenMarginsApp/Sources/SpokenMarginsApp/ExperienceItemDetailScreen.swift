@@ -272,6 +272,7 @@ struct ExperienceItemDetailScreen: View {
           // "Draft 2 of 2 ›" sits at the top of the scroll, right above the title (#5523).
           DraftLine(drafts: model.selectedItem.drafts) { showsDrafts = true }
           AnyView(hero)
+          if friendIntro != nil, let line = audioHostLine { FriendAudioHostLine(text: line) }
           // Where this draft changed, and where the draft before it had Margins on revised passages (#6006).
           if let changes = model.selectedItem.drafts.offeredChanges, model.draftChangesCanPlay(itemId: model.selectedItem.id) {
               DraftChangeStrip(plan: changes) // only with the run it maps (Design: the strip shows only when the run is offered)
@@ -1642,6 +1643,14 @@ struct ExperienceItemDetailScreen: View {
             receiptsOn: showsOpenedReceipts, ownLinkIDs: own)
     }
 
+    /// Which host the item's audio comes from (#7285). The item's own address is there from the first drawing; once it
+    /// names the downloaded file, the download's record still holds the web address.
+    private var audioHostLine: String? {
+        FriendLinkArrival.audioHostLine(addresses: [
+            model.selectedItem.mediaAddress, model.podcastDownloadRecords[model.selectedItem.id]?.remoteURL
+        ])
+    }
+
     /// "When you open these Margins, Ana can see that you did." under the sender line, until a start control sends the
     /// mark; after Don't tell, what that changed, for the rest of this screen's life (#5275).
     @ViewBuilder
@@ -1649,8 +1658,10 @@ struct ExperienceItemDetailScreen: View {
         let itemID = model.selectedItem.id
         if linkNoticeSentItemID != itemID {
             let linkArrival = friendLinkArrival
-            if linkNoticeToldNotItemID == itemID {
-                FriendLinkOpenedNotice(text: linkArrival.toldNotText, dontTellTitle: nil) {}
+            // Only while the switch is still off: turned back on in Settings, the start controls send the mark again.
+            if linkNoticeToldNotItemID == itemID, !showsOpenedReceipts {
+                FriendLinkOpenedNotice(text: linkArrival.toldNotText, dontTellTitle: nil,
+                                       hostText: audioHostLine == nil ? nil : FriendLinkArrival.hostStillSeesText) {}
             } else if linkArrival.showsNotice {
                 FriendLinkOpenedNotice(text: linkArrival.noticeText, dontTellTitle: linkArrival.dontTellTitle) {
                     linkNoticeToldNotItemID = itemID

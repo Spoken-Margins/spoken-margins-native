@@ -9,6 +9,8 @@ struct FriendLinkOpenedNotice: View {
     let text: String
     /// Nil once Don't tell was tapped.
     let dontTellTitle: String?
+    /// After Don't tell, what the audio's host still sees (#7285); nil when the audio has no web address.
+    var hostText: String? = nil
     let onDontTell: () -> Void
 
     var body: some View {
@@ -17,6 +19,13 @@ struct FriendLinkOpenedNotice: View {
                 .font(.footnote)
                 .foregroundStyle(AppColors.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
+            if let hostText {
+                Text(hostText)
+                    .font(.footnote)
+                    .foregroundStyle(AppColors.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
+            }
             if let dontTellTitle {
                 Button(action: onDontTell) {
                     Text(dontTellTitle)
@@ -30,6 +39,20 @@ struct FriendLinkOpenedNotice: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("item.friendIntro.openedNotice")
+    }
+}
+
+/// "Audio from media.example.com, which sees when the app fetches it.", under the title while a friend's Margins wait,
+/// so the listener can read it before Play (#7285). The words come from `FriendLinkArrival.audioHostLine`.
+struct FriendAudioHostLine: View {
+    let text: String
+
+    var body: some View {
+        Label(text, systemImage: "speaker.wave.2")
+            .font(.footnote)
+            .foregroundStyle(AppColors.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("item.friendIntro.audioHost")
     }
 }
 

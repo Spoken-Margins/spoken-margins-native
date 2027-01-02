@@ -622,7 +622,7 @@ struct SettingsScreen: View, Equatable {
                 Toggle(isOn: $showsOpenedReceipts) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Show when links are opened")
-                        Text("When a friend opens Margins you sent by link, you see \"Opened\", and friends see it for links they send you. Off stops both. Our server keeps only a mark that the link was opened, with no name, device or time of day, and deletes it with the link.")
+                        Text("When a friend opens Margins you sent by link, you see \"Opened\", and friends see it for links they send you. Off stops both. Our server keeps only a mark that the link was opened, with no name, device or time of day, and deletes it with the link. The host an episode's audio comes from, and any it passes the request to, sees when the app fetches it either way.")
                             .font(.footnote)
                             .foregroundStyle(AppColors.secondaryText)
                     }

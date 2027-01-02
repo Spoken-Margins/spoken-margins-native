@@ -61,8 +61,24 @@ public struct FriendLinkArrival: Equatable, Sendable {
     }
 
     /// What the notice says for the rest of the screen's life after "Don't tell": the app's one switch also stops the
-    /// listener's own "Opened".
+    /// listener's own "Opened". It promises only what Spoken Margins sends (#7285).
     public var toldNotText: String {
-        "\(senderName ?? "Your friend") won't be told, and you won't see when your own links are opened. Change this in Settings."
+        "Spoken Margins won't tell \(senderName ?? "your friend"), and you won't see when your own links are opened. Change this in Settings."
+    }
+
+    /// Under `toldNotText` when the audio has a web address. "Fetches", not "plays": the app downloads a friend's
+    /// episode as it arrives, and that host doesn't see a play from the downloaded file.
+    public static let hostStillSeesText = "The audio's host still sees when the app fetches the audio."
+
+    /// "Audio from media.example.com, which sees when the app fetches it." The host is the whole one the app will ask,
+    /// without the port. Nil when none of the addresses is a web address (a file of the listener's own, an article
+    /// read aloud), so nothing is claimed. The first web address wins.
+    public static func audioHostLine(addresses: [String?]) -> String? {
+        for case let address? in addresses {
+            guard let url = URL(string: address), let scheme = url.scheme?.lowercased(),
+                  scheme == "https" || scheme == "http", let host = url.host, !host.isEmpty else { continue }
+            return "Audio from \(host.lowercased()), which sees when the app fetches it."
+        }
+        return nil
     }
 }

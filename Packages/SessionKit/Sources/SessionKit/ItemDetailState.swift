@@ -64,6 +64,10 @@ public struct ItemDetailState: Equatable, Sendable {
         id == itemId ? text : nil
     }
     public var isNativeAudio = false
+    /// The address of the audio the item plays, read when the detail loads: the item screen names its host from it
+    /// (#7285). `Item.media?.url`, which becomes a file address once downloaded, or for an article that plays its
+    /// publisher's recording, that recording's.
+    public var mediaAddress: String?
     /// What a podcast's stored transcript is, for its words on Now (#6800). `.none` for anything that isn't recorded audio.
     public var transcriptKind = PodcastTranscriptFollow.Kind.none
     /// A new session on this item starts on media, not on live speech (#5409): a media type, media with a file or stream
