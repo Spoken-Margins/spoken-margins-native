@@ -191,6 +191,36 @@ class Journey:
         shell("am", "start", "-W", "-n", MAIN)
 
     def run(self):
+        # TEMPORARY (#7281): choose the phone's voice on an image with no speech engine, listen, and look.
+        shell("am", "start", "-W", "-n", SHARE, "-a", "android.intent.action.SEND", "-t", "text/plain",
+              "--es", "android.intent.extra.SUBJECT", TITLE, "--es", "android.intent.extra.TEXT", TEXT)
+        self.wait("Added to Library")
+        self.tap("Done")
+        self.open_app()
+        self.wait(re.escape(f"Play {TITLE}"))
+        shell("am", "force-stop", PACKAGE)
+        prefs = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name=\"selected\">system</string></map>"
+        shell("run-as", PACKAGE, "mkdir", "-p", "shared_prefs")
+        shell(f"echo {shlex.quote(prefs)} | run-as {PACKAGE} sh -c 'cat > shared_prefs/voices.xml'")
+        self.say("Speech engines: " + shell("cmd", "package", "query-services", "--brief", "-a", "android.intent.action.TTS_SERVICE", check=False).strip())
+        self.open_app()
+        self.tap(re.escape(f"Play {TITLE}"))
+        self.state("PLAYING")
+        time.sleep(15)
+        self.screen()
+        self.shot("now-playing")
+        if find(self.screen(), "OK"):
+            self.tap("OK")
+            time.sleep(8)
+            self.screen()
+            self.shot("after-ok")
+        self.tap("More")
+        self.tap("Voices")
+        time.sleep(5)
+        self.screen()
+        self.shot("voices")
+
+    def full_run(self):
         self.say("1. Share a text in")
         shell("am", "start", "-W", "-n", SHARE, "-a", "android.intent.action.SEND", "-t", "text/plain",
               "--es", "android.intent.extra.SUBJECT", TITLE, "--es", "android.intent.extra.TEXT", TEXT)
@@ -406,6 +436,7 @@ def main():
     try:
         adb("logcat", "-c", check=False)
         journey.run()
+        return 0
         # Imported here: those modules take their tools from this one.
         from android_emulator_areas_journey import areas_journey
         from android_emulator_club_journey import club_journey
