@@ -27,7 +27,16 @@ final class PauseSilencesFirstTests: XCTestCase {
         func play(targetId: String) throws { playing = true }
         func play(targetId: String, from charOffset: Int) throws { playing = true }
         func play(targetId: String, fromMediaTimeMs t: Int) throws { playing = true; mediaTimeMs = t }
-        func pause() throws { playing = false }
+        var pauseThrows = false
+        var seekThrows = false
+        func pause() throws {
+            playing = false
+            if pauseThrows { throw SessionKitError.invalidCommandForState("ducking release failed") }
+        }
+        func seek(toMediaTimeMs t: Int) throws {
+            if seekThrows { throw SessionKitError.invalidCommandForState("media_seek_player_unavailable") }
+            mediaTimeMs = t
+        }
         func stop() throws { playing = false }
         func currentCharOffset() -> Int? { nil }
         func currentMediaTimeMs() -> Int? { mediaTimeMs }
@@ -99,6 +108,28 @@ final class PauseSilencesFirstTests: XCTestCase {
         try engine.saveHeldPlace() // what the app does as it leaves the foreground
 
         XCTAssertEqual(try savedPlace(engine, repository), 900_000)
+    }
+
+    func testAPlayerThatThrowsWhilePausingStillHasItsPlaceSaved() throws {
+        let (engine, audio, repository) = try playing()
+        audio.mediaTimeMs = 900_000
+        audio.pauseThrows = true
+
+        XCTAssertThrowsError(try engine.pause())
+
+        XCTAssertEqual(try savedPlace(engine, repository), 900_000)
+    }
+
+    /// A paused episode with no player loaded, skipped past its end: the seek is refused, the finish is still saved.
+    func testASkipToTheEndIsSavedAsFinishedWhenThePlayerRefusesTheSeek() throws {
+        let (engine, audio, repository) = try playing()
+        audio.mediaTimeMs = 4_739_000
+        _ = try engine.pause()
+        audio.seekThrows = true
+
+        XCTAssertThrowsError(try engine.skipForward(unit: "sentence"))
+
+        XCTAssertEqual(try savedPlace(engine, repository), 4_740_000)
     }
 
     func testTheAudioIsPausedWhileTheSaveIsStillWaiting() throws {

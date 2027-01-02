@@ -429,9 +429,10 @@ public final class SessionEngine {
         interruptionResumePoint.forget()
         session = (try? syncCurrentPositionFromAudio(session)) ?? session // a store that fails never holds the sound
         currentSession = session
-        try audio.pause()
-        forgetStallPause() // the listener's own pause or stop is theirs, not the voice's (#5926)
-        try saveSilencedPlace(session)
+        try silenceThenSave(session) {
+            try audio.pause()
+            forgetStallPause() // the listener's own pause or stop is theirs, not the voice's (#5926)
+        }
         return snapshot
     }
 
@@ -452,7 +453,7 @@ public final class SessionEngine {
             mediaTimeMs: Self.isTimeBased(session) ? session.position.mediaTimeMs : nil,
             at: now()
         )
-        try saveSilencedPlace(session)
+        try silenceThenSave(session) {} // the client has already silenced itself
         return snapshot
     }
 
@@ -779,9 +780,10 @@ public final class SessionEngine {
         }
         session = (try? syncCurrentPositionFromAudio(session)) ?? session // a store that fails never holds the sound
         currentSession = session
-        try audio.stop()
-        forgetStallPause()
-        try saveSilencedPlace(session)
+        try silenceThenSave(session) {
+            try audio.stop()
+            forgetStallPause()
+        }
         return snapshot
     }
 
@@ -1184,8 +1186,7 @@ public final class SessionEngine {
                 publishPlaybackContinuation(for: turnSession)
             } else {
                 protectPlaybackPosition(for: turnSession)
-                try audio.pause()
-                try saveSilencedPlace(turnSession)
+                try silenceThenSave(turnSession) { try audio.pause() }
             }
             return snapshot
         }
@@ -1237,8 +1238,7 @@ public final class SessionEngine {
         currentSession = session
         if session.position.charOffset >= text.count {
             protectPlaybackPosition(for: session)
-            try audio.stop()
-            try saveSilencedPlace(session)
+            try silenceThenSave(session) { try audio.stop() }
             return snapshot
         }
         try persistSession(session)
@@ -1780,8 +1780,7 @@ public final class SessionEngine {
             let finished = markPlaybackComplete(session, item: item)
             currentSession = finished
             protectPlaybackPosition(for: finished)
-            try audio.stop()
-            try saveSilencedPlace(finished)
+            try silenceThenSave(finished) { try audio.stop() }
             return snapshot
         }
         session.completionPercent = percent(for: session.position.charOffset, text: text)
@@ -1857,8 +1856,7 @@ public final class SessionEngine {
         currentSession = updated
         if updated.position.charOffset >= text.count {
             protectPlaybackPosition(for: updated)
-            try audio.stop()
-            try saveSilencedPlace(updated)
+            try silenceThenSave(updated) { try audio.stop() }
             return snapshot
         }
         try persistSession(updated)
@@ -6498,11 +6496,12 @@ public final class SessionEngine {
         if reachedEnd {
             updated = markPlaybackComplete(updated, item: item(for: updated))
             currentSession = updated
-            try audio.pause()
-            if let duration {
-                try audio.seek(toMediaTimeMs: duration)
+            try silenceThenSave(updated) {
+                try audio.pause()
+                if let duration {
+                    try audio.seek(toMediaTimeMs: duration)
+                }
             }
-            try saveSilencedPlace(updated)
             return snapshot
         }
         currentSession = updated
@@ -7457,12 +7456,19 @@ public final class SessionEngine {
         positionDiagnosticHandler?(fields)
     }
 
-    /// For a command that has just silenced the audio (#7198): the sound stops first, the place is saved second, so a
-    /// slow or failed save neither delays nor cancels it. Shows paused whether or not the save works. A place that
-    /// failed to save stays held, and `saveHeldPlace` tries again.
-    private func saveSilencedPlace(_ session: Session, source: String = #function) throws {
-        defer { publish(status: .paused, phase: session.phase) }
+    /// For a command that silences the audio (#7198): the sound stops first, the place is saved second, so a slow or
+    /// failed save neither delays nor cancels it, and it shows paused whether or not the save works. The place is held
+    /// before the player is touched, so nothing that throws here loses it: a player call that fails still saves (and
+    /// is reported, without showing paused), and a failed save is tried again by `saveHeldPlace`.
+    private func silenceThenSave(_ session: Session, source: String = #function, _ silence: () throws -> Void) throws {
         unsavedProgressSessionId = session.id
+        do {
+            try silence()
+        } catch {
+            try? persistSession(session, source: source)
+            throw error
+        }
+        defer { publish(status: .paused, phase: session.phase) }
         try persistSession(session, source: source)
     }
 
