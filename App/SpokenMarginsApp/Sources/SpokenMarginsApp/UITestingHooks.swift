@@ -242,6 +242,15 @@ enum UITestingHooks {
             return AlignedInterjectionTranscript(text: segments.map(\.text).joined(separator: " "), segments: segments)
         }
     }
+    /// `SPOKEN_MARGINS_UI_TEST_TRANSCRIPT_AFTER=<seconds>` answers every Margin transcription with the same known words
+    /// after that wait (#7241): long enough for the Test Desk to tap Retry, tidy or "Keep mine" while a job runs.
+    static func lateTranscript(_ handler: @escaping AlignedInterjectionTranscriptionHandler) -> AlignedInterjectionTranscriptionHandler {
+        guard let seconds = environment("SPOKEN_MARGINS_UI_TEST_TRANSCRIPT_AFTER").flatMap(Double.init) else { return handler }
+        return { _ in
+            try await Task.sleep(for: .seconds(seconds))
+            return AlignedInterjectionTranscript(text: "Um, I think the, uh, author is wrong here.", segments: [])
+        }
+    }
     /// Recognised words for a podcast's spot checks, from a file (#6800): a simulator's recogniser fails, so the Test
     /// Desk can still see the live transcript line up and follow. The value is the file's path; read once.
     static let spotCheckWordsFixture: SpotCheckWordsFixture? = {
@@ -284,5 +293,6 @@ enum UITestingHooks {
     static func handedOffShareLink(_ url: URL) -> URL? { nil }
     static func pauseAnalysis(_ handler: @escaping ShareMarginSilenceAnalysisHandler) -> ShareMarginSilenceAnalysisHandler { handler }
     static func heardWords(_ handler: @escaping AlignedInterjectionTranscriptionHandler) -> AlignedInterjectionTranscriptionHandler { handler }
+    static func lateTranscript(_ handler: @escaping AlignedInterjectionTranscriptionHandler) -> AlignedInterjectionTranscriptionHandler { handler }
     #endif
 }
