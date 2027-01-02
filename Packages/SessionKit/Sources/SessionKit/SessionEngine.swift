@@ -899,8 +899,13 @@ public final class SessionEngine {
                 }
                 return stopMidPlay(failure: "\(PlaybackStartGaveUp.failedPrefix)\(message)")
             }
-            if transportState == .waiting, !playbackCompleted {
-                switch playbackWait.observe(targetId: session.currentTargetId, source: waitSource(for: session), now: now()) {
+            let source = playbackWait.isActive || transportState == .waiting ? waitSource(for: session) : nil
+            let clockMs = source == nil || source == .voice ? nil : audio.currentMediaTimeMs()
+            let claimsPlaying = transportState == .playing && playbackWait.isActive
+                && !playbackWait.soundReturned(clockMs: clockMs, now: now())
+            if let source, transportState == .waiting || claimsPlaying, !playbackCompleted {
+                switch playbackWait.observe(
+                    targetId: session.currentTargetId, source: source, clockMs: clockMs, claimsPlaying: claimsPlaying, now: now()) {
                 case .waiting(let phase): snapshot.audioWait = phase
                 case .giveUp:
                     currentSession = updated

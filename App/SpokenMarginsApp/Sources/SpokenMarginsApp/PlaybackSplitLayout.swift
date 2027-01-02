@@ -70,8 +70,9 @@ extension EnvironmentValues {
     /// On its side, the pinned card's fold (#5490 Design ruling, sixth amendment, 2026-12-22): whether the card offers to
     /// fold so the page shows under it, whether the listener folded it, and how a chevron changes that. Nil elsewhere.
     @Entry var pinnedCardFold: PinnedCardFold?
-    /// On its side, Now's waiting text ("Preparing voice…", or why a start gave up, #5905) while it lasts: the scrubber
-    /// row draws it in the times' place, under the bar, as the compact dock does (#5623 Design §5). Nil elsewhere.
+    /// Now's waiting text ("Preparing voice…", or why a start gave up, #5905) while it lasts, where the scrubber row draws
+    /// it instead of the times: on its side (#5623 Design §5), and upright on an iPhone at accessibility sizes, where the
+    /// bar is pinned and the chapter row can be scrolled out of the dock's view (#7196). Nil elsewhere.
     @Entry var playbackScrubberStatus: PlaybackScrubberStatus?
     /// The window the player opens in, read by `PlaybackScreenHost` in the same layout pass that draws the player, so
     /// the player's first frame already knows whether to split (#6098). `.unknown` where no host gives it (a test that
@@ -102,11 +103,14 @@ struct PlaybackScreenHost: View {
     }
 }
 
-/// The start's status the split column's scrubber row draws in place of its times (`playbackScrubberStatus`).
+/// The start's status a scrubber row draws in place of its times (`playbackScrubberStatus`).
 struct PlaybackScrubberStatus: Equatable {
     let text: String
     /// The start ended without sound: the line leads with a warning symbol and has the gave-up identifier.
     let gaveUp: Bool
+    /// The status is fitted into the room the times keep under the bar, so nothing moves when it comes or goes (the
+    /// pinned bar, #7196). False on its side, where it wraps under the bar as tall as it needs.
+    var inTimesRoom = false
 }
 
 /// The landscape split's sizes for the controls column's buttons (#5490 Design, Default 11).
@@ -233,7 +237,7 @@ struct PlaybackScrubberRow<Leading: View, Bar: View, Trailing: View>: View {
     @Environment(\.playbackScrubberStatus) private var status
 
     var body: some View {
-        if let status {
+        if let status, !status.inTimesRoom {
             // The status takes the times' place while it lasts (#5623 Design §5): the bar keeps the row's width, and the
             // words wrap under it rather than being cut ("Tap Play to try again" must stay, audit on 342df1f).
             VStack(spacing: 6) {
@@ -241,13 +245,17 @@ struct PlaybackScrubberRow<Leading: View, Bar: View, Trailing: View>: View {
                 PlaybackScrubberStatusLine(status: status)
             }
         } else {
+            // With a status in the times' room, the times stay in the layout, unseen and unspoken.
             PlaybackScrubberRowLayout(labelsUnderBar: labelsUnderBar) {
-                leading
+                leading.opacity(status == nil ? 1 : 0).accessibilityHidden(status != nil)
                 bar
-                trailing
+                trailing.opacity(status == nil ? 1 : 0).accessibilityHidden(status != nil)
                 // Measured only, never drawn or spoken: the labels' widest, in the row's own font.
                 Text(widestLeading).hidden().accessibilityHidden(true)
                 Text(widestTrailing).hidden().accessibilityHidden(true)
+                if let status {
+                    PlaybackScrubberTimesRoomStatus(status: status)
+                }
             }
             // The times stop growing at accessibility3, where the dock's other small rows stop (#5970). At accessibility5
             // a 4-hour episode's two times took a line each under the bar on an iPhone SE, and with them the rows from
@@ -274,6 +282,25 @@ struct PlaybackScrubberStatusLine: View {
         .font(.subheadline)
         .foregroundStyle(AppColors.watchSecondary)
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// The start's status inside the times' room under the pinned bar (#7196): one line, whole, shrunk to fit rather than
+/// making the room taller, so nothing moves when it comes or goes.
+struct PlaybackScrubberTimesRoomStatus: View {
+    let status: PlaybackScrubberStatus
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if status.gaveUp { Image(systemName: "exclamationmark.circle").accessibilityHidden(true) }
+            Text(status.text)
+                .accessibilityIdentifier(status.gaveUp ? "playback.startGaveUp.label" : "playback.starting.label")
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.4)
+        .font(.subheadline)
+        .foregroundStyle(AppColors.watchSecondary)
+        .accessibilityShowsLargeContentViewer { Text(status.text) }
     }
 }
 
@@ -340,7 +367,14 @@ struct PlaybackScrubberRowLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard subviews.count >= 3 else { return }
         let parts = parts(width: bounds.width, subviews: subviews)
-        for hidden in subviews.dropFirst(3) { hidden.place(at: bounds.origin, proposal: .zero) }
+        for hidden in subviews.dropFirst(3).prefix(2) { hidden.place(at: bounds.origin, proposal: .zero) }
+        // A sixth subview is the status in the times' room: the whole of the labels' place under the bar.
+        if subviews.count > 5 {
+            let barHeight = subviews[1].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+            let top = parts.under ? bounds.minY + barHeight + Self.underSpacing : bounds.minY
+            subviews[5].place(at: CGPoint(x: bounds.midX, y: top), anchor: .top,
+                              proposal: ProposedViewSize(width: bounds.width, height: max(0, bounds.maxY - top)))
+        }
         if parts.under {
             let bar = subviews[1].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
             subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY),

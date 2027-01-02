@@ -16,7 +16,12 @@ final class PlaybackWaitTests: XCTestCase {
         func pause() throws { log.append("pause"); transport = .paused }
         func stop() throws { log.append("stop") }
         func currentCharOffset() -> Int? { nil }
-        func currentMediaTimeMs() -> Int? { ms }
+        /// The clock moves while the player is playing, as a real one does.
+        func currentMediaTimeMs() -> Int? {
+            if transport == .playing, !frozen { ms += 250 }
+            return ms
+        }
+        var frozen = false
         func currentPlaybackPosition() -> PlaybackPosition? {
             PlaybackPosition(mediaTimeMs: ms, durationMs: 4_740_000, anchorConfidence: .mediaTime)
         }
@@ -134,6 +139,24 @@ final class PlaybackWaitTests: XCTestCase {
         XCTAssertNil(engine.takeEndedWait(), "told once")
     }
 
+    /// Test Desk on 81872c0e: after a skip into audio not yet loaded the words showed, vanished, and came back.
+    func testAPlayerThatClaimsToPlayForAMomentWithAStillClockKeepsTheWords() throws {
+        let (engine, player) = try playing()
+        player.transport = .waiting
+        try run(engine, 7)
+        XCTAssertEqual(engine.snapshot.audioWait, .shown)
+        player.transport = .playing
+        player.frozen = true
+        try run(engine, 1)
+        XCTAssertEqual(engine.snapshot.audioWait, .shown, "nothing has sounded")
+        player.transport = .waiting
+        try run(engine, 0.5)
+        XCTAssertEqual(engine.snapshot.audioWait, .shown, "the wait did not start again")
+        player.transport = .playing // a claim that holds is believed, even with a clock that stays still
+        try run(engine, 4)
+        XCTAssertNil(engine.snapshot.audioWait)
+    }
+
     func testTheDeadlineStopsWithWordsAndPlayRetriesOnce() throws {
         let (engine, player) = try playing()
         player.transport = .waiting
@@ -145,7 +168,7 @@ final class PlaybackWaitTests: XCTestCase {
         XCTAssertTrue(PlaybackStartGaveUp.justGaveUp(from: start(old), to: start(engine.snapshot)))
         try run(engine, 5)
         XCTAssertTrue(PlaybackStartGaveUp.isGivenUp(start(engine.snapshot)), "the words stay")
-        XCTAssertEqual(engine.snapshot.currentMediaTimeMs, 60_000)
+        XCTAssertEqual(engine.snapshot.currentMediaTimeMs, old.currentMediaTimeMs)
         XCTAssertEqual(engine.takeEndedWait()?.outcome, "gave_up")
         player.transport = .playing
         _ = try engine.togglePlayPause()

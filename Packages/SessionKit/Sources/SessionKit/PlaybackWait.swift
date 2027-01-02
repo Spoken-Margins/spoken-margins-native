@@ -25,24 +25,50 @@ public struct PlaybackWait: Equatable, Sendable {
     }
 
     public static let showsAfter: TimeInterval = 5
+    /// How long a player may say it is playing, with its clock still, before it is believed.
+    static let believesPlayingAfter: TimeInterval = 3
+    /// The furthest the clock can move between two looks and still count as sound, not a jump to another place.
+    static let furthestStepMs = 5_000
 
     private var targetId: String?
     private var source: Source?
     private var since: Date?
+    private var clockMs: Int?
+    private var playingSince: Date?
 
     public init() {}
+
+    public var isActive: Bool { since != nil }
+
+    /// The player says it is playing again. A player can say so for a moment while nothing sounds, after a seek into
+    /// audio it doesn't have, so the wait ends only once the clock moves, or the claim has held. A voice has no clock.
+    public mutating func soundReturned(clockMs: Int?, now: Date) -> Bool {
+        guard let clockMs, let last = self.clockMs else { return true }
+        if clockMs > last, clockMs - last < Self.furthestStepMs { return true }
+        guard let playingSince else {
+            self.playingSince = now
+            self.clockMs = clockMs
+            return false
+        }
+        return now.timeIntervalSince(playingSince) >= Self.believesPlayingAfter
+    }
 
     /// Forgets the wait, and returns it when it had lasted `showsAfter`.
     @discardableResult
     public mutating func end(outcome: String, now: Date) -> Ended? {
-        defer { targetId = nil; source = nil; since = nil }
+        defer { targetId = nil; source = nil; since = nil; clockMs = nil; playingSince = nil }
         guard let since, let source else { return nil }
         let waited = now.timeIntervalSince(since)
         return waited >= Self.showsAfter ? Ended(source: source, seconds: Int(waited), outcome: outcome) : nil
     }
 
-    public mutating func observe(targetId: String, source: Source, now: Date) -> Verdict {
+    /// A silent look. `clockMs` is where the player's clock stands, nil for a voice.
+    public mutating func observe(targetId: String, source: Source, clockMs: Int?, claimsPlaying: Bool = false, now: Date) -> Verdict {
         self.source = source
+        if !claimsPlaying {
+            self.clockMs = clockMs
+            playingSince = nil
+        }
         let first: PlaybackWaitPhase? = source == .stream ? .brief : nil
         guard let since, self.targetId == targetId, now >= since else {
             self.targetId = targetId

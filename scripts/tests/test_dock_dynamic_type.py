@@ -245,14 +245,14 @@ class DockDynamicTypeTests(unittest.TestCase):
         self.assertNotIn("playbackStartSlotText", column)
         split = _strip((APP / "PlaybackSplitLayout.swift").read_text())
         scrubber = split[split.index("struct PlaybackScrubberRow<"):split.index("struct PlaybackScrubberRowLayout")]
-        self.assertRegex(scrubber, r"if let status \{\s*VStack\(spacing: 6\) \{\s*bar\s*"
+        self.assertRegex(scrubber, r"if let status, !status\.inTimesRoom \{\s*VStack\(spacing: 6\) \{\s*bar\s*"
                                    r"PlaybackScrubberStatusLine\(status: status\)")
         line = split[split.index("struct PlaybackScrubberStatusLine"):]
         self.assertIn(".fixedSize(horizontal: false, vertical: true)", line)
         self.assertNotIn("lineLimit", line[:line.index("\n}\n")])
         self.assertIn("playbackTransport(skim: activeSplit != nil, flanks: activeSplit == nil)", rows)
         row = playback[playback.index("PlaybackChapterRowView("):playback.index("playbackPosition", playback.index("PlaybackChapterRowView("))]
-        self.assertIn("waitingText: model.playbackStartSlotText", row)
+        self.assertIn("waitingText: statusInPinnedBar ? nil : model.playbackStartSlotText", row)
         transport = playback[playback.index("private func playbackTransport("):playback.index("private var playbackRateControl")]
         self.assertIn("if skim { chapterControl(.backward) }", transport)
         self.assertIn("if skim { chapterControl(.forward) }", transport)
