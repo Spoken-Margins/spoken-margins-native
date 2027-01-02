@@ -65,6 +65,8 @@ public actor LiveSessionFileWorker {
         public var filed: [FiledMargin] = []
         public var placements: [PlayerPlacement] = []
         public var answers: [WatchMarginAnswer] = []
+        /// Lock Screen Marks whose save failed, by Margin id: they must stay queued (#7237).
+        public var unsavedMarkIds: Set<String> = []
         /// True when a stored session changed.
         public var changed = false
 
@@ -630,10 +632,13 @@ public actor LiveSessionFileWorker {
         now: Date = Date()
     ) -> Pass {
         var pass = Pass()
-        guard collection != nil else { return pass }
+        guard collection != nil else {
+            pass.unsavedMarkIds = Set(times.map(Self.markId))
+            return pass
+        }
         sessions()
         for time in times {
-            let id = "mark-\(Int((time.timeIntervalSince1970 * 1_000).rounded()))"
+            let id = Self.markId(time)
             let margin = LiveSessionMargin(id: id, text: "", markedAt: time, isBlindMark: true)
             let incoming = LiveSessionFiling.Incoming(marginId: id, markedAt: time)
             let decision = LiveSessionFiling.decide(incoming, sessions: candidates(), deletions: deletions, playerRuns: playerRuns, now: now)
@@ -645,10 +650,19 @@ public actor LiveSessionFileWorker {
                 ))
                 continue
             }
-            if (try? place(margin, by: decision, playingThen: hint)) != nil { pass.changed = true }
+            do {
+                if try place(margin, by: decision, playingThen: hint) != nil { pass.changed = true }
+            } catch {
+                pass.unsavedMarkIds.insert(id)
+            }
         }
         tidy(now: now, pass: &pass)
         return pass
+    }
+
+    /// A Lock Screen Mark's Margin id, from its tap time, so a Mark read again is the same Margin.
+    static func markId(_ time: Date) -> String {
+        "mark-\(Int((time.timeIntervalSince1970 * 1_000).rounded()))"
     }
 
     /// Files a Mark tapped on the Watch (#6527): a blind Margin with no words and no recording, by the rule for a Watch
