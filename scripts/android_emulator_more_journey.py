@@ -501,7 +501,9 @@ class More(Screens):
         self.shot("kit-episode-margins")
 
 
-MORE = ("pdf", "markdown", "epub_file", "audio_file", "friend_file", "kit_article")
+MORE = ("pdf", "markdown", "epub_file", "audio_file", "apple_link", "paste_button", "browse_and_search", "opml",
+        "quiet_and_collections", "substack", "pictures", "map_and_jump", "queue", "friend_file", "hide_and_back_up",
+        "kit_article", "kit_episode")
 
 
 def more_journey(journey):
