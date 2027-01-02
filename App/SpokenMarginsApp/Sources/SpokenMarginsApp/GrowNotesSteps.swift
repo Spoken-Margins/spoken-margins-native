@@ -136,7 +136,7 @@ struct GrowNotesFlow: View {
         // paper below, so the paper never shows a different note from the one written.
         .onReceive(model.$marginRows) { rows in
             guard !fromSettings, let margin,
-                  let now = rows.first(where: { $0.interjection.id == margin.id })?.interjection,
+                  let now = rows.first(where: { $0.interjection.sessionScopedId == margin.sessionScopedId })?.interjection,
                   GrownNote.paperChanged(from: margin, to: now) else { return }
             self.margin = now
         }

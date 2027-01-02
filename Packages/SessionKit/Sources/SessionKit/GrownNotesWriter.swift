@@ -223,11 +223,12 @@ public actor GrownNotesWriter {
         }
     }
 
-    /// Whether a record is this item's. A Margin note taken over from a lost record (rule 10) names no item, so its
-    /// file name, which starts with the item's title, says whose it may be.
-    static func isOf(_ item: GrownItem, _ record: Record) -> Bool {
-        record.itemID == item.id
-            || (record.itemID.isEmpty && record.fileName.hasPrefix(VaultNoteNames.cut(GrownNote.itemStem(title: item.title))))
+    /// `stem.md` or `stem 2.md`, where `stem` is the name this Margin's own note takes.
+    static func isName(_ fileName: String, ofNoteFor margin: GrownMargin, title: String) -> Bool {
+        let stem = GrownNote.marginStem(title: title, margin: margin).stem
+        guard fileName.hasSuffix(".md"), fileName.hasPrefix(stem) else { return false }
+        let rest = fileName.dropLast(3).dropFirst(stem.count)
+        return rest.isEmpty || (rest.first == " " && Int(rest.dropFirst()) != nil)
     }
 
     /// An upgraded record's Margins that its note couldn't name: each goes to this item's oldest listen with that id that
@@ -235,10 +236,15 @@ public actor GrownNotesWriter {
     static func place(_ item: GrownItem, in records: inout [String: Record]) {
         var claimed = Set(records.values.flatMap(\.keys))
         for var record in records.values.sorted(by: { $0.noteID < $1.noteID })
-        where isOf(item, record) && (record.unplacedHolds != nil || record.unplacedPlaceholders != nil) {
+        where (record.itemID == item.id || record.itemID.isEmpty) && (record.unplacedHolds != nil || record.unplacedPlaceholders != nil) {
             func take(_ bare: [String]) -> [String] {
                 bare.compactMap { id in
-                    let margin = item.margins.filter { $0.id == id && !claimed.contains($0.key) }
+                    // A Margin note taken over from a lost record (rule 10) names no item: only the Margin whose note
+                    // has exactly this file name may be the one it held.
+                    let margin = item.margins.filter {
+                        $0.id == id && !claimed.contains($0.key)
+                            && (!record.itemID.isEmpty || isName(record.fileName, ofNoteFor: $0, title: item.title))
+                    }
                         .min { ($0.recordedAt, $0.key) < ($1.recordedAt, $1.key) }
                     if let margin { claimed.insert(margin.key) }
                     return margin?.key
@@ -247,6 +253,8 @@ public actor GrownNotesWriter {
             record.heldKeys = (record.heldKeys ?? []) + take(record.unplacedHolds ?? [])
             record.placeholderKeys = (record.placeholderKeys ?? []) + take(record.unplacedPlaceholders ?? [])
             if record.part == .margin, record.marginKey == nil { record.marginKey = record.keys.first }
+            // An ownerless record none of this item's Margins fits stays unplaced for the item it does belong to.
+            if record.itemID.isEmpty, record.keys.isEmpty { continue }
             record.unplacedHolds = nil
             record.unplacedPlaceholders = nil
             records[record.noteID] = record
@@ -281,7 +289,11 @@ public actor GrownNotesWriter {
         Self.upgrade(&records, notesFolder: notesFolder)
         for item in items {
             // A note of this item that iCloud has still to download can't say what it holds, so nothing is written yet.
-            if records.values.contains(where: { $0.heldKeys == nil && Self.isOf(item, $0) }) {
+            // By bare id too: an older note can hold another item's words, and which isn't known until it is read.
+            let bareIDs = Set(item.margins.map(\.id))
+            if records.values.contains(where: {
+                $0.heldKeys == nil && ($0.itemID == item.id || !bareIDs.isDisjoint(with: $0.holds + $0.placeholders))
+            }) {
                 report.waitingForDownload += 1
                 continue
             }

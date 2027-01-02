@@ -222,7 +222,27 @@ final class GrownNotesRepeatedIDTests: XCTestCase {
         record["itemID"] = ""
         try write("", "other.txt")
         try writeOldJournal([record])
-        try await deliver([item(0, "Alpha", [margin("s-a", "ij-001", "Alpha one.")])], destination(shape: .margin))
-        XCTAssertEqual(try count("Alpha one."), 0)
+        // "Alpha Beta"'s note is not Alpha's, though the title starts the same, and Alpha's Margin is still written.
+        let beta = item(1, "Alpha Beta", [margin("s-b", "ij-001", "Beta one.")])
+        let moved = GrownNote.marginStem(title: "Alpha Beta", margin: beta.margins[0]).stem + ".md"
+        var owned = record
+        owned["fileName"] = moved
+        try writeOldJournal([owned])
+        try await deliver([item(0, "Alpha", [margin("s-a", "ij-001", "Alpha one.")]), beta], destination(shape: .margin))
+        XCTAssertEqual(try count("Alpha one."), 1)
+        XCTAssertEqual(try count("Beta one."), 0)
+    }
+
+    /// A shared note iCloud hasn't downloaded may hold either item's words: neither is written until it can be read.
+    func testAnotherItemWaitsForAnUndownloadedSharedNote() async throws {
+        try write("", "other.txt")
+        // The placeholder iCloud leaves for a file it hasn't downloaded.
+        try write("", ".Alpha – Alpha one.md.icloud")
+        try writeOldJournal([oldRecord(
+            "grown:margin:ij-001", item: 0, part: "margin", fileName: "Alpha – Alpha one.md", text: "x", holds: ["ij-001"],
+            marginID: "ij-001")])
+        let report = try await deliver([item(1, "Bravo", [margin("s-b", "ij-001", "Bravo one.")])], destination(shape: .margin))
+        XCTAssertEqual(report.waitingForDownload, 1)
+        XCTAssertEqual(try count("Bravo one."), 0)
     }
 }
