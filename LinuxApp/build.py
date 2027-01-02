@@ -138,10 +138,10 @@ def app_sources():
     sources += swift_files(APP / "Gate2Shared/Sources") + swift_files(APP / "SharedSources") + swift_files(APP / "GoogleDocSteps")
     sources += [KIT / f"Sources/SessionKit/{n}.swift" for n in ("LiveSessionMarkInbox", "CompactCommandInbox", "HandoffPayloadID")]
     sources += [APP / f"SpokenMarginsGate2Widget/Sources/{n}.swift" for n in ("Gate2LiveActivityWidget", "LiveSessionActivityWidget")]
-    return sources + sorted((HERE / "AppExtras").glob("*.swift"))
+    return [s for s in sources if s.exists()] + sorted((HERE / "AppExtras").glob("*.swift"))
 
 def app_flags():
-    return ["-swift-version", LANG, "-I", str(DARWIN), "-enable-testing", "-Xllvm", "-sil-disable-pass=send-non-sendable", "-Xfrontend", "-solver-expression-time-threshold=300", "-Xfrontend", "-solver-memory-threshold", "-Xfrontend", "4000000000", *[f"-D{c}" for c in CONDITIONS]]
+    return ["-swift-version", LANG, "-I", str(DARWIN), "-enable-testing", "-Xllvm", "-sil-disable-pass=send-non-sendable", "-Xfrontend", "-solver-expression-time-threshold=60", "-Xfrontend", "-solver-memory-threshold", "-Xfrontend", "4000000000", *[f"-D{c}" for c in CONDITIONS]]
 
 def build_app(typecheck):
     copies = mirror.mirror(named(app_sources()), OUT / "mirror/SpokenMarginsApp", app=True)

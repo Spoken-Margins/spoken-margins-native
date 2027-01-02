@@ -1,5 +1,8 @@
 """Copies Swift sources, changing only what Linux's compiler can't read. Line numbers and #filePath stay the original's."""
-import pathlib, re
+import json, os, pathlib, re
+
+# One line of one file to break on purpose: {"file": name, "line": number, "new": text}. The original is never touched.
+BREAK = json.loads(os.environ.get("SM_BREAK", "null"))
 
 def balanced(text, start):
     """The index after the bracket that closes the one at `start`, reading past string literals and comments."""
@@ -49,8 +52,10 @@ PATCHES = [
     ("fflush(stdout)", "fflush(nil)"), (".contains(.toggleButton)", ".contains(.button)"),
     ("visibleMediaChapters.map { chapter in\n                PlaybackTimelineEntry.mediaChapter(", "visibleMediaChapters.map { chapter -> PlaybackTimelineEntry in _ = 0\n                return PlaybackTimelineEntry.mediaChapter("),
     ("timelineListeningMapScenes.map { scene in\n                PlaybackTimelineEntry.listeningMapScene(", "timelineListeningMapScenes.map { scene -> PlaybackTimelineEntry in _ = 0\n                return PlaybackTimelineEntry.listeningMapScene("),
+    ("model.selectedItem.listeningMapScenes.map { scene in\n                PlaybackTimelineEntry.listeningMapScene(", "model.selectedItem.listeningMapScenes.map { scene -> PlaybackTimelineEntry in _ = 0\n                return PlaybackTimelineEntry.listeningMapScene("),
     # Spelled out, because this compiler is slower than Xcode 27's at working these types out.
     ("let sourceEntries = (model.selectedItem.chapters", "let sourceEntries: [PlaybackTimelineEntry] = (model.selectedItem.chapters"),
+    ("let position = (margin.resolution", "let position: Int = (margin.resolution"),
     (') ?? .plainText', ') ?? UTType.plainText'), (') ?? .data,', ') ?? UTType.data,'), (') ?? .audio,', ') ?? UTType.audio,'),
     ("26 * Self.heights[index] * swing", "26 * Self.heights[index] * CGFloat(swing)"),
     ("MainActor.assumeIsolated { WatchMarginReceiver.shared.processInbox() }", "MainActor.assumeIsolated { _ = WatchMarginReceiver.shared.processInbox() }"),
@@ -106,11 +111,16 @@ def on_main(text):
         text = text[:m.end() + 1] + " " + call + text[m.end() + 1:end - 1] + "} }" + text[end:]; i = m.end()
     return text
 
+def broken(source):
+    text = source.read_text()
+    if not BREAK or source.name != BREAK["file"]: return text
+    lines = text.split("\n"); lines[BREAK["line"] - 1] = BREAK["new"]; return "\n".join(lines)
+
 def mirror(sources, out, app=False):
     """`sources` is [(file, name under out)]. Returns the copies."""
     out = pathlib.Path(out); out.mkdir(parents=True, exist_ok=True); copies = []
     for source, name in sources:
-        text = f'#sourceLocation(file: "{source}", line: 1)\n' + rewrite(source.read_text(), app)
+        text = f'#sourceLocation(file: "{source}", line: 1)\n' + rewrite(broken(source), app)
         copy = out / name
         if not copy.exists() or copy.read_text() != text: copy.write_text(text)
         copies.append(copy)
