@@ -306,7 +306,7 @@ class Third(More):
         time.sleep(3)
         self.shot("folder-picker")
         if not self.has("Vault", seconds=5):
-            self.press("Documents")  # the picker opens at the top of the phone's storage
+            self.tap("Documents")  # the picker opens at the top of the phone's storage
         self.press("Vault")
         self.tap("USE THIS FOLDER", "Use this folder")
         self.tap("ALLOW", "Allow")
