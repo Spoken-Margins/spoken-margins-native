@@ -1,0 +1,18 @@
+{
+  "known": {
+    "Gate1AppModelWorkflowTests.testVoicePreferencesSnapshotRestoresASavedVoiceAndPendingChoice": "Two equal stored settings don't compare equal as objects on Linux.",
+    "LaunchRecorderTests.testTheKernelGivesAProcessStartJustBeforeNow": "Only Apple's kernel says when a process started; the Darwin stand-in says it can't.",
+    "MemoryFootprintRecorderTests.testTheRealReaderReportsTheFootprintJetsamCounts": "Only Apple's kernel reports the footprint; the Darwin stand-in says it can't.",
+    "PodcastDownloadBackgroundSessionTests.testADownloadWaitingTooLongForTheOldSessionFailsAndRetriesOnceItIsFree": "Linux's URLSession never gives a background identifier back.",
+    "PodcastDownloadBackgroundSessionTests.testSecondCoordinatorOnTheSameBackgroundIdentifierWaitsForTheFirstToInvalidate": "Linux's URLSession never gives a background identifier back, so this one hangs.",
+    "ReadLaterConnectionStatusAppTests.testTheShellForwardsEditsToTheCoreAndPublishesBeforeEachOne": "OpenCombine makes a new objectWillChange each time for a class with no @Published, so nothing hears it.",
+    "ShareFilePresenterTests.testThePopoverIsAnchoredAtTheCentreWithNoArrow": "The UIKit stand-in has no popover controller.",
+    "SourceLinkImportTests.testAFeedTheSizeOfALongRunningDailyShowResolvesToItsNewestEpisode": "Linux's XML parser refuses a document over about 10 MB; the test says so itself.",
+    "SpeechAskControllerTests.testTheUnitTestHostKeepsIOSsSpeechPromptClosed": "The app's start-up code doesn't run here (mirror.py drops @main).",
+    "SpokenMarginsPackageImportCoordinatorTests.testAClubPostAlreadyInTheLibraryIsTheClubsAgainUnlessAnotherClubOwnsIt": "The packet written a second time to the same path can't be copied on Linux (NSCocoaErrorDomain 260). The cause is not traced.",
+    "VoiceDownloadsTests.testTheDeviceProbeReadsAModelTheChipTableKnows": "The machine is x86_64, not an iPhone or iPad."
+  },
+  "not_judged": {
+    "DefaultsCacheTests": "Linux announces no UserDefaults write, so the stand-in reads every time and nothing here can tell whether the cache follows one."
+  }
+}

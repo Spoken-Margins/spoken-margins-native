@@ -207,12 +207,12 @@ final class VaultTagsTests: XCTestCase {
         let writer = GrownNotesWriter(journalURL: journal)
         let folder = vault.appendingPathComponent("House")
         var held = try await writer.held(destinationID: "house", notesFolder: folder, access: vault)
-        XCTAssertEqual(held.map(\.marginID), ["m1", "m2"])
+        XCTAssertEqual(held.map(\.marginID), ["s1::m1", "s1::m2"])
         XCTAssertEqual(held.map(\.holdsWords), [true, false])
         // The listener adds a line: the Margin is still there. Takes the paragraph out: it isn't.
         try write("Vault/House/Engine.md", try read("Vault/House/Engine.md") + "mine\n")
         held = try await writer.held(destinationID: "house", notesFolder: folder, access: vault)
-        XCTAssertEqual(held.map(\.marginID), ["m1", "m2"])
+        XCTAssertEqual(held.map(\.marginID), ["s1::m1", "s1::m2"])
         try write("Vault/House/Engine.md", "only mine now\n")
         held = try await writer.held(destinationID: "house", notesFolder: folder, access: vault)
         XCTAssertEqual(held, [])
@@ -254,7 +254,7 @@ final class VaultTagsTests: XCTestCase {
 
         var filings = MarginFilingBook()
         filings.file(marginID: "s1::m1", sessionID: "s1", itemID: "item-1", in: "in")
-        let held = [GrownNotesWriter.Held(itemID: "item-1", marginID: "m1", fileName: "Engine.md")]
+        let held = [GrownNotesWriter.Held(itemID: "item-1", marginID: "s1::m1", fileName: "Engine.md")]
         let projects = [(id: "in", name: "House", place: places["in"]!, notesFolder: house, held: held)]
         XCTAssertEqual(
             GrownVaultPlace.filedElsewhere(for: everyPlace, filings: filings, projects: projects),
@@ -276,7 +276,7 @@ final class VaultTagsTests: XCTestCase {
     func testAProjectPathALinkCannotHoldLeavesTheWordsInBothNotes() {
         var filings = MarginFilingBook()
         filings.file(marginID: "s1::m1", sessionID: "s1", itemID: "item-1", in: "in")
-        let held = [GrownNotesWriter.Held(itemID: "item-1", marginID: "m1", fileName: "Engine.md")]
+        let held = [GrownNotesWriter.Held(itemID: "item-1", marginID: "s1::m1", fileName: "Engine.md")]
         for folder in ["C# notes", "A|B", "x^y", "[old]"] {
             let every = GrownVaultPlace(key: "/v", root: "/v")
             let projects = [(
@@ -308,7 +308,7 @@ final class VaultTagsTests: XCTestCase {
             // Restored: the picks file is gone, so the Margins come back without their lines.
             typed.words = "Read later"
             item.margins = [margin, spoken, typed].map { var copy = $0; copy.tagsLine = nil; return copy }
-            let found = try await writer.tagLines(of: item.margins, destinationID: destination.id)
+            let found = try await writer.tagLines(of: item.margins, destinationID: destination.id, notesFolder: folder, access: vault)
             XCTAssertEqual(found, [
                 Interjection.sessionScopedId(sessionId: "s1", id: "m1"): "#ai/evals [[Scaling laws|laws]]",
                 Interjection.sessionScopedId(sessionId: "s1", id: "m2"): "#later",

@@ -181,3 +181,52 @@ test('Back up all Margins saves one .zip that opens here and in a fresh browser,
   await shot(freshPage, info, '33-restored');
   await fresh.close();
 });
+
+/** Writes a Margin in the open player. */
+async function writeMargin(page: Page, words: string) {
+  const nowPlaying = page.getByRole('dialog', { name: EPISODE_3 });
+  await nowPlaying.getByRole('button', { name: 'Write a Margin' }).click();
+  await nowPlaying.getByLabel(/Your Margin at/).fill(words);
+  await nowPlaying.getByRole('button', { name: 'Save Margin' }).click();
+  await expect(nowPlaying.getByLabel(/Your Margin at/)).toHaveCount(0);
+}
+
+// A tab reads the store once, when it loads (#7240): the backup must read it again at the tap.
+for (const held of [1, 0]) {
+  test(`a tab opened earlier, holding ${held}, backs up the Margins another tab made since, and then lists them`, async ({ page, context }, info) => {
+    if (held) {
+      await followAndPlay(page);
+      await writeMargin(page, 'Made in this tab.');
+    }
+    await page.goto('./#settings');
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Back up all Margins' })).toBeVisible();
+    await expect(page.getByText('No Margins yet.')).toHaveCount(held ? 0 : 1);
+
+    const other = await context.newPage();
+    await serveFixtures(other);
+    if (held) {
+      await other.goto('./#following');
+      await other.getByRole('button', { name: /Play the newest episode/ }).click();
+    } else {
+      await followAndPlay(other);
+    }
+    for (const words of ['Newer tab, one.', 'Newer tab, two.', 'Newer tab, three.']) await writeMargin(other, words);
+
+    await page.bringToFront();
+    const downloaded = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Back up all Margins' }).click();
+    const download = await downloaded;
+    await expect(page.getByText(`Backed up ${held + 3} Margins from 1 episode as ${download.suggestedFilename()}.`)).toBeVisible();
+    await expect(page.getByTestId('last-backup')).toHaveText(/^Last backed up .+\.$/);
+    const packets = await packetsInBackup(new Uint8Array(readFileSync(await download.path())));
+    const read = await Promise.all(packets.map((p) => readPacket(p.bytes)));
+    expect(read.flatMap((p) => p.margins.map((m) => m.text)).sort()).toEqual(
+      [...(held ? ['Made in this tab.'] : []), 'Newer tab, one.', 'Newer tab, three.', 'Newer tab, two.'],
+    );
+    await shot(page, info, `36-backup-from-older-tab-${held}`);
+
+    await tab(page, 'Margins');
+    await expect(page.getByText('Newer tab, three.')).toBeVisible();
+  });
+}

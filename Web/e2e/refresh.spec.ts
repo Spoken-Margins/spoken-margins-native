@@ -115,6 +115,17 @@ test('a feed that needs the server is skipped quietly once that is off, with one
   await expect(page.getByRole('button', { name: /latest .*: Episode 4: Fresh this morning$/ })).toBeVisible();
 });
 
+test('offline, a tapped refresh says so and reads nothing', async ({ page, context }) => {
+  const feed = await serveChangingFeed(page);
+  await follow(page, FEED);
+  await expect(page.getByTestId('refresh-status')).toHaveText('Checked just now');
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Check for new episodes' }).click();
+  await expect(page.getByText('You’re offline. Connect to the internet to check for new episodes.')).toBeVisible();
+  expect(feed.reads).toBe(1);
+  await context.setOffline(false);
+});
+
 // #6544: "Checked just now" and the toast are only true if the server didn't answer from its feed memory. The tap
 // asks the relay with fresh=1; an automatic read (app open, back to the foreground) and following a show never do.
 test('a tapped refresh asks the server for a fresh read, and automatic reads never do', async ({ page }) => {

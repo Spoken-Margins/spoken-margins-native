@@ -37,6 +37,7 @@ class FakeTransport(private val clock: () -> Long) : SourceTransport {
             null -> 0
         }
     override val buffering = false
+    override var voiceNow: VoiceNow? = null
     override val spoken: IntRange?
         get() = (source as? Source.Narrated)?.let { val at = (positionMs / 100).toInt(); at until (at + 1).coerceAtMost(it.text.length) }
 

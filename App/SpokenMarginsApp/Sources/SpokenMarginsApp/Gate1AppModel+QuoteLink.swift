@@ -284,12 +284,12 @@ extension Gate1AppModel {
     /// Notes 2 to 5 reached in play (#6376 screen 9; after Keep, every kept note): the silent-stop card, "Link note · about
     /// 31:05" over the note, for 30 s of the episode. Nothing is read aloud and no tone sounds (`StopCues` offers no link
     /// note). Only in play: a seek or a Skim past a note raises nothing. A friend's Margin waiting or sounding keeps the
-    /// slot, and Margins off for this listen raises nothing.
+    /// slot (one Next Margin is only counting down to does not, #7083), and Margins off for this listen raises nothing.
     func observeLinkNoteCrossing(previous: SessionSnapshot, current: SessionSnapshot) {
         guard current.status.isPlaybackActive, let itemId = current.itemId, itemId == selectedItem.id,
               previous.itemId == itemId,
               !SharedMarginOfferQueue.isPlayheadJump(previous: previous, current: current),
-              playingImportedCommentary == nil, pendingImportedCommentary == nil, marginMoment == nil,
+              playingImportedCommentary == nil, pendingImportedCommentary == nil, QuoteLinkNotes.mayShow(during: marginMoment),
               allowsAutomaticMargin(itemId: itemId) else { return }
         let notes = linkNotes(itemId: itemId)
         guard !notes.isEmpty,

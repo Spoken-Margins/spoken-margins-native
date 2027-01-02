@@ -47,7 +47,8 @@
 //   replyrate429   429 rate_limited           replybusy503  503 busy
 //   replyslow001   201, but its reply part answers only after 8 seconds: the page has given up by then (5 s)
 //   replyessay01   201, with vectorarticle1's essay packet: the listen-here card's answer row (#6054)
-// `GET /__stub/reply/<link id>` gives a spec the box id of a link (test-only).
+// `GET /__stub/reply/<link id>` gives a spec the box id of a link, and `POST /__stub/reset` empties every box and gives
+// the retry box its one 429 back (test-only).
 // Quote links (#6376): `/q` and `/q/` serve the app's page, as the web host does; a spec answers `POST /api/v1/quote`
 // with its own route (e2e/quote-link.spec.ts).
 // Run: node e2e/link-stub-server.ts (Node 24 strips the types). Port 4174, or SM_LINK_STUB_PORT.
@@ -321,7 +322,7 @@ const REPLY_LINKS: Record<string, string[]> = {
 // Reply links whose packet isn't vectorvoice01's: an article the browser can't play, for the listen-here card's answer row (#6054).
 const REPLY_PACKETS: Record<string, Uint8Array> = { replyessay01: essayPacket };
 REPLY_LINKS.replyessay01 = [];
-for (const [id, answers] of Object.entries(REPLY_LINKS)) {
+for (const id of Object.keys(REPLY_LINKS)) {
   const box = createHash('sha256').update(id).digest('hex').slice(0, 32);
   const seal = Buffer.from(SEAL_KEY).toString('base64url');
   const part = new TextEncoder().encode(JSON.stringify({ v: 1, box, post: POST_PROOF, seal }));
@@ -330,10 +331,17 @@ for (const [id, answers] of Object.entries(REPLY_LINKS)) {
     packet: await sealPart(REPLY_PACKETS[id] ?? await voicePacketOfLength(SERVED_EPISODE_MS), PART.packet, vectorKey),
     reply: await sealPart(part, REPLY_PART, vectorKey),
   });
-  // Error rows repeat for every post; the retry row answers its error once, then takes posts.
-  boxes.set(box, { answers: id === 'replyretry01' ? [...answers] : answers.length ? Array(1000).fill(answers[0]) : [], posts: [] });
   boxOfLink.set(id, box);
 }
+
+/** Every box as it starts: no posts, and its error answers still to give. `POST /__stub/reset` calls this between tests. */
+function resetBoxes(): void {
+  for (const [id, answers] of Object.entries(REPLY_LINKS)) {
+    // Error rows repeat for every post; the retry row answers its error once, then takes posts.
+    boxes.set(boxOfLink.get(id) as string, { answers: id === 'replyretry01' ? [...answers] : answers.length ? Array(1000).fill(answers[0]) : [], posts: [] });
+  }
+}
+resetBoxes();
 
 // Introduction links (#4784): the vector's preview with the mark `make-share-link --intro` adds.
 const SLOW_INTRO = 'introslow001';
@@ -444,6 +452,12 @@ createServer(async (req, res) => {
   const boxRoute = /^\/api\/v1\/clubs\/([0-9a-f]{32})\/posts$/.exec(url.pathname);
   if (boxRoute) return postToBox(req, res, boxRoute[1]);
   if (url.pathname === REPORT_PATH && req.method === 'POST') return recordViolation(req, res);
+  if (url.pathname === '/__stub/reset' && req.method === 'POST') {
+    resetBoxes();
+    res.writeHead(204);
+    res.end();
+    return;
+  }
   if (req.method !== 'GET') return answer(res, 'method');
   const peek = /^\/__stub\/(box|reply)\/([A-Za-z0-9_-]{1,64})$/.exec(url.pathname);
   if (peek && peek[1] === 'box') {

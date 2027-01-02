@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
-import { feedFixture, serveAudio, serveFixtures, startFromBeginning } from './fixtures.ts';
+import { feedFixture, serveAudio, serveFixtures, startFromBeginning, storedRows } from './fixtures.ts';
 
 const STUB = 'http://127.0.0.1:4174';
 const vector = JSON.parse(
@@ -76,4 +76,25 @@ test('a share link for a Substack post plays its voice and puts the sender’s M
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Margins' }).click();
   await expect(page.getByText('A written Margin from the web, 1:05 in.')).toBeVisible();
   await expect(page.getByText('Another at ten minutes.')).toBeVisible();
+});
+
+test('the same link opened again starts Play at the friend’s saved place, not from the start (#7266)', async ({ page }) => {
+  await serveFixtures(page);
+  await page.route(`${POST}*`, (route) =>
+    route.fulfill({ status: 200, body: feedFixture('substack-preloads-json-generated-voice-page.html'), headers: { 'access-control-allow-origin': '*', 'content-type': 'text/html' } }),
+  );
+  await serveAudio(page, 'https://substack-video.s3.amazonaws.com/**');
+  await page.goto(LINK);
+  await startFromBeginning(page, 'Play');
+  await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeGreaterThan(0.3);
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => {
+    a.currentTime = 90;
+    a.pause();
+  });
+  await expect.poll(async () => (await storedRows<{ seconds: number }>(page, 'positions')).map((p) => Math.floor(p.seconds))).toEqual([90]);
+
+  await page.goto('./');
+  await page.goto(LINK);
+  await startFromBeginning(page, 'Play');
+  await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(90);
 });

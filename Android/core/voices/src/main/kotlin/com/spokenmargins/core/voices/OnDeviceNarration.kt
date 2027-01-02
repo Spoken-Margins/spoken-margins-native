@@ -148,15 +148,16 @@ class OnDeviceNarration internal constructor(
         scope.launch {
             val models = VoiceStore.catalog(phone.asset)
             catalog.value = models
-            combine(phone.store.downloads, phone.store.installs, phone.system.voices) { _, _, system -> system }.collectLatest { system ->
-                list.value = rows(models, system)
+            combine(phone.store.downloads, phone.store.installs, phone.system.voices, phone.system.canRead) { _, _, system, canRead -> system to canRead }
+                .collectLatest { (system, canRead) ->
+                list.value = rows(models, system, canRead)
                 val wanted = phone.selection.voiceId
                 chosen.value = list.value.firstOrNull { it.id == wanted } ?: list.value.first()
             }
         }
     }
 
-    private fun rows(models: List<VoiceModel>, system: List<Pair<String, String>>): List<Voice> {
+    private fun rows(models: List<VoiceModel>, system: List<Pair<String, String>>, canRead: Boolean? = null): List<Voice> {
         fun downloaded(id: String, name: String, engine: Voice.Engine): Voice {
             val model = models.firstOrNull { it.id == VoiceIds.model(id) }
             val download = model?.let { phone.store.downloads.value[it.id] }
@@ -173,7 +174,7 @@ class OnDeviceNarration internal constructor(
             downloaded(VoiceIds.JAMES, "James", Voice.Engine.Supertonic),
             downloaded(VoiceIds.LILY, "Lily", Voice.Engine.Supertonic),
             downloaded(VoiceIds.KOKORO, "Kokoro", Voice.Engine.Kokoro),
-            Voice(VoiceIds.SYSTEM, "Phone voice", Voice.Engine.System),
+            Voice(VoiceIds.SYSTEM, "Phone voice", Voice.Engine.System, if (canRead == false) Voice.State.Unavailable else Voice.State.Ready),
         ) + system.map { (name, shown) -> Voice("${VoiceIds.SYSTEM}:$name", "Phone voice, $shown", Voice.Engine.System) }
     }
 
@@ -298,12 +299,13 @@ class OnDeviceNarration internal constructor(
         val store = itemId?.let(::prepared)
         models()
         var voice = voiceId ?: phone.selection.voiceId
+        // Why Kitten is standing in. It goes with each chunk it made, so it is said when that chunk is heard.
+        var standIn: String? = null
         if (!VoiceIds.isSystem(voice) && voice != VoiceIds.KITTEN && folder(voice) == null) {
-            explanation.value = "That voice isn't on this phone yet, so Kitten is reading."
+            standIn = "That voice isn't on this phone yet, so Kitten is reading."
             voice = VoiceIds.KITTEN
-        } else {
-            explanation.value = null
         }
+        explanation.value = standIn
         var slow = 0
         var skip = 0
         var rate = 24_000
@@ -313,7 +315,7 @@ class OnDeviceNarration internal constructor(
                 currentCoroutineContext().ensureActive()
                 val footnote = chunk.note?.let { Footnote(it, chunk.cue, chunk.noteEnds) }
                 if (chunk.cue) {
-                    emit(NarrationChunk(chunk.charStart, chunk.charEnd, rate, tone(rate), footnote))
+                    emit(NarrationChunk(chunk.charStart, chunk.charEnd, rate, tone(rate), footnote, standIn))
                     continue
                 }
                 // A fallback lasts for the rest of this narration, so the voice doesn't keep changing.
@@ -325,6 +327,7 @@ class OnDeviceNarration internal constructor(
                         else -> null
                     }
                     if (reason != null) {
+                        standIn = reason
                         explanation.value = reason
                         voice = VoiceIds.KITTEN
                     }
@@ -335,13 +338,15 @@ class OnDeviceNarration internal constructor(
                     throw e
                 } catch (e: Exception) {
                     if (voice == VoiceIds.KITTEN) throw e
-                    explanation.value = "Kitten is reading because the chosen voice hit a problem."
+                    standIn = if (VoiceIds.isSystem(voice)) "Kitten is reading because the phone's voice couldn't."
+                    else "Kitten is reading because the chosen voice hit a problem."
+                    explanation.value = standIn
                     voice = VoiceIds.KITTEN
                     render(voice, chunk, store)
                 }
                 slow = if (rendered.slowerThanSpeech) slow + 1 else 0
                 rate = rendered.sampleRate
-                emit(NarrationChunk(chunk.charStart, chunk.charEnd, rate, rendered.pcm, footnote))
+                emit(NarrationChunk(chunk.charStart, chunk.charEnd, rate, rendered.pcm, footnote, standIn))
             }
             skip = plan.next ?: break
         }

@@ -473,7 +473,7 @@ extension Gate1AppModel {
                         presentTranscriptionFailure(TranscriptionFailureWording.notice(error: failure, isRetry: true), for: interjection)
                     } else {
                         run { engine in
-                            snapshot = try engine.transcriptionFailed(interjectionId: interjection.id, sessionId: interjection.sessionId, error: failure)
+                            snapshot = try engine.transcriptionFailed(interjectionId: interjection.id, sessionId: interjection.sessionId, error: diagnostic)
                             refreshSelectedItemInBackground()
                             refreshMarginRow(sessionId: interjection.sessionId, interjectionId: interjection.id)
                             diagnostics[Self.marginDiagnosticKey("interjectionTranscription", interjection)] = "failed:\(diagnostic)"

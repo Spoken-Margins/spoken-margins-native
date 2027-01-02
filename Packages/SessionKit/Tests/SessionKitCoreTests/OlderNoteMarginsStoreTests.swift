@@ -56,7 +56,7 @@ final class OlderNoteMarginsStoreTests: XCTestCase {
         let wrote: Set<String> = [
             ListeningEdition.digest(ItemMarginNote.noteID(itemId: "item-1")), OlderNotesRenamer.noteDigest(sessionID: "s-2", marginID: "b2"),
         ]
-        XCTAssertEqual(try OlderNoteMargins.earlierMargins(store: store, journalDigests: wrote, itemNotesSince: nil), ["b"])
+        XCTAssertEqual(try OlderNoteMargins.earlierMargins(store: store, journalDigests: wrote, itemNotesSince: nil), ["s-2::b"])
         // Item 2 finished before per-source was turned on: never meant to get a note.
         let since = Date(timeIntervalSince1970: 1_777_000_300)
         var item = try store.loadItem(id: "item-2")
@@ -65,7 +65,7 @@ final class OlderNoteMarginsStoreTests: XCTestCase {
         XCTAssertEqual(try OlderNoteMargins.earlierMargins(store: store, journalDigests: wrote, itemNotesSince: since), [])
         item.sourceCompletedAt = since.addingTimeInterval(60)
         try store.saveItem(item)
-        XCTAssertEqual(try OlderNoteMargins.earlierMargins(store: store, journalDigests: wrote, itemNotesSince: since), ["b"])
+        XCTAssertEqual(try OlderNoteMargins.earlierMargins(store: store, journalDigests: wrote, itemNotesSince: since), ["s-2::b"])
     }
 
     func testTheLookupIsKeyedTheWayTheOldWriterJournalled() throws {

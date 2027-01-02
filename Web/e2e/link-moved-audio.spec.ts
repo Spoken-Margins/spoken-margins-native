@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { serveFixtures, shot, startFromBeginning } from './fixtures.ts';
+import { serveAudio, serveFixtures, shot, startFromBeginning } from './fixtures.ts';
 
 const STUB = 'http://127.0.0.1:4174';
 const vector = JSON.parse(
@@ -364,4 +364,38 @@ test('after the switch, Pause during a Margin read aloud on its own pauses the v
   await expect(playOrPause).toHaveAccessibleName('Play');
   await page.waitForTimeout(300);
   expect(await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.paused)).toBe(true);
+});
+
+test('the kept copy fails part-way: the publisher’s own address carries on from the same place (#6017, #7266)', async ({ page }) => {
+  await serveFixtures(page);
+  await serveAudio(page, 'https://example.com/podcast/**');
+  await serveAudio(page, 'https://media.example.com/copy/**');
+  const original = 'https://example.com/podcast/episode-1.mp3';
+  const copy = 'https://media.example.com/copy/episode-1.mp3';
+  // The publisher's address redirects to a copy, as an ad-inserting host does. A fulfilled route can't redirect a
+  // fetch, so the page's own `fetch` is answered as a browser answers a followed redirect: 206, at the final address.
+  await page.addInitScript(
+    ({ original, copy }) => {
+      const real = window.fetch;
+      window.fetch = (input, init) => {
+        if (String(input) !== original) return real(input, init);
+        const response = new Response(new Uint8Array([0]), { status: 206, headers: { 'content-range': `bytes 0-0/${44 + 8000 * 180}` } });
+        Object.defineProperty(response, 'url', { value: copy });
+        return Promise.resolve(response);
+      };
+    },
+    { original, copy },
+  );
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  await expect.poll(async () => (await audio(page)).src, { timeout: 15_000 }).toBe(copy);
+  await expect.poll(async () => (await audio(page)).time, { timeout: 15_000 }).toBeGreaterThan(0.3);
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => {
+    a.currentTime = 60;
+  });
+  await expect.poll(async () => (await audio(page)).time).toBeGreaterThan(60.3);
+  // The copy fails: the element's own error event, which is all the page is told.
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.dispatchEvent(new Event('error')));
+  await expect.poll(async () => (await audio(page)).src).toBe(original);
+  await expect.poll(async () => (await audio(page)).time, { timeout: 10_000 }).toBeGreaterThanOrEqual(60);
 });

@@ -11,6 +11,7 @@ import { listZip, readZip, writeZip } from './zip.ts';
 const root = new URL('../../../', import.meta.url);
 const examples = new URL('Contracts/examples/packets/', root);
 const kit = new URL('docs/sharing-test-kit/packets/', root);
+const webWritten = new URL('Contracts/fixtures/web-packets/web-written.spokenmargins', root);
 const load = (url: URL): Uint8Array => new Uint8Array(readFileSync(url));
 
 const expectations = JSON.parse(readFileSync(new URL('expectations.json', examples), 'utf8')).packets as Record<string, { swift: string }>;
@@ -31,6 +32,13 @@ for (const [name, expected] of Object.entries(expectations)) {
     }
   });
 }
+
+test('a packet changed after it was exported is refused by its digest, before anything else reads the change (#7266)', async () => {
+  const entries = await readZip(load(webWritten), { totalBytes: Infinity, compressionRatio: Infinity, entryBytes: () => Infinity });
+  assert.ok(entries.has('preview.md'));
+  const files = [...entries].map(([path, data]) => ({ path, data: path === 'preview.md' ? new Uint8Array([...data, 10]) : data, deflate: false }));
+  await assert.rejects(readPacket(await writeZip(files)), { detail: 'the packet changed after it was exported' });
+});
 
 test('every example packet is listed in expectations.json', () => {
   const files = readdirSync(examples).filter((f) => f.endsWith('.spokenmargins'));

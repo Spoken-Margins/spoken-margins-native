@@ -152,10 +152,10 @@ test('the signalled set drops entries past 31 days', () => {
 test('the words name the sender, or say your friend and them', () => {
   assert.equal(openedNotice('Ana'), 'When you open these Margins, Ana can see that you did.');
   assert.equal(dontTellLabel('Ana'), 'Don’t tell Ana');
-  assert.equal(toldNotNotice('Ana'), 'Ana won’t be told. Change this in Settings.');
+  assert.equal(toldNotNotice('Ana'), 'Spoken Margins won’t tell Ana. Change this in Settings.');
   assert.equal(openedNotice('your friend'), 'When you open these Margins, your friend can see that you did.');
   assert.equal(dontTellLabel('your friend'), 'Don’t tell them');
-  assert.equal(toldNotNotice('your friend'), 'Your friend won’t be told. Change this in Settings.');
+  assert.equal(toldNotNotice('your friend'), 'Spoken Margins won’t tell your friend. Change this in Settings.');
 });
 
 test('the switch is on by default, and the stored set reads back only as strings', () => {

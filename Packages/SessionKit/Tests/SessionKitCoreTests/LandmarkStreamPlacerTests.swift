@@ -33,6 +33,17 @@ final class LandmarkStreamPlacerTests: XCTestCase {
         return out
     }
 
+    private func placer(_ file: [UInt8], budget: Int = LandmarkStreamPlacer.defaultByteBudget, log: RangeLog) -> LandmarkStreamPlacer {
+        let plain = placer(file, budget: budget)
+        return LandmarkStreamPlacer(
+            totalBytes: file.count, byteBudget: budget,
+            fetch: { range in
+                log.add(range)
+                return Array(file[range])
+            },
+            decode: plain.decode)
+    }
+
     func placer(_ file: [UInt8], budget: Int = LandmarkStreamPlacer.defaultByteBudget) -> LandmarkStreamPlacer {
         let sources = self.sources
         return LandmarkStreamPlacer(
@@ -119,11 +130,96 @@ final class LandmarkStreamPlacerTests: XCTestCase {
         let b = await placer(notMP3).place([request("a", at: 30)])
         XCTAssertEqual(b.outcomes["a"], .notPlaced(reason: "no_mpeg_layer3_frame"))
 
-        let file = fakeMP3([(2, 0, frames(45)), (1, 0, episodeFrames)])
-        let c = await placer(file, budget: 4_000_000).place([request("a", at: 30), request("b", at: 500)])
+        let file = fakeMP3([(1, 0, episodeFrames)])
+        let c = await placer(file, budget: 1_200_000).place([request("a", at: 30), request("b", at: 500)])
         XCTAssertNotNil(c.outcomes["a"]?.listenerMediaTimeMs)
         XCTAssertEqual(c.outcomes["b"], .notPlaced(reason: "byte_budget"))
-        XCTAssertLessThanOrEqual(c.bytesFetched, 4_000_000)
+        XCTAssertLessThanOrEqual(c.bytesFetched, 1_200_000)
+    }
+
+    /// #7283: two Margins that aren't in this copy, ahead of five that are. Each absent one read every window, about
+    /// 12 MB, and the present ones were never looked for.
+    func testAbsentMarginsDoNotUseUpTheSearchOfLaterOnes() async {
+        let file = fakeMP3([(2, 0, frames(45)), (1, 0, episodeFrames)])
+        let absent = Array(sources[3]![0..<64_000])
+        let present = [400, 450, 500, 550, 580]
+        let report = await placer(file).place(
+            [request("x", at: 300, before: absent), request("y", at: 310, before: absent)]
+                + present.map { request("m\($0)", at: $0) })
+        for seconds in present { XCTAssertNotNil(report.outcomes["m\(seconds)"]?.listenerMediaTimeMs, "m\(seconds)") }
+        XCTAssertNil(report.outcomes["x"]?.listenerMediaTimeMs)
+        XCTAssertNil(report.outcomes["y"]?.listenerMediaTimeMs)
+        XCTAssertLessThanOrEqual(report.bytesFetched, LandmarkStreamPlacer.defaultByteBudget)
+    }
+
+    func testAScanCutShortGoesOnWithoutReadingTheSameBytesAgain() async {
+        let file = fakeMP3([(1, 0, episodeFrames)])
+        let requests = [30, 200, 400].map { request("m\($0)", at: $0) }
+        let log = RangeLog()
+        let first = await placer(file, budget: 2_200_000, log: log).place(requests)
+        XCTAssertEqual(first.stopReason, "byte_budget")
+        XCTAssertEqual(first.progress.placements.keys.sorted(), ["m200", "m30"])
+        let earlier = log.take()
+
+        let seen = SeenOrder()
+        let second = await placer(file, budget: 2_200_000, log: log).place(requests, progress: first.progress) { id, _ in
+            await seen.add(id)
+        }
+        XCTAssertNil(second.stopReason)
+        XCTAssertEqual(second.progress.placements.count, 3)
+        XCTAssertEqual(second.outcomes.values.filter { $0.listenerMediaTimeMs != nil }.count, 3)
+        let order = await seen.ids
+        XCTAssertEqual(order, ["m400"])
+        XCTAssertTrue(Set(log.take()).isDisjoint(with: earlier))
+
+        let third = await placer(file, log: log).place(requests, progress: second.progress)
+        XCTAssertEqual(third.bytesFetched, 0)
+        XCTAssertEqual(third.outcomes, second.outcomes)
+    }
+
+    /// A mid-episode advert between two of many Margins: the ones after it are not lost to searches at the old place.
+    func testMarginsAfterAMidEpisodeAdvertStillPlaceWhenThereAreMany() async {
+        let at = frames(250)
+        let file = fakeMP3([(1, 0, at), (2, 0, frames(60)), (1, at, episodeFrames - at)])
+        let times = (0..<20).map { 30 + $0 * 27 }
+        let report = await placer(file).place(times.map { request(String(format: "m%03d", $0), at: $0) })
+        XCTAssertEqual(report.progress.placements.count, times.count)
+    }
+
+    /// A pre-roll wider than the middle window: the first Margin still learns it, and every Margin places.
+    func testAWidePreRollIsLearnedByTheFirstMarginAndAllPlace() async {
+        let file = fakeMP3([(2, 0, frames(60)), (2, 0, frames(60)), (1, 0, episodeFrames)])
+        let times = (0..<12).map { 200 + $0 * 30 }
+        let report = await placer(file).place(times.map { request("m\($0)", at: $0) })
+        XCTAssertEqual(report.progress.placements.count, times.count)
+    }
+
+    func testAShiftOfOneFrameDoesNotReadAWindowAgain() async {
+        let file = fakeMP3([(2, 0, 1), (1, 0, episodeFrames)])
+        let absent = Array(sources[3]![0..<64_000])
+        let report = await placer(file, budget: 9_000_000).place(
+            [request("x", at: 300, before: absent), request("m", at: 400)])
+        XCTAssertEqual(report.progress.placements.keys.sorted(), ["m"])
+        XCTAssertLessThan(report.bytesFetched, 7_000_000)
+    }
+
+    func testAShiftWiderThanTheMiddleWindowIsStillLearnedWithManyMargins() async {
+        let file = fakeMP3([(2, 0, frames(120)), (2, 0, frames(80)), (1, 0, episodeFrames)])
+        let report = await placer(file).place([30, 80, 130, 180, 230, 280, 330, 380, 430, 480].map { request("m\($0)", at: $0) })
+        XCTAssertFalse(report.progress.placements.isEmpty)
+        XCTAssertLessThanOrEqual(report.bytesFetched, LandmarkStreamPlacer.defaultByteBudget)
+    }
+}
+
+private final class RangeLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var ranges: [Range<Int>] = []
+    func add(_ range: Range<Int>) { lock.withLock { ranges.append(range) } }
+    func take() -> [Range<Int>] {
+        lock.withLock {
+            defer { ranges = [] }
+            return ranges
+        }
     }
 }
 
