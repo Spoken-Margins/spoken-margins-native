@@ -91,7 +91,11 @@ class More(Screens):
         if not self.has(shown, seconds=8) and not self.has("Files in Downloads", seconds=2):
             self.tap("Show roots")
             self.last("Downloads")
-        self.press(shown)  # a folder with several files in it puts some below the screen
+        node = self.seek(shown)  # a folder with several files in it puts some below the screen
+        if node[3] > 2000:  # half under the navigation bar, where a tap does nothing
+            self.scroll()
+            node = self.seek(shown)
+        self.touch(node)
         time.sleep(3)
 
     def add(self):
