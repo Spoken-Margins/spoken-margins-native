@@ -17,6 +17,8 @@ extension Gate1AppModel {
         coordinator: PreparedAudioCoordinator,
         support: URL
     ) async throws {
+        // A cut article stays spoken text (#7148): no recorded file is made, and its chunks are what it plays.
+        guard item.openingOnly != true else { return }
         let itemText = item.text
         // A small transaction of reads, off the main actor (#2506). A cancelled task throws, so the pass keeps its job to
         // retry (`waitingForSystem`) instead of reading the cancel as "no longer current" and dropping it.

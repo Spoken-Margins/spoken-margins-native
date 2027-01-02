@@ -127,13 +127,17 @@ public struct LibraryRowDetail: Equatable, Sendable {
     /// - Parameter matched: why a search listed the row when its title, source and author do not match, "From Sam and
     ///   2 friends" (#4649). It leads `rest`, so a long byline cuts itself, not the reason.
     /// - Parameter place: the row's place in a collection (#5473). It goes before the length in `lead`.
+    /// - Parameter kindLeads: the kind says something the row must not lose, "Opening only" (#7148), so it goes before
+    ///   the byline and a long source name cuts itself.
     public init(
         byline: String?, kind: String, length: String?, listening: String?, status: String?, matched: String? = nil,
-        place: String? = nil, draft: String? = nil
+        place: String? = nil, draft: String? = nil, kindLeads: Bool = false
     ) {
         self.length = Self.nonEmpty(length)
         self.place = Self.nonEmpty(place)
-        rest = [matched, byline, kind, draft, listening, status].compactMap(Self.nonEmpty).joined(separator: Self.separator)
+        let source: [String?] = kindLeads ? [kind, byline] : [byline, kind]
+        rest = ([matched] + source + [draft, listening, status]).compactMap(Self.nonEmpty)
+            .joined(separator: Self.separator)
     }
 
     /// "Draft 2" on a row whose document has several drafts, "New draft?" on one the listener is asked about (#5523), or

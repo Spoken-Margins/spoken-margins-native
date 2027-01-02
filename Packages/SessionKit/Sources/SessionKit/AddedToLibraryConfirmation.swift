@@ -19,11 +19,32 @@ public struct AddedToLibraryConfirmation: Equatable, Sendable {
         case playNext
         /// The copied link was a show's, not yet followed.
         case follow(ShowOffer)
+        /// Only the free opening came in (#7148): the one action is how to get the rest.
+        case getTheRest
     }
 
-    public init(title: String, nowPlayingIsEmpty: Bool, show: ShowOffer? = nil, showIsFollowed: Bool = false) {
+    public init(
+        title: String, nowPlayingIsEmpty: Bool, show: ShowOffer? = nil, showIsFollowed: Bool = false,
+        opening: Opening? = nil
+    ) {
+        if let opening {
+            switch opening {
+            case .added: (message, nextStep) = (FreeOpening.addedMessage, .getTheRest)
+            case .stillCut: (message, nextStep) = (FreeOpening.stillMessage, .getTheRest)
+            case .wholeArrived:
+                (message, nextStep) = (FreeOpening.wholeArrivedMessage, nowPlayingIsEmpty ? .playNow : .playNext)
+            }
+            return
+        }
         message = show.map { "Added the newest episode of \($0.title)." } ?? "Added \(title) to Library."
         nextStep = Self.nextStep(nowPlayingIsEmpty: nowPlayingIsEmpty, show: show, showIsFollowed: showIsFollowed)
+    }
+
+    /// What an add means for a cut article (#7148).
+    public enum Opening: Equatable, Sendable {
+        case added
+        case stillCut
+        case wholeArrived
     }
 
     /// Follow for a show's link the listener doesn't follow yet, even when nothing plays (the row's ▶ plays it); else

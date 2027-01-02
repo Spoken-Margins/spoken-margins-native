@@ -785,7 +785,8 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
             }
             return
         }
-        guard let article = articleText?(targetId), !article.isEmpty, held.source.hasSuffix(article) else { return }
+        guard let article = articleText?(targetId), !article.isEmpty,
+              FreeOpening.sourceWithoutSpokenEnding(held.source, articleText: article).hasSuffix(article) else { return }
         let asides = held.running ? held.runningHasAsides : (footnoteAsides?(targetId) ?? false)
         guard asides, let silenced = NarrationChunkPlanner.silencedSpeech(source: held.source, endingWith: article) else { return }
         lock.withLock {
@@ -1952,8 +1953,9 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
     private func articleStart(targetId: String) -> (spoken: Int, source: Int, text: String?) {
         guard let article = articleText?(targetId), !article.isEmpty else { return (0, 0, nil) }
         return lock.withLock {
-            guard preparedSourceText.hasSuffix(article) else { return (0, 0, article) }
-            let source = preparedSourceText.count - article.count
+            let body = FreeOpening.sourceWithoutSpokenEnding(preparedSourceText, articleText: article)
+            guard body.hasSuffix(article) else { return (0, 0, article) }
+            let source = body.count - article.count
             return (preparedSpeechProjection.spokenCharacterOffset(atOrAfterSourceOffset: source), source, article)
         }
     }
@@ -3531,18 +3533,16 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
                   generationResults.count == generationPlan.count,
                   let targetId = generationPlan.first?.targetId else { return nil }
             preparedAudioAssemblyStarted = true
-            return (
-                targetId,
-                preparedSourceText,
-                preparedSpeechProjection,
-                generationPlan.compactMap { generationResults[$0.key] }
-            )
+            let results = generationPlan.compactMap { generationResults[$0.key] }
+            return (targetId, preparedSourceText, preparedSpeechProjection, results)
         }
         guard let snapshot else { return }
         // Every chunk is ready, but one is a stand-in: report it, without an assembled file (#363). Nor is a file
         // assembled when the plan has an aside: the file is laid out in the article's own time, and an aside, which
         // is not part of the article, would shift every chunk after it (#3777).
+        // Nor for a cut article (#7148): its plan ends in a line that is not the article, and it keeps its chunks.
         guard let preparedAudioDirectory, let onPreparedAudio,
+              !snapshot.sourceText.hasSuffix(FreeOpening.spokenSuffix),
               lock.withLock({ standInKeys.isEmpty && !generationPlan.contains(where: \.isAside) }) else {
             reportGenerationState(.ready)
             return

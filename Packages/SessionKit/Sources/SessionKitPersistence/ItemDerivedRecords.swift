@@ -256,7 +256,7 @@ extension SQLiteSessionStore {
                 sourceCompletedAt: item.sourceCompletedAt, hasListenableText: slice.hasListenableText,
                 textCharacterCount: slice.textCharacterCount, transcriptId: item.transcriptId,
                 addedAgainAt: item.addedAgainAt, publisherBlocked: item.publisherBlocked,
-                fromPrivateFeed: item.fromPrivateFeed)
+                fromPrivateFeed: item.fromPrivateFeed, openingOnly: item.openingOnly)
         }
     }
 

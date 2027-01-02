@@ -1002,7 +1002,7 @@ public final class SessionEngine {
         replaceActivePlayback: Bool = false
     ) throws -> SessionSnapshot {
         try require("attachPreparedTextAudio", category: "sync", capabilities: ["canonical_persistence"])
-        guard let updated = persisted.updated else { return snapshot }
+        guard let updated = persisted.updated, updated.openingOnly != true else { return snapshot }
         let item = persisted.stored
         let prepared = persisted.prepared
         if currentItem?.id == updated.id || currentSession?.itemId == updated.id {
@@ -4657,6 +4657,8 @@ public final class SessionEngine {
 
     static func shouldPrepareGeneratedTextAudio(for item: Item, profile: RuntimeCapabilityProfile) -> Bool {
         guard profile.has("playback", "prerendered_audio") else { return false }
+        // A cut article stays spoken text (#7148): one recorded file would leave out what is said at its end.
+        guard item.openingOnly != true else { return false }
         guard let text = item.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return false }
         if item.mediaType == TargetType.transcriptBackedMedia.rawValue {
             return item.media?.sourceType == .generatedTTSPrerendered
@@ -7068,6 +7070,12 @@ public final class SessionEngine {
             return 0
         }
         let spokenOffset = audioOffset - prefixLength
+        // While the closing part of a cut article is said (#7148), the place stays on its last sentence.
+        if currentItem?.openingOnly == true,
+           spokenOffset >= (listenableProjection()?.text ?? currentItem?.text ?? "").count {
+            let text = currentItem?.text ?? ""
+            return previousBoundary(before: text.count, unit: "sentence", text: text)
+        }
         return listenableProjection()?.sourceOffset(atSpokenCharacterOffset: spokenOffset) ?? spokenOffset
     }
 

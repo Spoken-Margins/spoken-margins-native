@@ -558,7 +558,9 @@ extension Gate1AppModel {
                 guard imported else { return }
                 try await self.followedSourceCoordinator?.setEntryState(id: entry.id, state: .imported)
                 await self.performFollowedSourceRefresh(force: false, trigger: .localChange)
-                self.reportConfirmation("Imported \(entry.title) into the library.", naming: entry.title)
+                if !(landedItemId.map { self.reportFreeOpening(title: entry.title, itemId: $0) } ?? false) {
+                    self.reportConfirmation("Imported \(entry.title) into the library.", naming: entry.title)
+                }
             } catch {
                 landedItemId = nil
                 self.reportFailure(error, context: "Source entry import failed")

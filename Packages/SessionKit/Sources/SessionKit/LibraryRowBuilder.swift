@@ -133,6 +133,8 @@ public enum LibraryRowBuilder {
             row.marginCount = max(0, data.marginCountsByItemId[item.id] ?? 0)
             row.canMarkUnfinished = item.sourceCompletedAt != nil
                 && !PreparationChunkGate.itemAlreadyListened(ItemFinishedRule.countedSessions(item, sessions: sessions))
+            row.openingMark = item.openingOnly // #7148
+            row.openingLength = item.textCharacterCount
             row.textCharacterCount = row.hasNativeAudio ? nil : item.textCharacterCount
             row.mediaDurationMs = PlayableLength.ms(media: item.media)
             row.continuationMediaTimeMs = continuation?.position.mediaTimeMs

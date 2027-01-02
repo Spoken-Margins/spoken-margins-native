@@ -63,6 +63,8 @@ struct ShareSheetRouting: Sendable {
         var text: String
         var requestedContinuation = Continuation()
         var createdAt = ISO8601DateFormatter().string(from: Date())
+        /// The page's own cut mark from the preprocessor (#7148): "opening" is "cut" or "whole".
+        var metadata: [String: String]?
     }
 
     enum SharedImport: Sendable {
@@ -825,7 +827,8 @@ struct ShareSheetRouting: Sendable {
                 author: results["author"] as? String,
                 publishedAt: results["publishedAt"] as? String
             ),
-            text: content
+            text: content,
+            metadata: (results["opening"] as? String).map { ["opening": $0] }
         )
     }
 

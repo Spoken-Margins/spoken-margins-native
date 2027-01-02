@@ -201,6 +201,7 @@ test("readable capture hands the app Defuddle's Markdown with the page's source 
     extractor: "defuddle",
     extractorVersion: "0.19.5",
     networkFallback: false,
+    opening: "whole",
     userAgent: "test-agent"
   });
   assert.match(payload.text, /^## First section\n\nUseful article prose\./);
@@ -1339,7 +1340,8 @@ test("Safari preprocessor hands over an article page as Markdown with its source
     contentFormat: "markdown",
     extractor: "defuddle",
     extractorVersion: "0.19.5",
-    networkFallback: false
+    networkFallback: false,
+    opening: "whole"
   });
   assert.match(markdown, /^## First section\n\nUseful article prose\./);
   assert.match(markdown, /\n\n### Second section\n\nUseful article prose\./);
@@ -2091,5 +2093,47 @@ test("fallbacks keep an essay whose own wrapper is named sidebar, though other t
   Object.defineProperty(document, "location", { value: { href: "https://example.com/essay" } });
   for (const [name, text] of bothFallbacks(document)) {
     assert.match(text, /The essay goes on/, name);
+  }
+});
+
+// #7148: a page that gave only its free opening says so, from the built script the app runs. Trimmed stand-ins for
+// the page shapes: Substack's data, Ghost's upgrade box and structured data. A wrong "cut" on a whole page is the
+// costlier mistake, so most rows are whole.
+test("a cut article is marked from the page's own signals, and a whole one is not", () => {
+  const bundle = fs.readFileSync("App/SharedResources/browserTextCapture.js", "utf8");
+  const prose = count => Array.from({ length: count / 10 }, (_, i) => `<p>Paragraph ${i} holds exactly ten plain words of prose.</p>`
+    .replace("holds exactly ten plain words of prose", "holds exactly eight more plain words of prose")).join("");
+  const substack = (audience, wordcount, older = false) => {
+    const data = JSON.stringify({ post: { audience, wordcount } });
+    return older
+      ? `<script>window._preloads        = JSON.parse(${JSON.stringify(data)})</script>`
+      : `<script id="preloads-json" type="application/json">${data}</script>`;
+  };
+  const ld = object => `<script type="application/ld+json">${typeof object === "string" ? object : JSON.stringify(object)}</script>`;
+  const ghost = '<meta name="generator" content="Ghost 6.0">';
+  const rows = [
+    ["a paid Substack opening", substack("only_paid", 2000), "", 300, "cut"],
+    ["a sign-up Substack opening, older page data", substack("only_free", 2000, true), "", 300, "cut"],
+    ["a Substack paywall box just short", substack("only_paid", 340), '<div data-testid="paywall">Subscribe</div>', 300, "cut"],
+    ["a paid Substack post a subscriber sees whole", substack("only_paid", 300), "", 300, "whole"],
+    ["a free Substack post", substack("everyone", 2000), "", 300, "whole"],
+    ["a Ghost members page", ghost, '<aside class="gh-post-upgrade-cta">This post is for paid members only</aside>', 300, "cut"],
+    ["a free Ghost post", ghost, "", 300, "whole"],
+    ["an upgrade box that isn't Ghost", "", '<aside class="gh-post-upgrade-cta">Join</aside>', 300, "whole"],
+    ["structured data, short of its count", ld({ "@graph": [{ "@type": "NewsArticle", isAccessibleForFree: false, wordCount: 2000 }] }), "", 300, "cut"],
+    ["structured data, False as text", ld([{ "@type": "Article", isAccessibleForFree: "False", wordCount: "2000" }]), "", 300, "cut"],
+    ["a whole page marked not free, count matching", ld({ "@type": "Article", isAccessibleForFree: false, wordCount: 310 }), "", 300, "whole"],
+    ["marked not free with no count", ld({ "@type": "Article", isAccessibleForFree: false }), "", 300, "whole"],
+    ["a short free post", ld({ "@type": "Article", wordCount: 2000 }), "", 30, "whole"],
+    ["broken page data", ld("{not json") + '<script id="preloads-json" type="application/json">{oops</script>', "", 300, "whole"]
+  ];
+  for (const [name, head, extra, words, expected] of rows) {
+    const { document } = parseHTML(`<!doctype html><html><head><title>${name}</title>${head}</head>
+      <body><article><h1>${name}</h1>${prose(words)}</article>${extra}</body></html>`);
+    Object.defineProperty(document, "location", { value: { href: "https://example.com/p/post" } });
+    const context = vm.createContext({ document, console, URL });
+    vm.runInContext(bundle, context);
+    const payload = context.SpokenMarginsBrowserTextCapture.captureReadablePage(document);
+    assert.equal(payload.metadata.opening, expected, name);
   }
 });

@@ -272,6 +272,10 @@ struct ExperienceItemDetailScreen: View {
           // "Draft 2 of 2 ›" sits at the top of the scroll, right above the title (#5523).
           DraftLine(drafts: model.selectedItem.drafts) { showsDrafts = true }
           AnyView(hero)
+          // Only the free opening came in (#7148): said right under the title, from the first draw.
+          if model.selectedItem.openingOnly == true {
+              GetTheRestStrip(itemId: model.selectedItem.id, wholeId: wholeArticleId, offersListen: wholeTakesMainButton == nil)
+          }
           // Where this draft changed, and where the draft before it had Margins on revised passages (#6006).
           if let changes = model.selectedItem.drafts.offeredChanges, model.draftChangesCanPlay(itemId: model.selectedItem.id) {
               DraftChangeStrip(plan: changes) // only with the run it maps (Design: the strip shows only when the run is offered)
@@ -344,7 +348,18 @@ struct ExperienceItemDetailScreen: View {
 
     private var pinnedStart: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if outsideBookKind != nil { bookStartButton } else { startControls(.pinned) }
+            if outsideBookKind != nil {
+                bookStartButton
+            } else if let whole = wholeTakesMainButton {
+                // The best button must not play the short one once the whole article is here (#7148).
+                Button { _ = model.startItem(id: whole) } label: {
+                    Label(FreeOpening.listenToWhole, systemImage: "play.fill").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("item.listenToWhole.button")
+            } else {
+                startControls(.pinned)
+            }
         }
         .padding(.horizontal, horizontalSizeClass == .regular ? 30 : 18)
         .padding(.vertical, 10)
@@ -751,16 +766,30 @@ struct ExperienceItemDetailScreen: View {
         }
     }
 
+    private var wholeArticleId: String? {
+        guard model.selectedItem.openingOnly == true,
+              let row = model.libraryItems.first(where: { $0.id == model.selectedItem.id }) else { return nil }
+        return FreeOpening.wholeArticle(for: .init(row), in: model.libraryItems.map(FreeOpening.Copy.init))?.id
+    }
+
+    /// The whole article, when it takes the pinned button: not while a friend's Margins wait or a place is part-way.
+    private var wholeTakesMainButton: String? {
+        guard newSharedMargins.isEmpty, model.selectedItemPreferredContinuationSession == nil else { return nil }
+        return wholeArticleId
+    }
+
     /// Nil for a meeting transcript (its meeting line gives the length) and for text with no character count.
     private var lengthPillWords: (visible: String, spoken: String)? {
         let item = model.selectedItem
-        return ItemLengthWords.pill(
+        let words = ItemLengthWords.pill(
             isNativeAudio: item.isNativeAudio,
             isMeetingTranscript: item.externalReferenceType == TranscriptItemText.referenceType,
             textCharacterCount: item.lengthTextCharacterCount,
             lengthMs: item.lengthMs,
             playbackSpeed: model.speechPlaybackRateMultiplier
         )
+        guard item.openingOnly == true, !item.isNativeAudio else { return words }
+        return words.map { (FreeOpening.pillPrefix + $0.visible, "Opening only, \($0.spoken)") }
     }
 
     private var chapterCount: Int {
@@ -1720,11 +1749,14 @@ struct ExperienceItemDetailScreen: View {
             .accessibilityLabel(accessibilityLabel ?? text)
             .font(.caption.weight(.semibold))
             .foregroundStyle(AppColors.secondaryText)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
+            // At accessibility sizes a pill wraps: held on one line, "Opening · about 2 min" was wider than the screen and
+            // took the whole page with it (#7148). An episode's title can be longer still.
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+            .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
             .padding(.horizontal, 9)
+            .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 6 : 0)
             .frame(minHeight: 30)
-            .background(AppColors.panel, in: Capsule())
+            .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
     }
 
     private func formatPlaybackTime(_ milliseconds: Int) -> String {

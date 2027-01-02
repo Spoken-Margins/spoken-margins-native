@@ -75,11 +75,19 @@ public struct PlaybackNowSceneState: Sendable {
     public struct EndLine: Equatable, Sendable {
         public let heading: String
         public let next: String?
+        /// The text stops here because only the free opening came in (#7148): the line shows the cut and how to get on.
+        public var isFreeOpening = false
     }
 
+    /// The item is only the free opening of its article (`Item.openingOnly`, #7148).
+    public var endsWithFreeOpening = false
+
     public var endLine: EndLine {
-        guard !chapters.isEmpty else { return EndLine(heading: isNote ? "End of the note" : "End of the text", next: nil) }
         let position = chapters.firstIndex { max(0, min($0.startChar, textLength)) == shownScene.chapterStart }
+        if endsWithFreeOpening, chapters.isEmpty || position == chapters.count - 1 {
+            return EndLine(heading: FreeOpening.restIsForSubscribers, next: nil, isFreeOpening: true)
+        }
+        guard !chapters.isEmpty else { return EndLine(heading: isNote ? "End of the note" : "End of the text", next: nil) }
         if let position, chapters.indices.contains(position + 1) {
             return EndLine(heading: "End of this scene", next: chapters[position + 1].title)
         }

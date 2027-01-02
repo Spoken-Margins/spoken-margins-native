@@ -260,6 +260,8 @@ extension Gate1AppModel {
         }
         await sweepShareHandoffLeftovers()
         var addedItemIds: [String] = []
+        // Shares of the page an open "Get the whole article" sheet waits for: the sheet says it, not a banner (#7148).
+        var sheetItemIds: Set<String> = []
         // What each shared file or PDF was to the items already here (#5523, #6970), for its banner.
         var importOutcomes: [String: ImportOutcome] = [:]
         var failedSharedArticles = 0
@@ -276,10 +278,12 @@ extension Gate1AppModel {
         var privateGoogleDocId: String?
         defer {
             firstRunArrivalSink?.arrivalEndPass(listed: arrivalListed, settled: [])
-            let (added, outcomes) = (addedItemIds, importOutcomes)
+            let claimed = addedItemIds.filter { sheetItemIds.contains($0) }
+            let (added, outcomes) = (addedItemIds.filter { !sheetItemIds.contains($0) }, importOutcomes)
+            if !claimed.isEmpty { settleArrivalItems(claimed, outcomes: outcomes) }
             if ShareSetupWatch.shared.isCoachOpen {
                 // An open "Save pages from Safari" coach is the confirmation; its Saved state names the page (#5837).
-                ShareSetupWatch.shared.itemsArrived(added)
+                ShareSetupWatch.shared.itemsArrived(addedItemIds)
             } else if !added.isEmpty {
                 // The card said it; what the banner's call does besides the banner still happens (#3449, #5892).
                 postImportBanner(about: added, dropped: { [weak self] in self?.settleArrivalItems(added, outcomes: outcomes) }) { [weak self] in
@@ -339,6 +343,10 @@ extension Gate1AppModel {
                         // As for shared text below: a second share in the same drain is not "already here".
                         if outcome != .added, !addedItemIds.contains(itemId) { importOutcomes[itemId] = outcome }
                         addedItemIds.append(itemId)
+                        if GetTheRestWatch.shared.claims(handoff.inputURL) {
+                            sheetItemIds.insert(itemId)
+                            GetTheRestWatch.shared.arrived(itemId)
+                        }
                         self.firstRunArrivalSink?.arrivalAdded("link:" + payloadID, itemId: itemId)
                     }
                 },
@@ -403,6 +411,10 @@ extension Gate1AppModel {
                         // The same file shared twice in one drain was added by its first share: the second is not "already here".
                         if imported.outcome != .added, !addedItemIds.contains(addedId) { importOutcomes[addedId] = imported.outcome }
                         addedItemIds.append(addedId)
+                        if GetTheRestWatch.shared.claims(handoff.source.url) {
+                            sheetItemIds.insert(addedId)
+                            GetTheRestWatch.shared.arrived(addedId)
+                        }
                         firstRunArrivalSink?.arrivalAdded(arrivalId, itemId: addedId)
                         await removeFailedSharesAnswered(byPageAt: handoff.source.url)
                     }

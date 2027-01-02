@@ -40,6 +40,12 @@ public struct LibraryItemRow: Identifiable, Hashable, Sendable {
     public var usesNewReader = false
     /// Marked complete by hand, not finished by listening, so Mark Unfinished can clear it (#273).
     public var canMarkUnfinished = false
+    /// `Item.openingOnly` (#7148): true is only the free opening, false checked whole, nil not checked.
+    public var openingMark: Bool?
+    /// The text length that tells an opening from its whole article; kept for rows with a recording too (#7148).
+    public var openingLength: Int?
+    /// The row says "Opening only" in place of the kind. An item that plays a recording may be whole (#7148).
+    public var openingOnly: Bool { openingMark == true && !hasNativeAudio }
     public var textCharacterCount: Int?  // a text item's length for its time estimate (#305); nil for recorded audio
     /// Margins other people shared on this item, and how many of them the listener hasn't heard (#1792).
     public var sharedMargins = SharedMarginTally.none

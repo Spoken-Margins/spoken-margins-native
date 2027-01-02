@@ -115,6 +115,84 @@ function payloadID(globalRef) {
     : `browser-text-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
 }
 
+// #7148: did the page give only its free opening? Read from what the page itself says, and only from signals that
+// name this page as cut: a measured shortfall against the post's own word count (Substack, structured data), or the
+// site's own upgrade box (Ghost). Anything unsure reads as whole: a false notice on a complete article costs more
+// than a missed one. "isAccessibleForFree: false" alone is never enough; complete pages carry it too.
+const GHOST_UPGRADE_BOXES = ".gh-post-upgrade-cta, .gh-upgrade-cta, .post-access-cta, .content-cta.paid, .content-cta.members";
+const ARTICLE_TYPES = /(Article|BlogPosting|Posting|Report)$/;
+
+export function countWords(text) {
+  return String(text || "")
+    .replace(/!?\[([^\]]*)\]\([^)\s]*\)/g, "$1")
+    .split(/\s+/)
+    .filter(word => /[\p{L}\p{N}]/u.test(word))
+    .length;
+}
+
+function parsedJSON(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+// Substack's page data. The page's scripts don't run, so it is read from the script's text.
+function substackPost(documentRef) {
+  const holder = documentRef.querySelector("script#preloads-json");
+  const direct = holder ? parsedJSON(holder.textContent || "") : null;
+  if (direct?.post) return direct.post;
+  for (const script of Array.from(documentRef.querySelectorAll("script"))) {
+    const match = /window\._preloads\s*=\s*JSON\.parse\(("(?:[^"\\]|\\.)*")\)/.exec(script.textContent || "");
+    const data = match ? parsedJSON(parsedJSON(match[1])) : null;
+    if (data?.post) return data.post;
+  }
+  return null;
+}
+
+function structuredArticles(value, found = [], depth = 0) {
+  if (!value || typeof value !== "object" || depth > 4) return found;
+  if (Array.isArray(value)) {
+    value.forEach(entry => structuredArticles(entry, found, depth + 1));
+    return found;
+  }
+  if ([value["@type"]].flat().some(type => ARTICLE_TYPES.test(String(type || "")))) found.push(value);
+  structuredArticles(value["@graph"], found, depth + 1);
+  return found;
+}
+
+function measuredShort(documentRef, words) {
+  return Array.from(documentRef.querySelectorAll('script[type="application/ld+json"]'))
+    .flatMap(script => structuredArticles(parsedJSON(script.textContent || "")))
+    .some(article => {
+      const free = article.isAccessibleForFree;
+      const total = Number(article.wordCount);
+      return (free === false || String(free).toLowerCase() === "false") && total > 0 && words < 0.60 * total;
+    });
+}
+
+export function openingOnly(documentRef, words) {
+  const post = substackPost(documentRef);
+  const total = Number(post?.wordcount);
+  if (post?.audience && post.audience !== "everyone" && total > 0) {
+    if (words < 0.80 * total) return true;
+    if (words < 0.95 * total && documentRef.querySelector('[data-testid="paywall"]')) return true;
+  }
+  const generator = documentRef.querySelector("meta[name='generator']")?.getAttribute("content") || "";
+  if (generator.startsWith("Ghost") && documentRef.querySelector(GHOST_UPGRADE_BOXES)) return true;
+  return measuredShort(documentRef, words);
+}
+
+// "cut" or "whole": the page was checked either way. A page that can't be read for it stays "whole".
+export function openingMark(documentRef, text) {
+  try {
+    return openingOnly(documentRef, countWords(text)) ? "cut" : "whole";
+  } catch {
+    return "whole";
+  }
+}
+
 function buildPayload(globalRef, documentRef, captureMode, contentFormat, text, extraction = {}, metadata = {}) {
   return {
     id: payloadID(globalRef),
@@ -134,6 +212,7 @@ function buildPayload(globalRef, documentRef, captureMode, contentFormat, text, 
       extractorVersion: metadata.extractorVersion || "0.19.5",
       networkFallback: false,
       userAgent: globalRef.navigator ? globalRef.navigator.userAgent : null,
+      ...(captureMode === "readable_page" ? { opening: openingMark(documentRef, text) } : {}),
       ...(metadata.extractionError ? { extractionError: metadata.extractionError } : {})
     }
   };

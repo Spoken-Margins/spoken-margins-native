@@ -9,6 +9,11 @@ extension Gate1AppModel {
     /// The banner for an imported file that was a new draft, the same text again, or asked about. `.added` keeps the
     /// usual "Added … to Library." with Play now.
     func reportImportOutcome(_ outcome: ImportOutcome, title: String, itemId: String) {
+        // "Still only the free opening" says more than "already in your Library" (#7148).
+        if outcome == .alreadyHere, libraryItems.first(where: { $0.id == itemId })?.openingOnly == true,
+           reportFreeOpening(title: title, itemId: itemId, alreadyHere: true) {
+            return
+        }
         guard let message = AddedToLibraryConfirmation.message(for: outcome, title: title) else {
             reportAddedToLibrary(title: title, itemId: itemId)
             return

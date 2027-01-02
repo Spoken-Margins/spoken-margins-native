@@ -1386,7 +1386,8 @@ struct ExperienceLibraryCompactRow: View {
         LibraryRowDetail(byline: sourceByline, kind: mediaLabel, length: lines.progress, listening: nil,
                          status: LibraryCollectionListEngine.detailLine(statusDetail ?? "", collectionNames: row.collectionNames),
                          matched: matched, place: place?.visible,
-                         draft: LibraryRowDetail.draftLabel(draftNumber: row.draftNumber, asked: row.draftAsked)) // #5523
+                         draft: LibraryRowDetail.draftLabel(draftNumber: row.draftNumber, asked: row.draftAsked), // #5523
+                         kindLeads: row.openingOnly)
     }
 
     private var openAccessibilityLabel: String {
@@ -1394,7 +1395,9 @@ struct ExperienceLibraryCompactRow: View {
             let line = OutsideBookWords.libraryDetail(author: row.author, kind: bookKind, stop: bookShelf.entry(itemId: row.id)?.stop)
             return [row.title, line, lines.marginsSpoken].compactMap { $0 }.joined(separator: ". ")
         }
-        let rest = detail(matched: matchedSenderSpoken).rest
+        var rest = detail(matched: matchedSenderSpoken).rest
+        // "Article, opening only": the label takes the kind's place on screen (#7148).
+        if row.openingOnly { rest = rest.replacingOccurrences(of: FreeOpening.rowLabel, with: "Article, opening only") }
         // On a collection's screen the place comes first: "3 of 8. <title>. …" (#5473).
         return [place?.spoken, row.title, lines.progressSpoken, rest.isEmpty ? nil : rest, lines.marginsSpoken]
             .compactMap { $0 }.joined(separator: ". ")
@@ -1452,7 +1455,7 @@ struct ExperienceLibraryCompactRow: View {
     }
 
     private var mediaLabel: String {
-        LibraryRowWording.kindLabel(
+        row.openingOnly ? FreeOpening.rowLabel : LibraryRowWording.kindLabel(
             mediaType: row.mediaType,
             sourceReference: row.sourceReference,
             sourceReferenceType: row.sourceReferenceType,

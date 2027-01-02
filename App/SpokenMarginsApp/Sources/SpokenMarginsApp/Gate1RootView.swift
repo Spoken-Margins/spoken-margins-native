@@ -120,6 +120,7 @@ struct Gate1RootView: View {
             HelpScreen().environmentObject(model).environmentObject(catalogDrawer)
         }
         .modifier(SaveFromSafariRootSheet(model: model)) // the Library's Getting started "Set up" (#5837)
+        .modifier(GetTheRestRootSheet(model: model)) // one sheet from every "Get the rest" (#7148)
         .trackedSheet(isPresented: $model.isSharingInterjectionsPresented) {
             Build23SenderSharingHost(coordinator: sharingCoordinator)
                 .environmentObject(model)

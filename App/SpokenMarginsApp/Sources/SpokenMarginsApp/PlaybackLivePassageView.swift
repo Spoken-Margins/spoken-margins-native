@@ -41,6 +41,8 @@ final class NowSceneController: ObservableObject {
     @Published private(set) var playingIsAbove = false
     /// Bumped when the view should scroll to the lit sentence: Back to playing, and a jump the listener chose.
     @Published private(set) var scrollToLitRequest = 0
+    /// The last sentence's row is in place and the cut edge fits under it (#7148): the light moves before its row does.
+    @Published private(set) var cutEdgeRequest = 0
 
     /// The tables' and figures' cards of a PDF, with where their pictures are read from and the room they have (#4588).
     /// `clipsVersion` moves whenever the cards or their folder change, so the list can tell without comparing them.
@@ -73,6 +75,8 @@ final class NowSceneController: ObservableObject {
 
     /// A row's place on the page: its own while it is the lit one, nil when it no longer is.
     fileprivate func rowPlace(_ place: NowSceneLanding.Row?, sentence id: Int) {
+        let showed = showsCutEdgeUnderLit
+        defer { if !showed, showsCutEdgeUnderLit { cutEdgeRequest &+= 1 } }
         if let place {
             litRow = (id, place)
         } else if litRow?.id == id {
@@ -116,6 +120,23 @@ final class NowSceneController: ObservableObject {
         droppedHolds = []
         clipsVersion &+= 1
     }
+
+    /// The text is only the free opening of its article (#7148): the last scene ends in the cut edge.
+    func setEndsWithFreeOpening(_ value: Bool) {
+        guard var next = state, next.endsWithFreeOpening != value else { return }
+        next.endsWithFreeOpening = value
+        state = next
+    }
+
+    /// Whether the cut edge fits under the lit sentence, which is the item's last: then the page is scrolled to the
+    /// edge's bottom. It stays on the sentence when that would push the sentence's top off the page.
+    var showsCutEdgeUnderLit: Bool {
+        guard let state, state.endLine.isFreeOpening, let lit = state.litSentenceID,
+              state.shownScene.sentences.last?.id == lit, let row = litRow, row.id == lit else { return false }
+        return (row.place.bottom - row.place.top) + Self.cutEdgeHeight < visibleHeight
+    }
+
+    private static let cutEdgeHeight = 130.0
 
     /// The cards the scene shows, found off the main actor. An empty list clears them.
     func setClips(anchors: [PDFClipAnchor], saved: Set<String>, source: TimelineClipSource) {
@@ -456,6 +477,10 @@ struct PlaybackLivePassageView: View {
                 guard let state = scene.state, state.follow.scrollsOnItsOwn(assistiveTechnologyRunning: voiceOverEnabled) else { return }
                 scrollToLit(animated: true)
             }
+            .onChange(of: scene.cutEdgeRequest) { _, _ in
+                guard let state = scene.state, state.follow.scrollsOnItsOwn(assistiveTechnologyRunning: voiceOverEnabled) else { return }
+                scrollToLit(animated: true)
+            }
             .onChange(of: dynamicTypeSize) { _, _ in
                 // A text-size change reflows every row but keeps the scroll offset in points, so the lit sentence slid out
                 // of the pane (from accessibility5 to the default on an iPhone SE on its side, #6760 and the app test
@@ -505,6 +530,7 @@ struct PlaybackLivePassageView: View {
             return
         }
         scene.reset(text: input.text, chapters: input.chapters)
+        scene.setEndsWithFreeOpening(model.selectedItem.openingOnly == true)
         footnotes = FootnoteDisplayText(text: input.text)
         sourceIndex = PlaybackLivePassage.SourceIndex(model.selectedItem.timelineSource, footnotes: footnotes)
         sourceVersion &+= 1
@@ -734,6 +760,11 @@ struct PlaybackLivePassageView: View {
         case .sentence: (id, Self.litAnchor)
         case .clip(let cardID): (cardID, .top)
         }
+        // The item's last sentence: aim at the bottom of the cut edge, so it is seen as it is said (#7148).
+        if scene.showsCutEdgeUnderLit {
+            withMotion { proxy.scrollTo(NowFreeOpeningEnd.scrollID, anchor: .bottom) }
+            return
+        }
         if animated {
             withMotion { proxy.scrollTo(scrollID, anchor: anchor) }
         } else {
@@ -903,15 +934,19 @@ private struct NowSceneList: View, Equatable {
                 }
             }
             .scrollTargetLayout()
-            VStack(alignment: .leading, spacing: 2) {
-                Text(endLine.heading).font(.footnote.weight(.semibold))
-                if let next = endLine.next { Text("Next: \(next)").font(.footnote) }
+            if endLine.isFreeOpening {
+                NowFreeOpeningEnd(heading: endLine.heading)
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(endLine.heading).font(.footnote.weight(.semibold))
+                    if let next = endLine.next { Text("Next: \(next)").font(.footnote) }
+                }
+                .foregroundStyle(AppColors.watchSecondary)
+                .padding(.horizontal, 28)
+                .padding(.vertical, 6)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("playback.now.passage.end")
             }
-            .foregroundStyle(AppColors.watchSecondary)
-            .padding(.horizontal, 28)
-            .padding(.vertical, 6)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("playback.now.passage.end")
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback.now.passage")

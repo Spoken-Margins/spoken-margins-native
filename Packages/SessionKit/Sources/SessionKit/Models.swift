@@ -772,6 +772,10 @@ public struct Item: Codable, Equatable, Sendable {
     /// When the listener last sent this paper back with their Margins as comments (#5603): the share sheet reported the
     /// copy sent. "Send the paper back" comes back only for a Margin made after it. Optional and additive.
     public var paperSentBackAt: Date? = nil
+    /// The text is only the free opening of a web article (#7148): true cut, false checked and no cut found, nil not
+    /// checked (`FreeOpening`). Optional and additive: older builds decode an item that carries it and ignore it.
+    /// Never packed into a packet or an export.
+    public var openingOnly: Bool? = nil
 
     /// Whether the notes folder, Readwise and Zotero leave this item out (#5603): a paper marked as someone else's.
     public var isKeptOutOfNotes: Bool { feedbackPaper == true }
@@ -871,6 +875,8 @@ public struct BrowserTextHandoff: Codable, Equatable, Sendable {
     public var selection: BrowserTextSelection?
     public var requestedContinuation: BrowserTextContinuation
     public var documentStructure: PDFDocumentStructure?
+    /// A web page that gave only its free opening (#7148): true cut, false checked with no cut found, nil not checked.
+    public var openingOnly: Bool?
 
     public init(
         schemaVersion: String = "browser-text-handoff.v1",
@@ -881,8 +887,10 @@ public struct BrowserTextHandoff: Codable, Equatable, Sendable {
         contentFormat: BrowserTextContentFormat? = nil,
         selection: BrowserTextSelection? = nil,
         requestedContinuation: BrowserTextContinuation = BrowserTextContinuation(),
-        documentStructure: PDFDocumentStructure? = nil
+        documentStructure: PDFDocumentStructure? = nil,
+        openingOnly: Bool? = nil
     ) {
+        self.openingOnly = openingOnly
         self.schemaVersion = schemaVersion
         self.itemId = itemId
         self.captureMode = captureMode

@@ -65,7 +65,15 @@ public enum PublisherAudioDetector {
     /// The text the feed itself carried, for an import that must not read the post page (#2368): a followed
     /// Substack post added by "Add every new item", which the listener didn't start. Nil when the feed gave none.
     public static func feedBodyHandoff(for entry: FeedEntry) -> BrowserTextHandoff? {
-        guard let body = entry.fullBody, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        guard var body = entry.fullBody, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        // #7148: only Substack's cut bodies carry a mark; any other feed's body is not checked.
+        var openingOnly: Bool?
+        if entry.publisherPlatform == "substack" {
+            let cut = FreeOpening.feedBodyWithoutReadMore(body, postAddress: entry.canonicalURL)
+            openingOnly = cut != nil
+            if let cut { body = cut }
+            guard !body.isEmpty else { return nil }
+        }
         // The body keeps the post's headings as Markdown heading lines (`FeedArticleBodyText`), which the importer turns
         // into chapters (#4461). Only a body with such a line is read as Markdown, so any other feed text (a post with no
         // headings, a JSON Feed `content_text`) imports as the plain text it always did.
@@ -76,7 +84,8 @@ public enum PublisherAudioDetector {
         return BrowserTextHandoff(captureMode: .readablePage,
             source: BrowserTextSource(url: entry.canonicalURL, title: entry.title),
             text: hasHeadings ? body : FeedBodyMarkdown.plainText(body),
-            contentFormat: hasHeadings ? .markdown : nil)
+            contentFormat: hasHeadings ? .markdown : nil,
+            openingOnly: openingOnly)
     }
 
     private static func httpsURL(_ raw: String?) -> String? {
