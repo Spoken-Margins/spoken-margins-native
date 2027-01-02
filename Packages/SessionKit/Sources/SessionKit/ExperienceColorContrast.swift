@@ -395,6 +395,8 @@ public enum AppColorContrastAudit {
 
     /// Icons, borders, fills and state marks need 3:1 against what they sit on (WCAG 1.4.11).
     public static let nonTextPairs: [Pair] = [
+        // The lock badge on a left-out show's picture in Share collection (#7215).
+        .init(name: "panel lock on text badge", foreground: AppSemanticColorRGB.panel, background: AppSemanticColorRGB.text, minimumRatio: 3),
         .init(name: "unheard mark on listening background", foreground: AppSemanticColorRGB.unheard, background: AppSemanticColorRGB.listeningBackground, minimumRatio: 3),
         .init(name: "unheard mark on watch control", foreground: AppSemanticColorRGB.unheard, background: AppSemanticColorRGB.watchControl, minimumRatio: 3),
         .init(name: "evergreen icon on panel", foreground: AppSemanticColorRGB.evergreen, background: AppSemanticColorRGB.panel, minimumRatio: 3),

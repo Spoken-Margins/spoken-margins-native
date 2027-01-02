@@ -540,7 +540,7 @@ public enum OPMLExporter {
     ) -> OPMLExport {
         var rows: [String] = []
         for include in includes {
-            guard let url = OPMLParser.webURL(include.url), ShareableLinkPolicy.shareableLink(url) != nil else { continue }
+            guard writesInclude(include.url), let url = OPMLParser.webURL(include.url) else { continue }
             let name = escape(include.title)
             rows.append(#"    <outline type="include" text="\#(name)" title="\#(name)" url="\#(escape(url))"/>"#)
         }
@@ -587,6 +587,11 @@ public enum OPMLExporter {
         lines += rows
         lines += ["  </body>", "</opml>", ""]
         return OPMLExport(data: Data(lines.joined(separator: "\n").utf8), exportedCount: exported, withheldPrivateCount: withheld)
+    }
+
+    /// Whether an include row of this address is written: a web address that is not private.
+    static func writesInclude(_ address: String) -> Bool {
+        OPMLParser.webURL(address).map { ShareableLinkPolicy.shareableLink($0) != nil } ?? false
     }
 
     static func escape(_ text: String) -> String {

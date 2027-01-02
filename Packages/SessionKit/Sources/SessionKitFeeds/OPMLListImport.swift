@@ -134,9 +134,15 @@ extension OPMLExporter {
 
     /// Everything followed, with each show's lists. Private feeds are left out (`OPMLExport.withheldPrivateCount` counts them).
     public static func exportAllFollows(
-        _ subscriptions: [FeedSubscription], lists: [FollowList], podcastGUIDs: [String: String] = [:], createdAt: Date = Date()
+        _ subscriptions: [FeedSubscription], lists: [FollowList], links: [ListLink] = [],
+        podcastGUIDs: [String: String] = [:], createdAt: Date = Date()
     ) -> OPMLExport {
-        export(subscriptions, title: "Spoken Margins follows", createdAt: createdAt, lists: lists, podcastGUIDs: podcastGUIDs)
+        var lists = lists
+        for index in lists.indices {
+            let others = lists.filter { $0.id != lists[index].id }
+            lists[index].name = ListLinkNaming.sharedName(of: lists[index], links: links, otherLists: others)
+        }
+        return export(subscriptions, title: "Spoken Margins follows", createdAt: createdAt, lists: lists, podcastGUIDs: podcastGUIDs)
     }
 
     /// One list, as a file any podcast app can open: its shows, each with the list as its `category`, titled with the

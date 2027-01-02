@@ -40,7 +40,7 @@ struct ExperienceSourcesScreen: View, Equatable {
     @ObservedObject private var linksState = ListLinksState.shared
     @ObservedObject private var suggestionsState = RuleSuggestionsState.shared
     /// The list a chip's **Share list** is sharing, when it has rules to offer first (PR 5, 13).
-    @State private var sharingList: FollowList?
+    @State private var sharingList: ShareCollectionContents?
     /// A list's address pasted from the empty state: the Follow sheet opens on its preview (#4046 PR 7a).
     @State private var followSheetListURL: URL?
     /// The show whose "Lists for <show>" sheet is open.
@@ -319,8 +319,8 @@ struct ExperienceSourcesScreen: View, Equatable {
                 // A chip's "In your Library · N saved" counts the saved episodes of its shows (#5583).
                 await model.refreshFollowingCollectionMembers()
             }
-            .trackedSheet(item: $sharingList) { list in
-                ShareFollowListSheet(model: model, list: list, subscriptions: feed.inputs.subscriptions)
+            .trackedSheet(item: $sharingList) { contents in
+                ShareFollowListSheet(model: model, contents: contents, artwork: artwork)
             }
             .accessibilityIdentifier("sources.screen")
             .arrivalVisit(restartingOn: isEdgeSwipePreview)
@@ -661,13 +661,16 @@ struct ExperienceSourcesScreen: View, Equatable {
         Task { @MainActor in isShowingRules = true }
     }
 
-    /// **Share collection** from a chip: straight to the share sheet, or the rules switch first when the list has rules to offer.
+    /// **Share collection** from a chip: straight to the share sheet, or the collection's sheet first when it has rules to
+    /// offer or something the file will leave out.
     private func shareList(_ list: FollowList) {
-        let rules = ListeningRulesState.shared
-        if rules.loaded, OPMLExporter.shareableRuleCount(list, subscriptions: feed.inputs.subscriptions, rules: rules.rules) == 0 {
-            Task { await model.shareFollowList(list, includeRules: false) }
-        } else {
-            sharingList = list
+        Task {
+            guard let contents = await model.shareContents(of: list) else { return }
+            if contents.goesStraightToShareSheet {
+                await model.shareFollowList(contents, includeRules: false)
+            } else {
+                sharingList = contents
+            }
         }
     }
 
