@@ -107,6 +107,9 @@ jobs:
         env:
           SHA: ${{ github.sha }}
         run: python3 scripts/deploy_check.py verify --target web --sha "$SHA"
+      # A share link's page and a quote link's page, read from the live host (#7264, #7025). Only GETs.
+      - name: Check that share and quote links still open the app
+        run: python3 ops/server-deploy/live_link_probe.py --web https://app.spokenmargins.com
       - name: Remove the deploy key
         if: always()
         run: rm -f "$HOME/.ssh/sm_deploy"

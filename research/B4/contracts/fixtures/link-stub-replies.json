@@ -1,0 +1,30 @@
+{
+  "_comment": "Every reply the web tests' stand-in server (Web/e2e/link-stub-server.ts) can give (#7264). The stand-in reads its statuses, error codes, bodies and preflight headers from here, and research/B4/server/internal/api/stub_contract_test.go makes the real handlers give each one and fails on any difference. A new row needs a way to provoke it there. Not here: the app's own pages (the web host's job, checked after a deploy by ops/server-deploy/live_link_probe.py) and withdraw, which the web app never calls.",
+  "preview.ok": { "status": 200, "type": "application/octet-stream" },
+  "packet.ok": { "status": 200, "type": "application/octet-stream" },
+  "reply.ok": { "status": 200, "type": "application/octet-stream" },
+  "reply.none": { "status": 404, "error": "not_found" },
+  "fetch.not_found": { "status": 404, "error": "not_found" },
+  "fetch.expired": { "status": 410, "error": "expired_or_removed" },
+  "fetch.disabled": { "status": 503, "error": "disabled" },
+  "method": { "status": 405 },
+  "opened.kept": { "status": 204 },
+  "post.preflight": {
+    "status": 204,
+    "headers": {
+      "Access-Control-Allow-Methods": "POST",
+      "Access-Control-Allow-Headers": "Authorization, Content-Type",
+      "Access-Control-Max-Age": "600"
+    }
+  },
+  "post.taken": { "status": 201, "body": {} },
+  "post.bad_packet": { "status": 400, "error": "bad_packet" },
+  "post.not_found": { "status": 404, "error": "not_found" },
+  "post.club_full": { "status": 409, "error": "club_full" },
+  "post.expired_or_removed": { "status": 410, "error": "expired_or_removed" },
+  "post.too_large": { "status": 413, "error": "too_large" },
+  "post.rate_limited": { "status": 429, "error": "rate_limited" },
+  "post.busy": { "status": 503, "error": "busy" },
+  "post.disabled": { "status": 503, "error": "disabled" },
+  "post.full": { "status": 503, "error": "full" }
+}

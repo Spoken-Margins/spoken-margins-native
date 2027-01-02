@@ -89,7 +89,7 @@ TEST_RUNNING = re.compile(r'test-without-building|verify-tests|swift test|unitte
 # report-of-a-report that is not a test result; lane.yml's three went with it (#4769). A new entry here needs the same
 # kind of reason; a test or build step never belongs on this list.
 # A cache-only step (`uses: actions/cache/...`, no `run:`) may carry it in any job.
-CONTINUE_ON_ERROR_ALLOWED = set()
+CONTINUE_ON_ERROR_ALLOWED = {('hosted-web.yml', 'web-retry-tally')}  # counts retry-passes on #2176; runs no test (#7264)
 
 
 def is_cache_restore_only(step):

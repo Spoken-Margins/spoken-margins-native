@@ -3,6 +3,9 @@
 // app reads: `GET /l/<id>/packet`, `GET /l/<id>/preview` and `GET /l/<id>/reply`. It takes no uploads: the web app cannot
 // make links (owner, 2026-11-05, #3542), so any POST gets 405, except a post into a reply box (#4675, below).
 //
+// Every reply but a served page or file comes from research/B4/contracts/fixtures/link-stub-replies.json (`answer`), which
+// the server's own tests compare with the real handlers (#7264). Don't write a status or an error code here.
+//
 // Seeded links, all under the test vector's key (research/B4/contracts/fixtures/share-link-sealing-vector.json):
 //   AbCdEf123456   the vector's own sealed packet and preview, byte for byte (its packet is not a real packet)
 //   vectorvoice01  Contracts/fixtures/web-packets/web-voice.spokenmargins sealed under the vector's key, naming the 180 s the specs serve
@@ -72,6 +75,14 @@ const csp: Record<string, string> = {
 const vector = JSON.parse(readFileSync(join(repo, 'research/B4/contracts/fixtures/share-link-sealing-vector.json'), 'utf8'));
 const b64 = (value: string): Uint8Array => Uint8Array.from(Buffer.from(value, 'base64'));
 const vectorKey = keyFromFragment(vector.keyFragment) as Uint8Array;
+
+interface Reply {
+  status: number;
+  error?: string;
+  body?: unknown;
+  headers?: Record<string, string>;
+}
+const replies = JSON.parse(readFileSync(join(repo, 'research/B4/contracts/fixtures/link-stub-replies.json'), 'utf8')) as Record<string, Reply>;
 
 interface Stored {
   preview: Uint8Array;
@@ -286,25 +297,25 @@ const replyVector = JSON.parse(readFileSync(join(repo, 'research/B4/contracts/fi
 const POST_PROOF: string = replyVector.postProof;
 const SEAL_KEY = Uint8Array.from(Buffer.from(replyVector.sealKeyHex, 'hex'));
 const REPLY_PART = 4;
-type BoxAnswer = { status: number; error?: string };
 interface Box {
-  answers: BoxAnswer[];
+  /** Names in the replies table, given in turn before posts are taken. */
+  answers: string[];
   posts: Uint8Array[];
 }
 const boxes = new Map<string, Box>();
 const boxOfLink = new Map<string, string>();
 const SLOW_REPLY = 'replyslow001';
-const REPLY_LINKS: Record<string, BoxAnswer[]> = {
+const REPLY_LINKS: Record<string, string[]> = {
   replyvoice01: [],
-  replyretry01: [{ status: 429, error: 'rate_limited' }],
-  replyclosed1: [{ status: 410, error: 'expired_or_removed' }],
-  replyfull409: [{ status: 409, error: 'club_full' }],
-  replygone404: [{ status: 404, error: 'not_found' }],
-  replyfull503: [{ status: 503, error: 'full' }],
-  replyoff0503: [{ status: 503, error: 'disabled' }],
-  replybig0413: [{ status: 413, error: 'too_large' }],
-  replyrate429: [{ status: 429, error: 'rate_limited' }],
-  replybusy503: [{ status: 503, error: 'busy' }],
+  replyretry01: ['post.rate_limited'],
+  replyclosed1: ['post.expired_or_removed'],
+  replyfull409: ['post.club_full'],
+  replygone404: ['post.not_found'],
+  replyfull503: ['post.full'],
+  replyoff0503: ['post.disabled'],
+  replybig0413: ['post.too_large'],
+  replyrate429: ['post.rate_limited'],
+  replybusy503: ['post.busy'],
   [SLOW_REPLY]: [],
 };
 // Reply links whose packet isn't vectorvoice01's: an article the browser can't play, for the listen-here card's answer row (#6054).
@@ -373,24 +384,18 @@ function boxCors(req: IncomingMessage, res: ServerResponse): void {
 async function postToBox(req: IncomingMessage, res: ServerResponse, boxId: string): Promise<void> {
   boxCors(req, res);
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, {
-      'Access-Control-Allow-Methods': 'POST',
-      'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-      'Access-Control-Max-Age': '600',
-    });
-    res.end();
-    return;
+    return answer(res, 'post.preflight');
   }
-  if (req.method !== 'POST') return json(res, 405, { error: 'method' });
+  if (req.method !== 'POST') return answer(res, 'method');
   const box = boxes.get(boxId);
   const sealed = await body(req);
-  if (!box || req.headers.authorization !== `Bearer ${POST_PROOF}`) return json(res, 404, { error: 'not_found' });
-  const answer = box.answers.shift();
-  if (answer) return json(res, answer.status, { error: answer.error });
+  if (!box || req.headers.authorization !== `Bearer ${POST_PROOF}`) return answer(res, 'post.not_found');
+  const refusal = box.answers.shift();
+  if (refusal) return answer(res, refusal);
   const opened = await openAnswer(sealed, boxId);
-  if (!opened) return json(res, 400, { error: 'bad_post' });
+  if (!opened) return answer(res, 'post.bad_packet');
   box.posts.push(opened);
-  json(res, 201, { seq: box.posts.length });
+  answer(res, 'post.taken');
 }
 
 const TYPES: Record<string, string> = {
@@ -423,9 +428,13 @@ function file(res: ServerResponse, path: string): boolean {
   return true;
 }
 
-function json(res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { 'content-type': 'application/json' });
-  res.end(JSON.stringify(body));
+/** One reply from the table: its status, and its error code or body as JSON. */
+function answer(res: ServerResponse, name: string): void {
+  const reply = replies[name];
+  if (!reply) throw new Error(`no reply named ${name}`);
+  const body = reply.error ? { error: reply.error } : reply.body;
+  res.writeHead(reply.status, { ...(body !== undefined && { 'content-type': 'application/json' }), ...reply.headers });
+  res.end(body === undefined ? undefined : JSON.stringify(body));
 }
 
 createServer(async (req, res) => {
@@ -435,20 +444,20 @@ createServer(async (req, res) => {
   const boxRoute = /^\/api\/v1\/clubs\/([0-9a-f]{32})\/posts$/.exec(url.pathname);
   if (boxRoute) return postToBox(req, res, boxRoute[1]);
   if (url.pathname === REPORT_PATH && req.method === 'POST') return recordViolation(req, res);
-  if (req.method !== 'GET') return json(res, 405, { error: 'method' });
+  if (req.method !== 'GET') return answer(res, 'method');
   const peek = /^\/__stub\/(box|reply)\/([A-Za-z0-9_-]{1,64})$/.exec(url.pathname);
   if (peek && peek[1] === 'box') {
     const box = boxes.get(peek[2]);
-    return box ? json(res, 200, { posts: box.posts.map((p) => Buffer.from(p).toString('base64')) }) : json(res, 404, { error: 'not_found' });
+    return box ? json(res, { posts: box.posts.map((p) => Buffer.from(p).toString('base64')) }) : answer(res, 'fetch.not_found');
   }
-  if (peek) return boxOfLink.has(peek[2]) ? json(res, 200, { box: boxOfLink.get(peek[2]) }) : json(res, 404, { error: 'not_found' });
+  if (peek) return boxOfLink.has(peek[2]) ? json(res, { box: boxOfLink.get(peek[2]) }) : answer(res, 'fetch.not_found');
   if (parts && parts[2]) {
-    if (parts[1] === GONE) return json(res, 410, { error: 'expired' });
-    if (parts[1] === OFF) return json(res, 503, { error: 'disabled' });
+    if (parts[1] === GONE) return answer(res, 'fetch.expired');
+    if (parts[1] === OFF) return answer(res, 'fetch.disabled');
     const stored = links.get(parts[1]);
-    if (!stored) return json(res, 404, { error: 'not_found' });
+    if (!stored) return answer(res, 'fetch.not_found');
     if (parts[2] === 'reply') {
-      if (!stored.reply) return json(res, 404, { error: 'not_found' });
+      if (!stored.reply) return answer(res, 'reply.none');
       if (parts[1] === SLOW_REPLY) await new Promise((resolve) => setTimeout(resolve, 8_000));
     }
     if (parts[2] === 'preview' && parts[1] === SLOW_INTRO) await new Promise((resolve) => setTimeout(resolve, 8_000));
@@ -461,8 +470,14 @@ createServer(async (req, res) => {
   if (url.pathname === '/q' || url.pathname === '/q/') return page(res, true);
   if (url.pathname === '/' || url.pathname === '/index.html') return page(res, false);
   if (file(res, url.pathname)) return;
-  json(res, 404, { error: 'not_found' });
+  answer(res, 'fetch.not_found');
 }).listen(port, '127.0.0.1', () => console.log(`link stub on http://127.0.0.1:${port}/`));
+
+/** What a spec peeks at (`/__stub/…`, test-only): not a reply the real server has. */
+function json(res: ServerResponse, body: unknown): void {
+  res.writeHead(200, { 'content-type': 'application/json' });
+  res.end(JSON.stringify(body));
+}
 
 /** A page's Content-Security-Policy violation report (report-uri): one line per report, for csp-setup.ts to read. */
 async function recordViolation(req: IncomingMessage, res: ServerResponse): Promise<void> {

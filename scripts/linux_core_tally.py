@@ -59,13 +59,14 @@ class GitHub:
         return flake_tally_report.open_issue(self.repo, title, body)
 
 
-def tally(tests: list[str], sha: str, run_id: str, repo: str, ops, now: dt.datetime) -> list[str]:
+def tally(tests: list[str], sha: str, run_id: str, repo: str, ops, now: dt.datetime,
+          where: str = 'on Linux in hosted-portable run', label: str = 'linux-core-tally') -> list[str]:
     """Post each retry-pass, then open an issue for any of these tests now due one. Returns the issues opened."""
     opened: list[str] = []
     try:
         for test in tests:
             ops.post(flake_tally.tally_line(test, sha, run_id, now) +
-                     f'\n\n`{test}` passed on retry on Linux in hosted-portable run {run_id}.')
+                     f'\n\n`{test}` passed on retry {where} {run_id}.')
             print(f'Tallied on #{flake_tally.TALLY_ISSUE}: {test}', flush=True)
         counts = flake_tally.tally_counts(ops.comments(), now, closed=flake_tally.closed_flake_markers(
             ops.closed_issues(now - flake_tally.TALLY_WINDOW)))
@@ -75,7 +76,7 @@ def tally(tests: list[str], sha: str, run_id: str, repo: str, ops, now: dt.datet
                 opened.append(ops.open_issue(title, body))
                 print(f'Opened {opened[-1]}', flush=True)
     except Exception as error:  # noqa: BLE001 - the check already passed; the warning names what was lost
-        print(f'::warning title=linux-core-tally::Could not tally {", ".join(tests)} on '
+        print(f'::warning title={label}::Could not tally {", ".join(tests)} on '
               f'#{flake_tally.TALLY_ISSUE}: {str(error)[:300]}', flush=True)
     return opened
 

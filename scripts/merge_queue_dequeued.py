@@ -128,6 +128,7 @@ GATE_STEPS = frozenset({'Both halves passed', 'Read the merge-group Mac job'})
 RECORD_STEPS = frozenset({
     'Keep the Linux test list', 'Keep the step logs', 'Report time', 'Keep the build log', 'How long it took',
     'Keep the Mac test list', 'List tests that passed on retry', 'Keep the Playwright report',
+    'Hand the retry-passes to web-retry-tally',
 })
 # Steps that can fail for the PR's reasons or the network's. They count as outside the PR only when the failing step's
 # log ends in a network error from a host outside GitHub (EXTERNAL_HOSTS): `tools` inside the Mac plan failed on

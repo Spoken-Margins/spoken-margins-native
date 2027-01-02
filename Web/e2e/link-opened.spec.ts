@@ -20,6 +20,11 @@ test.beforeEach(async ({}, info) => {
   test.skip(info.project.name !== 'phone', 'One size is enough for one line and one request.');
 });
 
+// What the server answers a mark it took, from the table its own tests compare with its handlers (#7264).
+const KEPT: number = JSON.parse(
+  readFileSync(fileURLToPath(new URL('../../research/B4/contracts/fixtures/link-stub-replies.json', import.meta.url)), 'utf8'),
+)['opened.kept'].status;
+
 /** The page, with the packet answering as a server that keeps marks (or not), and every opened post recorded. */
 async function friend(page: Page, offers: boolean): Promise<string[]> {
   await serveFixtures(page);
@@ -31,7 +36,7 @@ async function friend(page: Page, offers: boolean): Promise<string[]> {
   });
   await page.context().route('**/l/*/opened', async (route) => {
     posts.push(`${route.request().method()} ${route.request().postData() ?? ''}`);
-    await route.fulfill({ status: 204 });
+    await route.fulfill({ status: KEPT });
   });
   return posts;
 }
@@ -132,7 +137,7 @@ test('with the app and the link server on different origins, as in production, P
     if (url.pathname.endsWith('/opened')) {
       origins.push(await route.request().headerValue('origin'));
       posts.push(`${route.request().method()} ${route.request().postData() ?? ''}`);
-      await route.fulfill({ status: 204 });
+      await route.fulfill({ status: KEPT });
       return;
     }
     const answer = await route.fetch({ url: `${STUB}${url.pathname}${url.search}` });
