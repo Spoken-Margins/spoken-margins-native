@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { Episode, Margin } from '../src/shared/model.ts';
 import { writePacket } from '../src/packet/write.ts';
 import { ANSWER_OFFERS, ANSWER_OFFERS_KEY } from '../src/app/logic/answer-prompt.ts';
-import { nowTab, serveFixtures, shot } from './fixtures.ts';
+import { nowTab, serveFixtures, shot, storedRows } from './fixtures.ts';
 
 const TITLE = 'The tide tables, explained';
 const episode: Episode = {
@@ -646,4 +646,22 @@ test('a file whose only Margin is past the end lands before the end, and the Mar
   await expect.poll(async () => (await plays(page)).filter((p) => p.kind === 'clip').length, { timeout: 60_000 }).toBe(1);
   const clip = (await plays(page)).find((p) => p.kind === 'clip');
   expect(clip?.at).toBeGreaterThanOrEqual(179.9);
+});
+
+test('after a reload, the chosen speed is on the episode and on a friend’s voice clip from their first play (#5801, #7266)', async ({ page }) => {
+  await watchPlays(page, false);
+  let nowPlaying = await openFile(page);
+  const speed = nowPlaying.getByRole('button', { name: /^Speed .* Change speed$/ });
+  await speed.click();
+  await speed.click();
+  await expect(speed).toHaveText('1.5×');
+  await expect.poll(async () => (await storedRows<{ key: string; value: unknown }>(page, 'settings')).find((s) => s.key === 'playbackRate')?.value).toBe(1.5);
+
+  // New elements with their default speed of 1: only the speed set at load can make them 1.5.
+  await page.reload();
+  nowPlaying = await openFile(page);
+  await startAtLanding(nowPlaying);
+  await expect.poll(async () => (await plays(page)).filter((p) => p.kind === 'clip').length, { timeout: 25_000 }).toBeGreaterThanOrEqual(1);
+  await expect.poll(() => page.evaluate(() => window.__lastClip?.playbackRate)).toBe(1.5);
+  expect(await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.playbackRate)).toBe(1.5);
 });

@@ -28,6 +28,16 @@ test('the app shell opens offline once the service worker has it', async ({ page
   await context.setOffline(false);
 });
 
+test('a new version takes over while the app is still open, not when every tab is closed (#7266)', async ({ page }) => {
+  await page.goto('./');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  // The same worker under a new script address is a new version to the browser: it installs beside the one in charge.
+  await page.evaluate(() => navigator.serviceWorker.register('./sw.js?next'));
+  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? ''), { timeout: 15_000 }).toContain('sw.js?next');
+});
+
 test('a file shared to the installed app reaches the app through the service worker', async ({ page, request }) => {
   // Post the way Android does, to the manifest's own action and field name, so the manifest and the
   // service worker have to agree.

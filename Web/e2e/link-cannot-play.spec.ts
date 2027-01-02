@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { readPacket } from '../src/packet/read.ts';
 import { withLayer } from '../src/packet/resign.ts';
-import { serveFixtures, shot } from './fixtures.ts';
+import { serveFixtures, serveAudio, shot, storedRows } from './fixtures.ts';
 
 const STUB = 'http://127.0.0.1:4174';
 const vector = JSON.parse(
@@ -77,6 +77,10 @@ for (const kind of kinds) {
     // The whole run heard: the one app card follows, with a look at what the app does (#5802).
     await expect(card.getByRole('region', { name: 'Leave Margins on your own podcasts and articles' })).toBeVisible();
     await expect(card.getByText(/can’t|can't/)).toHaveCount(0);
+    // Heard is kept on the stored copies, not only tagged on this card. Only the episode's Margins are stored at all.
+    await expect.poll(async () => (await storedRows<{ heard?: boolean }>(page, 'margins')).map((m) => m.heard === true)).toEqual(
+      kind.id === 'vectornoaud1' ? [true, true] : [],
+    );
     await shot(page, info, `cannot-play-${kind.id}-finished`);
   });
 }
@@ -341,4 +345,35 @@ test('the card’s mic records with its level wave, and Cancel sends nothing and
   await expect(card.getByTestId('listen-status')).toContainText('2 of 2', { timeout: 10_000 });
   await expect(card.getByTestId('listen-status')).toContainText('That was Web fixture’s last Margin.', { timeout: 40_000 });
   expect((await postsIn(page, 'replyessay01')).length).toBe(before);
+});
+
+test('Hear on the card pauses the episode that was playing: a Margin never plays on top of it (#7266)', async ({ page }) => {
+  await serveAudio(page, 'https://media.example.com/**');
+  await page.goto('/#following');
+  await page.getByRole('button', { name: 'Follow a show' }).first().click();
+  await page.getByLabel('Name of a show or episode, or a feed link').fill('https://feeds.test/enclosure-only-episodes.rss');
+  await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
+  await page.getByRole('button', { name: 'Play the newest episode of Spoken Margins Test Show that can play' }).click();
+  const audio = () => page.getByTestId('audio').evaluate((a: HTMLAudioElement) => ({ paused: a.paused, time: a.currentTime }));
+  await expect.poll(async () => (await audio()).time, { timeout: 10_000 }).toBeGreaterThan(0.3);
+  expect((await audio()).paused).toBe(false);
+
+  const essay = await withLayer(
+    new Uint8Array(readFileSync(fileURLToPath(new URL('../../Contracts/fixtures/web-packets/web-voice.spokenmargins', import.meta.url)))),
+    (records) => {
+      for (const record of records) record.anchor = { anchorType: 'text', prefix: 'Words before it.', machineEvidenceAssetIds: [] };
+    },
+    (manifest) => {
+      manifest.item = { itemType: 'pdf', title: 'A paper as a PDF' };
+      manifest.itemTransport = { kind: 'recipient_supplied' };
+    },
+  );
+  // The Library keeps the file button; the mini player keeps the episode going there.
+  await page.getByRole('button', { name: 'Close Now Playing' }).click();
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Library' }).click();
+  await page.getByTestId('margin-file').first().setInputFiles({ name: 'paper.spokenmargins', mimeType: 'application/octet-stream', buffer: Buffer.from(essay) });
+  const card = page.getByTestId('arrival-listen');
+  await card.getByRole('button', { name: HEAR }).click();
+  await expect(card.getByTestId('listen-status')).toContainText('1 of 2');
+  expect((await audio()).paused).toBe(true);
 });
