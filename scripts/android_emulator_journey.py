@@ -398,6 +398,11 @@ class Journey:
         self.shot("all-margins")
 
 
+def third_journey_only(journey):
+    from android_emulator_third_journey import third_journey
+    return third_journey(journey)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
@@ -406,6 +411,10 @@ def main():
     journey = Journey(out)
     try:
         adb("logcat", "-c", check=False)
+        failed = third_journey_only(journey)
+        if failed:
+            raise Failed(f"Areas failed: {', '.join(failed)}")
+        return 0
         journey.run()
         # Imported here: those modules take their tools from this one.
         from android_emulator_areas_journey import areas_journey
