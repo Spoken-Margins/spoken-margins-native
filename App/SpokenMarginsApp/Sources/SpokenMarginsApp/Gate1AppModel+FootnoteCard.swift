@@ -22,7 +22,9 @@ extension Gate1AppModel {
 
     /// The card for the note being read, or nil. A friend's pinned card wins and the note is not shown for that listen at
     /// all: it does not queue behind the friend's card, and the note stays in the notes chapter (Design, Screens).
-    var footnoteCard: FootnoteCard? {
+    var footnoteCard: FootnoteCard? { FootnoteCardClosing.shared.shown(dueFootnoteCard) }
+
+    private var dueFootnoteCard: FootnoteCard? {
         if selectedItemFootnoteMediaSession != nil {
             footnoteMediaChime.session?.expireCard(
                 now: ProcessInfo.processInfo.systemUptime, voiceOverIsOnCard: UIAccessibility.isVoiceOverRunning)

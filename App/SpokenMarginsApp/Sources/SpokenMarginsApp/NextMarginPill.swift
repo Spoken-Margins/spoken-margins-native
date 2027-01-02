@@ -250,6 +250,8 @@ struct NextMarginPillMeasure: View {
     }
 
     let shape: Shape
+    /// The corner the drawn pill leaves upright on Now (#7057), so the copy wraps as the pill does.
+    var corner: NextMarginPillCorner?
 
     var body: some View {
         Group {
@@ -267,7 +269,9 @@ struct NextMarginPillMeasure: View {
                 }
             }
         }
-        .modifier(NextMarginPillFrame())
+        .modifier(NextMarginPillFrame(
+            leading: corner == nil ? NextMarginPillFrame.edgeMargin : CGFloat(NextMarginPillCorner.pillLeading),
+            cap: corner?.capsAtXXLarge == true ? .xxLarge : NextMarginPillFrame.textCap))
         .padding(.bottom, 6)
         .hidden()
         .allowsHitTesting(false)

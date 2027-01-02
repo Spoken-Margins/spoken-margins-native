@@ -50,22 +50,20 @@ class FirstMarginPromptPinnedTests(unittest.TestCase):
         for layout in ("audio", "noteNoWords", "noteLoading"):
             self.assertIn("firstMarginPrompt", cases[layout], f".{layout} keeps its card in the page, as before")
 
-    def test_the_page_carries_the_pinned_prompt_above_it(self):
-        pane = _function(_source(), "private func nowPane(")
-        self.assertRegex(pane, r"\.safeAreaInset\(edge: \.top, spacing: 0\) \{ pinnedFirstMarginPrompt \}")
+    def test_the_prompt_floats_over_the_page(self):
+        # Over the page since #7112, in the spot above Next Margin's place, so it pushes nothing when it comes.
         text = _source()
-        pinned = _function(text, "private var pinnedFirstMarginPrompt: some View")
-        self.assertIn("pinnedFirstMarginPromptCard", pinned)
+        self.assertIn("floatingFirstMarginPrompt", _function(text, "private var floatingSpot: some View"))
+        pinned = _function(text, "private var floatingFirstMarginPrompt: some View")
+        self.assertIn("FirstMarginPromptCard(compact: compact)", pinned)
         self.assertIn(".pinnedAbovePage", pinned)
-        card = _function(text, "private func pinnedFirstMarginPromptCard(")
-        self.assertIn("FirstMarginPromptCard(compact: compact)", card)
         self.assertIn("FirstMarginPromptPlacement.choose(for: nowLayout)", text)
 
     def test_the_pinned_prompt_leaves_the_page_readable_at_large_text(self):
         # #6368: at accessibility5 the pinned card took a third of the screen, cut off "Say what you're thinking" and
         # left a sliver of the article. It is held to SessionKit's share of the page, and drawn no larger than its cap.
         text = _source()
-        pinned = _function(text, "private var pinnedFirstMarginPrompt: some View")
+        pinned = _function(text, "private var floatingFirstMarginPrompt: some View")
         self.assertIn("PinnedSlotHeightCap(maxHeight: pinnedFirstMarginPromptCap)", pinned)
         self.assertIn("PinnedFirstMarginPromptFit {", pinned)
         cap = _function(text, "private var pinnedFirstMarginPromptCap: CGFloat?")

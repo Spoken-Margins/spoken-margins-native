@@ -27,8 +27,8 @@ final class WatchersOnHiddenContentTests: XCTestCase {
         try await super.tearDown()
     }
 
-    /// The podcast arrival's "Follow <show>?" card: its offer is asked for by the "Finished" line above it, which is
-    /// always there, so the card comes. On the old `Group` around the hidden card the offer was never asked for.
+    /// The podcast arrival's "Follow <show>?" card: its offer is asked for by a watcher that is always
+    /// mounted beside it (#7112), so the card comes. On the old `Group` around the hidden card the offer was never asked for.
     func testTheArrivalFollowCardComesWhenTheItemOffersAShow() async throws {
         try await showTheArrivalFollowCard(size: .large)
     }
@@ -38,7 +38,25 @@ final class WatchersOnHiddenContentTests: XCTestCase {
         try await showTheArrivalFollowCard(size: .accessibility5)
     }
 
-    /// Mounts "Finished" alone and with the card offered, waits for the card, and keeps a picture of both
+    /// The offer is spent when it is asked for, so it waits while another card holds the place, and comes once that is gone.
+    func testTheArrivalFollowOfferWaitsForItsPlace() async throws {
+        let model = try await makeModel()
+        model.snapshot.phase = .finished
+        let looked = Flag(), free = Flag(), asked = Flag()
+        let follow = ArrivalFollowOffer()
+        _ = try mount(AnyView(
+            ArrivalFollowWatcher(follow: follow, placeIsFree: { looked.value = true; return free.value }, offer: {
+                asked.value = true
+                return nil
+            }).environmentObject(model)))
+        try await pollUntil { looked.value }
+        XCTAssertFalse(asked.value, "asked for its offer while another card held the place")
+        free.value = true
+        try await pollUntil { asked.value }
+        XCTAssertTrue(asked.value)
+    }
+
+    /// Mounts the place empty and with the card offered, waits for the card, and keeps a picture of both
     /// (`arrival-follow-<size>-none` and `-offered`) in the test's result, so the Test Desk can look at the real card's
     /// rows without a share link (#6286): no upload-free path reaches a followable arrival today (see #6255).
     private func showTheArrivalFollowCard(size: DynamicTypeSize) async throws {
@@ -48,24 +66,30 @@ final class WatchersOnHiddenContentTests: XCTestCase {
                                   host: "example.com", title: "A Show")
         let evidence = SourceCandidateEvidence(id: "show-candidate", source: show, evidenceURL: "https://example.com/feed.xml",
                                                relation: "podcast_feed", confidence: 1)
-        let none = try mount(AnyView(page(ArrivalFollowCard(offer: { nil }), size: size).environmentObject(model)))
-        let offered = try mount(AnyView(page(ArrivalFollowCard(offer: {
+        model.snapshot.phase = .finished
+        let none = try mount(AnyView(page(ArrivalFollowOffer(), offer: { nil }, size: size).environmentObject(model)))
+        let offered = try mount(AnyView(page(ArrivalFollowOffer(), offer: {
             asked.value = true
             return evidence
-        }), size: size).environmentObject(model)))
+        }, size: size).environmentObject(model)))
 
         try await pollUntil { asked.value && self.height(offered) > self.height(none) + 60 }
         XCTAssertTrue(asked.value, "the card's offer was asked for while the card was hidden")
-        XCTAssertGreaterThan(height(offered), height(none) + 60, "\"Follow A Show?\" is drawn under \"Finished\"")
+        XCTAssertGreaterThan(height(offered), height(none) + 60, "\"Follow A Show?\" is drawn")
         keepPicture(of: none, named: "arrival-follow-\(size)-none")
         keepPicture(of: offered, named: "arrival-follow-\(size)-offered")
     }
 
     /// The card as the Now page holds it: in a 20-spacing stack, under a line above it, with the page's padding.
-    private func page(_ card: ArrivalFollowCard, size: DynamicTypeSize) -> some View {
+    private func page(
+        _ follow: ArrivalFollowOffer, offer: @escaping @MainActor () async -> SourceCandidateEvidence?, size: DynamicTypeSize
+    ) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("The line above")
-            card
+            VStack(spacing: 0) {
+                ArrivalFollowWatcher(follow: follow, placeIsFree: { true }, offer: offer)
+                ArrivalFollowCard(follow: follow)
+            }
             Text("The line below")
         }
         .padding(22)

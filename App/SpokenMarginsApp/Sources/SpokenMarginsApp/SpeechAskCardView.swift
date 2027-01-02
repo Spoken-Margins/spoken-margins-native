@@ -44,12 +44,10 @@ private struct SpeechAskCardSlotContent: View {
         Group {
             if controller.isCardShowing(slotIsFree: slotIsFree) {
                 // Laid out like the friend's-card and footnote slots: the card's own fill is see-through, so an opaque
-                // listening background behind it keeps the passage from scrolling through its words (#5016).
-                SpeechAskCard(controller: controller)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: 620)
-                    .frame(maxWidth: .infinity)
-                    .background(AppColors.listeningBackground)
+                // backing under it keeps the passage from scrolling through its words (#5016).
+                SpeechAskCard(controller: controller, gutter: 0)
+                    .cardOverPage(cornerRadius: 12)
+                    .guardedOnArrival()
             }
         }
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
@@ -76,6 +74,7 @@ struct SpeechAskCardInList: View {
     var body: some View {
         if controller.isCardShowing(on: surface, slotIsFree: true) {
             SpeechAskCard(controller: controller, gutter: 0)
+                .environment(\.pinnedCardCap, nil) // these lists scroll, so the card is as tall as its words
                 // The card is white on the player's dark green; these screens are light, so it brings that green along.
                 .background(AppColors.listeningBackground, in: RoundedRectangle(cornerRadius: 12))
                 .padding(.bottom, 12)
@@ -104,6 +103,17 @@ struct SpeechAskCard: View {
     /// (`PlayerSplitLayout.pinnedCardPadding`); this card has 16 pt of its own, so its content gets 8 pt less.
     private var contentCap: CGFloat? { playerCap.map { max($0 - 8, 0) } }
 
+    /// In the player the card's room is short, so from `.xLarge` up its buttons share a row and no picture
+    /// leads the words: stacked, they left the question only the tops of its letters on an iPhone SE (#7247, #7112).
+    private var isInPlayer: Bool { playerCap != nil }
+    @State private var questionHeight: CGFloat = 0
+    /// One line of a style, in the type the card is drawn in.
+    private func lineHeight(_ style: UIFont.TextStyle) -> CGFloat {
+        UIFont.preferredFont(
+            forTextStyle: style,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))).lineHeight
+    }
+
     var body: some View {
         // Like a friend's card (#5707): the words scroll inside the card once they would push it past the player's cap,
         // and Yes and Not now are always whole. With no cap the card had no limit, and on an iPhone on its side at
@@ -112,8 +122,9 @@ struct SpeechAskCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 ViewThatFits(in: .vertical) {
                     words
-                    ScrollView { words }
-                        .scrollBounceBehavior(.basedOnSize)
+                    // Whole lines only, with a chevron while more lies below.
+                    LinkNoteScroll(line: lineHeight(.headline), under: .init(
+                        height: questionHeight, gap: 2, line: lineHeight(.subheadline))) { words }
                 }
                 buttons
                     .fixedSize(horizontal: false, vertical: true)
@@ -133,12 +144,15 @@ struct SpeechAskCard: View {
     /// The icon, the headline and the detail line.
     private var words: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "text.bubble")
-                .font(.title3)
-                .foregroundStyle(AppColors.listeningAccent)
-                .accessibilityHidden(true)
+            if !(isInPlayer && isLargeText) {
+                Image(systemName: "text.bubble")
+                    .font(.title3)
+                    .foregroundStyle(AppColors.listeningAccent)
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(wording.headline).font(.headline)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { questionHeight = $0 }
                 if let detail = wording.detail {
                     Text(detail)
                         .font(.subheadline)
@@ -151,9 +165,9 @@ struct SpeechAskCard: View {
         }
     }
 
-    /// Yes and Not now: side by side, stacked from `.xLarge` up.
+    /// Yes and Not now: side by side, stacked from `.xLarge` up outside the player.
     private var buttons: some View {
-        let row = isLargeText ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        let row = isLargeText && !isInPlayer ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
         return row {
             Button { controller.yes(model: model) } label: {
                 Text("Yes").frame(maxWidth: .infinity)
@@ -162,9 +176,10 @@ struct SpeechAskCard: View {
             .accessibilityLabel(wording.yesAccessibilityLabel)
             .accessibilityIdentifier("speechAsk.yes")
             Button { controller.notNow() } label: {
-                Text("Not now").minimumTapTarget()
+                Text("Not now").fixedSize().minimumTapTarget()
             }
             .font(.subheadline.weight(.semibold))
+            .layoutPriority(1) // beside Yes, which takes the rest of the row
             .foregroundStyle(.white.opacity(0.85))
             .accessibilityLabel("Not now")
             .accessibilityIdentifier("speechAsk.notNow")

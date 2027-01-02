@@ -94,6 +94,32 @@ extension PinnedMarginCard {
         }
     }
 
+    /// The rows where the card's type stops growing (on its side from xLarge, upright on an iPhone at the accessibility
+    /// sizes): the first main button and every quiet one share a row, so Dismiss sits beside Listen, and each other main
+    /// button has a row of its own (#6771, #6798). Nil where nothing would share, and on an assistant's question, whose
+    /// choices stay equal rows.
+    public func sharedRowArrangement(atAccessibility3OrLarger large: Bool) -> [[Action]]? {
+        guard decision == nil else { return nil }
+        let shown = shownActions(atAccessibility3OrLarger: large)
+        let quiet = shown.filter { $0.prominence == .quiet }
+        let loud = shown.filter { $0.prominence != .quiet }
+        guard let first = loud.first, !quiet.isEmpty else { return nil }
+        return [[first] + quiet] + loud.dropFirst().map { [$0] }
+    }
+
+    /// Whether the card has anything to tap: one with no buttons never draws past its room (#7112).
+    public var hasButtons: Bool { !actions.isEmpty }
+
+    /// The card that says a friend's Margins are over. It has no buttons, so the follow offer may take its place (#7112).
+    public var isLastMargin: Bool {
+        if case .lastMargin = stage { return true }
+        return false
+    }
+
+    /// Whether the card may float over the page where the item keeps no room for it: a friend's card with no button would
+    /// stay there with no way to put it away (#7112). The listener's own cards leave by themselves.
+    public var mayFloat: Bool { hasButtons || subject == .yours }
+
     /// "Start a minute earlier", where the card offers it: a friend's Margin (never the listener's own), a listening with a
     /// run-up to lengthen (never a can't-play one, which has none), and a plan the model found.
     private var startEarlier: Action? {

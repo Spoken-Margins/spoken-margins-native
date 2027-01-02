@@ -7,6 +7,8 @@ import SwiftUI
 /// that nothing under it moves.
 struct FloatingCard<Card: View>: ViewModifier {
     let maxHeight: CGFloat?
+    /// How far under the content's top the card starts: past a taller card drawn over that top (#7112).
+    var topOffset: CGFloat = 0
     @ViewBuilder let card: () -> Card
 
     func body(content: Content) -> some View {
@@ -31,13 +33,16 @@ struct FloatingCard<Card: View>: ViewModifier {
             .background(AppColors.listeningBackground)
             .compositingGroup()
             .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
+            .padding(.top, topOffset)
         }
     }
 }
 
 extension View {
     /// `card` floats over this view's top; this view never moves for it (`FloatingCard`).
-    func floatingCard<Card: View>(maxHeight: CGFloat?, @ViewBuilder _ card: @escaping () -> Card) -> some View {
-        modifier(FloatingCard(maxHeight: maxHeight, card: card))
+    func floatingCard<Card: View>(
+        maxHeight: CGFloat?, topOffset: CGFloat = 0, @ViewBuilder _ card: @escaping () -> Card
+    ) -> some View {
+        modifier(FloatingCard(maxHeight: maxHeight, topOffset: topOffset, card: card))
     }
 }

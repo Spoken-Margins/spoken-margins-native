@@ -598,8 +598,10 @@ final class AppColorUsageGuardTests: XCTestCase {
     /// QuoteLinkNoteRow: the link note row's divider, white at 16% on the player's dark surface, with no text on it (#6505).
     /// FloatingCard: the drop shadow under a card that floats over Now, black at 18% as the Safari steps picture's, with no
     /// text on it (#6505).
+    /// ArrivalFollowCard: "Follow <show>?" in the friend's card's own colours, words white at 85% on its white 10% fill (#7112).
+    /// PlaybackScreen: the one-line title's status in the orange `PlaybackMarginTranscriptionStatusView` draws it in (#7112).
     private static let systemColorBaseline: [String: Int] = [
-        "AppTopBanners.swift": 1, "DraftChangesViews.swift": 2, "EdgeSwipeBackTransition.swift": 1, "MarginRecordingScreen.swift": 2,
+        "AppTopBanners.swift": 1, "ArrivalFollowCard.swift": 3, "DraftChangesViews.swift": 2, "EdgeSwipeBackTransition.swift": 1, "MarginRecordingScreen.swift": 2,
         "FirstMarginPromptCard.swift": 2, "SaveFromSafariPicture.swift": 3, // #5837 Design: the share sheet's own greys
         "FloatingCard.swift": 1, "FootnoteCardView.swift": 2, "Gate1RootView.swift": 1, "Gate2LiveActivityWidget.swift": 16, // #6854: white glyphs on the same dark card
         "ListeningOptionsLayout.swift": 1, "LiveActivityTourPreview.swift": 1, "LiveSessionActivityWidget.swift": 8,
@@ -609,7 +611,7 @@ final class AppColorUsageGuardTests: XCTestCase {
         "PlaybackMarginWayTipCard.swift": 1, // the tip card's lift, white at 8% under white words (#6809)
         "PlaybackPositionSlider.swift": 1,
         "PlaybackQuoteLinkCard.swift": 3, "QuoteLinkNoteRow.swift": 1,
-        "PlaybackScreen.swift": 5, "PlaybackSpokenNoteAudioVersion.swift": 1, "SafariShareStepsPicture.swift": 1,
+        "PlaybackScreen.swift": 6, "PlaybackSpokenNoteAudioVersion.swift": 1, "SafariShareStepsPicture.swift": 1,
         "SpeechAskCardView.swift": 3, "WatchUntetheredView.swift": 28
     ]
 

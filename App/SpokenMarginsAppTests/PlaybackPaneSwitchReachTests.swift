@@ -242,29 +242,15 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 if let headline, let card, !card.insetBy(dx: -0.5, dy: -0.5).contains(headline) {
                     problems.append("the card's headline at \(headline) is not whole in the card \(card)")
                 }
-                // Listen and Dismiss stacked one above the other leave an iPhone SE's card too little room for this long
-                // name's whole headline at accessibility2 and up (Test Desk on 9d2f3af: a 85.5 pt headline over 76 pt of
-                // words at accessibility2, 64.5 at accessibility5, under a 179.75 and a 168.5 pt cap). #6771's Design puts
-                // Dismiss beside Listen, which gives back at least 52 pt; the whole-headline check for this case moved
-                // there (#5490 Design thread, 2026-12-22). Until then the words scroll from the top, as the seventh
-                // amendment's rule 3 allows: the headline's first line shows on arrival, whole above the buttons.
-                let buttonRows = Set(nodes.filter { Self.cardButtons.contains($0.identifier ?? "") }.map { ($0.frame.minY / 20).rounded() })
-                let stackedButtonsMovedTo6771 = buttonRows.count > 1
+                // Dismiss sits beside Listen (#6771), so the long name's headline is whole too, at every size.
                 if let headline, let buttonTop, headline.maxY > buttonTop + 0.5 {
-                    if stackedButtonsMovedTo6771 {
-                        // A headline line at xxxLarge, where the card's words stop on its side: 85.5 pt over three lines.
-                        let firstLine: CGFloat = 28.5
-                        // Unscrolled: the headline starts at the card's top, inside its 12 pt padding.
-                        if let card, abs(headline.minY - (card.minY + 12)) > 0.5 {
-                            problems.append("the card's words are scrolled or pushed: its headline starts at y \(headline.minY), "
-                                + "not 12 pt under the card's top at y \(card.minY)")
-                        }
-                        if headline.minY + firstLine > buttonTop + 0.5 {
-                            problems.append("the headline's first line at \(headline) is not whole above the first button at y \(buttonTop)")
-                        }
-                    } else {
-                        problems.append("the card's headline at \(headline) runs under its first button at y \(buttonTop)")
-                    }
+                    problems.append("the card's headline at \(headline) runs under its first button at y \(buttonTop)")
+                }
+                let tops = ["importedCommentary.listen", "importedCommentary.dismiss"].compactMap { id in
+                    nodes.first { $0.identifier == id }?.frame.minY
+                }
+                if tops.count != 2 || abs(tops[0] - tops[1]) > 0.5 {
+                    problems.append("Listen and Dismiss are not side by side: tops at y \(tops)")
                 }
                 // Nothing of the Now page shows under the card (#5490 Design ruling, 2026-12-22): the desk saw "Play Margins
                 // from friends" peek out under Next Margin, cut by the switch.
@@ -453,6 +439,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     if folds { problems.append("the last-Margin card offers a fold, though the page already fits") }
                 } else if isLast, window.size.width < 700, size >= .xxxLarge, pageShows || !folds {
                     problems.append("under the tall pill on the SE the page shows or the card offers no fold")
+                } else if !isLast, window.size.width > 700, size == .large, !pageShows {
+                    // A row fits here, so a hidden page means the room was measured too tall (#7112).
+                    problems.append("the page is hidden under the countdown card at the default size; \(PlayerSplitRoomProbe.line)")
                 } else if !pageShows, !folds {
                     problems.append("the page is hidden under the countdown card and the card offers no fold")
                 } else if pageShows, folds {
@@ -1334,16 +1323,14 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         for window in [Self.windows[0], (name: "iPhone 17 portrait", size: CGSize(width: 402, height: 874))] {
             let place = "a card arriving under the mark strip, \(window.name)"
             let model = makePodcastModelWithAFriendsCard(saying: String(repeating: "A friend's long words about this part. ", count: 7))
-            let layers = model.selectedItem.importedCommentaryLayers
-            let records = model.selectedItem.importedCommentaryInterjections
+            // The item keeps the friend's room from the start (#7112); his Margin comes up after the mark.
             let prompt = model.pendingImportedCommentary
-            model.selectedItem.importedCommentaryLayers = []
-            model.selectedItem.importedCommentaryInterjections = [:]
             model.pendingImportedCommentary = nil
             let mounted = try mount(model, size: window.size, textSize: .large)
             defer { mounted.close() }
             let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
-            _ = try await tree.waitForNode("the play button in \(place)") { $0.identifier == "playback.play.button" }
+            // His countdown is up on Now before the mark.
+            try await showNow(tree, place)
             model.markCenter.strip = Self.mark(itemId: model.selectedItem.id)
             _ = try await tree.waitForNode("Undo in \(place)") { $0.identifier == "playback.mark.undo" }
             let deadline = SuspendingClock.now + Self.stateCeiling
@@ -1358,10 +1345,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             }
             let before = buttons()
 
-            model.selectedItem.importedCommentaryLayers = layers
-            model.selectedItem.importedCommentaryInterjections = records
             model.pendingImportedCommentary = prompt
-            _ = try await tree.waitForNode("the card in \(place)") { $0.identifier == "marginCard" }
+            _ = try await tree.waitForNode("his waiting card in \(place)") { $0.identifier == "importedCommentary.listen" }
             XCTAssertEqual(model.markCenter.heldStripForm, held, "\(place): the form changed when the card arrived")
             XCTAssertEqual(buttons(), before, "\(place): the strip's buttons moved when the card arrived")
         }
@@ -1469,6 +1454,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// In the split with a card pinned on Now (#6352): Share and ⋯ (in Back's row) are inside the window, play/pause and
     /// Record are whole in the column, the card starts inside the window and is no taller than 75% of the pane's content
     /// (or the cap's floor), and the card's buttons are whole above the switch.
+    /// The speech ask floats above Next Margin's place (#7112), so its cap is the room up to the pane's top, not that share.
     private static func pinnedCardProblems(in nodes: [AccessibilityNode], window: CGSize, card identifier: String,
                                            buttons: [String]) -> [String] {
         let bounds = CGRect(origin: .zero, size: window).insetBy(dx: -0.5, dy: -0.5)
@@ -1489,7 +1475,12 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         // The cap never goes under the floor that keeps a headline and two stacked buttons whole.
         let cap = max(paneContent * CGFloat(PlayerSplitLayout.pinnedCardShare),
                       CGFloat(PlayerSplitLayout.pinnedCardFloor + PlayerSplitLayout.pinnedCardPadding))
-        if card.height > cap + 1 {
+        if identifier == "speechAsk.card" {
+            let pills = ["playback.nextMargin.pill", "playback.marginsOff.pill", "playback.secondListen.pill", "playback.endShare.pill"]
+            for pill in nodes where pills.contains(pill.identifier ?? "") && card.maxY > pill.frame.minY + 0.5 {
+                problems.append("the card at \(card) runs onto \(pill.identifier ?? "") at \(pill.frame)")
+            }
+        } else if card.height > cap + 1 {
             problems.append("the card is \(card.height) pt tall, over its \(cap) pt cap (75% of the pane's \(paneContent) pt)")
         }
         // Play/pause and Record whole in the column and the window (#6352: Record was cut off at the bottom edge).
@@ -2507,6 +2498,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 if let segment = tree.nodes().first(where: { $0.identifier == "playback.marginsOff.segment" })?.frame {
                     XCTAssertFalse(button.intersects(segment), "\(place): the Link note button at \(button) is on \(segment)")
                 }
+                // The friend's card ends above the button: a tap on "1 note" hit the card's Dismiss (#6798).
+                let card = try XCTUnwrap(tree.nodes().first { $0.identifier == "marginCard" }?.frame, "\(place): the friend's card is not up")
+                XCTAssertLessThanOrEqual(card.maxY, button.minY + 0.5, "\(place): the card at \(card) runs onto the button at \(button)")
                 print("#6962 \(place): Link note button \(button), pill \(before)")
                 // On the pill's own bottom line, not placed from the pill's size, so a pill that changes shape can't move it
                 // (#6478). A change of shape can't be staged here: each way to make one also takes the friend's card away.
