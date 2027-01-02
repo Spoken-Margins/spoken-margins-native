@@ -139,6 +139,8 @@ final class OwnMarginBackupRestoreTests: XCTestCase {
         // Restoring never changes what the listener comes back to.
         XCTAssertNil(SessionContinuation.preferredContinuationSession(in: [session]))
         XCTAssertEqual(try store.loadInterjections(sessionId: session.id).count, 3)
+        // 1:05, 1:15 and 10:00 into this 20-minute copy.
+        XCTAssertEqual(try store.loadInterjections(sessionId: session.id).map(\.roughPercent).sorted(), [5, 6, 50])
     }
 
     func testAFailedRestoreLeavesNoMarginAndNoRecording() throws {

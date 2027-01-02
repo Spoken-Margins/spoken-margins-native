@@ -46,7 +46,6 @@ public enum OwnMarginBackupRestore {
             throw SessionKitError.persistenceFailed("margins_backup_packet_is_not_own")
         }
         let item = try repository.loadItem(id: itemId)
-        let text = item.text ?? ""
         let places = localItem.map {
             ImportedItemResolver.resolve(
                 item: contents.manifest.item, interjections: commentary.interjections, against: $0, itemText: item.text)
@@ -105,8 +104,7 @@ public enum OwnMarginBackupRestore {
                         targetType: .item,
                         targetId: item.id,
                         createdAt: record.createdAt,
-                        roughPercent: record.anchor.roughPercent
-                            ?? (text.isEmpty ? 0 : min(100, start * 100 / max(1, text.count))),
+                        roughPercent: percent(of: record, in: item, manifest: contents.manifest, start: start),
                         anchor: anchor,
                         audioPath: audioPath,
                         audioStatus: audioPath == nil ? "discarded" : "saved",
@@ -135,6 +133,19 @@ public enum OwnMarginBackupRestore {
             for copy in copies { try? FileManager.default.removeItem(at: copy) }
             throw error
         }
+    }
+
+    /// How far into the item the Margin sits, worked out here: on audio, from its time and this copy's length, as a
+    /// recorded Margin's is. A packet need not carry a percent, and nothing repairs one on a restored Margin's own session.
+    private static func percent(
+        of record: SharedInterjectionPackageRecord, in item: Item, manifest: SpokenMarginsPackageManifest, start: Int
+    ) -> Int {
+        if let time = record.anchor.mediaTimeMs, let length = item.media?.durationMs ?? manifest.item.durationMs, length > 0 {
+            return max(0, min(100, Int(Double(max(0, time)) / Double(length) * 100)))
+        }
+        if let rough = record.anchor.roughPercent { return rough }
+        let text = item.text ?? ""
+        return text.isEmpty ? 0 : min(100, start * 100 / text.count)
     }
 
     /// The same Margin, still here or restored before: the one the packet was made from, or the same moment with the
