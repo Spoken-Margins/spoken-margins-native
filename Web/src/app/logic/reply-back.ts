@@ -19,7 +19,7 @@ import { LIMITS } from '../../packet/format.ts';
 import { TOO_MANY_MARGINS } from '../../packet/write.ts';
 import { senderName, type MarginCue } from './arrival.ts';
 import { canStar, isStarred } from './star.ts';
-import { isSent, savedCardWithBox } from './reply-send.ts';
+import { isSent, savedCardWithBox, withoutSent } from './reply-send.ts';
 
 /** The link this item came from carried a reply part (#4675): the saved card says "Send to <sender>". `sender` is the link's sender's name, if any. */
 export interface ReplyBoxSender {
@@ -319,6 +319,42 @@ export function candidateLabel(margin: Margin, clock: (seconds: number) => strin
  * The Margins to write for the picked ids, in the order they were made. Nothing outside the offer can go: a friend's
  * Margin never travels back, whatever ids are passed.
  */
+/**
+ * What the Share section lists, ticks and would write for `margins`: the reply offer or the starred list, with the
+ * listener's own tick changes over the starting picks. `boxKept` says the link's reply box is ready (#4675). One
+ * function, so a tap can ask what the Margins the store holds now would send (#7286).
+ */
+export function shareSelection(margins: readonly Margin[], changed: Readonly<Record<string, boolean>>, openedAt: number, boxKept: boolean) {
+  const offer = replyBackOffer(margins);
+  // With no offer, a starred Margin of the listener's own turns Share into a list of their Margins, the starred ones picked (#4172).
+  const starredList = starredShareList(margins);
+  // The one list with a tick on each row, whichever of the two it is; none leaves Share as it was, every Margin written.
+  const listed = offer ? offer.candidates : starredList;
+  // Screen B (#4675) needs a reply offer: with none of the listener's own Margins there is nothing to answer with, and an
+  // introduction link never carries a box. Every other case is today's section.
+  const boxed = boxKept && offer !== undefined && !offer.intro;
+  const firstPicks = offer ? preselected(offer, openedAt) : starredList ? starredPicks(starredList) : new Set<string>();
+  // A Margin already sent back through a link starts unticked; a later one starts ticked as usual (#4675).
+  const starting = boxed && listed ? withoutSent(firstPicks, listed) : firstPicks;
+  const picked = currentPicks(listed ?? [], changed, starting);
+  // Only the listener's own Margins are ever written (#6183): with no list, a friend's are left out, never signed as theirs.
+  const toWrite = marginsToShare(margins, offer, starredList, picked);
+  return { offer, starredList, listed, boxed, starting, picked, toWrite };
+}
+
+/**
+ * Whether two writes would hold the same Margins, in any order, none of them sent since: a row ticked by hand stays
+ * ticked when another tab sends it, and the listener should see "Sent" before it goes again.
+ */
+export const sameMargins = (a: readonly Margin[], b: readonly Margin[]): boolean =>
+  a.length === b.length && a.every((m) => b.some((other) => other.id === m.id && other.sentThrough === m.sentThrough));
+
+/** Said at a tap when the store holds other Margins than the list showed: nothing was sent, and the list is now right. */
+export const SHARE_LIST_CHANGED = 'Your Margins changed in another tab, so nothing was sent. Check the list, then tap again.';
+
+/** Said at a tap when the store can't be read: what is shared is what this tab holds. */
+export const SHARE_LIST_UNCHECKED = 'This browser couldn’t check for changes made in other tabs.';
+
 export function pickedMargins(offer: ReplyBackOffer, picked: ReadonlySet<string>): Margin[] {
   return offer.candidates.filter((m) => picked.has(m.id));
 }

@@ -11,7 +11,7 @@ import { personIds, showLine, showSearchTexts } from '../logic/person-show.ts';
 import { threadedRows } from '../logic/margin-threads.ts';
 import { plainError } from '../logic/messages.ts';
 import { AFTER_OTHERS_WORDS, copyLength, firesByItself, marginClock, playsAfterOthers } from '../logic/margin-autoplay.ts';
-import { parentOf, resumeReplying, stopReplying } from '../logic/reply-choice.ts';
+import { parentOf, stopReplying } from '../logic/reply-choice.ts';
 import { replyMarginName, replyTo, rowLine, STOP_REPLYING } from '../logic/reply-words.ts';
 import { canStar, isStarred, shownStar, starTapWrites } from '../logic/star.ts';
 import { NotSavedError } from '../logic/storage.ts';
@@ -210,7 +210,7 @@ export function MarginRow({
   const long = useTallerThan(wordsRef, 0.5, replyable);
   const change = async () => {
     try {
-      await data.addMargin(replying ? stopReplying(margin) : resumeReplying(margin));
+      await data.setReplying(margin.id, !replying);
     } catch (error) {
       // A storage failure has already said what wasn't saved.
       if (!(error instanceof NotSavedError)) toast(`The reply wasn’t updated: ${plainError(error)}`, 'problem');

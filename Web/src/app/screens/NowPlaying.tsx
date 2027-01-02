@@ -14,8 +14,8 @@ import { landingOffer, type Landing } from '../logic/import.ts';
 import { marginRows, nextMargin, opensOnMarginsTab, playQueue, startFor, unheardCount, type NextMargin, type Row } from '../logic/margins-control-center.ts';
 import { nextSpeed, timelineFraction, timelinePosts } from '../logic/library.ts';
 import {
-  allPicked, candidateLabel, currentPicks, marginsToShare, preselected, nowCard, replyBackOffer, savedFileNextStep, deliveryLine, shareCaption, selectAllLabel, selectAllTap,
-  starredPicks, starredShareList, whyNotShared,
+  allPicked, candidateLabel, nowCard, replyBackOffer, sameMargins, savedFileNextStep, deliveryLine, shareCaption, selectAllLabel, selectAllTap, shareSelection,
+  SHARE_LIST_CHANGED, SHARE_LIST_UNCHECKED, whyNotShared,
 } from '../logic/reply-back.ts';
 import { plainError } from '../logic/messages.ts';
 import { choiceFor, hasReplyChoice, parentOf, replyRow, toggleReplying, withReplyChoice, type ReplyChoice } from '../logic/reply-choice.ts';
@@ -35,7 +35,7 @@ import { shareNativePacket } from '../logic/native-packets.ts';
 import { answerRetryKey, postAnswer, type ReplyFailure } from '../logic/reply-box.ts';
 import {
   KEEP_COPY_LABEL, REPLY_SEND_WORDS, everythingSent, failureLine, fileInsteadLabel, forgetTicks, isSent, replyCaption, sendToLabel, sendsThroughLink, sentLine,
-  splitForLink, withoutSent,
+  splitForLink,
   type FileFallback,
 } from '../logic/reply-send.ts';
 import { forgetReplyBox, useReplyBox } from '../reply-boxes.ts';
@@ -697,9 +697,9 @@ export function NowPlaying({
                   />
                 ))}
               </ol>
-              <ShareMargins key={episode.id} episode={episode} margins={margins} show={show} onAnswered={flow.onShareAnswered} />
             </>
           )}
+          <ShareStoredMargins key={episode.id} episode={episode} margins={margins} show={show} onAnswered={flow.onShareAnswered} />
         </section>
         <QuoteOpenInApp episodeId={episode.id} />
         {/* "A good part next" (#6490): a friend's episode heard to its end, none of their Margins unheard (those come first,
@@ -849,6 +849,29 @@ function canSendFiles(): boolean {
 }
 
 /**
+ * Share lists the Margins the store holds when it opens, not only the ones this tab read when it loaded (#7286). It is
+ * drawn once they are read, so no button of its own moves. Where the store can't be read, it lists what the tab holds,
+ * and a tap on Send or Save says so.
+ */
+function ShareStoredMargins(props: Parameters<typeof ShareMargins>[0]) {
+  const { readEpisodeMargins } = useData();
+  const [read, setRead] = useState(false);
+  const episodeId = props.episode.id;
+  useEffect(() => {
+    let left = false;
+    readEpisodeMargins(episodeId)
+      .catch((error: unknown) => console.warn('Could not read this episode’s Margins again.', error))
+      .finally(() => {
+        if (!left) setRead(true);
+      });
+    return () => {
+      left = true;
+    };
+  }, [episodeId, readEpisodeMargins]);
+  return read && props.margins.length > 0 ? <ShareMargins {...props} /> : null;
+}
+
+/**
  * Shares this episode's Margins as a `.spokenmargins` file, which the iPhone app (and this web app) opens at each
  * Margin's moment. "Save as a file" works everywhere; "Send" uses the system share sheet where there is one.
  */
@@ -880,25 +903,13 @@ function ShareMargins({
   const [sendable] = useState(canSendFiles);
   // Inside the Android app (#3009) one button writes the file and opens Android's share sheet, which can also save it.
   const [bridge] = useState(() => capacitorBridge());
-  // After a friend's Margins, Share offers "Share replies with <friend>" (#2168, as the app's #3221): the replies and the
-  // Margins made since this page opened picked, older notes unpicked, the friend's own never listed. With no offer Share is as before.
-  const offer = replyBackOffer(margins);
-  // With no offer, a starred Margin of the listener's own turns Share into a list of their Margins, the starred ones picked (#4172).
-  const starredList = starredShareList(margins);
-  // The one list with a tick on each row, whichever of the two it is; none leaves Share as it was, every Margin written.
-  const listed = offer ? offer.candidates : starredList;
-  // Screen B (#4675) needs a reply offer: with none of the listener's own Margins there is nothing to answer with, and an
-  // introduction link never carries a box. Every other case is today's section.
-  const box = replyState.kind === 'ready' && offer && !offer.intro ? replyState : undefined;
-  const boxSender = box?.sender;
   // The listener's own changes sit over the starting picks, so a reply made while this is open starts picked too.
   const [changed, setChanged] = useState<Readonly<Record<string, boolean>>>({});
-  const firstPicks = offer ? preselected(offer, PAGE_OPENED_AT) : starredList ? starredPicks(starredList) : new Set<string>();
-  // A Margin already sent back through a link starts unticked; a later one starts ticked as usual (#4675).
-  const starting = box && listed ? withoutSent(firstPicks, listed) : firstPicks;
-  const picked = currentPicks(listed ?? [], changed, starting);
-  // Only the listener's own Margins are ever written (#6183): with no list, a friend's are left out, never signed as theirs.
-  const toWrite = marginsToShare(margins, offer, starredList, picked);
+  // After a friend's Margins, Share offers "Share replies with <friend>" (#2168, as the app's #3221): the replies and the
+  // Margins made since this page opened picked, older notes unpicked, the friend's own never listed. With no offer Share is as before.
+  const { offer, listed, boxed, starting, picked, toWrite, starredList } = shareSelection(margins, changed, PAGE_OPENED_AT, replyState.kind === 'ready');
+  const box = boxed && replyState.kind === 'ready' ? replyState : undefined;
+  const boxSender = box?.sender;
   const replyIds = new Set((offer?.replies ?? []).map((m) => m.id));
   // The sender's phone keeps an answer only when each reply in it answers a Margin from this link's packet (#4675,
   // ReplyBoxRecord.check): a reply to another link's or file's Margins goes only as a file, never through the box.
@@ -922,6 +933,25 @@ function ShareMargins({
   const [sendingToBox, setSendingToBox] = useState(false);
   const sendingRef = useRef(false);
 
+  // What a tap writes, read from the store at that moment (#7286): another tab may have added, sent or starred a Margin
+  // since the list was drawn. When that changes which Margins would go, nothing goes: the list is redrawn and says so.
+  // Where the store can't be read, what this tab holds goes, and the listener is told.
+  const storedToWrite = async (): Promise<Margin[] | undefined> => {
+    const stored = await data.readEpisodeMargins(episode.id).catch((error: unknown) => {
+      console.warn('Could not read this episode’s Margins again.', error);
+      return undefined;
+    });
+    if (!stored) {
+      toast(SHARE_LIST_UNCHECKED);
+      return toWrite;
+    }
+    const now = shareSelection([...stored].sort((a, b) => a.atSeconds - b.atSeconds), changed, PAGE_OPENED_AT, replyState.kind === 'ready').toWrite;
+    if (sameMargins(now, toWrite)) return now;
+    setNextStep(SHARE_LIST_CHANGED);
+    toast(SHARE_LIST_CHANGED);
+    return undefined;
+  };
+
   const sendToBox = async () => {
     if (!box || sendingRef.current) return;
     sendingRef.current = true;
@@ -933,7 +963,9 @@ function ShareMargins({
     try {
       await keepName();
       // The same packet "Send as a file" writes, so the sender's phone opens it with the importer it already has.
-      const through = forBox?.through ?? [];
+      const stored = await storedToWrite();
+      if (!stored || !box) return;
+      const through = splitForLink(stored, box.packetDigest).through;
       if (through.length === 0) return;
       const written = await services.packets.writePacket(episode, through, show, senderForPacket(name));
       // "Try again" with the same ticks and name sends the first try's sealed bytes, so it is never kept twice (#6538).
@@ -970,7 +1002,9 @@ function ShareMargins({
       // The typed name goes on this file whether or not the browser could keep it; a failed save has already said so, and
       // never throws. It is awaited so a page closed or reloaded the moment the file lands still has the name (#4107).
       await keepName();
-      const written = await services.packets.writePacket(episode, toWrite, show, senderForPacket(name));
+      const stored = await storedToWrite();
+      if (!stored || stored.length === 0) return;
+      const written = await services.packets.writePacket(episode, stored, show, senderForPacket(name));
       // Remember which Margin went out under which packet name, so a reply to it can be found later (#4174). Hidden, and
       // never a reason to hold the file back: if the browser can't save it, the link is simply missing.
       data.addSharedAs(written).catch((error: unknown) => console.warn('Could not keep which packet a Margin was shared in.', error));
