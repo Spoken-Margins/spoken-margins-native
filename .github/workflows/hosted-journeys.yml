@@ -20,8 +20,14 @@
 #     the report; dispatched from any other branch (to prove a change to this file) it posts and files nothing.
 # A commit that already has a PASS or FAIL report is not run again unless `again` is set.
 #
-# Trust: no secrets. A read-only checkout, and the job token may only comment on and open issues (#184 and the
-# failure issues). Tags can only be pushed by people and Apps with write access.
+# What reads the result (#7267): testflight-upload.yml's `journeys` job refuses an upload to testers while the commit's
+# report is red (scripts/journeys_gate.py). The owner's own builds (testflight-owner.yml) are never held. And when a
+# probation script has passed twice running, the `promote` job asks for the PR that moves it to gating
+# (scripts/journeys_promotion_pr.py).
+#
+# Trust: no secrets. The journeys job has a read-only checkout, and its token may only comment on and open issues
+# (#184 and the failure issues). `promote` runs main's own scripts, never the tested commit's, and may push the one
+# branch claude/journey-promotion and start open-cloud-prs, which opens that PR as the App. Tags can only be pushed by people and Apps with write access.
 #
 # Image, Xcode and the iOS 26 runtime as in main-t3.yml, so the journeys see the iOS the app tests see.
 #
@@ -36,6 +42,10 @@
 #      owner's laptop 50 to 65 minutes of simulator time each, during his working day (11:20 to 12:59 on 2026-12-17).
 #   4. Waste signal: three uploads in a row with no new red and no listener bug found (then run it at a tester upload
 #      only, the `testflight/*` tag), or a script red at two cuts running that nobody ends (the 2026-11-09 rule).
+#
+# Promotion (#7267). Cost: a one-minute Linux job after each posted report, and one small PR when a script is due.
+# Catches: scripts that earned gating and stayed on probation, where a failure holds nothing (six on 2027-01-01, none
+# moved since 2026-11-28). Waste signal: a promoted script goes red with no app change behind it and is moved back.
 #
 # The busy-process sampler (#7180, scripts/ci-busy-processes.sh). Cost: one `top` and `ps` every 30 s, under 1 MB of
 # evidence a run; once per journeys run. Catches: what is running through the slow spell that 12 of 13 runs had and
@@ -84,6 +94,8 @@ jobs:
     name: 'scripted journeys on ${{ inputs.sha || github.ref_name }}'
     runs-on: xcode-27
     timeout-minutes: 180
+    outputs:
+      post: ${{ steps.which.outputs.post }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -237,3 +249,27 @@ jobs:
         run: |
           seconds=$(( $(date +%s) - STARTED ))
           echo "hosted-journeys took ${seconds}s on xcode-27 (Xcode 27.0)." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # A red report (the job above fails) still moves the scripts that passed, so this runs unless cancelled.
+  promote:
+    needs: journeys
+    if: ${{ !cancelled() && needs.journeys.outputs.post == 'yes' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: hosted-journeys-promote
+      cancel-in-progress: false
+    permissions:
+      contents: write       # push claude/journey-promotion
+      actions: write        # start open-cloud-prs
+      pull-requests: read   # is one already open
+      issues: read          # the reports on #184
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          fetch-depth: 1
+      - name: Ask for the PR that moves a twice-passed script to gating
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/journeys_promotion_pr.py
