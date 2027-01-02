@@ -30,6 +30,19 @@ final class Gate5BrowserTextImportTests: XCTestCase {
         }
     }
 
+    /// #7202: a "checking your browser" page that answered with a success status is refused, with its own words.
+    func testReadablePagePayloadRefusesABrowserCheckPage() {
+        XCTAssertThrowsError(try AppOwnedReadablePageExtractor.handoff(from: [
+            "text": "A required part of this site couldn\u{2019}t load. Please check your connection.",
+            "source": ["url": "https://www.jstor.org/stable/1914185", "title": "Client Challenge"]
+        ])) { error in
+            XCTAssertEqual(error as? ReadablePageExtractionError, .browserCheck)
+            XCTAssertEqual(error.localizedDescription, BrowserCheckPage.reason)
+            XCTAssertEqual(Gate1AppModel.safariOfferReason(for: error),
+                           "the site showed a browser check instead of the page.")
+        }
+    }
+
     private var temporaryDirectories: [URL] = []
     private var priorTermsVersion: Any?
     private var priorTermsDate: Any?
