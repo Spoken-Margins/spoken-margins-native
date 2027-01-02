@@ -66,6 +66,8 @@ extension Gate1AppModel {
             for url in forReview {
                 _ = await stageSpokenMarginsPackage(from: url, announcesRejection: false) // a restore of an audiobook's audio included
             }
+            // An open Margins tab reads its own rows, which the Library refresh leaves alone (#3263).
+            if outcomes.contains(where: { if case .added = $0 { true } else { false } }) { refreshMarginRowsInBackground() }
             hangTelemetry.labels.scoped("marginsBackup.summary") {
                 diagnostics["lastMarginsBackup"] = "packets:\(backup.packets.count)"
                 let summary = MarginsBackupImportSummary.text(for: outcomes)

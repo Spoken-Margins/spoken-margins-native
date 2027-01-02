@@ -30,7 +30,8 @@ public enum OwnMarginBackupRestore {
     /// Adds the packet's Margins to `itemId` as the listener's own, leaving out those the item already holds.
     ///
     /// The layer an earlier build made of this very packet, as a friend with no name, is removed in the same
-    /// transaction (Recently Deleted keeps it). No other layer is touched: the app can't tell whether an unnamed layer
+    /// transaction (Recently Deleted keeps it), unless it now holds more Margins than the packet does. No other layer is
+    /// touched: the app can't tell whether an unnamed layer
     /// came from a backup or from a friend.
     public static func restore(
         _ contents: VerifiedSpokenMarginsPackage,
@@ -122,7 +123,9 @@ public enum OwnMarginBackupRestore {
                     added += 1
                 }
                 if let earlier = try repository.loadImportedCommentaryLayer(packageDigest: digest),
-                   earlier.deletedAt == nil, SharedPacketArrival.senderName(earlier.displayLabel) == nil {
+                   earlier.deletedAt == nil, SharedPacketArrival.senderName(earlier.displayLabel) == nil,
+                   try repository.loadImportedCommentaryInterjections(layerId: earlier.id).count
+                       <= commentary.interjections.count {
                     try ImportedLayerChange.apply(toLayerWithId: earlier.id, on: repository) { $0.deletedAt = now }
                 }
                 return Restored(added: added, kept: kept)
