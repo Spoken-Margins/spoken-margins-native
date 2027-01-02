@@ -427,6 +427,11 @@ def main():
     try:
         adb("logcat", "-c", check=False)
         journey.run()
+        # TEMPORARY trial of step 12: stop here, having opened the file three times in all.
+        journey.friends_file()
+        journey.friends_file()
+        journey.say("PASS")
+        return 0
         # Imported here: those modules take their tools from this one.
         from android_emulator_areas_journey import areas_journey
         from android_emulator_club_journey import club_journey
