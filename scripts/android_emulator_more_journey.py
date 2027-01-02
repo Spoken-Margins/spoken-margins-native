@@ -186,7 +186,7 @@ class More(Screens):
         link = next(r["trackViewUrl"] for r in results if r.get("wrapperType") == "podcastEpisode")
         self.j.say(f"Apple Podcasts link: {link}")
         self.add_link(link)
-        self.said("Added to Library", "Choose the matching episode")
+        self.said("Added to Library")
         self.shot("link-apple")
 
     def paste_button(self):
@@ -221,7 +221,7 @@ class More(Screens):
         self.j.wait("Shows", seconds=120)
         self.shot("following-search")
         self.tap("Follow", seconds=30)
-        self.j.wait("Following", r"Following .*", seconds=180)
+        self.j.wait(r"Following .+\.", seconds=180)  # what is said, not the tab of the same name
         self.shot("following-from-search")
 
     def opml(self):
@@ -237,7 +237,7 @@ class More(Screens):
         self.j.wait(r"\d+ new, \d+ already followed", seconds=60)
         self.shot("following-opml-preview")
         self.press(r"Follow \d+ shows?")
-        self.j.wait(r"Followed \d+ shows?\.", seconds=240)
+        self.j.wait(r"Followed [1-9]\d* shows?\.", seconds=240)
         self.shot("following-opml-followed")
         self.press("Export what you follow")
         self.tap("SAVE", "Save", seconds=30)
@@ -324,7 +324,7 @@ class More(Screens):
         time.sleep(8)
         after = self.j.pause()
         self.shot("now-jumped")
-        if after <= before + 5_000:
+        if after <= before + 15_000:  # more than the eight seconds of waiting would play
             raise Failed(f"Tapping a later paragraph left the place at {after} ms, from {before} ms")
         self.j.say(f"Tap to jump: {before} ms to {after} ms")
         self.tap("More")
@@ -495,6 +495,7 @@ class More(Screens):
         self.push(packet)
         self.choose_file(packet.name)
         self.j.wait(r"From Ada.*", seconds=180)
+        self.j.wait(r"4 Margins, placed in your copy\.")
         time.sleep(5)
         self.shot("kit-episode-arrival")
         self.scroll()
