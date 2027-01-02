@@ -241,9 +241,16 @@ func TestSweepDropsOpenedMarksAndRewritesLiveMeta(t *testing.T) {
 }
 
 // inode tells a rewritten file from one left alone: writeMetaLocked replaces meta.json by renaming a new file.
+// The file is held open until the test ends: the sweep replaces meta.json twice (#7208), and the second new file
+// could otherwise be given the first one's number again.
 func inode(t *testing.T, path string) uint64 {
 	t.Helper()
-	info, err := os.Stat(path)
+	held, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { held.Close() })
+	info, err := held.Stat()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -47,6 +47,13 @@ func inodes(t *testing.T, root string) map[string]syscall.Stat_t {
 		if err != nil {
 			return err
 		}
+		// Held open until the test ends, so the inode number of a replaced file can't be given to its
+		// replacement.
+		held, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		t.Cleanup(func() { held.Close() })
 		var st syscall.Stat_t
 		if err := syscall.Stat(path, &st); err != nil {
 			return err
