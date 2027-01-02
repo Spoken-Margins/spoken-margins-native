@@ -214,7 +214,8 @@ public actor LiveSessionFileWorker {
         guard let collection else { return [:] }
         try? collection.migrateLegacyCurrent()
         deletions = collection.loadDeletions()
-        let loaded = Dictionary(collection.loadAll().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let loaded = LiveSessionFiling.undoingHalfTidy(
+            Dictionary(collection.loadAll().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }))
         cache = loaded
         return loaded
     }
@@ -941,20 +942,26 @@ public actor LiveSessionFileWorker {
         return target
     }
 
+    /// Saves first and removes after (#7238): a quick session's file goes only once every session that took its Margins
+    /// is on disk. A save that fails removes nothing, and a later pass tidies again.
     private func tidy(now: Date, pass: inout Pass) {
+        guard let collection else { return }
         let all = Array(sessions().values)
         let (kept, removed) = LiveSessionFiling.tidy(all, now: now)
         let byId = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let changed = kept.filter { byId[$0.id] != $0 }
         guard !changed.isEmpty || !removed.isEmpty else { return }
+        // `changed` keeps `tidy`'s order, named sessions first, so a Margin is written where it went before the quick
+        // session it came from is rewritten without it.
+        do { try saveFiles(changed) } catch { return }
         for session in changed { if let before = byId[session.id] { noteUnseen(from: before, to: session) } }
         for id in removed {
             cache?[id] = nil
-            collection?.remove(id: id)
+            collection.remove(id: id)
             unseenMargins[id] = nil
             unseenTranscripts[id] = nil
         }
-        try? persist(changed)
+        try? collection.writeLegacyMirror(Array(sessions().values))
         pass.changed = true
     }
 
@@ -1112,6 +1119,13 @@ public actor LiveSessionFileWorker {
 
     func persist(_ changed: [LiveSession]) throws {
         guard let collection else { return }
+        try saveFiles(changed)
+        try collection.writeLegacyMirror(Array(storedSessions().values))
+    }
+
+    /// The session files and the cache, without `current.json`. Writes in the order given and stops at the first failure.
+    private func saveFiles(_ changed: [LiveSession]) throws {
+        guard let collection else { return }
         var all = storedSessions()
         for var session in changed {
             // A Margin filed late into a session that ended itself moves its end, whichever path filed it (#5628).
@@ -1120,7 +1134,6 @@ public actor LiveSessionFileWorker {
             all[session.id] = session
         }
         cache = all
-        try collection.writeLegacyMirror(Array(all.values))
     }
 
     // MARK: Margins the screen hasn't seen
