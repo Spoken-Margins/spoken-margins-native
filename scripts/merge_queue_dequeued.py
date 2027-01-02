@@ -110,6 +110,7 @@ DEQUEUE = 'mutation($id: ID!) { dequeuePullRequest(input: {id: $id}) { clientMut
 SETUP_STEPS = frozenset({
     'Set up job', 'Initialize containers', 'Complete job', 'Start the clock',
     'Unpack the compilation cache', 'Install BlackHole (virtual audio output)', 'Speech model cache',
+    'Cache the Git LFS objects',
 })
 SETUP_STEP_PREFIXES = ('Run actions/', 'Post Run actions/')
 # `actions/setup-*` reads a version from the PR's files, so it is a plan step.
@@ -135,7 +136,8 @@ RECORD_STEPS = frozenset({
 PLAN_STEPS = frozenset({
     'Portable fast plan', 'SessionKitCoreTests on Linux', 'SessionKit build and SessionKitCoreTests',
     'Build the app for the simulator (build-for-testing, no tests)', 'Mac rest of the fast plan',
-    'Mac build (merge queue, no tests)', 'The Android core compiles and its tests pass', 'The Android app compiles',
+    'Mac build (merge queue, no tests)', 'The Android core compiles and its tests pass',
+    'The Android app compiles and its Kotlin tests pass', 'Fetch the Kitten voice',
     'Caddy and smserver for the Caddyfile tests', 'Python tools and Node packages', 'Python tools',
     'List LFS objects', 'Fetch LFS files', 'Install packages', 'Install Playwright browsers',
 })
