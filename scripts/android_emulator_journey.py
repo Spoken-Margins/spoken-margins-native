@@ -407,8 +407,7 @@ def main():
     try:
         adb("logcat", "-c", check=False)
         import android_emulator_third_journey as third
-        third.THIRD = ("voice_phone",)
-        time.sleep(240)  # the Google apps settle, or their launcher stops answering
+        third.THIRD = ("voice_resume", "replies", "notes_folder", "export_files", "comments_pdf", "ai_brief")
         failed = third.third_journey(journey)
         if failed:
             raise Failed(f"Areas failed: {', '.join(failed)}")
