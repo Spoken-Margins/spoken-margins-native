@@ -1,0 +1,143 @@
+# One line for each scan in scripts/swift_scan_tests.py (#7270): the behaviour test that backs its main rule, or
+# "guards the text, not the behaviour". A scan reads source text, so it passes an edit that keeps the text and breaks
+# what the text is there for. A named test runs the code; it need not cover every assertion the scan makes. Where it
+# runs matters: SessionKitCoreTests and Python tests run before a merge, SessionKitTests and app-hosted tests on main.
+# scripts/tests/test_swift_scan_backing.py checks that the lines match the scans and the named tests exist.
+# module<TAB>backing[<TAB>what the named tests do not cover]; several tests are separated by "; ".
+test_calendar_privacy_guard	CalendarPrivacyTests.testExportAndPacketFromALibraryWithACalendarLinkCarryNoMeetingText	covers the export, packet and stored link only; a network send added to an app file passes it
+test_margin_ways_taught	guards the text, not the behaviour
+test_terms_held_start	guards the text, not the behaviour
+test_approximate_placement_readers	guards the text, not the behaviour
+test_accent_color_wiring	guards the text, not the behaviour
+test_week_grouping_trial	SimilarMarginsTests.testTableOfNeighbouringInputs
+test_app_shortcuts_bundle	guards the text, not the behaviour
+test_app_intent_no_siri	guards the text, not the behaviour
+test_release_launch	guards the text, not the behaviour
+test_adaptive_stack_fit	AdaptiveStackFitTests.testLongLabelsBecomeAColumnAndShortOnesStayARow; AdaptiveStackFitTests.testEveryRowIsOneLineOfButtonsOrTheSameButtonsStacked; AdaptiveStackFitTests.testASpacerAddsNoHeightWhenTheRowBecomesAColumn
+test_app_test_negative_sleeps	guards the text, not the behaviour
+test_app_test_poll_loops	guards the text, not the behaviour
+test_app_simulator_skips	guards the text, not the behaviour
+test_article_entry_followups	guards the text, not the behaviour
+test_assignment_keep_together_doors	guards the text, not the behaviour
+test_baseline_build_34	guards the text, not the behaviour
+test_core_env_skips	guards the text, not the behaviour
+test_beat_kindle_job_table	guards the text, not the behaviour
+test_building_md	guards the text, not the behaviour
+test_book_session_sheets_a11y	guards the text, not the behaviour
+test_camera_wording	guards the text, not the behaviour
+test_collection_word	guards the text, not the behaviour
+test_container_identifiers	guards the text, not the behaviour
+test_dark_environment_sheets	guards the text, not the behaviour
+test_deleted_margin_closes_detail	guards the text, not the behaviour
+test_dark_plate_toolbar_glass	guards the text, not the behaviour
+test_diagnostics_writers	guards the text, not the behaviour
+test_dark_toolbar_background_visible	guards the text, not the behaviour
+test_designated_agent_links	guards the text, not the behaviour
+test_dock_dynamic_type	PlaybackPaneSwitchReachTests.testPaneSwitchIsOnScreenAndTappableAtEveryTextSizeForAnArticle; PlaybackDockLayoutTests.testChapterRowShowsMoreOfALongTitleAtAccessibilitySizes
+test_dynamic_type_add_and_browse	AccessibilityFixProofTests.testCatalogRowFollowControlSitsUnderTheTitleAtAccessibilitySizes; AccessibilityFixProofTests.testAddSourcePickerIsOneColumnAtAccessibilitySizesAndTwoByDefault; AccessibilityFixProofTests.testThePasteBarStaysOneRowOnAnSEAtAccessibilitySizes
+test_dynamic_type_clock_and_titles	guards the text, not the behaviour
+test_dynamic_type_following_rows	guards the text, not the behaviour
+test_dynamic_type_library_rows	guards the text, not the behaviour
+test_dynamic_type_live_activity	LiveActivityLayoutTests.testTheControlRowFitsTheNarrowestLockScreenAtEveryTextSize; LiveActivityLayoutTests.testEveryCardFitsTheLockScreenHeightThroughTheLargestStandardTextSize
+test_dynamic_type_your_ai	YourAIRowLabelFitTests.testTheTitleWrapsInFullAtAX5AndStaysOneLineAtTheDefaultSize
+test_filled_button_contrast	ExperienceColorContrastTests.testEveryPairNotListedAsAKnownFailureMeetsItsContrastFloorInLightAndDark
+test_filled_button_labels	guards the text, not the behaviour
+test_flow_map	guards the text, not the behaviour
+test_first_margin_prompt_pinned	guards the text, not the behaviour
+test_getting_started_tick_wiring	guards the text, not the behaviour
+test_model_defaults_getters	guards the text, not the behaviour
+test_following_row_more_menu	guards the text, not the behaviour
+test_friend_help	guards the text, not the behaviour
+test_friend_path_words	guards the text, not the behaviour
+test_hosted_app_paths	guards the text, not the behaviour
+test_import_navigation_gate	SpokenMarginsPackageImportCoordinatorTests.testAMarginStartedDuringTheImportHoldsTheOpeningUntilItIsClosed; SpokenMarginsPackageImportCoordinatorTests.testAnImportRunningWhenAMarginIsOpenedDoesNotMoveTheModel
+test_increase_contrast_wiring	AccessibilityFixProofTests.testIncreaseContrastStrengthensTheBorderInBothAppearances; AccessibilityFixProofTests.testDifferentiateWithoutColorAddsAGlyphToTheActiveChipOnly
+test_interjection_writes	guards the text, not the behaviour
+test_item_screen_nested_lazy_stacks	guards the text, not the behaviour
+test_listener_error_text_guard	guards the text, not the behaviour
+test_launch_library_read_off_main	guards the text, not the behaviour
+test_list_row_presentations	guards the text, not the behaviour
+test_listener_tap_opens_off_main	guards the text, not the behaviour
+test_listener_words	guards the text, not the behaviour
+test_live_activity_colors	guards the text, not the behaviour
+test_live_activity_watch_family	guards the text, not the behaviour
+test_main_thread_labels	guards the text, not the behaviour
+test_main_thread_reads	guards the text, not the behaviour
+test_no_automatic_mixing	Gate1AppModelWorkflowTests.testOnlyTheListenersTapMixesAndOnlyForThatItem; MusicMixDecisionTests.testAPlayStartNeverTurnsMixingOnByItself
+test_no_automatic_resume_paths	guards the text, not the behaviour
+test_map_text_gate	SharedPacketMapTextGateTests.testTheBuiltPacketFileFromAnUnmarkedSourceHoldsNoModelText; SharedPacketMapTextGateTests.testAPacketFromAFileOrAPaidFeedHoldsNoModelText; MapTextDisclosureTests.testAnExportWithTheMapOptionOnCarriesNoModelTitleWithoutTheMark	covers the gate inside the helpers; an app packet builder that skips the helpers passes them
+test_microphone_wording	guards the text, not the behaviour
+test_no_phase_animator	guards the text, not the behaviour
+test_mini_player_keep_out	guards the text, not the behaviour
+test_opml_import_done_closes_host	guards the text, not the behaviour
+test_ordered_store_requests	guards the text, not the behaviour
+test_outer_tap_frame	guards the text, not the behaviour
+test_overview_docs	guards the text, not the behaviour
+test_package_resolved	guards the text, not the behaviour
+test_package_watch	FindingTests.test_upstream_gone_behind_a_copy_is_flagged_once; FindingTests.test_newer_upstream_tag; BinaryTests.test_a_binary_that_does_not_download_is_flagged
+test_phone_build_gate	guards the text, not the behaviour
+test_playback_one_share	guards the text, not the behaviour
+test_floating_card_slot	guards the text, not the behaviour
+test_margin_words_reach_open_player	guards the text, not the behaviour
+test_playback_now_per_item	guards the text, not the behaviour
+test_playback_stack_boundaries	ScreenStackBudgetTests.testEveryScreenAndTransitionStaysWellInsideAnIPhonesStack	fails on stack use over the budget, not on one removed boundary that stays under it
+test_playback_clock_followers	guards the text, not the behaviour
+test_podcast_anchor_benchmark	BenchmarkScriptTests.test_a_run_that_writes_no_result_fails; BenchmarkScriptTests.test_a_result_left_by_an_earlier_run_is_not_reported_as_this_one; BenchmarkScriptTests.test_a_run_whose_ai_quote_test_wrote_nothing_fails
+test_publisher_audio_admission_gate	guards the text, not the behaviour
+test_public_source_check_callers	guards the text, not the behaviour
+test_recorder_failed_start	guards the text, not the behaviour
+test_redraw_guarded_screen_dismiss	guards the text, not the behaviour
+test_reduce_motion	guards the text, not the behaviour
+test_release_gate	DecideTests.test_creation_on_is_refused_for_external_while_the_record_is_incomplete; DecideTests.test_creation_on_is_allowed_for_external_once_complete; DecideTests.test_a_missing_key_is_off_only_for_builds_that_predate_it
+test_repeat_trigger_scan	guards the text, not the behaviour
+test_resume_owners	guards the text, not the behaviour
+test_retired_names	guards the text, not the behaviour
+test_row_accessibility_actions	guards the text, not the behaviour
+test_rows_stay_put	guards the text, not the behaviour
+test_screen_change_cue	guards the text, not the behaviour
+test_screen_title_heading	guards the text, not the behaviour
+test_search_field_keyboard	guards the text, not the behaviour
+test_segmented_picker_guard	guards the text, not the behaviour
+test_selected_checkmarks_hidden	guards the text, not the behaviour
+test_selected_trait	guards the text, not the behaviour
+test_settings_info	guards the text, not the behaviour
+test_notes_folder_row	guards the text, not the behaviour
+test_settings_form_observation	guards the text, not the behaviour
+test_server_contact_consent	guards the text, not the behaviour
+test_sessionkit_test_inputs	guards the text, not the behaviour
+test_share_cleanup_words	guards the text, not the behaviour
+test_share_extension_file_work_off_main	guards the text, not the behaviour
+test_share_export_glyphs	guards the text, not the behaviour
+test_share_sheet_observation	ShareSheetRedrawTests.testTheShareSheetIsNotRedrawnByModelPublishesThatLeaveItAsItWas	covers what redraws the sheet, not the eager-list rule
+test_share_link_flag_symbols	guards the text, not the behaviour
+test_share_link_policy_pages	guards the text, not the behaviour
+test_privacy_page_wording	guards the text, not the behaviour
+test_share_preview_no_packet_codes	guards the text, not the behaviour
+test_share_review_card_words	guards the text, not the behaviour
+test_sharing_kit	guards the text, not the behaviour
+test_shipped_compat_filter	guards the text, not the behaviour
+test_siri_phrases	guards the text, not the behaviour
+test_smallest_type_guard	guards the text, not the behaviour
+test_sqlite_step_errors	guards the text, not the behaviour
+test_swiftui_watchers_on_conditional	guards the text, not the behaviour
+test_system_callback_isolation	guards the text, not the behaviour
+test_tab_sheet_plays_after_close	guards the text, not the behaviour
+test_tap_target_styles	guards the text, not the behaviour
+test_task_cost_map	guards the text, not the behaviour
+test_test_clock_ceilings	guards the text, not the behaviour
+test_thread_pause_in_c	guards the text, not the behaviour
+test_third_party_notices	guards the text, not the behaviour
+test_tracked_presentations	guards the text, not the behaviour
+test_type3_lookup_gate	guards the text, not the behaviour
+test_ui_test_fold_labels	guards the text, not the behaviour
+test_ui_test_guided_tour_fetch	guards the text, not the behaviour
+test_ui_test_hooks_debug_only	guards the text, not the behaviour
+test_ui_test_pause_before_menu	guards the text, not the behaviour
+test_ui_test_scroll_view_lookups	guards the text, not the behaviour
+test_ui_test_waiter_messages	guards the text, not the behaviour
+test_voiceover_label_nits	guards the text, not the behaviour
+test_whole_title_labels	guards the text, not the behaviour
+test_watch_saves_before_removing	guards the text, not the behaviour
+test_ink_stills	guards the text, not the behaviour
+test_swift_scan_tests	guards the text, not the behaviour
+test_swift_scan_backing	guards the text, not the behaviour
