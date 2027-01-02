@@ -1,5 +1,8 @@
 package com.spokenmargins.player
 
+import org.junit.Assert.assertNull
+import com.spokenmargins.contracts.NarrationEngine
+import com.spokenmargins.contracts.NarrationChunk
 import android.os.Looper
 import com.spokenmargins.contracts.*
 import com.spokenmargins.contracts.fakes.FakeNarration
@@ -48,6 +51,26 @@ class ExoTransportTest {
             transport.stop()
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(0, ended)
+        } finally {
+            transport.release()
+            scope.cancel()
+        }
+    }
+
+    @Test fun theReasonForAStandInVoiceIsKnownWhileItsAudioIsUp() {
+        val scope = CoroutineScope(Dispatchers.Main + Job())
+        val cache = File.createTempFile("narration", "").apply { delete() }
+        val narration = object : NarrationEngine by FakeNarration() {
+            override fun narrate(text: String, charStart: Int, voiceId: String?, itemId: String?) =
+                flowOf(NarrationChunk(charStart, text.length, 24_000, ShortArray(24_000), standIn = "Kitten is reading."))
+        }
+        val transport = ExoTransport(RuntimeEnvironment.getApplication(), scope, narration, cache)
+        try {
+            assertNull(transport.voiceNow)
+            transport.load(Source.Narrated("a", text, 0), 0)
+            await { transport.voiceNow == VoiceNow("Kitten is reading.", "kitten") }
+            transport.load(Source.Recording("b", "https://example.invalid/a.mp3", 9_000), 0)
+            assertNull(transport.voiceNow)
         } finally {
             transport.release()
             scope.cancel()
