@@ -128,7 +128,7 @@ public enum ListeningReviewFile {
         let marginsByItem = Dictionary(grouping: input.margins.filter(isOwnActiveMargin), by: \.itemId)
         let liveItems = Set(input.items.filter { $0.externalReference == "live-session" }.map(\.id))
         let showLessItems = Set(input.marks.compactMap(\.itemId))
-        let followTitles = Dictionary(input.subscriptions.map { ($0.id, FollowingShowRows.displayTitle(of: $0)) }, uniquingKeysWith: { a, _ in a })
+        let followTitles = Dictionary(input.subscriptions.map { ($0.id, AIBriefLink.name(FollowingShowRows.displayTitle(of: $0))) }, uniquingKeysWith: { a, _ in a })
 
         var reviewItems: [(sort: Date, item: ReviewJSON.Item, followId: String?, finished: Bool, played: Bool)] = []
         var newestMargins: [Interjection] = []
@@ -150,9 +150,9 @@ public enum ListeningReviewFile {
             let isLive = liveItems.contains(item.id)
             newestMargins += own.filter { !isLive && !isLiveSessionMargin($0) }
             let reviewItem = ReviewJSON.Item(
-                title: item.title,
+                title: AIBriefLink.name(item.title),
                 kind: kind(of: item),
-                show: item.showTitle ?? follow.flatMap { followTitles[$0.id] },
+                show: item.showTitle.map(AIBriefLink.name) ?? follow.flatMap { followTitles[$0.id] },
                 follow: follow?.id,
                 site: site(of: item),
                 addedAt: addedAt.map(stamp),
@@ -187,7 +187,7 @@ public enum ListeningReviewFile {
             includesMarginWords: input.includeMarginWords,
             follows: members.map { pair in
                 ReviewJSON.Follow(
-                    id: pair.subscription.id, title: FollowingShowRows.displayTitle(of: pair.subscription),
+                    id: pair.subscription.id, title: AIBriefLink.name(FollowingShowRows.displayTitle(of: pair.subscription)),
                     collections: input.lists.filter { $0.contains(feedKey: pair.member.feedKey, podcastGUID: pair.member.podcastGUID) }.map(\.name),
                     quiet: pair.subscription.state == .muted)
             },
@@ -195,14 +195,14 @@ public enum ListeningReviewFile {
                 ReviewJSON.Collection(
                     name: list.name,
                     shows: members.filter { list.contains(feedKey: $0.member.feedKey, podcastGUID: $0.member.podcastGUID) }
-                        .map { FollowingShowRows.displayTitle(of: $0.subscription) })
+                        .map { AIBriefLink.name(FollowingShowRows.displayTitle(of: $0.subscription)) })
             },
             rules: input.rules.map { rule($0, subscriptions: input.subscriptions, lists: input.lists) },
             items: kept.map(\.item),
             passedOn: passedOn(input, from: from),
             hiddenShows: input.hiddenShows.isEmpty ? nil : input.hiddenShows
                 .sorted { $0.hiddenAt > $1.hiddenAt }
-                .map { ReviewJSON.HiddenShow(title: $0.title, hiddenAt: stamp($0.hiddenAt)) }
+                .map { ReviewJSON.HiddenShow(title: AIBriefLink.name($0.title), hiddenAt: stamp($0.hiddenAt)) }
         )
 
         var byShow: [String: (finished: Int, total: Int)] = [:]
@@ -432,10 +432,10 @@ public enum ListeningReviewFile {
             let follow = input.subscriptions.first { FollowListEditing.member(for: $0).feedKey == feedKey }
             if byShow[feedKey] == nil {
                 order.append(feedKey)
-                byShow[feedKey] = (follow?.id, row.showTitle ?? "Unknown show", [])
+                byShow[feedKey] = (follow?.id, row.showTitle.map(AIBriefLink.name) ?? "Unknown show", [])
             }
-            byShow[feedKey]!.episodes.append(.init(title: row.title, at: stamp(row.at)))
+            byShow[feedKey]!.episodes.append(.init(title: AIBriefLink.name(row.title), at: stamp(row.at)))
         }
-        return order.compactMap { key in byShow[key].map { ReviewJSON.PassedOn(show: $0.title, follow: $0.follow, episodes: $0.episodes) } }
+        return order.compactMap { key in byShow[key].map { ReviewJSON.PassedOn(show: AIBriefLink.name($0.title), follow: $0.follow, episodes: $0.episodes) } }
     }
 }

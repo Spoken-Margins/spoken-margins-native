@@ -165,8 +165,10 @@ public enum AssistantSetupPrompt {
         lines.append("3. When I say \"make the collection\", give me up to \(count) of the shows below, each with \"follow\": true and its name as \"title\". Use each show's link exactly as it is written below; don't look up or change any link, and don't add shows that aren't listed. Put \"\(theme)\" exactly in \"followList\" and in \"title\".")
         lines.append("")
         lines.append("The shows I follow (name — link):")
-        for show in shows.prefix(AIBriefJob.maxTidyShows) {
-            let title = flatten(show.title, backticks: true).trimmingCharacters(in: .whitespacesAndNewlines)
+        // Refused here too, so no caller can put a private feed's address in the brief.
+        for show in shows.filter({ ShareableLinkPolicy.shareableLink($0.url.trimmingCharacters(in: .whitespacesAndNewlines)) != nil })
+            .prefix(AIBriefJob.maxTidyShows) {
+            let title = flatten(AIBriefLink.name(show.title), backticks: true).trimmingCharacters(in: .whitespacesAndNewlines)
             let url = show.url.trimmingCharacters(in: .whitespacesAndNewlines)
             lines.append("- \(title.isEmpty ? url : title) — \(url)")
         }

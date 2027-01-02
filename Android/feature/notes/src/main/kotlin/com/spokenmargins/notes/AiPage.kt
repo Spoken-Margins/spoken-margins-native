@@ -79,6 +79,9 @@ private fun BriefRoundTrip(services: Services, messages: Messages) {
     var reply by remember { mutableStateOf<AIReply?>(null) }
     var added by remember { mutableStateOf(emptySet<String>()) }
     val context = LocalContext.current
+    // Read when the page opens, so the words are there when Tidy is tapped and nothing under them moves.
+    var tidy by remember { mutableStateOf<TidyNote?>(null) }
+    LaunchedEffect(added) { tidy = runCatching { notes.tidyNote() }.getOrElse { TidyNote("", canCopy = true) } }
 
     Choices(tiles, tile) { tile = it; reply = null }
     Panel {
@@ -106,7 +109,12 @@ private fun BriefRoundTrip(services: Services, messages: Messages) {
             Note("How many shows?")
             Choices(listOf("handful" to "A handful", "fullShelf" to "A full shelf"), size) { size = it }
         }
-        PrimaryButton("1. Copy brief to my AI", topic.isNotBlank()) {
+        // Tidy's buttons wait for its note, so the note never pushes them.
+        if (tile == "tidy") {
+            val note = tidy ?: return@Panel
+            Note(note.text)
+        }
+        PrimaryButton("1. Copy brief to my AI", topic.isNotBlank() && (tile != "tidy" || tidy?.canCopy == true)) {
             messages.run {
                 copyText(context, notes.brief(AIBrief(tile, topic, name, size = size, level = level, pace = pace)))
                 messages.say("Copied. Open your AI, then come back and paste its reply.")

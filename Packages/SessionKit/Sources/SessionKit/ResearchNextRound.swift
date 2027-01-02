@@ -104,7 +104,8 @@ public enum ResearchNextRound {
         lines.append("What I heard:")
         for source in sources {
             let state = source.isFinished ? "finished" : (source.percentHeard > 0 ? "\(source.percentHeard)% heard" : "not started")
-            lines.append("- \(flat(source.title))\(source.url.map { " (\($0))" } ?? ""): \(state)")
+            let link = AIBriefLink.sendable(source.url).map { " (\($0))" } ?? ""
+            lines.append("- \(flat(AIBriefLink.name(source.title)))\(link): \(state)")
         }
         let kept = margins.prefix(maxMargins)
         if !kept.isEmpty {
@@ -113,13 +114,13 @@ public enum ResearchNextRound {
             for margin in kept {
                 let place = margin.minutesIn.map { ", \($0) min in" } ?? ""
                 let words = includesMarginWords ? margin.words.map { ": \"\(String(flat($0).prefix(maxMarginCharacters)))\"" } ?? "" : ""
-                lines.append("- \(flat(margin.sourceTitle))\(place)\(words)")
+                lines.append("- \(flat(AIBriefLink.name(margin.sourceTitle)))\(place)\(words)")
             }
         }
         if !skipped.isEmpty {
             lines.append("")
             lines.append("Stops I passed by:")
-            for stop in skipped { lines.append("- \(flat(stop.sourceTitle)): \(flat(stop.note))") }
+            for stop in skipped { lines.append("- \(flat(AIBriefLink.name(stop.sourceTitle))): \(flat(stop.note))") }
         }
         let missing = notFound.filter { !flat($0.quote).isEmpty }.prefix(maxNotFound)
         if !missing.isEmpty {
@@ -128,7 +129,7 @@ public enum ResearchNextRound {
             for stop in missing {
                 let quote = flat(stop.quote)
                 let cut = quote.count > maxQuoteCharacters ? String(quote.prefix(maxQuoteCharacters)) + "\u{2026}" : quote
-                let title = flat(stop.sourceTitle)
+                let title = flat(AIBriefLink.name(stop.sourceTitle))
                 lines.append(title.isEmpty ? "- \"\(cut)\"" : "- \(title): \"\(cut)\"")
             }
             lines.append(notFoundAsk)

@@ -1,5 +1,6 @@
 package com.spokenmargins.notes
 
+import com.spokenmargins.contracts.TidyNote
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +69,24 @@ class NotesScreensTest {
     @Test fun aiRules() = pictures("notes-ai-rules", Page.Ai)
     @Test fun aiBrief() = pictures("notes-ai-brief", Page.Ai) {
         compose.onNodeWithText("Ask for things to hear").performClick()
+    }
+
+    @Test fun aiTidy() = pictures("notes-ai-tidy", Page.Ai) {
+        notes.tidy = TidyNote(
+            "The brief lists the names and links of 12 of the 13 shows you follow. 1 private feed is left out: " +
+                "its link works like a password. Left out: Supporters Hour.", canCopy = true)
+        compose.onNodeWithText("Ask for things to hear").performClick()
+        compose.onNodeWithText("Tidy my shows").performClick()
+    }
+
+    @Test fun tidyWithOnlyPrivateShowsCannotBeCopied() {
+        notes.tidy = TidyNote("All your shows are private feeds.", canCopy = false)
+        show(Page.Ai)
+        compose.onNodeWithText("Ask for things to hear").performClick()
+        compose.onNodeWithText("Tidy my shows").performClick()
+        compose.onNodeWithText("Which of your shows go together?").performTextInput("Science")
+        compose.onNodeWithText("All your shows are private feeds.").assertExists()
+        compose.onNodeWithText("1. Copy brief to my AI").assertIsNotEnabled()
     }
 
     @Test fun aRuleIsTurnedOnOnlyWhenTapped() {

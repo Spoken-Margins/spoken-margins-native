@@ -59,5 +59,7 @@ internal class FakeNotes : NotesRepository {
     override suspend fun turnOnRule(id: String): AIRules { calls += "on:$id"; return rules.copy(rules = emptyList()) }
     override suspend fun dismissRule(id: String) = rules
     override suspend fun brief(brief: AIBrief) = "brief"
+    var tidy = TidyNote("The brief lists the names and links of the 12 shows you follow.", canCopy = true)
+    override suspend fun tidyNote() = tidy
     override suspend fun readReply(text: String) = AIReply()
 }

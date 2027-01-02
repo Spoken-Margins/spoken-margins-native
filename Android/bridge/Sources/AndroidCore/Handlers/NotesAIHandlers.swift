@@ -22,6 +22,7 @@ extension NotesHandlers {
         let size: String, level: String, pace: String, friendTime: String
     }
     struct Prompt: Encodable { let text: String }
+    struct TidyNote: Encodable { let text: String; let canCopy: Bool }
     struct Link: Encodable { let url: String; let title: String?; let follow: Bool }
     struct Reply: Encodable { let title: String?; let links: [Link]; let skipped: Int; let message: String? }
 
@@ -103,8 +104,12 @@ extension NotesHandlers {
             if let size = AIBriefJob.Size(rawValue: input.size) { answers.size = size; answers.tidySize = size }
             if let pace = AIBriefJob.Pace(rawValue: input.pace) { answers.pace = pace }
             if let time = AIBriefJob.FriendTime(rawValue: input.friendTime) { answers.friendTime = time }
-            let shows = tile == .tidy ? AIBriefJob.tidyShows(from: try store.loadFeedSubscriptions()) : []
+            let shows = tile == .tidy ? TidyShows(subscriptions: try store.loadFeedSubscriptions()).shows : []
             return Prompt(text: AssistantSetupPrompt.make(job: answers.job(quickFolderName: nil, shows: shows), date: Date()))
+        },
+        "notes.ai.tidyNote": method { (_: Nothing) in
+            let note = TidyShows(subscriptions: try CoreContext.current().store.loadFeedSubscriptions()).note
+            return TidyNote(text: note.text, canCopy: note.canCopy)
         },
         "notes.ai.reply": method { (input: Paste) in
             switch ClipboardLinkOffer.readReply(input.text, surface: .yourAI) {
