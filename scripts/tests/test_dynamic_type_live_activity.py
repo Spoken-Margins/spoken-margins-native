@@ -38,6 +38,13 @@ class LiveActivityDynamicTypeTests(unittest.TestCase):
     def test_the_skim_caption_uses_a_text_style(self):
         self.assertRegex(_text(), r"Text\(caption\)\s*\.font\(\.caption2\.weight\(\.semibold\)\.monospacedDigit\(\)\)")
 
+    def test_the_skim_glyphs_are_sized_by_frame_not_by_text_size(self):
+        # At xxxLarge and above the arrows outgrew their 44 pt circles (Test Desk, PR #7147).
+        button = _between(_text(), "private struct CompactRoundIntentButton", "private struct CompactActionIntentButton")
+        self.assertEqual(button.count(".resizable()"), 1)
+        self.assertNotIn(".font(.title2", button)
+        self.assertNotIn(".font(.body", button)
+
     def test_the_small_view_glyph_and_frame_scale(self):
         small = _between(_text(), "struct Gate2LiveActivitySmallView", "struct Gate2LiveActivityView")
         self.assertIn("@ScaledMetric(relativeTo: .caption) private var glyphSize: CGFloat = 16", small)
@@ -100,7 +107,8 @@ class LiveActivityDynamicTypeTests(unittest.TestCase):
         header = _between(text, "private var header", "private var controlRow")
         title_column, trailing = header.split("Spacer()", 1)
         self.assertNotIn("nextNavigation", title_column, "the chip is not under the titles")
-        self.assertLess(trailing.index("headlineWord"), trailing.index("nextNavigation"))
+        # The chip is above the state word, so words, not a record button, are under its tap area.
+        self.assertLess(trailing.index("nextNavigation"), trailing.index("headlineWord"))
         chip = _between(text, "private func nextNavigationLabel", "private struct Gate2SharedMarginButtons")
         match = re.search(r"\.expandedHitArea\(top: ([0-9.]+), bottom: ([0-9.]+)\)", chip)
         self.assertIsNotNone(match, "the chip grows its tap area by hand, up and down by different amounts")

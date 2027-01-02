@@ -163,6 +163,27 @@ final class LiveActivityLayoutTests: XCTestCase {
         return UIImage(cgImage: try XCTUnwrap(try XCTUnwrap(image.cgImage).cropping(to: rect)))
     }
 
+    /// The Skim arrows stay inside their circles: they are the same drawing at every text size.
+    func testTheSkimArrowsDoNotGrowWithTheTextSize() throws {
+        var card = startWithSkims
+        card.skimForwardDestinationMs = nil
+        card.skimBackwardDestinationMs = nil
+        XCTAssertEqual(
+            try firstSkim(renderImage(card, size: .large)).pngData(),
+            try firstSkim(renderImage(card, size: .accessibility5)).pngData()
+        )
+    }
+
+    /// The first Skim circle, measured from the card's bottom: the row is there whatever the titles' height.
+    private func firstSkim(_ image: UIImage) throws -> UIImage {
+        let top = Self.micMiddle(image) - Gate2ControlSize.skim / 2
+        let rect = CGRect(
+            x: Self.horizontalPadding * image.scale, y: top * image.scale,
+            width: Gate2ControlSize.skim * image.scale, height: Gate2ControlSize.skim * image.scale
+        )
+        return UIImage(cgImage: try XCTUnwrap(try XCTUnwrap(image.cgImage).cropping(to: rect)))
+    }
+
     /// A Shared Margin's buttons take the full width: where the gap beside the column would be, Dismiss is drawn.
     func testASharedMarginTakesTheFullWidth() throws {
         var card = state(status: "playing")

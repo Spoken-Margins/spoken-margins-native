@@ -288,17 +288,18 @@ struct Gate2LiveActivityView: View {
                     .minimumScaleFactor(0.82)
             }
             Spacer()
-            // The next-chapter action sits under the state word, in the header's free corner, so it adds no
-            // height to the card and no tappable area over the titles (#1940).
+            // The next-chapter action sits above the state word, in the header's free corner, so it adds no height to
+            // the card and no tappable area over the titles (#1940), and stays well clear of the record circle below:
+            // a tap just under the chip must not start a recording.
             VStack(alignment: .trailing, spacing: 0) {
+                if state.sharedMarginSenderLabel == nil {
+                    nextNavigation
+                }
                 Text(state.markWord ?? state.headlineWord)
                     .font(.caption.weight(.bold).monospaced())
                     .foregroundStyle(state.isRecording ? state.recordingTint : .white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                if state.sharedMarginSenderLabel == nil {
-                    nextNavigation
-                }
             }
         }
         // The mark's words take the header's own frame, so no control below moves (#6854, #6478).
@@ -365,9 +366,9 @@ struct Gate2LiveActivityView: View {
         }
     }
 
-    /// Skips to the next chapter or Shared Margin: a small "Next" chip in the header's trailing corner, under the state
+    /// Skips to the next chapter or Shared Margin: a small "Next" chip in the header's trailing corner, above the state
     /// word. The listener hears the next title through its VoiceOver label. The chip is 24 pt tall and its tap area
-    /// grows to 44 pt into the empty space under the header, and never over the titles or the control row.
+    /// grows to 44 pt down over the state word and the empty space, and never over the titles or the control row.
     @ViewBuilder
     private var nextNavigation: some View {
         if let nextChapterTitle = state.nextChapterTitle,
@@ -570,8 +571,7 @@ private struct CompactRoundIntentButton: View {
             Group {
                 if let caption {
                     VStack(spacing: 1) {
-                        Image(systemName: systemImage)
-                            .font(.body.weight(.semibold))
+                        glyph(width: 22, height: 14)
                         Text(caption)
                             .font(.caption2.weight(.semibold).monospacedDigit())
                             .lineLimit(1)
@@ -579,8 +579,7 @@ private struct CompactRoundIntentButton: View {
                             .padding(.horizontal, 4)
                     }
                 } else {
-                    Image(systemName: systemImage)
-                        .font(.title2.weight(.semibold))
+                    glyph(width: 26, height: 18)
                 }
             }
             .dynamicTypeSize(...(caption == nil ? Gate2ControlSize.glyphCeiling : Gate2ControlSize.captionedGlyphCeiling))
@@ -592,6 +591,15 @@ private struct CompactRoundIntentButton: View {
         .frame(width: size, height: size)
         .contentShape(Circle())
         .accessibilityLabel(accessibilityLabel ?? Gate2LiveActivityAccessibility.label(forCommand: command))
+    }
+
+    /// Sized by its frame, not by the text size: the circle never grows, so its arrows must not either.
+    private func glyph(width: CGFloat, height: CGFloat) -> some View {
+        Image(systemName: systemImage)
+            .resizable()
+            .scaledToFit()
+            .fontWeight(.semibold)
+            .frame(width: width, height: height)
     }
 }
 
@@ -628,7 +636,7 @@ enum Gate2ControlSize {
     static let groupGap: CGFloat = 16
     static let rowSpacing: CGFloat = 4
     static var rowWidth: CGFloat { 2 * skim + rowSpacing + groupGap + 2 * capture + captureGap }
-    /// 24 pt, not 28: under the state word (about 16 pt) it keeps the header's trailing column no taller than the titles
+    /// 24 pt, not 28: with the state word (about 16 pt) under it, it keeps the header's trailing column no taller than the titles
     /// (22 + 2 + 16 pt) (LiveActivityLayoutTests).
     static let nextChipHeight: CGFloat = 24
     /// The titles and state word stop growing here, so the controls under them stay on the card (#3857).
