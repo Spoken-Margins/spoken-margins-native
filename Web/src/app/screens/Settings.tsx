@@ -8,6 +8,7 @@ import { plainError } from '../logic/messages.ts';
 import { SKIP_CHOICES } from '../logic/skip.ts';
 import { lastBackupLine, persistNote } from '../logic/storage.ts';
 import { services } from '../services.ts';
+import { KeepsRoom } from '../KeepsRoom.tsx';
 import { modelSizeLabel } from '../../transcribe/catalog.ts';
 import { RELAY_BODY, useUi } from '../ui.tsx';
 
@@ -163,6 +164,9 @@ function BackupSection({ onRestoreFile }: { onRestoreFile: OpenFile }) {
   );
 }
 
+/** As long as the download's own line gets, for its room. */
+const MODEL_PROGRESS_ROOM = 'Downloading the speech model, 188 of 188 MB…';
+
 /**
  * On-device speech-to-text for voice Margins. Turning it on is the opt-in: the model downloads then (or at the
  * first recording), straight from Hugging Face, and stays in this browser until removed here.
@@ -210,12 +214,11 @@ function TranscriptionSection() {
     toast('The speech model was removed from this browser.');
   };
 
+  const onStates = ['On, the speech model is on this device', `On, downloads ${transcriber.sizeLabel} the first time it’s needed`] as const;
   const state = !supported
     ? 'Not available in this browser'
     : on
-      ? downloaded
-        ? 'On, the speech model is on this device'
-        : `On, downloads ${transcriber.sizeLabel} the first time it’s needed`
+      ? onStates[downloaded ? 0 : 1]
       : `Off. Turning it on downloads ${transcriber.sizeLabel} once`;
 
   return (
@@ -225,7 +228,7 @@ function TranscriptionSection() {
         <span>
           <span className="switch-label">Write out my words on this device</span>
           <span id="transcribe-state" className="switch-state" data-state={on ? 'on' : 'off'} aria-hidden="true">
-            {state}
+            {on ? <KeepsRoom words={onStates}>{state}</KeepsRoom> : state}
           </span>
         </span>
         <input
@@ -239,11 +242,6 @@ function TranscriptionSection() {
         />
       </label>
       <p>After you record, the words are written out for you to check and edit. A voice Margin is shared only with words.</p>
-      {progress && (
-        <p role="status" data-testid="transcribe-download">
-          {progress}
-        </p>
-      )}
       <details className="more">
         <summary>About the speech model</summary>
         <p>
@@ -252,10 +250,25 @@ function TranscriptionSection() {
         </p>
         <p>It runs on this device’s processor. On a recent laptop, a 30-second recording takes a second or two; a phone may take longer.</p>
       </details>
-      {downloaded && (
-        <button type="button" className="button" onClick={() => void removeModel()}>
-          Remove the speech model
-        </button>
+      {/* One place, whether the model is coming, kept or didn't come, so the download's end moves nothing (#7203). */}
+      {(on || downloaded) && (
+        <div className="model-place">
+          <span className="button" style={{ visibility: 'hidden' }} aria-hidden="true" data-words="Remove the speech model" />
+          {progress ? (
+            <p role="status" data-testid="transcribe-download">
+              <KeepsRoom words={[MODEL_PROGRESS_ROOM]}>{progress}</KeepsRoom>
+            </p>
+          ) : (
+            <>
+              <i aria-hidden="true" data-words={MODEL_PROGRESS_ROOM} />
+              {downloaded && (
+                <button type="button" className="button" onClick={() => void removeModel()}>
+                  Remove the speech model
+                </button>
+              )}
+            </>
+          )}
+        </div>
       )}
     </section>
   );

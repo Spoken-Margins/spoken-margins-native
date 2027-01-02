@@ -17,6 +17,8 @@ export interface RefreshApi {
   lastCheckedAt: string | undefined;
   /** Followed shows the last refresh skipped because they need the relay and the listener hasn't said yes. */
   needsRelay: number;
+  /** How many refreshes the listener has asked for that have ended: what they found may rearrange the page (#7203). */
+  listenerRuns: number;
   /** Whether this build has a relay to say yes to. */
   relayAvailable: boolean;
   /** The Refresh control: reads every followed feed now and says what it found. */
@@ -41,6 +43,7 @@ export function FeedRefreshProvider({ children }: { children: ReactNode }) {
   const data = useData();
   const { toast, askRelay } = useUi();
   const [checking, setChecking] = useState(false);
+  const [listenerRuns, setListenerRuns] = useState(0);
   // The last outcome per show, so a run that reads only the due shows keeps the others' standing.
   const [status, setStatus] = useState<ReadonlyMap<string, RefreshOutcome['status']>>(new Map());
   const dataRef = useRef(data);
@@ -92,6 +95,7 @@ export function FeedRefreshProvider({ children }: { children: ReactNode }) {
       } finally {
         running.current = false;
         setChecking(false);
+        if (trigger === 'listener') setListenerRuns((n) => n + 1);
       }
     },
     [toast],
@@ -139,8 +143,8 @@ export function FeedRefreshProvider({ children }: { children: ReactNode }) {
   // Friends' holders are never read, though following one stamps `refreshedAt` (#6546).
   const lastCheckedAt = lastRefreshedAt(followedList.filter(refreshable));
   const api = useMemo<RefreshApi>(
-    () => ({ checking, lastCheckedAt, needsRelay, relayAvailable: RELAY_ORIGIN !== '', refresh, allowRelay }),
-    [checking, lastCheckedAt, needsRelay, refresh, allowRelay],
+    () => ({ checking, lastCheckedAt, needsRelay, listenerRuns, relayAvailable: RELAY_ORIGIN !== '', refresh, allowRelay }),
+    [checking, lastCheckedAt, needsRelay, listenerRuns, refresh, allowRelay],
   );
   return <RefreshContext.Provider value={api}>{children}</RefreshContext.Provider>;
 }
