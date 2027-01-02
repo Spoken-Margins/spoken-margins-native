@@ -28,52 +28,123 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-emulator-${{ inputs.branch }}
+  group: android-emulator4-${{ inputs.branch }}-${{ inputs.branch }}
   cancel-in-progress: true
 
 jobs:
-  probe:
-    name: 'speech probe'
+  emulator:
+    name: 'android: ${{ matrix.name }}'
+    # Not ubuntu-latest: setup.sh takes the 24.04 build of Swift, which cannot load its libraries on a newer image.
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        image: ['android-34;google_apis', 'android-36;google_apis']
+        include:
+          - name: rest
+            image: default
+            sections: epub_from_files audio_from_files spotify youtube friend_voice new_counts hear_less papers follow_list skim linked_notes sleep_end_of_article sleep_minutes
+          - name: words
+            image: google_apis
+            sections: spoken_words friend_voice
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.branch }}
           persist-credentials: false
-      - name: KVM
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: harness
+          persist-credentials: false
+          sparse-checkout: scripts
+      # The bundled Kitten voice is in Git LFS. Cached, so a run does not download it again.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .git/lfs
+          key: android-lfs-${{ hashFiles('App/SpokenMarginsApp/Resources/Kitten/*.onnx') }}
+      - name: Fetch the bundled voice
+        run: git lfs pull --include='App/SpokenMarginsApp/Resources/Kitten/*'
+      - name: Room, KVM and packages
         run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          sudo apt-get update -qq && sudo apt-get install -y -qq pulseaudio pulseaudio-utils
-      - name: Boot and ask for the language
-        env:
-          IMAGE: ${{ matrix.image }}
+          # What Android/scripts/setup.sh would install, which it cannot here without root, and a sound server.
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq unzip libsqlite3-dev libstdc++-13-dev libcurl4-openssl-dev libxml2-dev \
+            zlib1g-dev libncurses-dev pkg-config pulseaudio pulseaudio-utils espeak-ng ffmpeg python3-numpy
+          echo "SM_SWIFT_HOME=$HOME/swift" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      - name: Set up the Android and Swift tools
+        # The runner sets XDG_CONFIG_HOME, which moves where Swift installs its Android SDK away from where the
+        # setup and build scripts look for it. It also names its own, older NDK, which Swift would link against.
+        run: env -u XDG_CONFIG_HOME -u ANDROID_NDK_ROOT -u ANDROID_NDK bash Android/scripts/setup.sh
+      # The Swift core takes about 15 minutes from nothing, so it is kept as soon as it is built, pass or fail.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: Android/bridge/.build
+          key: android-core-${{ hashFiles('Android/scripts/*.sh', 'Android/bridge/Package.*', 'Android/bridge/Sources/**', 'Packages/SessionKit/Package.*', 'Packages/SessionKit/Sources/**') }}
+          restore-keys: android-core-
+      - name: Build the x86_64 core
         run: |
-          export JAVA_HOME=$JAVA_HOME_17_X64 PATH="$JAVA_HOME_17_X64/bin:$ANDROID_HOME/platform-tools:$PATH"
-          image="system-images;$IMAGE;x86_64"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator "$image" "platforms;android-34" >/dev/null || true
-          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          unset XDG_CONFIG_HOME
+          source Android/scripts/env.sh
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME" ANDROID_NDK="$ANDROID_NDK_HOME"
+          Android/scripts/build-core.sh x86_64
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: Android/bridge/.build
+          key: android-core-${{ hashFiles('Android/scripts/*.sh', 'Android/bridge/Package.*', 'Android/bridge/Sources/**', 'Packages/SessionKit/Package.*', 'Packages/SessionKit/Sources/**') }}
+      - name: Build the debug app
+        run: |
+          source Android/scripts/env.sh
+          cd Android
+          # The build downloads a few files, and a host's passing error should not cost the whole run.
+          ./gradlew :app:assembleDebug || { sleep 90; ./gradlew :app:assembleDebug; }
+      - name: Boot an emulator
+        run: |
+          source Android/scripts/env.sh
+          image='system-images;android-34;${{ matrix.image }};x86_64'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator "$image" >/dev/null
+          # One folder for both tools, which otherwise may not agree on where a virtual phone lives.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n sm -k "$image" -d pixel_6
           printf 'hw.ramSize=4096\ndisk.dataPartition.size=8G\n' >> "$ANDROID_AVD_HOME/sm.avd/config.ini"
+          # A sound output and a (silent) microphone for the emulator to open.
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=emulator >/dev/null
-          pactl set-default-sink emulator; pactl set-default-source emulator.monitor
-          mkdir -p artifacts
+          pactl set-default-sink emulator
+          pactl set-default-source emulator.monitor
+          mkdir -p artifacts/android-emulator
           QEMU_AUDIO_DRV=pa nohup "$ANDROID_HOME/emulator/emulator" -avd sm -no-window -no-boot-anim -no-snapshot \
-            -gpu swiftshader_indirect -allow-host-audio > artifacts/emulator.txt 2>&1 &
-          timeout 400 adb wait-for-device
-          timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done'
-          scripts/android_speech_helper/prepare.sh artifacts 600
-      - name: Keep the log
+            -gpu swiftshader_indirect -allow-host-audio > artifacts/android-emulator/emulator.txt 2>&1 &
+          timeout 300 adb wait-for-device || { cat artifacts/android-emulator/emulator.txt; exit 1; }
+          for _ in $(seq 300); do
+            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            sleep 2
+          done
+          [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { echo "The emulator did not boot." >&2; exit 1; }
+          for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
+            adb shell settings put global "$scale" 0
+          done
+          adb shell input keyevent KEYCODE_MENU
+      - name: The speech language
+        if: matrix.image == 'google_apis'
+        run: |
+          source Android/scripts/env.sh
+          harness/scripts/android_speech_helper/prepare.sh artifacts/android-emulator 900
+      - name: Install and run the journey
+        run: |
+          source Android/scripts/env.sh
+          adb install -r -g Android/app/build/outputs/apk/debug/app-debug.apk
+          python3 harness/scripts/android_emulator_fourth_journey.py --out artifacts/android-emulator ${{ matrix.sections }}
+      - name: Keep the screenshots and the log
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: speech-${{ strategy.job-index }}
-          path: artifacts/
-          retention-days: 7
+          name: android-emulator-${{ matrix.name }}
+          path: artifacts/android-emulator/
+          if-no-files-found: ignore
+          retention-days: 14
