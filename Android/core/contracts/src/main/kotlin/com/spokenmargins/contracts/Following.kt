@@ -174,6 +174,10 @@ data class OpmlPreview(
     val listNames: List<String> = emptyList(),
 )
 
+/** The written file, and how many private feeds it leaves out. */
+@Serializable
+data class OpmlExport(val path: String, val withheldPrivate: Int = 0)
+
 data class OpmlImportResult(val followed: Int, val failed: List<Pair<OpmlShow, String>> = emptyList())
 
 @Serializable
@@ -248,8 +252,8 @@ interface FollowingRepository {
     suspend fun importOpml(path: String, chosen: List<OpmlShow>, progress: (Int, Int) -> Unit = { _, _ -> }): OpmlImportResult
     /** Follows every new show in the file and returns how many. */
     suspend fun importOpml(path: String): Int
-    /** Writes Following.opml and returns its path. */
-    suspend fun exportOpml(): String
+    /** Writes Following.opml. */
+    suspend fun exportOpml(): OpmlExport
 
     suspend fun paperList(sourceId: String): PaperList
     suspend fun addPaper(sourceId: String, paperId: String): PaperAdded

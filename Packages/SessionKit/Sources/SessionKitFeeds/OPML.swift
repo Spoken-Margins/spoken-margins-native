@@ -528,6 +528,15 @@ public enum OPMLExporter {
     ///
     /// With none of those the output is what it was before lists: plain rows, no namespaces. Private feeds are left out,
     /// and so is everything attached to them.
+    /// How many of `subscriptions` an export leaves out as private.
+    public static func withheldCount(_ subscriptions: [FeedSubscription]) -> Int {
+        subscriptions.filter { !isExportable($0) }.count
+    }
+
+    private static func isExportable(_ subscription: FeedSubscription) -> Bool {
+        ShareableLinkPolicy.shareableLink(subscription.source.canonicalURL) != nil
+    }
+
     public static func export(
         _ subscriptions: [FeedSubscription],
         title: String = "Spoken Margins follows",
@@ -551,7 +560,7 @@ public enum OPMLExporter {
         let chipOrdered = FollowListName.chipOrder(lists)
         for subscription in subscriptions.sorted(by: { ($0.source.title ?? "").localizedCaseInsensitiveCompare($1.source.title ?? "") == .orderedAscending }) {
             let url = subscription.source.canonicalURL
-            guard ShareableLinkPolicy.shareableLink(url) != nil else { withheld += 1; continue }
+            guard isExportable(subscription) else { withheld += 1; continue }
             let name = escape(subscription.source.title ?? subscription.source.host)
             var attributes = #"type="rss" text="\#(name)" title="\#(name)" xmlUrl="\#(escape(url))""#
             let key = FeedURLKey.make(url)

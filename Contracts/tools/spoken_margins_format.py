@@ -414,6 +414,8 @@ def _is_public_identifier(segments, index, host):
     if (index == len(segments) - 1 and bare_host != 'substack.com' and not bare_host.endswith('.substack.com')
             and _HEX_NAMED_MEDIA_FILE.fullmatch(segment) and _HEX_NAME.fullmatch(segment.split('.', 1)[0])):
         return True
+    if host == 'feeds.megaphone.fm':  # A network or show name in one case, then ten digits (#7193).
+        return len(segments) == 1 and re.fullmatch(r'(?:[a-z]+|[A-Z]+)[0-9]{10}', segment) is not None
     if host == 'drive.google.com':
         return index == 2 and segments[:2] == ['file', 'd'] and re.fullmatch(r'[A-Za-z0-9_-]+', segment) is not None
     if host == 'raw.githubusercontent.com':

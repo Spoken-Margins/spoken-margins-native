@@ -248,9 +248,9 @@ class SwiftFollowingRepository(private val context: Context, private val importe
 
     override suspend fun importOpml(path: String) = importOpml(path, previewOpml(path).toFollow).followed
 
-    override suspend fun exportOpml(): String {
+    override suspend fun exportOpml(): OpmlExport {
         val folder = File(context.cacheDir, "export").apply { mkdirs() }
-        return call<Exported>("following.opml.export", "path" to File(folder, "Following.opml").path).path
+        return call<OpmlExport>("following.opml.export", "path" to File(folder, "Following.opml").path)
     }
 
     // Reading lists
@@ -308,5 +308,4 @@ class SwiftFollowingRepository(private val context: Context, private val importe
     @Serializable private data class Banner(val message: String)
     @Serializable private data class Added(val itemId: String? = null, val needsPage: String? = null, val transcript: PendingTranscript? = null)
     @Serializable private data class ListChange(val listId: String? = null, val problem: String? = null)
-    @Serializable private data class Exported(val path: String)
 }

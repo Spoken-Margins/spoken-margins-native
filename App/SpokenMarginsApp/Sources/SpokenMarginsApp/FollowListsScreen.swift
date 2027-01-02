@@ -108,7 +108,7 @@ struct FollowListsScreen: View {
                     .accessibilityIdentifier("followLists.exportAll")
                 }
             } footer: {
-                if !subscriptions.isEmpty { Text(ListLinkWords.exportAllFooter) }
+                if !subscriptions.isEmpty { Text(ListLinkWords.exportAllFooter(leftOut: OPMLExporter.withheldCount(subscriptions))) }
             }
             // Rules apply to any show, not only to shows in a list, so the row is here with no lists too.
             Section {
