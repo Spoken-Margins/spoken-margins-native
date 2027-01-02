@@ -14,7 +14,7 @@ struct PlaybackFeedbackTagView: View {
         HStack(spacing: 4) {
             Label {
                 Text(tag.text)
-                    .lineLimit(2) // two lines at xxxLarge, the largest it is drawn at, are no taller than its buttons
+                    .lineLimit(2) // at xxxLarge, the largest it is drawn at, two fit `rowHeight`
                     .minimumScaleFactor(0.8)
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
@@ -63,7 +63,7 @@ struct PlaybackFeedbackTagView: View {
                 .accessibilityIdentifier("playback.feedbackTag.dismiss")
             }
         }
-        .frame(minHeight: 44)
+        .frame(minHeight: Self.rowHeight)
         .accessibilityElement(children: .contain)
     }
 
@@ -72,7 +72,10 @@ struct PlaybackFeedbackTagView: View {
         padding(.horizontal, 12).cardOverPage(cornerRadius: 12)
     }
 
-    /// How tall `overPage` is, whatever the tag says and at every text size: its 44 pt buttons and the gaps. Where it goes is
-    /// decided from this before it is drawn, so it never has to move once measured (#7112).
-    static let placeHeight = 44 + CGFloat(NowCardRoom.gapAbove + NowCardRoom.gapAbovePill)
+    /// Two lines of its words at xxxLarge, which measure 44.7 pt (hosted run 53276501985), and its 44 pt buttons fit.
+    private static let rowHeight: CGFloat = 46
+
+    /// How tall `overPage` is, whatever the tag says and at every text size: the row and the gaps. Where it goes is decided
+    /// from this before it is drawn, so it never has to move once measured (#7112).
+    static let placeHeight = rowHeight + CGFloat(NowCardRoom.gapAbove + NowCardRoom.gapAbovePill)
 }
