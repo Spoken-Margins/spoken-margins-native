@@ -479,7 +479,7 @@ private struct ShareLeftOutRow: View {
 
     private var file: some View {
         VStack(alignment: .leading, spacing: 7) {
-            // At most 140 pt at ordinary sizes, even though the page hugs its contents.
+            // At most 140 pt at ordinary sizes, and less when the row is narrow, so the page still fits beside what stays out.
             CappedWidth(limit: isLarge ? .infinity : 140) {
                 Text(contents.fileName)
                     .font(.caption.weight(.medium))
@@ -509,7 +509,6 @@ private struct ShareLeftOutRow: View {
         .overlay(alignment: .topTrailing) {
             FoldedCorner().fill(AppColors.border).frame(width: FoldedPage.fold, height: FoldedPage.fold)
         }
-        .fixedSize(horizontal: !isLarge, vertical: false)
     }
 
     private var leftOut: some View {
