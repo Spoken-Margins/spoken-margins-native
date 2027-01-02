@@ -204,7 +204,7 @@ def save_list(reply: str) -> dict:
             pass
         at = reply.index('{', at + 1)
     slug = re.sub(r'[^A-Za-z0-9]+', '-', checked['title']).strip('-')[:60] or 'research'
-    path = Path(folder) / f'{slug}-{datetime.date.today().isoformat()}.json'
+    path = Path(folder) / f'{slug}-{datetime.datetime.now():%Y-%m-%d-%H%M%S}.json'
     with tempfile.NamedTemporaryFile('w', dir=folder, prefix='.', suffix='.tmp', delete=False) as out:
         out.write(json.dumps(block, ensure_ascii=False, indent=1))
     os.replace(out.name, path)  # whole or not at all: the app may look while it is being written

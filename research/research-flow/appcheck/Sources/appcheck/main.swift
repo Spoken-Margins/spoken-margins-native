@@ -4,10 +4,15 @@
 //   appcheck import <pages dir>      every <name>.page.json (read_page.mjs) through the app's import: writes <name>.app.txt
 //   appcheck arrive <reply.txt> <pages dir>   the pasted reply, its stops and the trail, as JSON
 //   appcheck packet <file.spokenmargins>...   the app's packet reader on each file
+//   appcheck open <folder> <library dir>   a prototype: the app opens and takes in what the AI left in the folder (FolderLanding.swift)
+//   appcheck play <library dir> <link> <pages dir>   the listener presses Play on one waiting page; its text comes from the saved pages
+//   appcheck delete <library dir> <link>   the listener deletes one item
+//   appcheck library <library dir>   the collections, items and Margins the library holds
 //
 // Everything that decides something is SessionKit's own code; this file only hands it its inputs and prints.
 import Foundation
 import SessionKit
+import SessionKitPersistence
 import SessionKitSharing
 
 struct Page: Decodable {
@@ -141,5 +146,34 @@ case "packet":
         } catch { print("refused\t\(error)\t\(path)") }
     }
 
-default: fail("prompt | import | arrive | packet")
+case "open", "play", "delete", "library":
+    guard arguments.count >= 2 else { fail("open <folder> <library dir> | play <library dir> <link> <pages dir> | delete <library dir> <link> | library <library dir>") }
+    let home = URL(fileURLWithPath: arguments[0] == "open" ? arguments[2] : arguments[1])
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    let store = try SQLiteSessionStore(path: home.appending(path: "library.sqlite").path)
+    let landing = FolderLanding(store: store, keep: home)
+    switch arguments[0] {
+    case "open":
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        print(String(decoding: try encoder.encode(try landing.open(URL(fileURLWithPath: arguments[1]))), as: UTF8.self))
+    case "play":
+        let (title, placed, missing) = try landing.play(link: arguments[2]) { link in
+            guard let page = try pages(in: arguments[3]).first(where: { $0.page.requestedURL == link })?.page else { fail("no saved page for \(link)") }
+            return try importPage(page, engine: try makeEngine().0).text ?? ""
+        }
+        print("\(title): \(placed) Margins in place, \(missing) not found")
+    case "delete":
+        guard var item = try store.listItems(includeDeleted: false).first(where: { $0.sourceURL == arguments[2] }) else { fail("no such item") }
+        item.deletedAt = Date()
+        try store.saveItem(item)
+    default:
+        let items = try store.listItems(includeDeleted: false)
+        for collection in try store.loadItemCollections() { print("collection \(collection.name): \(collection.itemIDs.count) items") }
+        var margins = 0
+        for item in items { for layer in try store.loadImportedCommentaryLayers(itemId: item.id) { margins += try store.loadImportedCommentaryInterjections(layerId: layer.id).count } }
+        print("\(items.count) items, \(items.filter { $0.text != nil }.count) with their text, \(margins) Margins")
+    }
+
+default: fail("prompt | import | arrive | packet | open | play | delete | library")
 }

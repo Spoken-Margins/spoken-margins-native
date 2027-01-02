@@ -11,6 +11,7 @@ let package = Package(
         .executableTarget(name: "appcheck", dependencies: [
             .product(name: "SessionKit", package: "SessionKit"),
             .product(name: "SessionKitSharing", package: "SessionKit"),
+            .product(name: "SessionKitPersistence", package: "SessionKit"),
         ]),
     ]
 )

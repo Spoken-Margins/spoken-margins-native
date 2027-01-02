@@ -1,0 +1,917 @@
+{
+ "schemaVersion": "spoken-margins.link-list.v1",
+ "by": "Claude",
+ "title": "Crash course: How cholera was traced to water",
+ "entries": [
+  {
+   "url": "https://www.gutenberg.org/cache/epub/72894/pg72894-images.html",
+   "title": "On the Mode of Communication of Cholera, 2nd edition (Broad Street section)",
+   "why": "The Broad Street story told clearly by the man who blamed the pump",
+   "stops": [
+    {
+     "quote": "The most terrible outbreak of cholera which ever occurred in this kingdom,",
+     "note": "Snow sets the scene: over five hundred dead in ten days, around one street corner."
+    },
+    {
+     "quote": "There were a few cases of cholera in the neighbourhood of Broad Street,",
+     "note": "He suspects the pump, doubts himself, then checks who among the dead drank from it."
+    },
+    {
+     "quote": "I had an interview with the Board of Guardians of St. James’s",
+     "note": "He gets the pump handle removed, and admits what he never managed to check."
+    },
+    {
+     "quote": "There are certain circumstances bearing on the subject of this outbreak of cholera",
+     "note": "A workhouse and a brewery beside the pump were spared. They had their own water."
+    },
+    {
+     "quote": "Dr. Fraser also first called my attention to the following circumstances,",
+     "note": "His strongest case: a widow miles away had the pump's water sent to her, and died."
+    },
+    {
+     "quote": "The pump in Broad Street is indicated on the map, as well as",
+     "note": "What his famous map shows: deaths fade where another pump is nearer."
+    },
+    {
+     "quote": "It is pretty certain that very few of the fifty-six attacks",
+     "note": "How suddenly it struck, and how it was already fading before the handle went."
+    },
+    {
+     "quote": "There is no doubt that the mortality was much diminished, as I said before,",
+     "note": "Snow admits he cannot tell whether removing the handle stopped it. Remember this for later."
+    },
+    {
+     "quote": "I inquired of many persons whether they had observed",
+     "note": "Water that looked pure could still kill, he reasons, with an unimaginably small dose."
+    },
+    {
+     "quote": "Whilst the presumed contamination of the water of the Broad Street pump",
+     "note": "He answers the rival stories: new sewers, an old plague pit, bad smells."
+    },
+    {
+     "quote": "Just at the time when the great outbreak of cholera occurred in the neighbourhood",
+     "note": "The Broad Street story ends here; the book moves on to Deptford.",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://archive.org/stream/b22449231/b22449231_djvu.txt",
+   "title": "The Broad Street Pump: An Episode in the Cholera Epidemic of 1854",
+   "why": "Same street; the doubting curate adds survivors, the baby, and why it stopped",
+   "stops": [
+    {
+     "quote": "Early on the morning of September 1st, 1854, in the Berwick Street",
+     "note": "The local curate's own memory of the first morning, going from house to stricken house."
+    },
+    {
+     "quote": "But, apart from all question of expediency, is this notion",
+     "note": "Fear, dirt, drink and poverty: he shows none of them explains who died."
+    },
+    {
+     "quote": "One member of the committee, the late Dr.",
+     "note": "He sets out to prove Snow wrong, and slowly finds he cannot."
+    },
+    {
+     "quote": "One fact is most remarkable. A lady, residing at Hampstead (West End), being",
+     "note": "Snow already told you these: the Hampstead lady, the coffee shop, the visitor from Brighton.",
+     "heard": true
+    },
+    {
+     "quote": "In one street, assigned to Dr. Snow by the committee for",
+     "note": "New again: one telling street, then how Whitehead questioned Broad Street family by family."
+    },
+    {
+     "quote": "It is shown by this evidence — 1st. That of the 90",
+     "note": "The comparison Snow lacked: people who stayed well were asked about the water too."
+    },
+    {
+     "quote": "Now if cholera be, as seems now to be admitted, in some way",
+     "note": "How it passes within a family, and why only water explains a sudden mass outbreak."
+    },
+    {
+     "quote": "one of the strangest facts in connexion with this inquiry is, that",
+     "note": "Inspectors cleared the well. Later digging found a rotten drain and cesspool beside it."
+    },
+    {
+     "quote": "It only remains that I should relate the circumstance which led",
+     "note": "By accident he finds the sick baby at number 40, right by the pump."
+    },
+    {
+     "quote": "Now if tliis child’s dejections did the mischief, it is easy to",
+     "note": "Why the outbreak may have stopped by itself, with his doubts left standing."
+    },
+    {
+     "quote": "CRADOCK NOWELL : A TALE OF THE NEW FOREST.",
+     "note": "Whitehead's article ends here; the magazine goes on to a novel.",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://ij-healthgeographics.biomedcentral.com/articles/10.1186/s12942-015-0011-y",
+   "title": "The mortality rates and the space-time patterns of John Snow's cholera epidemic map",
+   "why": "Recounts the deaths by house and day; the peak passed before the handle went",
+   "stops": [
+    {
+     "quote": "Snow’s work on the Broad Street map is widely known as a",
+     "note": "The summary: modern researchers add population and dates to Snow's map."
+    },
+    {
+     "quote": "In the fields of epidemiology, public health and medical geography, John Snow is often",
+     "note": "The fair doubt: many dots near a pump may only mean many people lived there."
+    },
+    {
+     "quote": "Koch and Denike [[^15]] attempted to estimate the mortality rate within each",
+     "note": "Before this, death rates were guessed at ten people in every house."
+    },
+    {
+     "quote": "It should be noted that, while this dataset was collected and processed",
+     "note": "What the records cannot show: age, infection at home, and people who survived."
+    },
+    {
+     "quote": "Figure 3 shows the daily number of death toll from the cholera outbreak",
+     "note": "Deaths day by day: a sudden surge round the pump, and no spreading outward."
+    },
+    {
+     "quote": "Figure 8b shows the clusters detected through the measurement of the raw death counts",
+     "note": "The workhouse shows why counting deaths alone can mislead."
+    },
+    {
+     "quote": "The space-time visualisation (Figs. 3, 4 and 5) also demonstrated the centrality",
+     "note": "Their timing agrees with Snow's own doubt: the peak had passed before the handle went."
+    },
+    {
+     "quote": "The results produced through KDE and NetScan exhibit different patterns (Fig. 9).",
+     "note": "They repeat their findings: deaths crowd round the pump. New here: Poland Street lost fewer people because fewer lived there, as Snow guessed.",
+     "heard": true
+    },
+    {
+     "quote": "The study did not conclusively eliminate competing theories of the day (e.g.",
+     "note": "New and honest: they admit this does not prove water alone was to blame."
+    },
+    {
+     "quote": "BSP: Broad Street pump KDE: Kernel Density Estimation NetScan: Network-based Scan Statistic",
+     "note": "The paper's argument is over; only abbreviations, thanks and references are left.",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://doi.org/10.1371/journal.pone.0230725",
+   "title": "Cholera deaths in Soho, London, 1854: Risk Terrain Modeling for epidemiological investigations",
+   "why": "Retells the heroic version Shiode tempers: Snow removed the handle and saved lives",
+   "stops": [
+    {
+     "quote": "Risk Terrain Modeling (RTM) is a spatial analysis technique used to diagnose",
+     "note": "A crime-mapping method is tried on Snow's deaths. Its makers also own a related company."
+    },
+    {
+     "quote": "Dr. John Snow is frequently regarded as the father of epidemiology based",
+     "note": "The hero version: the pump closed and cholera stopped. Snow himself would not claim that."
+    },
+    {
+     "quote": "In this paper we advance RTM to the field of epidemiology by",
+     "note": "They repeat their summary: the method agrees with Snow about the pump.",
+     "heard": true
+    },
+    {
+     "quote": "Cholera is a global threat to public health despite all the efforts",
+     "note": "Cholera today: millions of cases a year, deadly within hours, treatable if caught early."
+    },
+    {
+     "quote": "There are likely many environmental features of the built environment that existed",
+     "note": "A good point: Snow mapped pumps because he already suspected water."
+    },
+    {
+     "quote": "RTM found significant spatial correlations between water pumps and cholera victims’",
+     "note": "The result: one pump stands out. But pumps were the only thing they tested."
+    },
+    {
+     "quote": "Dr. John Snow exemplified the value of mapping and scientific inquiry for",
+     "note": "A map needs a story to explain it. They wrongly say Snow removed the handle himself."
+    },
+    {
+     "quote": "Dr. John Snow was an epidemiologist who explored the spatial interactions of",
+     "note": "Repeats the result, then crime examples and future uses. New here: a different germ in water killed 54 people in Milwaukee in 1993.",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://www.gutenberg.org/cache/epub/66507/pg66507-images.html",
+   "title": "Cholera and the Water Supply in the South Districts of London in 1854",
+   "why": "His stronger test, two water companies; disputes the official count",
+   "stops": [
+    {
+     "quote": "In the summer of 1849, I published certain conclusions at which I",
+     "note": "Snow's whole case in five minutes: cholera is swallowed, and sewage in water spreads it."
+    },
+    {
+     "quote": "Between the epidemics of 1849 and that of 1853, one of the",
+     "note": "One water company moves its intake above London's sewage. The other does not."
+    },
+    {
+     "quote": "I had learnt from the evidence of Mr. Quick in the Health",
+     "note": "The great natural test: two companies' pipes in the same streets, serving 300,000 people."
+    },
+    {
+     "quote": "I took great care to ascertain the nature of the water supply",
+     "note": "How he found out whose water each house drank, down to testing it for salt."
+    },
+    {
+     "quote": "In treating of the general results of this inquiry, it is desirable",
+     "note": "The first count: deaths were about thirteen times as common on the dirty water."
+    },
+    {
+     "quote": "The results of my inquiry into the supply of water were, of",
+     "note": "Slow going: he checks the official house counts, and finds errors that barely matter."
+    },
+    {
+     "quote": "In table VI I have copied from the Weekly Returns of the",
+     "note": "Water beat poverty: poor streets with clean water did better than genteel Clapham."
+    },
+    {
+     "quote": "At the latter part of 1854, the General Board of Health procured",
+     "note": "Why officials found a weaker effect: they matched lists at desks; he knocked on doors."
+    },
+    {
+     "quote": "It is probable that, when the facts brought to light by this",
+     "note": "Dirt alone is not enough, he says. The water must carry a patient's waste."
+    },
+    {
+     "quote": "Table I. Shewing the results of the Author’s",
+     "note": "His argument is finished; only tables of figures follow.",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://archive.org/stream/b21363948/b21363948_djvu.txt",
+   "title": "Malignant Cholera: its Mode of Propagation, and its Prevention",
+   "why": "Water again, but names a living fungus as the cause; that fungus was wrong",
+   "stops": [
+    {
+     "quote": "In the Medical Gazette of last Friday, an announcement was made by",
+     "note": "Bristol, 1849: Budd rushes into print while hundreds are dying every day."
+    },
+    {
+     "quote": "These considerations, and others, that will appear in the sequel, have led",
+     "note": "His theory: a living thing, swallowed, breeding in the gut. Right idea, but his fungus was wrong."
+    },
+    {
+     "quote": "It is evident enough, therefore, that wherever else these fungi are generated—",
+     "note": "Cholera follows people and grows as it goes. Bad air would strike everywhere at once."
+    },
+    {
+     "quote": "Having now treated of the nature of the poison, and of its",
+     "note": "His signs that water is the chief carrier, then deadly courts in Bristol."
+    },
+    {
+     "quote": "led, by the consideration of particular instances of some of the facts",
+     "note": "He gives Snow all the credit for water, and claims only the cause."
+    },
+    {
+     "quote": "But although water is the chief medium through which the disease extends",
+     "note": "He repeats an earlier point: his fungus soon decays in water.",
+     "heard": true
+    },
+    {
+     "quote": "And herein lies the secret of that fact which has always been",
+     "note": "New: why an epidemic suddenly fades. It runs out of people."
+    },
+    {
+     "quote": "But whether this be so or not, what we already know of",
+     "note": "He sums up what he has already argued: bodies breed it, water and air carry it.",
+     "heard": true
+    },
+    {
+     "quote": "One task only remains, therefore — but it is the most important",
+     "note": "New: the remedy. Disinfect every discharge, and bring in clean water or boil it."
+    },
+    {
+     "quote": "I cannot conclude these observations on cholera, and its mode of propagation,",
+     "note": "His moving ending: neglect your poor neighbour, and you may share a grave."
+    },
+    {
+     "quote": "The substance of these pages has been in",
+     "note": "The pamphlet is finished; a late postscript and technical notes follow.",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://archive.org/stream/jstor-2338305/2338305_djvu.txt",
+   "title": "Influence of Elevation on the Fatality of Cholera",
+   "why": "The rival pattern: death falls with height above the Thames; he suspects foul vapours",
+   "stops": [
+    {
+     "quote": "Under the Act for the Registration of Births, Deaths, and",
+     "note": "Farr, the government's numbers man, explains how every cholera death was counted."
+    },
+    {
+     "quote": "The cholera was three times more fatal on the coast than in the",
+     "note": "The pattern he sees: ports and river mouths suffer most, high inland places least."
+    },
+    {
+     "quote": "Cardiff is the port of the Merthyr Tydfil district. Situated in the",
+     "note": "He is fair: here are places that break his rule."
+    },
+    {
+     "quote": "Much information is accessible respecting the districts of London,",
+     "note": "London: deaths fall with height. Notice that his own figures also point to water."
+    },
+    {
+     "quote": "Cholera was excessively fatal in all the four districts which lie on",
+     "note": "The lowest districts suffer most, and one filthy lane on high ground stands out."
+    },
+    {
+     "quote": "Notwithstanding the disturbance produced by the operation of",
+     "note": "Step by step uphill, deaths shrink, from the riverside to Hampstead."
+    },
+    {
+     "quote": "The relation discovered between the elevation of the soil and the",
+     "note": "He argues that neither crowding nor wealth explains it."
+    },
+    {
+     "quote": "The river, the canals, the docks, and the soil of a port may be",
+     "note": "His explanation: vapour from rotting matter, thinning as it rises. This was wrong."
+    },
+    {
+     "quote": "It is established by observation that cholera is most fatal in low",
+     "note": "His conclusion, which still leaves open whether the poison comes by air or by water."
+    },
+    {
+     "quote": "Cholera has prevailed in many parts of the civilized world, and",
+     "note": "Farr's case about height ends here; he moves on to the Ganges.",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://archive.org/stream/cholerahowtopre00pettgoog/cholerahowtopre00pettgoog_djvu.txt",
+   "title": "Cholera: How to Prevent and Resist It (translator's introduction, then Pettenkofer)",
+   "why": "Rejects the London water evidence: soil and season decide, patients rarely infect",
+   "stops": [
+    {
+     "quote": "As there has been a good deal of misunderstanding and",
+     "note": "The translator explains Pettenkofer's theory that damp soil decides. It was wrong, but widely believed."
+    },
+    {
+     "quote": "The extremes of drought and wet are' alike unfavourable to the development",
+     "note": "Why he sets aside the London water evidence: seasons and places differ too much."
+    },
+    {
+     "quote": "The mode in which the Cholera-germ, when imported into a",
+     "note": "The theory as a picture: seeds that must ripen in dirty soil first. Wrong."
+    },
+    {
+     "quote": "That Cholera is not contagious, in the ordinary acceptation",
+     "note": "The best evidence on their side: sailors nursing sick soldiers stayed well."
+    },
+    {
+     "quote": "Mode of Propagation of Cholera. — Although there are many points relating",
+     "note": "Pettenkofer himself begins: an outbreak needs travel, the right place and the right time."
+    },
+    {
+     "quote": "accomplish it, however, effectually we should know more",
+     "note": "Hospital staff rarely catch it, so he doubts that patients spread it."
+    },
+    {
+     "quote": "Dirty Linen a Carrier of the Poison. — It may be assumed",
+     "note": "Repeats his translator: dirty clothes carry some poison. New here: Lyons took in thousands fleeing cholera, yet never had an epidemic.",
+     "heard": true
+    },
+    {
+     "quote": "There are many cases on record which point almost decisively",
+     "note": "New: food as a carrier, then his doubt about patients' waste. He was wrong there."
+    },
+    {
+     "quote": "Since Cholera has been watched in its course over large tracts of country, another",
+     "note": "How medical opinion swung back and forth, and his case from maps and rivers."
+    },
+    {
+     "quote": "So far as the seasons are concerned. Summer and Autumn",
+     "note": "The heart of his case is made; he goes on to seasons in detail.",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://archive.org/stream/b24914708/b24914708_djvu.txt",
+   "title": "Further Reports respecting the Cholera Epidemic in Egypt (Koch's Calcutta reports)",
+   "why": "Finds the germ Snow inferred, then finds it in a Calcutta drinking pond",
+   "stops": [
+    {
+     "quote": "THE question left unsettled in my last Report of the 7th January,",
+     "note": "Koch writes from Calcutta: the question of the germ is solved, he says."
+    },
+    {
+     "quote": "In the last Report I was able already to state that peculiar characteristics had been",
+     "note": "He describes the germ: bent like a comma, and a fast swimmer."
+    },
+    {
+     "quote": "Hitherto, twenty-two cholera corpses and seventeen cholera patients have been the",
+     "note": "Found in every cholera case, and in nobody else he tested. Healthy carriers were found later."
+    },
+    {
+     "quote": "As regards the relation of these bacteria to the cholera, it may, as already explained",
+     "note": "Which causes which? He argues the germ causes the disease."
+    },
+    {
+     "quote": "The cholera bacteria thus behave exactly like all other pathogenic bacteria. They",
+     "note": "The gap in his proof: he could not give cholera to animals."
+    },
+    {
+     "quote": "Most remarkable in this connection is the repeatedly-made observation, that in the",
+     "note": "The germ thrives on damp linen, but drying and stomach acid kill it."
+    },
+    {
+     "quote": "In this Report Dr. Koch calls attention to the frequency of small local epidemics of",
+     "note": "An ambassador sums up the great find: cholera germs in a village drinking pond."
+    },
+    {
+     "quote": "I HAVE the honour to most respectfully report to your Excellency the following",
+     "note": "The pond story again, in Koch's own words. New here: he says several hundred people lived round it, not about one hundred.",
+     "heard": true
+    },
+    {
+     "quote": "It is evident that the water in the tank was infected by the cholera linen, which,",
+     "note": "New: he calls the pond a chance experiment on people, and admits it is only one."
+    },
+    {
+     "quote": "further investigations have been conducted upon 20 cholera",
+     "note": "Repeats the ambassador's closing news: more cases, same result. Nothing new follows.",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://archive.org/stream/b22301136/b22301136_djvu.txt",
+   "title": "Cholera: What Can the State Do to Prevent It?",
+   "why": "India's top sanitary official denies the water theory and attacks Koch's pond",
+   "stops": [
+    {
+     "quote": "Certain cases are adduced in which, coincident with decided",
+     "note": "India's top health official takes on the water theory. He was wrong, but argues carefully."
+    },
+    {
+     "quote": "The case of Nagpur in the Central Provinces is",
+     "note": "Nagpur, the showpiece for clean water, has a bad cholera year anyway."
+    },
+    {
+     "quote": "The water theory is negatived not only by the",
+     "note": "His main argument: epidemics cover places with many separate water supplies."
+    },
+    {
+     "quote": "It has already been shown that no relation can be",
+     "note": "His cleverest point: the monsoon crosses India too, and nobody says people carry it."
+    },
+    {
+     "quote": "But it will no doubt be replied by many that",
+     "note": "He turns to Koch, whose germ the newspapers say has solved everything."
+    },
+    {
+     "quote": "These bacilli are described as not quite rectilinear",
+     "note": "Long quotations from the Koch reports you just heard: the germ, stomach acid, the pond.",
+     "heard": true
+    },
+    {
+     "quote": "Such is a general summary of the evidence on which",
+     "note": "New: his reply to Koch. Might the germ be a result of cholera, not its cause?"
+    },
+    {
+     "quote": "The evidence afforded by the story of the tank is",
+     "note": "Pettenkofer's sharp answer: cholera clothes were washed there, so naturally the germ was present."
+    },
+    {
+     "quote": "The story of the tank must therefore be set aside",
+     "note": "Repeats himself: germ and disease appearing together is only coincidence, not proof.",
+     "heard": true
+    },
+    {
+     "quote": "Since his return to Europe, Dr. Koch has made",
+     "note": "New: he disputes Koch on laundry, pilgrims, the Ganges and immunity."
+    },
+    {
+     "quote": "But perhaps the most noteworthy of all the",
+     "note": "He marvels at how fast the world believed Koch, and declares the theory dead. It was not."
+    },
+    {
+     "quote": "The statements which have been made in the pre-",
+     "note": "The argument ends here; the next chapter turns to practical advice.",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://archive.org/stream/b21699057/b21699057_djvu.txt",
+   "title": "Cholera and Water in India (the 1882 Madras lecture)",
+   "why": "The opposite view from Madras: clean water ends cholera, with Broad Street retold",
+   "stops": [
+    {
+     "quote": "I propose this evening to offer a few plain practical remarks",
+     "note": "A public talk in Madras, 1882: bad water, he says, causes much of India's sickness."
+    },
+    {
+     "quote": "As it often occurs, the letter of the law is still",
+     "note": "He watches people wash, spit and fill drinking pots at the same pond."
+    },
+    {
+     "quote": "down from the North-West to our Presidency at the end of the last",
+     "note": "A town promises to guard its drinking pond. Next morning he goes to look."
+    },
+    {
+     "quote": "One of the first persons to draw attention to the connection between cholera and water",
+     "note": "Broad Street again, as Snow and Whitehead told it: the baby, the cesspool, the Hampstead widow.",
+     "heard": true
+    },
+    {
+     "quote": "You will see on the wall there a diagram, which tells",
+     "note": "New: is cholera a punishment from God? He answers with tact."
+    },
+    {
+     "quote": "Here, of course, according to one theory, it was that the deity",
+     "note": "A village where only the high castes died. A priest traces it to their private well."
+    },
+    {
+     "quote": "Curiously enough, not long ago I received just",
+     "note": "Two neighbouring villages, two water supplies, very different deaths."
+    },
+    {
+     "quote": "Just imagine how easily a community can thus be poisoned.",
+     "note": "Washing cholera clothes at a well is like pouring in poison, he says."
+    },
+    {
+     "quote": "Years ago, when cholera visited Southern India, Madras was one of its favourite halting",
+     "note": "Madras gets piped water, and the piped districts hardly suffer."
+    },
+    {
+     "quote": "Guntur is another most encouraging instance. Many years ago it was",
+     "note": "A town famous for cholera guards its water, and the cholera goes."
+    },
+    {
+     "quote": "Letter from his Highness the Maha Eajah or",
+     "note": "The lecture ends here; letters and other papers follow.",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://archive.org/stream/b20420390/b20420390_djvu.txt",
+   "title": "Water-Filtration and Cholera (in Professor Koch on the Bacteriological Diagnosis of Cholera)",
+   "why": "Hamburg repeats Snow's two-company test; mocks the soil theory",
+   "stops": [
+    {
+     "quote": "By all investigators of cholera whose judgment was not",
+     "note": "Koch in 1893: water matters greatly, but he refuses to be called a water fanatic."
+    },
+    {
+     "quote": "In the last epidemic indeed, as, I suppose, nobody will",
+     "note": "Hamburg, 1892: cholera stops at the city border, exactly where the water supply changes."
+    },
+    {
+     "quote": "Here then we have to do with a kind of experiment, which performed itself",
+     "note": "Like Snow's two companies: same streets, different water, a hundred thousand people."
+    },
+    {
+     "quote": "I was particularly curious to know what the soil-theorists",
+     "note": "He takes apart Pettenkofer's soil theory, and enjoys it rather too much."
+    },
+    {
+     "quote": "In order to make myself intelligible to readers to whom",
+     "note": "How sand filters work. The real filter is a layer of mud."
+    },
+    {
+     "quote": "A complete change has taken place, however, since we",
+     "note": "Clear water is not safe water. Only counting germs tells you."
+    },
+    {
+     "quote": "Altona's experience of last year, however, is the best proof that the",
+     "note": "The proof: one city kept strictly to safe filtering and came through."
+    },
+    {
+     "quote": "In itself this result will afford us no small reassurance with",
+     "note": "The summer story ends here. New here: next winter Altona's filters faltered, and cholera came back. Details of failing filters follow.",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://archive.org/stream/b28987688/b28987688_djvu.txt",
+   "title": "Cholera in Indian Cantonments and How to Deal with It (the outbreak examples)",
+   "why": "Explains outbreaks that seemed to defy water: wells, but also milk, flies and fruit",
+   "stops": [
+    {
+     "quote": "Cholera was introduced into a village in the Muttra district in",
+     "note": "A village puzzle that seems to prove water innocent."
+    },
+    {
+     "quote": "Surgeon-Captain Drake Brockman enquired who had cleaned up the dejecta of",
+     "note": "The answer: a grandmother's hands, a shared pond, and where women scrubbed their pots."
+    },
+    {
+     "quote": "Some time ago I investigated a small epidemic in Shahgunj, a",
+     "note": "An outbreak said to strike only women is traced to one washing-up well."
+    },
+    {
+     "quote": "(3) The cholera outbreak in the East Lancashire Regiment in Lucknow",
+     "note": "A regiment loses 92 men, yet some companies hardly suffer. Why?"
+    },
+    {
+     "quote": "The immunity of E. Company was at the time quoted as",
+     "note": "One sergeant had boiled the water, and nobody had thought to ask."
+    },
+    {
+     "quote": "Investigation however showed that every one of these irregularities in the",
+     "note": "The twist: the water filters themselves had become infected."
+    },
+    {
+     "quote": "The suggestion is obvious, that the exacerbation of the disease that",
+     "note": "The soldiers carried the infected filters with them to camp."
+    },
+    {
+     "quote": "During the summer of 1894 a virulent cholera",
+     "note": "Beyond water: germs in a spotless kitchen, then flies drowned in milk."
+    },
+    {
+     "quote": "In the year 1889 cholera was very bad in Bussorah ;",
+     "note": "A bundle of clothes found on the road, and the four women who shared it."
+    },
+    {
+     "quote": "I am indebted to Surgeon-Captain Clark, Officiating Civil Surgeon, Lahore, for",
+     "note": "A basket of strawberries carried through a cholera valley."
+    },
+    {
+     "quote": "The curious outbreaks of cholera described in the preceding chapter",
+     "note": "The detective stories end here; the next chapter gives practical rules.",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://doi.org/10.1371/journal.pntd.0006103",
+   "title": "The importance of thinking beyond the water-supply in cholera epidemics: A historical urban case-study",
+   "why": "Copenhagen 1853: shared pipes explain little; spread close to home mattered",
+   "stops": [
+    {
+     "quote": "Planning interventions to respond to cholera epidemics requires an understanding of",
+     "note": "Copenhagen, 1853: cases did not follow the pipes. Short cycle means home and food; long means water."
+    },
+    {
+     "quote": "John Snow’s seminal work on the London cholera epidemic and Broadway pump",
+     "note": "The same summary again in plainer words, then publication details.",
+     "heard": true
+    },
+    {
+     "quote": "Cholera transmission during an outbreak is known to occur via both",
+     "note": "New: why it matters which way cholera travels."
+    },
+    {
+     "quote": "To better characterize the relative importance of long-cycle vs short-cycle cholera",
+     "note": "The city itself: hollow-log water pipes, cellar cesspits and no sewers."
+    },
+    {
+     "quote": "The epidemic began on June 12 with two reported cases in",
+     "note": "How it went: over seven thousand cases, and two in three died."
+    },
+    {
+     "quote": "There is growing momentum towards re-thinking the dominance of long-cycle waterborne",
+     "note": "Their evidence that the water pipes did not spread it between neighbourhoods."
+    },
+    {
+     "quote": "The lack of support for long-cycle waterborne transmission in the Copenhagen",
+     "note": "Repeats the lesson: better city water would have helped little. New here: they think old Copenhagen can stand for poor cities today.",
+     "heard": true
+    },
+    {
+     "quote": "There are several limitations to this analysis. Although we found no",
+     "note": "New: they admit water may still have spread it within a neighbourhood."
+    },
+    {
+     "quote": "Although we argue the 1853 Copenhagen outbreak was not driven by",
+     "note": "Elsewhere, as in Haiti, water clearly mattered. That is your next piece."
+    },
+    {
+     "quote": "Using a unique and highly detailed dataset, we have shown that",
+     "note": "The conclusion repeats the summary, and only file lists follow.",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://doi.org/10.3201/eid1707.110059",
+   "title": "Understanding the Cholera Epidemic, Haiti",
+   "why": "Snow's method in 2010: traces an epidemic to one polluted river",
+   "stops": [
+    {
+     "quote": "After onset of a cholera epidemic in Haiti in mid-October 2010,",
+     "note": "The findings in brief: a polluted river below a United Nations camp."
+    },
+    {
+     "quote": "On October 21, 2010, the Haitian Ministry of Public Health and",
+     "note": "No cholera for a century, then suddenly an epidemic. Two explanations compete."
+    },
+    {
+     "quote": "On October 18, the Cuban medical brigades reported an increase of",
+     "note": "The first family falls ill, just below a camp whose pipe empties sewage into the stream."
+    },
+    {
+     "quote": "The start of the cholera epidemic was explosive in Lower Artibonite",
+     "note": "Downstream, three thousand people fall ill within two days."
+    },
+    {
+     "quote": "On October 22, cholera cases were notified in 14 additional communes,",
+     "note": "Frightened workers flee home and carry cholera with them."
+    },
+    {
+     "quote": "Determining the origin and the means of spread of the cholera",
+     "note": "Why finding the source matters, even when it embarrasses powerful people."
+    },
+    {
+     "quote": "Our epidemiologic study provides several additional arguments confirming an importation of",
+     "note": "New: no other newcomers were reported in this remote village, and the germ's genes suggest a single arrival from far away."
+    },
+    {
+     "quote": "At the beginning, importation of the strain might have involved asymptomatic",
+     "note": "New: counting germs, they reason that someone in the camp was really ill."
+    },
+    {
+     "quote": "Our field investigations, as well as statistical analyses, showed that the",
+     "note": "Why only the river, not roads or contact, explains seven places at once."
+    },
+    {
+     "quote": "Overall, this report highlights the importance of an accurate field investigation,",
+     "note": "What they cannot prove, and a plea to aid groups: first, do no harm."
+    },
+    {
+     "quote": "Dr Piarroux is a specialist in infectious diseases and parasitology at",
+     "note": "The argument is over; an author note, thanks and references are left.",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://doi.org/10.1186/s12879-021-07011-9",
+   "title": "Cholera outbreak caused by drinking unprotected well water contaminated with faeces from an open storm water drainage: Kampala City, Uganda",
+   "why": "Broad Street again in 2019: one well, tested with a proper comparison group",
+   "stops": [
+    {
+     "quote": "Kampala city slums, with one million dwellers living in poor sanitary conditions,",
+     "note": "Uganda, 2019: a slum outbreak, and a team sent to find its source."
+    },
+    {
+     "quote": "Cholera is an acute diarrheal infection that is characterized by sudden onset",
+     "note": "What cholera is and how many it kills, as before. New here: with prompt care, fewer than one patient in a hundred should die.",
+     "heard": true
+    },
+    {
+     "quote": "Uganda has several cholera hotspots, most along the western border with the",
+     "note": "New: why these slums are so exposed, with floods, latrines and shallow wells."
+    },
+    {
+     "quote": "The outbreak occurred in Kampala (the capital city of Uganda), which has",
+     "note": "The village: a swamp, an open drain, and a tap costing one cent a can."
+    },
+    {
+     "quote": "Meteorological data showed that the peaks of the cholera outbreak were preceded",
+     "note": "Rain came before each peak, and nearly every patient drank from one well."
+    },
+    {
+     "quote": "We evaluated water sources alone and in combination, for persons who reported",
+     "note": "Repeats the summary: the well is linked to illness. New here: taps ran clean, but water stored in three of six homes was fouled.",
+     "heard": true
+    },
+    {
+     "quote": "We established that, of the 23 case-patients in Sembule Village, 20 (87%)",
+     "note": "New: the cheap tap broke, so people turned to the free well."
+    },
+    {
+     "quote": "Our investigation revealed that a cholera outbreak in Sembule village was associated",
+     "note": "The likely chain, from a visitor to a latrine to rain to the well."
+    },
+    {
+     "quote": "Many cholera outbreaks in Uganda have not been investigated epidemiologically, and most",
+     "note": "What was never found: the first case. Then what was done about it."
+    },
+    {
+     "quote": "The study datasets upon which our findings are based belong to the",
+     "note": "The findings end here; only data notes, thanks and references are left.",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://doi.org/10.1371/journal.pntd.0006641",
+   "title": "A prospective cohort study comparing household contact and water Vibrio cholerae isolates in households of cholera patients in rural Bangladesh",
+   "why": "Genetic matching inside homes: water matters, and so does street food",
+   "stops": [
+    {
+     "quote": "Household contacts of cholera patients are at a 100 times higher risk",
+     "note": "Bangladesh: families of cholera patients, followed for a week after someone falls ill."
+    },
+    {
+     "quote": "Household members of cholera patients are at a 100 times higher risk",
+     "note": "The same summary in plainer words, then publication details.",
+     "heard": true
+    },
+    {
+     "quote": "The World Health Organization estimates that there are 95,000 cholera deaths per",
+     "note": "New: the puzzle. Do families share bad water, or infect one another?"
+    },
+    {
+     "quote": "During April 2015 to June 2016, we screened 1081 diarrhea patients presenting",
+     "note": "Life in these homes: uncovered water, hardly any soap, much eating out."
+    },
+    {
+     "quote": "Among the 76 household contacts of cholera patients, 28% (21) were the",
+     "note": "Who caught it. Street food stands out, but the numbers are small."
+    },
+    {
+     "quote": "Eight households had both clinical and water isolates. When the relatedness of",
+     "note": "Inside each home, germs in the water closely match germs in the people."
+    },
+    {
+     "quote": "Nearly 40% of cholera patients had a household member with a V.",
+     "note": "The main findings, repeated before the discussion begins.",
+     "heard": true
+    },
+    {
+     "quote": "Eighteen percent of household contacts of cholera patients had a V. cholerae",
+     "note": "New: how this compares with older studies, and water fouled inside the home."
+    },
+    {
+     "quote": "Only households with unimproved sanitation options had detectable V. cholerae in their",
+     "note": "How a deep well might carry cholera: the latrine built beside it."
+    },
+    {
+     "quote": "Vibrio cholerae isolates from the same household were more closely related than",
+     "note": "What matching germs can prove, and what they cannot."
+    },
+    {
+     "quote": "This study has several strengths. The first is the rural setting, since",
+     "note": "The limits: a small study, with no ordinary homes to compare."
+    },
+    {
+     "quote": "Vibrio cholerae in drinking water sources, consuming street vended food, and younger",
+     "note": "The conclusion repeats the findings; then only files, thanks and references.",
+     "end": true
+    }
+   ]
+  },
+  {
+   "url": "https://doi.org/10.1371/journal.pntd.0012265",
+   "title": "Improved water supply infrastructure to reduce acute diarrhoeal diseases and cholera in Uvira, Democratic Republic of the Congo",
+   "why": "Does piping water cut cholera? A trial shows how hard proof still is",
+   "stops": [
+    {
+     "quote": "Safely managed drinking water is critical to prevent diarrhoeal diseases, including cholera,",
+     "note": "Does piping water cut cholera? A Congo town tried, and the findings come first."
+    },
+    {
+     "quote": "Diarrhoeal diseases including cholera remain a leading cause of mortality and morbidity,",
+     "note": "The same summary again, then publication details. New here: groups that paid for the pipes also paid for this study.",
+     "heard": true
+    },
+    {
+     "quote": "Diarrhoeal diseases remain a leading cause of mortality and morbidity worldwide, with",
+     "note": "New: where cholera is now, and why good proof about pipes is scarce."
+    },
+    {
+     "quote": "We designed a pragmatic stepped-wedge, cluster randomised trial (SW-CRT) to assess the",
+     "note": "They planned a proper trial, but events wrecked it."
+    },
+    {
+     "quote": "Uvira is a town of approximately 280,000 inhabitants (according to 2020 official",
+     "note": "The town: war, broken colonial pipes, and a flood that destroyed the water intake."
+    },
+    {
+     "quote": "The water supply service quality as described by an index from 0",
+     "note": "The twist: even with all the building, the water service got no better in most areas."
+    },
+    {
+     "quote": "Overall service quality was associated with confirmed cholera incidence (RR 0·84,",
+     "note": "Repeats the figures from the opening summary: more water, steadier water, less cholera.",
+     "heard": true
+    },
+    {
+     "quote": "Neither confirmed nor suspected cholera incidence was associated with accessibility or affordability",
+     "note": "New: simply having a tap nearby made no clear difference."
+    },
+    {
+     "quote": "We studied a large-scale intervention to improve piped water supply in Uvira",
+     "note": "The lesson: water must keep flowing, and that needs electricity and upkeep."
+    },
+    {
+     "quote": "There are three main limitations to our study related to (i) implementation",
+     "note": "Very frank: they could not show whether the building project itself worked."
+    },
+    {
+     "quote": "We assessed the relationship between changes in the piped water supply service",
+     "note": "The conclusion repeats the findings; only files, thanks and references follow.",
+     "end": true
+    }
+   ]
+  }
+ ]
+}

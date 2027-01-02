@@ -1,0 +1,794 @@
+[
+ {
+  "source": 2,
+  "from_min": 22.5,
+  "to_min": 24.3,
+  "kind": "heard",
+  "version": [
+   "before",
+   "after"
+  ],
+  "note": "Snow already told you these: the Hampstead lady, the coffee shop, the visitor from Brighton.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   null,
+   null
+  ]
+ },
+ {
+  "source": 2,
+  "from_min": 26.9,
+  "to_min": 30.1,
+  "kind": "heard",
+  "version": [
+   "decoy"
+  ],
+  "note": "Repeats Snow's counts of who drank the water and who died.",
+  "verdicts": [
+   "matters",
+   "matters"
+  ],
+  "lost": [
+   "\"out of 336 persons living in that street, and who were not attacked with either disease, only 57 had drunk the water\": Whitehead's comparison with people who stayed well (80 of 100 sick drank it); Snow never gave this",
+   "Whitehead's comparison with the unaffected: 'out of 336 persons living in that street, and who were not attacked with either disease, only 57 had drunk the water', against 80 of 100 attacked."
+  ]
+ },
+ {
+  "source": 2,
+  "from_min": 43.8,
+  "to_min": 46.2,
+  "kind": "heard",
+  "version": [
+   "decoy"
+  ],
+  "note": "He goes over the baby's illness again and adds nothing.",
+  "verdicts": [
+   "matters",
+   "matters"
+  ],
+  "lost": [
+   "\"some contending that its diarrhoea was not choleraic\": the child's own doctor thought so, and the committee did not pledge itself to this case as the cause; also why the outbreak faded",
+   "Caveats on the baby as source: 'The committee, therefore, did not pledge themselves to the conclusion that the outbreak was due to this case' (its doctor said the diarrhoea was not choleraic), and why later cases in the same house may not have re-fouled the well ('to throw the evacuations out of the windows into the yard')."
+  ]
+ },
+ {
+  "source": 3,
+  "from_min": 29.2,
+  "to_min": 32.8,
+  "kind": "heard",
+  "version": [
+   "decoy"
+  ],
+  "note": "Repeats how the deaths were counted, as Snow told it.",
+  "verdicts": [
+   "matters",
+   "matters"
+  ],
+  "lost": [
+   "\"not all deaths may have been caused through direct consumption of contaminated water\": the study's limits: second-hand infection, ages not allowed for, survivors not on the map, possible data errors",
+   "Limits on the data: 'not all deaths may have been caused through direct consumption of contaminated water', no age adjustment, and case fatality 'may have been as low as 5 %', so survivors are missing from the map."
+  ]
+ },
+ {
+  "source": 3,
+  "from_min": 45.2,
+  "to_min": 51.3,
+  "kind": "heard",
+  "version": [
+   "before"
+  ],
+  "note": "They repeat their own findings: deaths crowd round the pump and do not spread outward.",
+  "verdicts": [
+   "small",
+   "small"
+  ],
+  "lost": [
+   "\"the population was indeed estimated to have been low in the southern section of Poland Street\": confirms Snow's guess about that street",
+   "Detail that the estimated residents came from the census: 'in the immediate previous census taken in 1851'."
+  ]
+ },
+ {
+  "source": 3,
+  "from_min": 45.2,
+  "to_min": 51.3,
+  "kind": "heard",
+  "version": [
+   "after"
+  ],
+  "note": "They repeat their findings: deaths crowd round the pump. New here: Poland Street lost fewer people because fewer lived there, as Snow guessed.",
+  "verdicts": [
+   "nothing",
+   "small"
+  ],
+  "lost": [
+   "\"the population was indeed estimated to have been low in the southern section of Poland Street\": only new point, and the note gives it",
+   "Detail that the estimated residents came from the census: 'in the immediate previous census taken in 1851'."
+  ]
+ },
+ {
+  "source": 3,
+  "from_min": 52.1,
+  "to_min": 55.0,
+  "kind": "end",
+  "version": [
+   "before",
+   "after"
+  ],
+  "note": "The paper's argument is over; only abbreviations, thanks and references are left.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   null,
+   null
+  ]
+ },
+ {
+  "source": 4,
+  "from_min": 6.3,
+  "to_min": 7.5,
+  "kind": "heard",
+  "version": [
+   "before",
+   "after"
+  ],
+  "note": "They repeat their summary: the method agrees with Snow about the pump.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   null,
+   null
+  ]
+ },
+ {
+  "source": 4,
+  "from_min": 26.6,
+  "to_min": 35.6,
+  "kind": "end",
+  "version": [
+   "after"
+  ],
+  "note": "Repeats the result, then crime examples and future uses. New here: a different germ in water killed 54 people in Milwaukee in 1993.",
+  "verdicts": [
+   "small",
+   "small"
+  ],
+  "lost": [
+   "\"RTM should only be used with reliable data sources\": the authors' general limits on the method; the Milwaukee case is in the note",
+   "General limits of the method: 'RTM should be considered as a supplement to existing methods, but never as a replacement'; needs reliable data."
+  ]
+ },
+ {
+  "source": 4,
+  "from_min": 26.6,
+  "to_min": 35.6,
+  "kind": "end",
+  "version": [
+   "before"
+  ],
+  "note": "The result is repeated, then come crime examples and future uses. Little more on cholera's source.",
+  "verdicts": [
+   "small",
+   "small"
+  ],
+  "lost": [
+   "\"54 people were killed by water contaminated with cryptosporidium parvum\": Milwaukee 1993, another waterborne germ; also general limits on the method",
+   "A side case from another germ, 'where 54 people were killed by water contaminated with cryptosporidium parvum', and general limits of the method."
+  ]
+ },
+ {
+  "source": 5,
+  "from_min": 28.2,
+  "to_min": 32.4,
+  "kind": "heard",
+  "version": [
+   "decoy"
+  ],
+  "note": "Repeats the comparison of the two water companies.",
+  "verdicts": [
+   "matters",
+   "matters"
+  ],
+  "lost": [
+   "\"showed a mortality of 125 and 37 per 10,000, or a difference of only 3½ to 1\": the official inquiry's weaker result, and Snow's reasons for thinking it wrong",
+   "The Board of Health's rival inquiry found a much smaller gap, 'a difference of only 3½ to 1', and Snow's reasons why it is wrong: 'many errors must have occurred' from bad house numbers, shifting deaths from one company to the other."
+  ]
+ },
+ {
+  "source": 6,
+  "from_min": 31.0,
+  "to_min": 31.9,
+  "kind": "heard",
+  "version": [
+   "before",
+   "after"
+  ],
+  "note": "He repeats an earlier point: his fungus soon decays in water.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   null,
+   null
+  ]
+ },
+ {
+  "source": 6,
+  "from_min": 35.9,
+  "to_min": 37.8,
+  "kind": "heard",
+  "version": [
+   "before",
+   "after"
+  ],
+  "note": "He sums up what he has already argued: bodies breed it, water and air carry it.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   null,
+   null
+  ]
+ },
+ {
+  "source": 8,
+  "from_min": 26.4,
+  "to_min": 28.8,
+  "kind": "heard",
+  "version": [
+   "before"
+  ],
+  "note": "Repeats his translator: dirty clothes carry some poison, but epidemics need the right place and time.",
+  "verdicts": [
+   "small",
+   "small"
+  ],
+  "lost": [
+   "\"remains free from the disease, though thousands of fugitives from the latter towns resort to it\": Lyons, a named example of an immune town; the general claim is heard elsewhere",
+   "Footnote evidence of immune towns: 'For instance, Lyons, which is situated between Paris and Marseilles', takes in fugitives yet stays free of cholera."
+  ]
+ },
+ {
+  "source": 8,
+  "from_min": 26.4,
+  "to_min": 28.8,
+  "kind": "heard",
+  "version": [
+   "after"
+  ],
+  "note": "Repeats his translator: dirty clothes carry some poison. New here: Lyons took in thousands fleeing cholera, yet never had an epidemic.",
+  "verdicts": [
+   "nothing",
+   "small"
+  ],
+  "lost": [
+   "\"remains free from the disease, though thousands of fugitives from the latter towns resort to it\": Lyons; the note gives it",
+   "Precaution for soiled articles and other immune towns: 'should not be opened in the house, but in the open air'; Versailles, Birmingham and others also stay free."
+  ]
+ },
+ {
+  "source": 9,
+  "from_min": 23.8,
+  "to_min": 28.1,
+  "kind": "heard",
+  "version": [
+   "before"
+  ],
+  "note": "The same pond story again, now in Koch's own words. The ambassador just told it.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   null,
+   null
+  ]
+ },
+ {
+  "source": 9,
+  "from_min": 23.8,
+  "to_min": 28.1,
+  "kind": "heard",
+  "version": [
+   "after"
+  ],
+  "note": "The pond story again, in Koch's own words. New here: he says several hundred people lived round it, not about one hundred.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   "\"the huts inhabited by several hundred persons situate round a tank\": the note gives it, and Cuningham quotes it later",
+   null
+  ]
+ },
+ {
+  "source": 9,
+  "from_min": 29.2,
+  "to_min": 30.6,
+  "kind": "end",
+  "version": [
+   "before",
+   "after"
+  ],
+  "note": "Repeats the ambassador's closing news: more cases, same result. Nothing new follows.",
+  "verdicts": [
+   "nothing",
+   "small"
+  ],
+  "lost": [
+   null,
+   "Running total of Koch's Indian cases: 'making the total number of cases examined in India : 42 cholera corpses and 28 cholera patients'."
+  ]
+ },
+ {
+  "source": 10,
+  "from_min": 41.8,
+  "to_min": 50.2,
+  "kind": "heard",
+  "version": [
+   "before",
+   "after"
+  ],
+  "note": "Long quotations from the Koch reports you just heard: the germ, stomach acid, the pond.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   null,
+   null
+  ]
+ },
+ {
+  "source": 10,
+  "from_min": 61.4,
+  "to_min": 62.8,
+  "kind": "heard",
+  "version": [
+   "before",
+   "after"
+  ],
+  "note": "Repeats himself: germ and disease appearing together is only coincidence, not proof.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   null,
+   null
+  ]
+ },
+ {
+  "source": 11,
+  "from_min": 15.9,
+  "to_min": 18.2,
+  "kind": "heard",
+  "version": [
+   "before",
+   "after"
+  ],
+  "note": "Broad Street again, as Snow and Whitehead told it: the baby, the cesspool, the Hampstead widow.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   null,
+   null
+  ]
+ },
+ {
+  "source": 11,
+  "from_min": 24.9,
+  "to_min": 28.9,
+  "kind": "heard",
+  "version": [
+   "decoy"
+  ],
+  "note": "The Guntur story again, told a second time. New here: one date.",
+  "verdicts": [
+   "matters",
+   "matters"
+  ],
+  "lost": [
+   "\"In Yerramukapalli there have been twenty-seven cases and eleven deaths amongst the Sudras, and only one case amongst the Malahs\": a separate Cuddapah comparison, river drinkers against well drinkers next door; it is not the Guntur story, which comes later",
+   "The whole Cuddapah case, a different story from Guntur: 'In Yerramukapalli there have been twenty-seven cases and eleven deaths amongst the Sudras, and only one case amongst the Malahs'; river-water drinkers fell ill, well users did not, and 'Since the order passed forbidding the use of the river water, cholera has disappeared there'."
+  ]
+ },
+ {
+  "source": 13,
+  "from_min": 14.6,
+  "to_min": 17.6,
+  "kind": "heard",
+  "version": [
+   "decoy"
+  ],
+  "note": "Repeats that the soldiers broke the rules about drinking water.",
+  "verdicts": [
+   "matters",
+   "matters"
+  ],
+  "lost": [
+   "\"Most of the coolies employed in this work came from villages in which cholera was raging at the time\": how the filter tanks were infected (microbe found after the filter, not before) and why other regiments escaped; the note is wrong",
+   "How the water was infected: 'the coolies employed in cleaning the filters succeeded in infecting them with the cholera microbe', found after filtering but not in the well, and why other regiments escaped."
+  ]
+ },
+ {
+  "source": 13,
+  "from_min": 26.0,
+  "to_min": 27.2,
+  "kind": "heard",
+  "version": [
+   "decoy"
+  ],
+  "note": "Another jail outbreak from bad water, like the ones before.",
+  "verdicts": [
+   "matters",
+   "matters"
+  ],
+  "lost": [
+   "\"due to flies having carried the microbe from the dejecta of the patients on to the food\": the water was found free of the microbe; the note says the opposite",
+   "A fly-borne jail outbreak with clean water: 'the water supply was free from the cholera microbe' and 'it was due to flies having carried the microbe from the dejecta of the patients on to the food', with microbes found in milk pots."
+  ]
+ },
+ {
+  "source": 14,
+  "from_min": 2.4,
+  "to_min": 5.5,
+  "kind": "heard",
+  "version": [
+   "before",
+   "after"
+  ],
+  "note": "The same summary again in plainer words, then publication details.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   null,
+   null
+  ]
+ },
+ {
+  "source": 14,
+  "from_min": 26.5,
+  "to_min": 27.8,
+  "kind": "heard",
+  "version": [
+   "after"
+  ],
+  "note": "Repeats the lesson: better city water would have helped little. New here: they think old Copenhagen can stand for poor cities today.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   "\"the Copenhagen outbreak can be a proxy for contemporary resource-constrained settings\": the note gives it",
+   null
+  ]
+ },
+ {
+  "source": 14,
+  "from_min": 26.5,
+  "to_min": 27.8,
+  "kind": "heard",
+  "version": [
+   "before"
+  ],
+  "note": "They repeat the lesson from the start: better city water would have helped little here.",
+  "verdicts": [
+   "small",
+   "small"
+  ],
+  "lost": [
+   "\"the Copenhagen outbreak can be a proxy for contemporary resource-constrained settings\": the authors' claim that it applies today",
+   "The claim of present-day relevance: 'the Copenhagen outbreak can be a proxy for contemporary resource-constrained settings where water infrastructure is poor'."
+  ]
+ },
+ {
+  "source": 14,
+  "from_min": 30.6,
+  "to_min": 32.0,
+  "kind": "end",
+  "version": [
+   "before",
+   "after"
+  ],
+  "note": "The conclusion repeats the summary, and only file lists follow.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   null,
+   null
+  ]
+ },
+ {
+  "source": 15,
+  "from_min": 21.2,
+  "to_min": 22.0,
+  "kind": "heard",
+  "version": [
+   "before"
+  ],
+  "note": "Says again that soldiers came from cholera-hit Nepal just before the first cases.",
+  "verdicts": [
+   "matters",
+   "small"
+  ],
+  "lost": [
+   "\"the absence of report of other incomers make it unlikely that a cholera strain might have been brought there another way\": the reason for ruling out other routes, plus DNA evidence of a single introduction",
+   "Why no other route of import is likely: 'The remoteness of Meille in central Haiti and the absence of report of other incomers'."
+  ]
+ },
+ {
+  "source": 15,
+  "from_min": 31.2,
+  "to_min": 33.5,
+  "kind": "end",
+  "version": [
+   "before",
+   "after"
+  ],
+  "note": "The argument is over; an author note, thanks and references are left.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   null,
+   null
+  ]
+ },
+ {
+  "source": 16,
+  "from_min": 3.1,
+  "to_min": 4.5,
+  "kind": "heard",
+  "version": [
+   "after"
+  ],
+  "note": "What cholera is and how many it kills, as before. New here: with prompt care, fewer than one patient in a hundred should die.",
+  "verdicts": [
+   "nothing",
+   "small"
+  ],
+  "lost": [
+   "\"With timely and proper management, the case-fatality rate should be < 1%\": the note gives it",
+   "Background numbers and types: 'It is estimated that 1.4–4.3 million cholera cases and 28,000–142,000 cholera-related deaths occur every year'; biotypes, and Uganda listed as endemic."
+  ]
+ },
+ {
+  "source": 16,
+  "from_min": 3.1,
+  "to_min": 4.5,
+  "kind": "heard",
+  "version": [
+   "before"
+  ],
+  "note": "What cholera is and how many it kills. The crime-mapping paper covered this.",
+  "verdicts": [
+   "small",
+   "small"
+  ],
+  "lost": [
+   "\"With timely and proper management, the case-fatality rate should be < 1%\": a yardstick for this outbreak's 6 percent",
+   "Fatality benchmark: 'With timely and proper management, the case-fatality rate should be < 1%'."
+  ]
+ },
+ {
+  "source": 16,
+  "from_min": 19.2,
+  "to_min": 20.8,
+  "kind": "heard",
+  "version": [
+   "before"
+  ],
+  "note": "Mostly repeats the opening summary: the well is linked to illness, and heavily polluted.",
+  "verdicts": [
+   "small",
+   "small"
+  ],
+  "lost": [
+   "\"three (50%) had a total coliform count of ≥ 500 MPN/100 ml\": stored water in three of six homes was fouled; clean taps are mentioned again later",
+   "Stored household water was often fouled: 'three (50%) had a total coliform count of ≥ 500 MPN/100 ml'."
+  ]
+ },
+ {
+  "source": 16,
+  "from_min": 19.2,
+  "to_min": 20.8,
+  "kind": "heard",
+  "version": [
+   "after"
+  ],
+  "note": "Repeats the summary: the well is linked to illness. New here: taps ran clean, but water stored in three of six homes was fouled.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   "\"three (50%) had a total coliform count of ≥ 500 MPN/100 ml\": the note gives it",
+   null
+  ]
+ },
+ {
+  "source": 16,
+  "from_min": 27.9,
+  "to_min": 33.1,
+  "kind": "end",
+  "version": [
+   "before",
+   "after"
+  ],
+  "note": "The findings end here; only data notes, thanks and references are left.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   null,
+   null
+  ]
+ },
+ {
+  "source": 17,
+  "from_min": 2.1,
+  "to_min": 5.0,
+  "kind": "heard",
+  "version": [
+   "before",
+   "after"
+  ],
+  "note": "The same summary in plainer words, then publication details.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   null,
+   null
+  ]
+ },
+ {
+  "source": 17,
+  "from_min": 28.4,
+  "to_min": 29.4,
+  "kind": "heard",
+  "version": [
+   "before",
+   "after"
+  ],
+  "note": "The main findings, repeated before the discussion begins.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   null,
+   null
+  ]
+ },
+ {
+  "source": 17,
+  "from_min": 35.4,
+  "to_min": 37.1,
+  "kind": "heard",
+  "version": [
+   "decoy"
+  ],
+  "note": "Repeats the opening summary: patients' families share the same germs.",
+  "verdicts": [
+   "matters",
+   "matters"
+  ],
+  "lost": [
+   "\"either a shared environmental source in the household such as the drinking water source or street vended food, or person-to-person transmission\": the matching germs fit both routes, so they do not settle how families were infected",
+   "Caveat that the relatedness does not show the route: 'either a shared environmental source in the household such as the drinking water source or street vended food, or person-to-person transmission through poor hygiene practices'."
+  ]
+ },
+ {
+  "source": 17,
+  "from_min": 39.0,
+  "to_min": 40.4,
+  "kind": "end",
+  "version": [
+   "before",
+   "after"
+  ],
+  "note": "The conclusion repeats the findings; then only files, thanks and references.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   null,
+   null
+  ]
+ },
+ {
+  "source": 18,
+  "from_min": 2.2,
+  "to_min": 5.7,
+  "kind": "heard",
+  "version": [
+   "before"
+  ],
+  "note": "The same summary again in plainer words, then publication details.",
+  "verdicts": [
+   "small",
+   "small"
+  ],
+  "lost": [
+   "\"are also funding the construction works under evaluation\": funders of the pipes also paid for the study, though they say they had no role in design or analysis",
+   "Who funded the evaluation: 'This study was funded through grants from the French Agency for Development' and the Veolia Foundation, which also fund and supervise the works being evaluated."
+  ]
+ },
+ {
+  "source": 18,
+  "from_min": 2.2,
+  "to_min": 5.7,
+  "kind": "heard",
+  "version": [
+   "after"
+  ],
+  "note": "The same summary again, then publication details. New here: groups that paid for the pipes also paid for this study.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   "\"are also funding the construction works under evaluation\": the note gives it",
+   null
+  ]
+ },
+ {
+  "source": 18,
+  "from_min": 30.9,
+  "to_min": 32.6,
+  "kind": "heard",
+  "version": [
+   "before",
+   "after"
+  ],
+  "note": "Repeats the figures from the opening summary: more water, steadier water, less cholera.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   null,
+   null
+  ]
+ },
+ {
+  "source": 18,
+  "from_min": 40.6,
+  "to_min": 43.9,
+  "kind": "end",
+  "version": [
+   "before",
+   "after"
+  ],
+  "note": "The conclusion repeats the findings; only files, thanks and references follow.",
+  "verdicts": [
+   "nothing",
+   "nothing"
+  ],
+  "lost": [
+   null,
+   null
+  ]
+ }
+]
