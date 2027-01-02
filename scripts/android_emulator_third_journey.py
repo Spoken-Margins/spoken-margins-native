@@ -330,14 +330,6 @@ class Third(More):
 
     def export_files(self):
         """After notes_folder: all Margins in one file, and one item as JSON."""
-        self.export_page("All Margins, one file")
-        time.sleep(5)
-        self.shot("export-all-share")
-        written = self.app_files("*.md")
-        bodies = [self.pull(path, f"export-all-{n}.md").decode(errors="replace") for n, path in enumerate(written)]
-        if not any(MARGIN in body and "second thought" in body for body in bodies):
-            raise Failed(f"No one file holds both Margins: {written}")
-        self.back()
         self.export_page("Export an item")
         self.press("Harbor notes")
         self.press("JSON")
@@ -352,6 +344,13 @@ class Third(More):
             raise Failed(f"No JSON file in Download: {saved}")
         json.loads(shell("cat", f"/sdcard/Download/{name}"))
         self.j.say(f"Saved JSON: {name}")
+        self.export_page("All Margins, one file")
+        time.sleep(5)
+        self.shot("export-all-share")
+        written = self.app_files("*.md")
+        bodies = [self.pull(path, f"export-all-{n}.md").decode(errors="replace") for n, path in enumerate(written)]
+        if not any(MARGIN in body and "second thought" in body for body in bodies):
+            raise Failed(f"No one file holds both Margins: {written}")
 
     def comment_copy(self, source, mime, title, suffix):
         self.clear()
