@@ -1931,6 +1931,91 @@ class HostedOps(CulpritOps):
         return super().test_plan(wt, output, plan, fds, only)
 
 
+class MustEndIssueTests(unittest.TestCase):
+    """A journey on the report's "must end" list gets one open issue (#7165): four sat red at ten cuts under PASS
+    because nothing read that line (#7164). The GitHub boundary is faked at `gh`, so the real dedupe runs."""
+    S = ScriptedJourneyOutcomeTests
+    RED = JOURNEY + '2'
+
+    class Github(HostedOps):
+        def __init__(self, *a, open_issues=(), broken=False, **kw):
+            super().__init__(*a, **kw)
+            self.open_issues, self.created, self.broken = list(open_issues), [], broken
+
+        def open_issues_matching(self, test):
+            if self.broken:
+                raise RuntimeError('search is down')
+            return self.open_issues
+
+        def fake_run(self, cmd, cwd=None, timeout=None, stdin=None, env=None):
+            cmd = [str(c) for c in cmd]
+            if cmd[:3] == ['gh', 'issue', 'create']:
+                body = Path(cmd[cmd.index('--body-file') + 1]).read_text()
+                number = 1300 + len(self.created)
+                self.created.append({'number': number, 'title': cmd[cmd.index('--title') + 1], 'body': body,
+                                     'labels': cmd[cmd.index('--label') + 1], 'comments': 0,
+                                     'author_association': 'NONE', 'user': {'login': 'github-actions[bot]'}})
+                return run.Result(0, f'https://github.com/{run.REPO}/issues/{number}\n')
+            return super().fake_run(cmd, cwd, timeout, stdin, env)
+
+    def run_cut(self, *, probation='failed', gating='passed', earlier=('failed',), mac=False, **kw):
+        """One cut after `earlier` ones, hosted or on the Mac: (ops, verdict)."""
+        bodies = [self.S.cut(self.S(), f'{n}' * 7, status) for n, status in enumerate(earlier, 1)]
+        with tempfile.TemporaryDirectory() as tmp:
+            ops = self.Github(tmp, [self.S.journeys(self.S(), gating, probation)], bodies=bodies,
+                              listing=self.S.LISTING, **kw)
+            (ops.repo_root / 'TestPlans').mkdir(parents=True)
+            (ops.repo_root / 'TestPlans' / 'scripted-journeys.json').write_text(json.dumps(self.S.LISTING))
+            with recording_slot(ops.events), patch.object(run.revert, 'load_test_scope', return_value=real_scope()):
+                verdict = (run.journeys_run if mac else run.hosted_journeys_run)(ops, SHA, 'a build')
+        return ops, verdict
+
+    def test_a_journey_red_at_two_cuts_files_one_claimable_issue_though_the_report_passes(self):
+        for mac in (False, True):
+            with self.subTest(mac=mac):
+                ops, verdict = self.run_cut(mac=mac)
+                self.assertEqual(verdict, 'PASS')
+                [issue] = ops.created
+                self.assertEqual(issue['labels'], 'ready,bug,area: groundwork')
+                self.assertEqual(issue['title'], f'Journey red at 2 cuts running: {self.RED.rsplit("/", 1)[-1]}')
+                self.assertIn(f'Failing tests: `{self.RED}`', issue['body'])
+                for heading in ('## Outcome', '## Evidence', '## Done when', '## Must not break'):
+                    self.assertIn(heading, issue['body'])
+                self.assertIn('https://github.com/report/1', issue['body'])
+
+    def test_the_next_report_adds_nothing_while_that_issue_is_open(self):
+        first, _ = self.run_cut()
+        second, _ = self.run_cut(earlier=('failed', 'failed'), open_issues=first.created)
+        self.assertEqual(second.created, [])
+        self.assertFalse([c for c in second.calls if c[:2] == ['gh', 'issue']])
+
+    def test_one_red_cut_a_pass_or_an_inconclusive_run_files_nothing(self):
+        for name, kw in (('first red', {'earlier': ('passed',)}), ('green again', {'probation': 'passed'})):
+            with self.subTest(name):
+                self.assertEqual(self.run_cut(**kw)[0].created, [])
+        with tempfile.TemporaryDirectory() as tmp:
+            ops = self.Github(tmp, [])
+            run.file_must_end_issues(ops, SHA, 'url', Path(tmp),
+                                     {'verdict': 'INCONCLUSIVE', 'must_end': [(self.RED, 3)]})
+            self.assertEqual(ops.created, [])
+
+    def test_a_failing_gating_journey_keeps_its_own_issue_beside_the_must_end_one(self):
+        ops, verdict = self.run_cut(gating='failed')
+        self.assertEqual(verdict, 'FAIL')
+        self.assertEqual(ops.filed, [[[JOURNEY]]])
+        self.assertEqual([i['title'].rsplit(' ', 1)[-1] for i in ops.created], [self.RED.rsplit('/', 1)[-1]])
+
+    def test_a_github_fault_while_filing_leaves_the_verdict_and_the_report(self):
+        ops, verdict = self.run_cut(broken=True)
+        self.assertEqual((verdict, len(ops.posted), ops.created), ('PASS', 1, []))
+
+    def test_the_issue_says_what_the_failed_attempts_said(self):
+        _, body = run.must_end_issue(self.RED, 4, SHA, 'url', {self.RED + '/testOpen': ['Missing control: x'],
+                                                             JOURNEY + '/testOpen': ['another journey']})
+        self.assertIn('- It said: Missing control: x', body)
+        self.assertNotIn('another journey', body)
+
+
 class HostedSwitchTests(unittest.TestCase):
     def test_the_switch_reads_on_only_from_the_variable_and_any_trouble_is_off(self):
         cases = [(run.Result(0, 'on\n'), True), (run.Result(0, 'off\n'), False), (run.Result(0, ''), False),
