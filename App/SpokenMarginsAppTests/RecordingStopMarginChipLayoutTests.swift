@@ -107,6 +107,63 @@ final class RecordingStopMarginChipLayoutTests: XCTestCase {
         }
     }
 
+    /// #7255: on an iPhone SE at the largest text size the dock's top edge cut the timer's digits in half.
+    func testTimerIsWholeOnASmallPhoneAtTheLargestTextSize() async throws {
+        let shown = try await show(.listening, style: .light, size: .accessibility5, name: "small-ax5",
+                                   windowSize: CGSize(width: 375, height: 667), topInset: 20)
+        defer { shown.close() }
+        let timer = shown.frame(of: try XCTUnwrap(shown.element(Self.timer), "no timer"))
+        let writeInstead = shown.frame(of: try XCTUnwrap(shown.element(Self.writeInstead)))
+        // Write instead is the dock's top control, 12 points under the edge that covers the scrolling content.
+        let dockTop = writeInstead.minY - 12
+        XCTAssertGreaterThanOrEqual(timer.minY, 20 - 0.5, "the timer \(timer) is under the status bar")
+        XCTAssertLessThanOrEqual(timer.maxY, dockTop + 0.5, "the dock from \(dockTop) cuts the timer \(timer)")
+        let status = shown.frame(of: try XCTUnwrap(shown.element("recording.status.label"), "no status"))
+        XCTAssertLessThanOrEqual(status.maxY, dockTop + 0.5, "the dock from \(dockTop) cuts the status \(status)")
+        XCTAssertGreaterThan(timer.height, 44, "the timer \(timer) is not drawn at its large size")
+        for id in [Self.save, Self.cancel] {
+            let frame = shown.frame(of: try XCTUnwrap(shown.element(id), "\(id) missing"))
+            XCTAssertTrue(shown.window.bounds.contains(frame), "\(id) \(frame) is off screen")
+        }
+    }
+
+    /// With no control to hold still, nothing takes the timer's place while the microphone is stopped, so the words
+    /// that say so start at the top (#7255). At this size they are longer than the room and scroll.
+    func testStoppedMicrophoneWordsStartAtTheTopOnASmallPhone() async throws {
+        let shown = try await show(.none, style: .light, size: .accessibility5, name: "small-ax5-stopped",
+                                   windowSize: CGSize(width: 375, height: 667), topInset: 20, phase: .notCapturing)
+        defer { shown.close() }
+        let status = shown.frame(of: try XCTUnwrap(shown.element("recording.status.label"), "no status"))
+        XCTAssertLessThanOrEqual(status.minY, 20 + 8 + 0.5, "something holds room above the status \(status)")
+    }
+
+    /// "Starting microphone" takes three lines here. It stays whole with a control under it, the case that keeps room
+    /// for the timer (#7255).
+    func testStartingWordsAreWholeOnASmallPhoneAtTheLargestTextSize() async throws {
+        let shown = try await show(.none, style: .light, size: .accessibility5, name: "small-ax5-starting",
+                                   windowSize: CGSize(width: 375, height: 667), topInset: 20, phase: .starting,
+                                   lead: AnyView(Button("Photo") {}.accessibilityIdentifier("test.lead")))
+        defer { shown.close() }
+        let status = shown.frame(of: try XCTUnwrap(shown.element("recording.status.label"), "no status"))
+        let dockTop = shown.frame(of: try XCTUnwrap(shown.element(Self.writeInstead))).minY - 12
+        XCTAssertLessThanOrEqual(status.maxY, dockTop + 0.5, "the dock from \(dockTop) cuts the status \(status)")
+    }
+
+    /// The timer's room is kept while there is no time to show, so the timer appearing moves no control (#6478). The
+    /// status words can wrap to more lines in one phase than another, as before, so their height is taken out.
+    func testTheTimersRoomIsKeptAboveAControlWhenRecordingStarts() async throws {
+        var tops: [CGFloat] = []
+        for phase in [MarginRecordingScreenState.Phase.starting, .recording] {
+            let shown = try await show(.none, style: .light, size: .accessibility5, name: "lead-\(phase)", phase: phase,
+                                       lead: AnyView(Button("Photo") {}.accessibilityIdentifier("test.lead")))
+            defer { shown.close() }
+            let lead = shown.frame(of: try XCTUnwrap(shown.element("test.lead"), "no lead"))
+            let status = shown.frame(of: try XCTUnwrap(shown.element("recording.status.label"), "no status"))
+            tops.append(lead.minY - status.height)
+        }
+        XCTAssertEqual(tops[0], tops[1], accuracy: 0.5, "the timer's room changed: \(tops)")
+    }
+
     // MARK: - Placement
 
     private func assertPlacement(of chip: AccessibilityNode, in shown: Shown, style: String,
@@ -131,9 +188,11 @@ final class RecordingStopMarginChipLayoutTests: XCTestCase {
     // MARK: - Showing the screen
 
     private func show(_ hint: MarginEndPhraseHint, style: UIUserInterfaceStyle, size: DynamicTypeSize, name: String,
-                      isFinishing: Bool = false) async throws -> Shown {
+                      isFinishing: Bool = false, windowSize: CGSize? = nil,
+                      topInset: CGFloat? = nil, phase: MarginRecordingScreenState.Phase = .recording,
+                      lead: AnyView? = nil) async throws -> Shown {
         let state = MarginRecordingScreenState(
-            phase: .recording,
+            phase: phase,
             isFinishing: isFinishing,
             hasKeepableAudio: true,
             startedAt: Date().addingTimeInterval(-7),
@@ -150,11 +209,14 @@ final class RecordingStopMarginChipLayoutTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(origin: .zero, size: Self.windowSize)
+        window.frame = CGRect(origin: .zero, size: windowSize ?? Self.windowSize)
         window.overrideUserInterfaceStyle = style
-        window.rootViewController = UIHostingController(
-            rootView: MarginRecordingScreen(state: state, actions: actions).environment(\.dynamicTypeSize, size))
+        let host = UIHostingController(
+            rootView: MarginRecordingScreen(state: state, actions: actions, lead: lead).environment(\.dynamicTypeSize, size))
+        window.rootViewController = host
         window.makeKeyAndVisible()
+        // The hosted simulator has a taller status bar than the phone being stood in for.
+        if let topInset { host.additionalSafeAreaInsets.top = topInset - window.safeAreaInsets.top }
         let shown = Shown(mounted: MountedTree(window: window, previousKeyWindow: previousKeyWindow))
         // Wait on the screen, not the clock: Save is laid out and, when the chip is due, the chip too, at the same place
         // on three looks running (its rise-in has ended).

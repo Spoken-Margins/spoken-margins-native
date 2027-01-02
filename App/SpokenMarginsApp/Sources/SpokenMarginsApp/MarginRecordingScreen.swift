@@ -87,15 +87,23 @@ struct MarginRecordingScreen: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    status
+                    // At accessibility sizes the dock leaves a small iPhone so little height that the timer under the
+                    // status line is cut through its digits (#7255), so it goes first there. The two and the top edge
+                    // sit close, so the status words are whole under it too.
+                    VStack(alignment: .leading, spacing: 8) {
+                        if timerGoesFirst, state.phase == .recording { elapsedTime }
+                        status
+                        if timerGoesFirst, state.phase != .recording, hasControlUnderTimer { elapsedTime.hidden() }
+                    }
                     if let lead, !showsMicrophonePrimer { lead }
                     replyCaption
-                    recordingTime
+                    if !(timerGoesFirst && state.phase == .recording) { recordingTime }
                     if !showsMicrophonePrimer { anchor }
                     if !showsMicrophonePrimer { justHeard }
                     feedback
                 }
-                .padding(24)
+                .padding([.horizontal, .bottom], 24)
+                .padding(.top, timerGoesFirst ? 8 : 24)
                 .frame(maxWidth: 560, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -192,15 +200,25 @@ struct MarginRecordingScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("recording.notCapturing.label")
         } else {
-            VStack(alignment: .leading, spacing: 8) {
-                TimelineView(.periodic(from: state.startedAt, by: 1)) { timeline in
-                    Text(elapsedDescription(at: timeline.date))
-                        .font(.system(.largeTitle, design: .monospaced).weight(.semibold))
-                        .foregroundStyle(.white)
-                        .accessibilityLabel("Recording duration \(elapsedDescription(at: timeline.date))")
-                        .accessibilityIdentifier("recording.duration.label")
-                }
-            }
+            elapsedTime
+        }
+    }
+
+    private var timerGoesFirst: Bool { dynamicTypeSize.isAccessibilitySize && !showsMicrophonePrimer }
+
+    /// A live session's photo or Paste, or the reply choice. With one of these, the timer's room is kept under the
+    /// status words until there is a time to show, so the control doesn't move when recording starts (#6478). Under the
+    /// words, not over them: "Starting microphone" takes three lines and needs the top (#7255). Playback always passes a
+    /// reply choice, and it draws nothing without a caption.
+    private var hasControlUnderTimer: Bool { lead != nil || state.reply?.caption != nil }
+
+    private var elapsedTime: some View {
+        TimelineView(.periodic(from: state.startedAt, by: 1)) { timeline in
+            Text(elapsedDescription(at: timeline.date))
+                .font(.system(.largeTitle, design: .monospaced).weight(.semibold))
+                .foregroundStyle(.white)
+                .accessibilityLabel("Recording duration \(elapsedDescription(at: timeline.date))")
+                .accessibilityIdentifier("recording.duration.label")
         }
     }
 
