@@ -87,10 +87,18 @@ struct MarginRecordingScreen: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
+                    // At accessibility sizes the dock leaves a small iPhone so little height that the timer under the
+                    // status line is cut through its digits (#7255), so it goes first there. Its room is kept while
+                    // the microphone starts or stops, so what is under it (a live session's photo button) stays put.
+                    if timerGoesFirst {
+                        elapsedTime
+                            .opacity(state.phase == .recording ? 1 : 0)
+                            .accessibilityHidden(state.phase != .recording)
+                    }
                     status
                     if let lead, !showsMicrophonePrimer { lead }
                     replyCaption
-                    recordingTime
+                    if !(timerGoesFirst && state.phase == .recording) { recordingTime }
                     if !showsMicrophonePrimer { anchor }
                     if !showsMicrophonePrimer { justHeard }
                     feedback
@@ -192,15 +200,19 @@ struct MarginRecordingScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("recording.notCapturing.label")
         } else {
-            VStack(alignment: .leading, spacing: 8) {
-                TimelineView(.periodic(from: state.startedAt, by: 1)) { timeline in
-                    Text(elapsedDescription(at: timeline.date))
-                        .font(.system(.largeTitle, design: .monospaced).weight(.semibold))
-                        .foregroundStyle(.white)
-                        .accessibilityLabel("Recording duration \(elapsedDescription(at: timeline.date))")
-                        .accessibilityIdentifier("recording.duration.label")
-                }
-            }
+            elapsedTime
+        }
+    }
+
+    private var timerGoesFirst: Bool { dynamicTypeSize.isAccessibilitySize && !showsMicrophonePrimer }
+
+    private var elapsedTime: some View {
+        TimelineView(.periodic(from: state.startedAt, by: 1)) { timeline in
+            Text(elapsedDescription(at: timeline.date))
+                .font(.system(.largeTitle, design: .monospaced).weight(.semibold))
+                .foregroundStyle(.white)
+                .accessibilityLabel("Recording duration \(elapsedDescription(at: timeline.date))")
+                .accessibilityIdentifier("recording.duration.label")
         }
     }
 
