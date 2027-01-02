@@ -2216,7 +2216,16 @@ public final class AVPlayerStreamPlaybackClient: AudioPlaybackClient, HeardAudio
         let replacesDeadPlayer = activeTargetId == targetId && activePlaybackURL == url && player != nil
             && (needsNewPlayer || failedToPlayToEnd || player?.status == .failed
                 || player?.currentItem?.status == .failed || player?.currentItem?.error != nil)
-        if replacesDeadPlayer { invalidatePendingMediaSeek() }
+        if replacesDeadPlayer {
+            // The scrub it was making is not lost: the new player's start seek goes there. Answering "cancelled" with
+            // the old player's clock would move the listener's saved place back.
+            if let pending = mediaSeekLifecycle.pending, pending.purpose == .navigation,
+               pending.mediaTimeMs == max(0, mediaTimeMs) {
+                storeNavigationSeekResolution(.accepted(mediaTimeMs: pending.mediaTimeMs), for: pending.requestId)
+                mediaSeekLifecycle.invalidate()
+            }
+            invalidatePendingMediaSeek()
+        }
         let continuesNavigationSeek = !replacesDeadPlayer && activeTargetId == targetId
             && activePlaybackURL == url && player != nil
             && mediaSeekLifecycle.pending?.purpose == .navigation
