@@ -76,10 +76,10 @@ export const UNNAMED_SENDER = 'Your friend';
 export type Arrival = 'backup' | 'file' | 'link';
 
 /**
- * The author for sender-less Margins in a packet that arrived this way (#4226). Only a packet out of the listener's
- * own Settings backup keeps its Margins unsigned. The packet manifest is closed, so a file can't say it is a backup;
- * how it arrived does: a backup is always a `.zip` (buildBackup), and any packet opened on its own, as a file or from a
- * link, is a friend's, so its unnamed Margins read as "Your friend" and play by themselves.
+ * The author for sender-less Margins in a packet that arrived this way (#4226). Only a file the listener chose under
+ * Restore a backup in Settings keeps its Margins unsigned. The packet manifest is closed, so a file can't say it is a
+ * backup; any packet opened another way, from a file, a `.zip` or a link, is a friend's, so its unnamed Margins read as
+ * "Your friend" and play by themselves.
  */
 export function unnamedAuthorFor(arrival: Arrival): string | undefined {
   return arrival === 'backup' ? undefined : UNNAMED_SENDER;

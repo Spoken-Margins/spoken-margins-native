@@ -4,6 +4,7 @@
 // today's words for a conversation link. The mark is never written into a packet. Plain TypeScript with no DOM.
 import type { Margin } from '../../shared/model.ts';
 import { PART, openPart } from '../../packet/share-link.ts';
+import { readCapped } from './capped-body.ts';
 import { withCeiling, type ReplyFetchOutcome } from './reply-box.ts';
 import type { ShareLinkRef } from './share-link.ts';
 import { canStar } from './star.ts';
@@ -16,6 +17,8 @@ export function isIntroPreview(preview: unknown): boolean {
 
 /** A preview fetch that hasn't answered in this long counts as no mark (Default taken 7), as the reply fetch does. */
 export const INTRO_FETCH_CEILING_MS = 5_000;
+/** The most a sealed preview takes: the link server's 16 KB (`MaxPreviewBytes`), with room to spare. */
+export const MAX_SEALED_PREVIEW_BYTES = (16 << 10) + 1024;
 
 /** Opens a sealed preview under the link key and reads the mark. False when it doesn't open or isn't JSON. */
 export async function openIntroMark(sealed: Uint8Array, linkKey: Uint8Array): Promise<boolean> {
@@ -47,7 +50,7 @@ export function fetchIntroMark(
         signal,
       });
       if (response.status !== 200) return false;
-      return openIntroMark(new Uint8Array(await response.arrayBuffer()), link.key);
+      return openIntroMark(await readCapped(response, MAX_SEALED_PREVIEW_BYTES), link.key);
     },
     ceilingMs,
     false,

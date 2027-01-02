@@ -4,6 +4,7 @@ import { readPacket } from '../packet/read.ts';
 import { recordVoiceMargin } from '../packet/record.ts';
 import { writePacket } from '../packet/write.ts';
 import { packetShowFor } from './logic/import.ts';
+import type { LinkHome } from './logic/share-link.ts';
 import { downloadSizeLabel } from '../transcribe/catalog.ts';
 import { createTranscriber } from '../transcribe/client.ts';
 import { NeedsRelayConsent } from './ports.ts';
@@ -14,6 +15,9 @@ import type { PacketPort, RecorderPort, Services, SourcesPort, TranscriberPort }
  * (`VITE_RELAY_ORIGIN`); empty means this build has no relay, and a blocked feed says so after asking.
  */
 export const RELAY_ORIGIN: string = ((import.meta.env.VITE_RELAY_ORIGIN as string | undefined) ?? '').trim();
+
+/** Which servers a share link may be on, for this page and this build (`isLinkServer`). */
+export const linkHome = (): LinkHome => ({ pageOrigin: window.location.origin, linkServer: RELAY_ORIGIN });
 
 /** Search, feeds and voice lookups only work online, so they load on first use, outside the offline shell (#6248). */
 const online = () => import('./online-sources.ts');

@@ -39,9 +39,9 @@ test('one episode backs up as a .zip holding the very packet the iPhone app’s 
   assert.equal(result.file?.name, 'Spoken-Margins-backup-2026-10-30.zip');
   assert.equal(result.file?.mimeType, 'application/zip');
   assert.deepEqual(listZip(result.file!.bytes).map((e) => e.path), ['Episode-1-example-episode.spokenmargins']);
-  // packetsToOpen marks what comes out of it as the listener's own.
+  // packetsToOpen says it came out of a .zip; only Restore a backup makes it the listener's own.
   const opened = await packetsToOpen(result.file!.bytes, result.file!.name);
-  assert.deepEqual(opened.map((p) => [p.name, p.fromBackup]), [['Episode-1-example-episode.spokenmargins', true]]);
+  assert.deepEqual(opened.map((p) => [p.name, p.archived]), [['Episode-1-example-episode.spokenmargins', true]]);
   // web-written.spokenmargins is what SessionKit's WebPacketImportTests opens through the app's reader, the
   // check that Builds 32 and 34 import web packets. Same content digest: the same packet.
   const committed = await readPacket(new Uint8Array(readFileSync(new URL('web-written.spokenmargins', fixtures))));
@@ -154,18 +154,18 @@ test('a backup opens as its packets from every way in, named or not; a packet or
   // Opened with the Android app through an opaque content address: no name, so its contents say so.
   assert.deepEqual((await packetsToOpen(zip, undefined)).map((p) => p.name), names);
 
-  assert.ok((await packetsToOpen(zip, undefined)).every((p) => p.fromBackup));
+  assert.ok((await packetsToOpen(zip, undefined)).every((p) => p.archived));
   const bare = (await write(episode, writtenMargins(), show)).bytes;
   for (const name of ['Episode-1.spokenmargins', undefined]) {
     const opened = await packetsToOpen(bare, name);
     assert.equal(opened.length, 1, 'a packet is not a backup, though both are zips');
     assert.equal(opened[0]!.bytes, bare);
     assert.equal(opened[0]!.name, name);
-    assert.equal(opened[0]!.fromBackup, false, 'a packet opened on its own is a friend’s');
+    assert.equal(opened[0]!.archived, false, 'a packet on its own came out of no .zip');
   }
   const junk = new Uint8Array([1, 2, 3]);
-  assert.deepEqual(await packetsToOpen(junk, 'x.zip'), [{ name: 'x.zip', bytes: junk, fromBackup: false }]);
-  assert.deepEqual(await packetsToOpen(junk, undefined), [{ name: undefined, bytes: junk, fromBackup: false }]);
+  assert.deepEqual(await packetsToOpen(junk, 'x.zip'), [{ name: 'x.zip', bytes: junk, archived: false }]);
+  assert.deepEqual(await packetsToOpen(junk, undefined), [{ name: undefined, bytes: junk, archived: false }]);
 });
 
 test('a backup never carries the name typed for sharing: the listener\'s own Margins are written with no sender (#4107)', async () => {
