@@ -456,6 +456,9 @@ extension Gate1AppModel {
                         if isLate {
                             diagnostics[Self.marginDiagnosticKey("interjectionTranscription", interjection)] = "dropped:words_changed"
                             withdrawRetryOffer(Self.transcriptionRetryKey(interjection))
+                            if feedbackEvent?.answersRetryTap == true, feedbackEvent?.message == TranscriptionFailureWording.retranscribing {
+                                reportConfirmation(TranscriptionFailureWording.keptYourWords, answersRetryTap: true)
+                            }
                             return
                         }
                         refreshSelectedItemInBackground()

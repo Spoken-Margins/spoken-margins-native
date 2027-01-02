@@ -3597,6 +3597,7 @@ public final class SessionEngine {
     public func transcriptionCompleted(
         interjectionId: String, sessionId: String? = nil, transcript: String, basedOn: MarginWordsBasis? = nil
     ) throws -> SessionSnapshot {
+        lastTranscriptionWasLate = false
         guard !transcriptWasDeleted(interjectionId, sessionId) else { return snapshot }
         try updateInterjection(interjectionId, sessionId: sessionId) { interjection in
             lastTranscriptionWasLate = MarginWordsBasis.isStale(basedOn, for: interjection)
@@ -3619,6 +3620,7 @@ public final class SessionEngine {
         alignedTranscript: AlignedInterjectionTranscript,
         basedOn: MarginWordsBasis? = nil
     ) throws -> SessionSnapshot {
+        lastTranscriptionWasLate = false
         guard !transcriptWasDeleted(interjectionId, sessionId) else { return snapshot }
         try updateInterjection(interjectionId, sessionId: sessionId) { interjection in
             lastTranscriptionWasLate = MarginWordsBasis.isStale(basedOn, for: interjection)
