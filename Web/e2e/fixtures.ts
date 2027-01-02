@@ -107,6 +107,27 @@ export async function followAndAdd(page: Page, showTitle: string | RegExp, episo
   await page.locator('.back-button').click();
 }
 
+/** Every row of one store in the app's own IndexedDB: what is really kept, not what the screen says. */
+export function storedRows<T = Record<string, unknown>>(page: Page, store: string): Promise<T[]> {
+  return page.evaluate(
+    (name) =>
+      new Promise<T[]>((resolve, reject) => {
+        const open = indexedDB.open('spoken-margins');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const request = db.transaction(name).objectStore(name).getAll();
+          request.onsuccess = () => {
+            db.close();
+            resolve(request.result as T[]);
+          };
+          request.onerror = () => reject(request.error);
+        };
+      }),
+    store,
+  );
+}
+
 /** Clock text like "1:05" to seconds. */
 export function seconds(clock: string): number {
   return clock
