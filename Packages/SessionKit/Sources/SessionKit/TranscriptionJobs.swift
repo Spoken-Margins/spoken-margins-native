@@ -6,6 +6,15 @@ public struct MarginWordsBasis: Equatable, Sendable {
     private let cleanedTranscript: String?
     private let tidyDecision: MarginTidyDecision?
 
+    /// A Margin no job has answered yet: what a first transcription starts from.
+    public static let untranscribed = MarginWordsBasis()
+
+    private init() {
+        transcript = nil
+        cleanedTranscript = nil
+        tidyDecision = nil
+    }
+
     public init(_ margin: Interjection) {
         transcript = margin.transcript
         cleanedTranscript = margin.cleanedTranscript

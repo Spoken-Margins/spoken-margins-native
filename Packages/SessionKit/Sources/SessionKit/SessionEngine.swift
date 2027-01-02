@@ -3601,7 +3601,7 @@ public final class SessionEngine {
         guard !transcriptWasDeleted(interjectionId, sessionId) else { return snapshot }
         try updateInterjection(interjectionId, sessionId: sessionId) { interjection in
             lastTranscriptionWasLate = MarginWordsBasis.isStale(basedOn, for: interjection)
-            guard !lastTranscriptionWasLate else { return }
+            guard !lastTranscriptionWasLate else { return Self.settleKeptWords(&interjection) }
             interjection.transcript = transcript
             interjection.alignedTranscript = nil
             interjection.transcriptionStatus = "transcribed"
@@ -3624,7 +3624,7 @@ public final class SessionEngine {
         guard !transcriptWasDeleted(interjectionId, sessionId) else { return snapshot }
         try updateInterjection(interjectionId, sessionId: sessionId) { interjection in
             lastTranscriptionWasLate = MarginWordsBasis.isStale(basedOn, for: interjection)
-            guard !lastTranscriptionWasLate else { return }
+            guard !lastTranscriptionWasLate else { return Self.settleKeptWords(&interjection) }
             interjection.transcript = alignedTranscript.text
             interjection.alignedTranscript = alignedTranscript
             interjection.transcriptionStatus = "transcribed"
@@ -3679,6 +3679,13 @@ public final class SessionEngine {
         }
         snapshot.lastFailure = "transcription_failed:\(error)"
         return snapshot
+    }
+
+    /// A Retry that marked the Margin "pending" (Android's does) still ends when its answer is dropped.
+    private static func settleKeptWords(_ interjection: inout Interjection) {
+        if interjection.transcriptionStatus == "pending", interjection.displayText != nil {
+            interjection.transcriptionStatus = "transcribed"
+        }
     }
 
     /// Transcription of this Margin was asked for again (Retry), so a transcript the listener deleted earlier may be

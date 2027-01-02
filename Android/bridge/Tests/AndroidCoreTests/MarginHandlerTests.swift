@@ -144,6 +144,41 @@ extension CoreDispatchSuites {
             #expect(answered["text"] as? String == "Why one?")
         }
 
+        /// #7241: a wanted Retry still replaces the words, and a first job that lands after a correction changes nothing.
+        @Test func aRetryReplacesTheWordsButALateAnswerKeepsACorrection() async throws {
+            let store = try await open()
+            var item = Item(id: "item-late", title: "Tides", mediaType: "text", text: "One. Two.", externalReference: nil, status: "ready")
+            item.createdAt = Date()
+            try store.saveItem(item)
+            let id = "session-late::margin-late"
+            try store.saveSession(Session(
+                id: "session-late", itemId: item.id, status: "in_progress", phase: .itemPlayback, currentTargetType: .itemTextTTS,
+                currentTargetId: item.id, position: Position(), completionPercent: 0, playbackRate: 1))
+            try store.saveInterjection(Interjection(
+                id: "margin-late", itemId: item.id, sessionId: "session-late", targetType: .item, targetId: item.id,
+                createdAt: Date(), roughPercent: 10,
+                anchor: Anchor(anchorType: .text, startChar: 0, endChar: 1, anchorBefore: "", anchorAfter: "One."),
+                audioPath: "margin.m4a", audioStatus: "saved", transcriptionStatus: "pending", transcript: nil,
+                cleanedTranscript: nil, displayText: nil, status: "active"))
+            func land(_ text: String) async throws {
+                _ = try await call("margins.transcribed", ["id": id, "text": text, "words": [[String: Any]](), "endedByPhrase": false])
+            }
+            func stored() throws -> Interjection {
+                try #require(try store.loadInterjection(id: "margin-late", sessionId: "session-late"))
+            }
+            try await land("the orthur")
+            _ = try await call("margins.useTidy", ["id": id])
+            _ = try await call("margins.retryTranscription", ["id": id])
+            try await land("a better reading")
+            #expect(try stored().displayText == "a better reading")
+
+            _ = try await call("margins.retryTranscription", ["id": id])
+            _ = try await call("margins.editText", ["id": id, "text": "the author"])
+            try await land("the orthur")
+            #expect(try stored().displayText == "the author")
+            #expect(try stored().transcriptionStatus == "transcribed")
+        }
+
         @Test func theCaptureRulesAreTheIPhones() async throws {
             _ = try await call("margins.capture.begin", ["nowMs": 0])
             let quiet = try #require(try await call("margins.capture.observe", ["nowMs": 2_500, "running": true, "capturedMs": 0]) as? [String: Any])
