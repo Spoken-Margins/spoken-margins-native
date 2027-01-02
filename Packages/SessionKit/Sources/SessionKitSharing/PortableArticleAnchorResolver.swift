@@ -75,43 +75,131 @@ public enum PortableArticleAnchorResolver {
               !exact.isEmpty else {
             return resolvePoint(anchor: anchor, in: sourceText, expectedExactEditionSHA256: expectedExactEditionSHA256)
         }
-        let exactMatches = allRanges(of: exact, in: sourceText)
-        if exactMatches.count == 1, let range = exactMatches.first {
-            return resolution(for: range, in: sourceText, confidence: 0.98)
+        // A hit is not proof by itself (#7234): a Margin added late in a sentence quotes only its last words, which
+        // other sentences hold too. A hit places the Margin only when `isCorroborated`.
+        let corroboration = SenderCorroboration(anchor: anchor, quote: exact, text: sourceText)
+        // A short quote's hit inside a word ("the" in "other") is the sender's only where their words before it say
+        // so, as when the quote itself starts inside a word. A long quote cut mid-word is still that passage.
+        let exactMatches = allRanges(of: exact, in: sourceText).filter {
+            isOnWordBoundaries($0, in: sourceText) || corroboration.isCorroborated($0)
         }
-        if exactMatches.count > 1,
-           let winner = uniqueContextWinner(
-               ranges: exactMatches,
-               in: sourceText,
-               prefix: anchor.prefix,
-               suffix: anchor.suffix
-           ) {
-            return resolution(for: winner, in: sourceText, confidence: 0.92)
+        if let range = acceptedMatch(exactMatches, anchor: anchor, in: sourceText, corroboration: corroboration) {
+            return resolution(for: range, in: sourceText, confidence: exactMatches.count == 1 ? 0.98 : 0.92)
         }
 
         let normalizedMatches = normalizedTokenMatches(of: exact, in: sourceText)
-        if normalizedMatches.count == 1, let match = normalizedMatches.first {
-            return resolution(for: match, in: sourceText, confidence: 0.88)
-        }
-        if normalizedMatches.count > 1,
-           let winner = uniqueContextWinner(
-               ranges: normalizedMatches,
-               in: sourceText,
-               prefix: anchor.prefix,
-               suffix: anchor.suffix
-           ) {
-            return resolution(for: winner, in: sourceText, confidence: 0.84)
+        if let match = acceptedMatch(normalizedMatches, anchor: anchor, in: sourceText, corroboration: corroboration) {
+            return resolution(for: match, in: sourceText, confidence: normalizedMatches.count == 1 ? 0.88 : 0.84)
         }
         if normalizedMatches.isEmpty {
             // Last resort (#2402): a PDF whose text layer lost its word spaces, on either side, so the quote and the
             // copy hold the same letters but split them into different words.
             let compactMatches = compactLetterMatches(of: exact, in: compactIndex)
-            if compactMatches.count == 1, let match = compactMatches.first {
+            if compactMatches.count == 1, let match = compactMatches.first, corroboration.isCorroborated(match) {
                 return resolution(for: match, in: sourceText, confidence: compactMatchConfidence)
             }
             return ImportedAnchorResolution(evidenceClass: .unresolved)
         }
-        return ImportedAnchorResolution(evidenceClass: .ambiguous, isAmbiguous: normalizedMatches.count > 1)
+        // Ambiguous holds the whole packet back, so it takes two places the Margin could really be.
+        guard normalizedMatches.filter(corroboration.isCorroborated).count > 1 else {
+            return ImportedAnchorResolution(evidenceClass: .unresolved)
+        }
+        return ImportedAnchorResolution(evidenceClass: .ambiguous, isAmbiguous: true)
+    }
+
+    /// The hit the Margin goes on: the only one, or the one the sender's surrounding words pick out of several, and in
+    /// both cases only when it is corroborated.
+    private static func acceptedMatch(
+        _ matches: [Range<String.Index>],
+        anchor: PortableAnchorEvidence,
+        in sourceText: String,
+        corroboration: SenderCorroboration
+    ) -> Range<String.Index>? {
+        let match = matches.count > 1
+            ? uniqueContextWinner(ranges: matches, in: sourceText, prefix: anchor.prefix, suffix: anchor.suffix)
+            : matches.first
+        guard let match, corroboration.isCorroborated(match) else { return nil }
+        return match
+    }
+
+    /// Whether a hit of the sender's quote is really their passage (#7234): the quote is long enough to identify it by
+    /// itself, or the sender's words before it are the words before the hit. A packet with no words before the quote
+    /// has only the length to go on, except at the very start of both texts.
+    private struct SenderCorroboration {
+        /// The floor a stop's quote already has (`StopLayerReply.minQuoteCharacters`), so AI stops, which send no
+        /// words before the quote, place as they did.
+        private static let longQuoteCharacters = StopLayerReply.minQuoteCharacters
+        /// Letters and digits right before the quote that have to agree, three or four words.
+        private static let agreeingLetters = 16
+        /// A single word with fewer letters than this before the quote agrees by chance too easily, so it must be all
+        /// there is before the hit. Two words count however short ("I am."): a Listening Map sends only two.
+        private static let minimumAgreeingLetters = 4
+        private static let windowCharacters = 200
+
+        private let text: String
+        private let isLong: Bool
+        private let prefix: [Character]
+        private let prefixIsEnough: Bool
+        private let senderStart: Int?
+
+        init(anchor: PortableAnchorEvidence, quote: String, text: String) {
+            self.text = text
+            isLong = quote.count >= Self.longQuoteCharacters
+            prefix = CompactLetterIndex.letters(in: String((anchor.prefix ?? "").suffix(Self.windowCharacters))).map(\.letter)
+            prefixIsEnough = prefix.count >= Self.minimumAgreeingLetters
+                || (anchor.prefix ?? "").split(whereSeparator: \.isWhitespace).count > 1
+            senderStart = anchor.startChar
+        }
+
+        func isCorroborated(_ range: Range<String.Index>) -> Bool {
+            isLong || precedingWordsAgree(at: range)
+        }
+
+        /// The sender's prefix ends where the quote starts, or, for a quote that starts inside a word, at the end of
+        /// that word (`SessionEngine.textAnchor`), so both ends are tried.
+        func precedingWordsAgree(at range: Range<String.Index>) -> Bool {
+            var wordEnd = range.lowerBound
+            if wordEnd > text.startIndex, !text[text.index(before: wordEnd)].isWhitespace {
+                while wordEnd < text.endIndex, !text[wordEnd].isWhitespace { text.formIndex(after: &wordEnd) }
+            }
+            return agrees(endingAt: range.lowerBound) || (wordEnd != range.lowerBound && agrees(endingAt: wordEnd))
+        }
+
+        private func agrees(endingAt end: String.Index) -> Bool {
+            let start = text.index(end, offsetBy: -Self.windowCharacters, limitedBy: text.startIndex) ?? text.startIndex
+            let before = CompactLetterIndex.letters(in: String(text[start..<end])).map(\.letter)
+            if prefixIsEnough {
+                let compared = min(Self.agreeingLetters, prefix.count)
+                return before.suffix(compared) == prefix.suffix(compared)
+            }
+            guard start == text.startIndex, before == prefix else { return false }
+            // No words on either side: only the same opening of both texts, at the same offset.
+            return !prefix.isEmpty || senderStart == text.distance(from: text.startIndex, to: end)
+        }
+    }
+
+    /// Whether a hit starts and ends between words. Scripts written without spaces (Chinese, Japanese, Thai) have no
+    /// such boundary to check.
+    private static func isOnWordBoundaries(_ range: Range<String.Index>, in text: String) -> Bool {
+        func splitsAWord(_ left: Character, _ right: Character) -> Bool {
+            isLetterOrNumber(left) && isLetterOrNumber(right) && !isUnspaced(left) && !isUnspaced(right)
+        }
+        if range.lowerBound > text.startIndex,
+           splitsAWord(text[text.index(before: range.lowerBound)], text[range.lowerBound]) { return false }
+        if range.upperBound < text.endIndex,
+           splitsAWord(text[text.index(before: range.upperBound)], text[range.upperBound]) { return false }
+        return true
+    }
+
+    private static func isUnspaced(_ character: Character) -> Bool {
+        guard let value = character.unicodeScalars.first?.value else { return false }
+        switch value {
+        case 0x0E00...0x0EFF, 0x1000...0x109F, 0x1780...0x17FF, 0x3040...0x30FF, 0x3400...0x4DBF, 0x4E00...0x9FFF,
+             0xF900...0xFAFF, 0x20000...0x3FFFF:
+            return true
+        default:
+            return false
+        }
     }
 
     /// A zero-width anchor with no quote, as a build before #5558 sent a voice Margin made after the voice read to the end
