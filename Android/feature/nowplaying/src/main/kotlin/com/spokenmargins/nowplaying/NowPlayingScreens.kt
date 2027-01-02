@@ -1,5 +1,6 @@
 package com.spokenmargins.nowplaying
 
+import com.spokenmargins.design.OneLineName
 import com.spokenmargins.contracts.FootnoteOffer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.alpha
@@ -201,7 +202,7 @@ fun NowPlayingScreen(services: Services, navigator: Navigator, startPane: Pane =
         for (each in options) Tab(
             selected = shown == each,
             onClick = { pane = each },
-            text = { Text(if (each == Pane.Margins && margins.isNotEmpty()) "${each.label} ${margins.size}" else each.label) },
+            text = { OneLineName(if (each == Pane.Margins && margins.isNotEmpty()) "${each.label} ${margins.size}" else each.label) },
         )
     }
 
