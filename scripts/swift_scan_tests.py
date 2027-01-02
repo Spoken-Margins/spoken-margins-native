@@ -60,6 +60,8 @@ SCANS = (
     # test_main_thread_reads (#6496) also runs as the portable plan's main-thread-reads step, but a session that
     # runs only this list met a baseline drift as a red check hours after arming (four PRs on 2026-12-18).
     # This list's own guard, so a PR that adds a test reading App/ learns on its own check that it must list it.
+    # The inventory of which scan a behaviour test backs (#7270); it reads the test folders under App/ and Packages/.
+    'test_swift_scan_backing',
     'test_swift_scan_tests',
 )
 

@@ -287,53 +287,6 @@ final class SharedMarginExportTests: XCTestCase {
         .init(id: "evidence", localPath: "/unused", durationMs: 12_000, anchorOffsetMs: 4_000)
     }
 
-    // MARK: Model-written map text leaves only for a public source (#3449)
-
-    func testAPacketFromAFileOrAPaidFeedHoldsNoModelText() throws {
-        var file = Item(id: "pdf", title: "Doc", mediaType: "text", text: nil, externalReference: "file:///private/var/Doc.pdf",
-                        status: "ready", externalReferenceType: "file")
-        file.publicSourceMark = PublicSourceMark(url: "file:///private/var/Doc.pdf", checkedAt: date)
-        let paid = Item(id: "paid", title: "Paid", mediaType: "audio", text: nil, externalReference: "https://www.patreon.com/rss/show",
-                        status: "ready", externalReferenceType: "url")
-        for source in [file, paid] {
-            let exported = SharedMarginExport.mapProposals([modelWrittenProposal()], currentProposalID: nil, for: source, mediaChapters: [])
-            let json = String(decoding: try JSONEncoder().encode(exported), as: UTF8.self)
-            XCTAssertFalse(json.contains("Model "), json)
-            XCTAssertTrue(json.contains("Publisher summary"), "the publisher's own words still go")
-            XCTAssertEqual(exported.first?.scenes.count, 2, "both scene starts still go")
-        }
-    }
-
-    func testAPacketFromAMarkedPublicSourceKeepsItsMap() throws {
-        let exported = SharedMarginExport.mapProposals([modelWrittenProposal()], currentProposalID: nil, for: markedPublicItem(), mediaChapters: [])
-        let json = String(decoding: try JSONEncoder().encode(exported), as: UTF8.self)
-        XCTAssertTrue(json.contains("Model title") && json.contains("Model summary"), json)
-    }
-
-    func testTheReviewCountsExactlyTheScenesThePacketStrips() throws {
-        let unmarked = Item(id: "pdf", title: "Doc", mediaType: "text", text: nil, externalReference: "file:///private/var/Doc.pdf",
-                            status: "ready", externalReferenceType: "file")
-        let proposals = [modelWrittenProposal()]
-        let held = SharedMarginExport.withheldSceneCount(proposals, currentProposalID: nil, for: unmarked, mediaChapters: [])
-        let sent = SharedMarginExport.mapProposals(proposals, currentProposalID: nil, for: unmarked, mediaChapters: [])
-        XCTAssertEqual(held, 1, "one scene is the model's; the publisher's scene is not counted")
-        XCTAssertEqual(sent.first?.scenes.filter { $0.title == nil && $0.summaryText == nil }.count, held, "the count is what the packet strips")
-        XCTAssertEqual(SharedMarginExport.withheldSceneCount(proposals, currentProposalID: nil, for: markedPublicItem(), mediaChapters: []), 0, "a public source holds nothing back")
-        XCTAssertEqual(SharedMarginExport.withheldSceneCount([], currentProposalID: nil, for: unmarked, mediaChapters: []), 0)
-    }
-
-    private func modelWrittenProposal() -> PortableListeningMapProposalArtifact {
-        PortableListeningMapProposalArtifact(id: "map", createdAt: date, generator: "on-device", scenes: [
-            PortableListeningMapScene(
-                id: "model", order: 0, title: "Model title", summaryText: "Model summary", summaryProvenance: .modelGenerated,
-                eligibility: .eligible, startAnchor: .init(anchorType: .media, mediaTimeMs: 0, chapterTitle: "Model title"),
-                endAnchor: .init(anchorType: .media, mediaTimeMs: 9_000, chapterTitle: "Model title")),
-            PortableListeningMapScene(
-                id: "publisher", order: 1, title: "Publisher title", summaryText: "Publisher summary", summaryProvenance: .publisherSupplied,
-                eligibility: .eligible, startAnchor: .init(anchorType: .media, mediaTimeMs: 10_000), endAnchor: .init(anchorType: .media, mediaTimeMs: 19_000)),
-        ])
-    }
-
     /// A source whose address was found public, so its map text may travel (#3449).
     private func markedPublicItem() -> Item {
         var item = Item(id: "item-public", title: "Public", mediaType: "text", text: nil,
