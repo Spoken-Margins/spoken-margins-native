@@ -20,7 +20,21 @@ end=$((SECONDS + limit))
 while [ "$SECONDS" -lt "$end" ]; do
   adb logcat -c
   adb shell am start -S -n com.spokenmargins.speechhelper/.Download >/dev/null
-  sleep 45
+  # The recognizer asks the person before it downloads, in a dialog of its own: say yes, then leave it to finish.
+  for _ in 1 2 3 4 5 6; do
+    sleep 8
+    adb shell uiautomator dump /sdcard/speech.xml >/dev/null 2>&1 || true
+    screen=$(adb exec-out cat /sdcard/speech.xml 2>/dev/null || true)
+    button=$(python3 "$here/button.py" <<<"$screen")
+    if [ -n "$button" ]; then
+      adb exec-out screencap -p > "$out/speech-dialog.png"
+      # shellcheck disable=SC2086
+      adb shell input tap $button
+      echo "Tapped the download dialog at $button" | tee -a "$out/speech-helper.txt"
+      sleep 90
+      break
+    fi
+  done
   adb logcat -d -s SMSpeech:I | tee -a "$out/speech-helper.txt"
   adb logcat -d > "$out/speech-logcat.txt"
   if grep -qE "SMSpeech *: (READY|success)" "$out/speech-helper.txt"; then
