@@ -9,6 +9,7 @@ import com.spokenmargins.contracts.LibraryItem
 import com.spokenmargins.contracts.ShareChoice
 import com.spokenmargins.contracts.ShareRequest
 import com.spokenmargins.contracts.SharingException
+import com.spokenmargins.contracts.StoreChanges
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -174,6 +175,23 @@ class SwiftSharingTest {
             assertEquals("nothing_to_share", error.code)
         }
         assertNull(sharing.backup())
+    }
+
+    /**
+     * Sending records which Margins went (bridge/Tests reads the marks), so the screens must be told to read them
+     * again. A send that records nothing tells nobody (audit S05).
+     */
+    @Test fun sendingMarginsTellsTheScreensTheyChanged() = runBlocking {
+        val item = SwiftCore.call<JsonObject, JsonObject>("library.addText", fields("title" to "Tides", "text" to "The sea was the first clock."))
+        val itemId = (item.getValue("id") as JsonPrimitive).content
+        val place = JsonObject(mapOf("charStart" to JsonPrimitive(0), "charEnd" to JsonPrimitive(7)))
+        SwiftCore.call<JsonObject, JsonObject>("margins.addWritten",
+            JsonObject(mapOf("itemId" to JsonPrimitive(itemId), "place" to place, "text" to JsonPrimitive("I don't buy this."))))
+        val ids = sharing.shareInfo(itemId).margins.map { it.id }
+        assertEquals(1, ids.size)
+        val before = StoreChanges.version.value
+        sharing.export(itemId, ids, "Dana")
+        assertTrue("nothing was told the Margins are now shared", StoreChanges.version.value > before)
     }
 
     @Test fun nothingIsAskedOfAnyoneBeforeTheListenerAgrees() = runBlocking {

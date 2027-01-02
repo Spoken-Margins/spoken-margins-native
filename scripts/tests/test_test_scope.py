@@ -287,6 +287,27 @@ class TestScopeTests(unittest.TestCase):
         self.assertIsInstance(scope.classify(paths, diffs)['tier'], str)
 
 
+class AndroidScopeTests(unittest.TestCase):
+    """#7259: an Android/ path names the Gradle task, not an Xcode build."""
+
+    def test_table(self):
+        gradle, core = 'cd Android && ./gradlew testDebugUnitTest', 'swift test --package-path Android/bridge'
+        for path, wanted, unwanted in [
+            ('Android/core/player/src/main/kotlin/PlaybackEngine.kt', [gradle], [core]),
+            ('Android/feature/friends/build.gradle.kts', [gradle], [core]),
+            ('Android/bridge/Sources/AndroidCore/Handlers/X.swift', [gradle, core], []),
+            ('Android/bridge/Tests/AndroidCoreTests/X.swift', [core], [gradle]),
+        ]:
+            with self.subTest(path=path):
+                result = scope.classify([path], None)
+                for command in wanted:
+                    self.assertIn(command, result['run'])
+                for command in unwanted:
+                    self.assertNotIn(command, result['run'])
+                self.assertEqual(result['tier'], 'T1')
+                self.assertFalse(any('xcodebuild' in command for command in result['run']))
+
+
 class ReachedByNameTests(unittest.TestCase):
     """#3448: an app test class that reaches a changed file through its callers is suggested, with no class named for
     the file. The synthetic tree is #3412's shape: a model extension decides, a controller calls it, a second

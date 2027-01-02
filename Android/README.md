@@ -21,7 +21,9 @@ Book clubs have their own server. To test them for real, run `research/B4/server
 `SM_CLUB_SERVER=http://127.0.0.1:8795` for `swift test --package-path bridge --filter ClubTests`. The emulator journey
 does the same with two listeners in the app itself.
 
-Run one of these at a time on a small machine: the release Swift build and Gradle each use about 4 GB. Run only your module's tasks while you work, and `:app:testDebugUnitTest` before you push.
+Run one of these at a time on a small machine: the release Swift build and Gradle each use about 4 GB. Run only your module's tasks while you work. Before you push a change under `Android/`, run `./gradlew testDebugUnitTest`, which is every module (`:app:testDebugUnitTest` alone is 4 tests). It takes about 20 minutes.
+
+Each pull request that changes the app runs all of them (`Android/scripts/compile-check.sh kotlin`) and fails on a failed test, on a skip that `Android/scripts/allowed-skips.txt` does not list, and on a test that never ran. Without the host core from `build-core.sh host`, many tests skip and Gradle still says it passed.
 
 ## A release build
 
