@@ -96,6 +96,11 @@ export interface DataApi extends Snapshot {
   markFromIntro(marginIds: readonly string[]): Promise<void>;
   /** Stars or unstars the listener's own Margin for sharing (#4172). Throws a `NotSavedError` when it isn't kept. */
   setStarred(marginId: string, on: boolean): Promise<void>;
+  /**
+   * Changes a saved Margin (its words, its reply link), built from the stored record (#7286). False when it was deleted
+   * in another tab: nothing is written back. Throws a `NotSavedError` when it isn't kept.
+   */
+  changeSavedMargin(marginId: string, change: (margin: Margin) => Margin | undefined): Promise<boolean>;
   /** "Stop replying" and "Reply to Cole" on a saved Margin (#4107). Throws a `NotSavedError` when it isn't kept. */
   setReplying(marginId: string, on: boolean): Promise<void>;
   /** Marks a friend's Margin heard: the listener listened to some of it (part of #3216). Once heard, it stays heard. */
@@ -479,9 +484,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const changeOne = useCallback(
     async (marginId: string, change: (margin: Margin) => Margin | undefined): Promise<boolean> => {
       const held = dataRef.current.margins.find((m) => m.id === marginId);
-      if (!held) return true;
       let found = true;
-      const failed = await run('margin', marginNotSaved(held), async () => {
+      const failed = await run('margin', held ? marginNotSaved(held) : 'Your Margin wasn’t saved.', async () => {
         found = await changeMargin(marginId, change);
       });
       if (failed) throw failed;
@@ -666,8 +670,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const migrated = isMigrated(data.settings);
 
   const api = useMemo<DataApi>(
-    () => ({ ...data, margins: withPlacedTimes(data.margins, placed), ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, storeSearchEpisode, addMargin, readStored, readEpisodeMargins, addSharedAs, markSentThrough, markFromIntro, setStarred, setReplying, setHeard, setLandmark, setPlacedTimes, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice }),
-    [data, placed, ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, storeSearchEpisode, addMargin, readStored, readEpisodeMargins, addSharedAs, markSentThrough, markFromIntro, setStarred, setReplying, setHeard, setLandmark, setPlacedTimes, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice],
+    () => ({ ...data, margins: withPlacedTimes(data.margins, placed), ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, storeSearchEpisode, addMargin, readStored, readEpisodeMargins, addSharedAs, markSentThrough, markFromIntro, setStarred, changeSavedMargin: changeOne, setReplying, setHeard, setLandmark, setPlacedTimes, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice }),
+    [data, placed, ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, storeSearchEpisode, addMargin, readStored, readEpisodeMargins, addSharedAs, markSentThrough, markFromIntro, setStarred, setReplying, setHeard, setLandmark, setPlacedTimes, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice, changeOne],
   );
   return <DataContext.Provider value={api}>{children}</DataContext.Provider>;
 }

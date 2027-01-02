@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { LinkNotesSection, QuoteCard, QuoteDiamonds, QuoteOpenInApp } from './QuoteLink.tsx';
 import { formatClock } from '../../shared/clock.ts';
 import type { Episode, Margin, Show } from '../../shared/model.ts';
@@ -370,6 +370,16 @@ export function NowPlaying({
         ...(box.box.audience && { audience: true }),
         fits: (m) => answerFitsBox(m, box),
         send: (m, name) => sendAnswer(data, episode, show, m, box, name),
+        held: async (m, how) => {
+          const stored = await data.readEpisodeMargins(episode.id).catch((error: unknown) => {
+            console.warn('Could not read this episode’s Margins again.', error);
+            return undefined;
+          });
+          if (!stored) return { margin: m };
+          const now = stored.find((other) => other.id === m.id);
+          if (!now) return { stale: 'This Margin was deleted, so it wasn’t sent.' };
+          return how === 'send' && now.sentThrough === box.box.linkId ? { stale: 'This Margin has already been sent.' } : { margin: now };
+        },
         onSent: flow.onSent,
         fileLabel: answerFileLabel(),
         asFile: (m, name) => answerAsFile(data, episode, show, m, name),
@@ -699,9 +709,10 @@ export function NowPlaying({
               </ol>
             </>
           )}
-          <ShareStoredMargins key={episode.id} episode={episode} margins={margins} show={show} onAnswered={flow.onShareAnswered} />
+          <ShareStoredMargins key={episode.id} episode={episode} margins={margins} show={show} onAnswered={flow.onShareAnswered}>
+            <QuoteOpenInApp episodeId={episode.id} />
+          </ShareStoredMargins>
         </section>
-        <QuoteOpenInApp episodeId={episode.id} />
         {/* "A good part next" (#6490): a friend's episode heard to its end, none of their Margins unheard (those come first,
             as the second listen offers them) and nothing asked of them any more (#5802). Not while a Margin sounds: one
             that ends the episode counts as heard when it starts, and its answer offer follows it. Last on the page, so
@@ -853,7 +864,7 @@ function canSendFiles(): boolean {
  * drawn once they are read, so no button of its own moves. Where the store can't be read, it lists what the tab holds,
  * and a tap on Send or Save says so.
  */
-function ShareStoredMargins(props: Parameters<typeof ShareMargins>[0]) {
+function ShareStoredMargins({ children, ...props }: Parameters<typeof ShareMargins>[0] & { children: ReactNode }) {
   const { readEpisodeMargins } = useData();
   const [read, setRead] = useState(false);
   const episodeId = props.episode.id;
@@ -868,7 +879,14 @@ function ShareStoredMargins(props: Parameters<typeof ShareMargins>[0]) {
       left = true;
     };
   }, [episodeId, readEpisodeMargins]);
-  return read && props.margins.length > 0 ? <ShareMargins {...props} /> : null;
+  // What sits under Share waits with it, so no link there is drawn and then pushed down.
+  if (!read) return null;
+  return (
+    <>
+      {props.margins.length > 0 && <ShareMargins {...props} />}
+      {children}
+    </>
+  );
 }
 
 /**
@@ -1432,6 +1450,13 @@ function RecordMargin({
   // One-tap answer: stopping, then sending. `sendFailed` keeps the panel open on the saved answer with Try again.
   const [oneTapPhase, setOneTapPhase] = useState<'recording' | 'sending' | 'failed'>('recording');
 
+  // A change after Stop goes on the stored record (#7286): a Margin deleted in another tab is not written back.
+  const changeSaved = async (id: string, change: (margin: Margin) => Margin | undefined) => {
+    if (await data.changeSavedMargin(id, change)) return;
+    saved.current = undefined;
+    toast('This Margin was deleted in another tab, so the change wasn’t kept.', 'problem');
+  };
+
   /** Puts the box's words on the saved Margin, when they change it. */
   const storeWords = (value: string) => {
     window.clearTimeout(wordsTimer.current);
@@ -1443,7 +1468,7 @@ function RecordMargin({
       if (!next) return;
       saved.current = next;
       try {
-        await data.addMargin(next);
+        await changeSaved(next.id, (m) => withWords(m, value, placeholderRef.current));
       } catch (error) {
         saved.current = current;
         if (!(error instanceof NotSavedError)) toast(`The words weren’t saved: ${plainError(error)}`, 'problem');
@@ -1463,10 +1488,10 @@ function RecordMargin({
     writes.current = writes.current.then(async () => {
       const current = saved.current;
       if (!current || hasReplyChoice(current, replyRef.current)) return;
-      const next = withReplyChoice(current, replyRef.current);
-      saved.current = next;
+      const choice = replyRef.current;
+      saved.current = withReplyChoice(current, choice);
       try {
-        await data.addMargin(next);
+        await changeSaved(current.id, (m) => (hasReplyChoice(m, choice) ? undefined : withReplyChoice(m, choice)));
       } catch (error) {
         saved.current = current;
         if (!(error instanceof NotSavedError)) toast(`The reply wasn’t updated: ${plainError(error)}`, 'problem');
