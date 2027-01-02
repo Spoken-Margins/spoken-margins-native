@@ -51,6 +51,7 @@ extension PlaybackLivePassage.Margin {
         if let end = resolution.localEndChar {
             guard end >= start, end <= textLength else { return nil }
         }
-        self.init(id: "shared::\(layer.id)::\(note.id)", offset: start, origin: .shared)
+        self.init(id: "shared::\(layer.id)::\(note.id)", offset: start, origin: .shared,
+                  order: "shared::" + SharedMarginPacketOrder.tieKey(note))
     }
 }

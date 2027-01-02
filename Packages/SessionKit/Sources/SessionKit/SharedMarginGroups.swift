@@ -111,12 +111,15 @@ public enum SharedMarginGroups {
             if let char = margin.anchorEvidence.startChar { return (1, char, margin.createdAt, margin.id) }
             return (2, 0, margin.createdAt, margin.id)
         }
-        return entries.sorted { lhs, rhs in
+        let byPlace = entries.sorted { lhs, rhs in
             let (l, r) = (key(lhs), key(rhs))
             if l.rank != r.rank { return l.rank < r.rank }
             if l.position != r.position { return l.position < r.position }
             if l.createdAt != r.createdAt { return l.createdAt < r.createdAt }
             return l.id < r.id
         }
+        // One packet's Margins at one place, in the order they play (#7242).
+        return SharedMarginPacketOrder.settling(
+            byPlace, tied: { (key($0).rank, key($0).position) == (key($1).rank, key($1).position) }, record: \.interjection)
     }
 }

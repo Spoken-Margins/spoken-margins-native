@@ -69,9 +69,11 @@ final class SharedMarginGroupsTests: XCTestCase {
         XCTAssertEqual(result.first?.entries.map(\.interjection.id), ["early", "late", "textEarly", "text", "unplaced"])
     }
 
-    func testTimesTieByRecordedTimeThenID() {
+    /// One packet's Margins at one time keep its record order, whatever their stamps (#7242). Here the record ids are
+    /// the Margin ids.
+    func testOnePacketsTimesTieByItsRecordOrder() {
         let result = groups([friendMargin("b", recordedAgo: 0, ms: 5_000), friendMargin("a", recordedAgo: 0, ms: 5_000), friendMargin("old", recordedAgo: 60, ms: 5_000)])
-        XCTAssertEqual(result.first?.entries.map(\.interjection.id), ["old", "a", "b"])
+        XCTAssertEqual(result.first?.entries.map(\.interjection.id), ["a", "b", "old"])
     }
 
     func testAMarginWhoseItemIsNotInTheLibraryLandsInTheLastGroup() {

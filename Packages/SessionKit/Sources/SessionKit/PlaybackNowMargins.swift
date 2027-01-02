@@ -24,12 +24,15 @@ public enum PlaybackNowMargins {
         public let origin: Origin
         /// The position is a rough match (ads can differ between copies), not a verified one.
         public let isApproximate: Bool
+        /// Breaks a tie on position: the id, or for a friend's Margin its packet's record order (#7242).
+        let order: String
 
-        public init(id: String, position: Double, origin: Origin, isApproximate: Bool = false) {
+        public init(id: String, position: Double, origin: Origin, isApproximate: Bool = false, order: String? = nil) {
             self.id = id
             self.position = position
             self.origin = origin
             self.isApproximate = isApproximate
+            self.order = order ?? id
         }
     }
 
@@ -67,15 +70,15 @@ public enum PlaybackNowMargins {
             if lhsDistance != rhsDistance { return lhsDistance < rhsDistance }
             // Equally close: the one ahead first, as it is the one still to come.
             if (lhs.position > playhead) != (rhs.position > playhead) { return lhs.position > playhead }
-            return lhs.id < rhs.id
+            return lhs.order < rhs.order
         }
 
-        let upNext = usable.filter { $0.position == nextPosition }.sorted { $0.id < $1.id }
+        let upNext = usable.filter { $0.position == nextPosition }.sorted { $0.order < $1.order }
         let others = usable.filter { $0.position != nextPosition }.sorted(by: nearer)
         let chosen = (upNext + others).prefix(limit)
 
         return chosen
-            .sorted { $0.position == $1.position ? $0.id < $1.id : $0.position < $1.position }
+            .sorted { $0.position == $1.position ? $0.order < $1.order : $0.position < $1.position }
             .map { margin in
                 let countdown = margin.position == nextPosition
                     ? countdownText(secondsAhead: margin.position - playhead, isApproximate: margin.isApproximate)

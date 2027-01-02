@@ -29,8 +29,17 @@ public enum PlaybackLivePassage {
         /// The id a friend's podcast Margin is announced under, so a play-from can offer it again.
         public let announcementID: String?
 
+        /// Breaks a tie on place: the id, or for a friend's Margin its packet's record order (#7242).
+        let order: String
+
+        public static func == (lhs: Margin, rhs: Margin) -> Bool {
+            lhs.id == rhs.id && lhs.offset == rhs.offset && lhs.origin == rhs.origin && lhs.isApproximate == rhs.isApproximate
+                && lhs.mediaTimeMs == rhs.mediaTimeMs && lhs.announcementID == rhs.announcementID
+        }
+
         public init(id: String, offset: Int, origin: PlaybackNowMargins.Origin, isApproximate: Bool = false,
-                    mediaTimeMs: Int? = nil, announcementID: String? = nil) {
+                    mediaTimeMs: Int? = nil, announcementID: String? = nil, order: String? = nil) {
+            self.order = order ?? id
             self.id = id
             self.offset = offset
             self.origin = origin
@@ -74,7 +83,7 @@ public enum PlaybackLivePassage {
     static func diamonds(for margins: [Margin]) -> [Diamond] {
         let sorted = margins.sorted {
             let left = ($0.mediaTimeMs ?? .max, $0.offset), right = ($1.mediaTimeMs ?? .max, $1.offset)
-            return left == right ? $0.id < $1.id : left < right
+            return left == right ? $0.order < $1.order : left < right
         }
         return [PlaybackNowMargins.Origin.own, .shared].compactMap { origin in
             let same = sorted.filter { $0.origin == origin }

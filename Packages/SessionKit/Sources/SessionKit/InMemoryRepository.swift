@@ -205,9 +205,7 @@ public class InMemorySessionRepository: SessionRepository, @unchecked Sendable {
     public func loadImportedCommentaryInterjections(layerId: String) throws -> [ImportedCommentaryInterjection] {
         importedCommentaryInterjections.values
             .filter { $0.layerId == layerId }
-            .sorted { lhs, rhs in
-                lhs.createdAt == rhs.createdAt ? lhs.id < rhs.id : lhs.createdAt < rhs.createdAt
-            }
+            .sorted(by: SharedMarginPacketOrder.precedes)
     }
 
     public func saveImportedCommentaryLayer(_ layer: ImportedCommentaryLayer) throws {
