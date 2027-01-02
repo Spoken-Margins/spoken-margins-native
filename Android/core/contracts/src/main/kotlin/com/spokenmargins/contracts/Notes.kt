@@ -110,6 +110,9 @@ data class AIRules(
 }
 
 @Serializable
+data class TidyNote(val text: String, val canCopy: Boolean)
+
+@Serializable
 data class AIBrief(
     /** "newShows", "crashCourse", "friend" or "tidy". */
     val tile: String,
@@ -168,6 +171,8 @@ interface NotesRepository {
     suspend fun turnOnRule(id: String): AIRules
     suspend fun dismissRule(id: String): AIRules
     suspend fun brief(brief: AIBrief): String
+    /** What the Tidy my shows brief carries, and which followed shows stay on the phone. */
+    suspend fun tidyNote(): TidyNote
     suspend fun readReply(text: String): AIReply
 
     /** What a screen gets before the real service is wired in. */
@@ -200,6 +205,7 @@ interface NotesRepository {
         override suspend fun turnOnRule(id: String) = none()
         override suspend fun dismissRule(id: String) = none()
         override suspend fun brief(brief: AIBrief) = none()
+        override suspend fun tidyNote() = none()
         override suspend fun readReply(text: String) = none()
     }
 }

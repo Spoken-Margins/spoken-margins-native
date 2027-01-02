@@ -302,6 +302,21 @@ final class AutomaticSourceAccessTests: XCTestCase {
 
     // MARK: Substack audio, where only the feed tells a paid episode from a public one (#6555)
 
+    /// A blocked show's feed and audio look like any other link, so a brief or an AI answer can't go by their shape.
+    func testABriefWithholdsARestrictedItemsPlainLookingLinks() throws {
+        let store = try SQLiteSessionStore(path: ":memory:")
+        var blocked = Self.episode(page: Self.enclosure)
+        blocked.publisherBlocked = true
+        try store.saveItem(blocked)
+        let detail = try ItemDetailLoader.load(id: blocked.id, store: store, snapshotItemId: nil, snapshotSessionId: nil,
+                                               placementPasses: SharedMarginPlacementPasses())
+        XCTAssertEqual(detail.originalSourceURL?.absoluteString, Self.enclosure, "the link alone looks fine")
+        XCTAssertNil(detail.sendableSourceURL)
+        let rows = LibraryRowBuilder.rows(from: try LibraryReadSnapshot.read(store: store),
+                                          context: StartupAudioContext(hasAcceptedCurrentTerms: true, hasSupertonicVoice: true))
+        XCTAssertEqual(rows.first?.sourceLinkIsRestricted, true, "What next? leaves this row's feed link out")
+    }
+
     private static let substackAudio = "https://api.substack.com/feed/podcast/171717/5b2d8e0c9a7f4e1d8c3b6a5f2e9d0c7b.mp3"
     private static let paidSubstackFeed = "https://api.substack.com/feed/podcast/424242/private/0f9e8d7c6b5a49382716051423324150.rss"
     private static let publicSubstackFeed = "https://api.substack.com/feed/podcast/424242.rss"

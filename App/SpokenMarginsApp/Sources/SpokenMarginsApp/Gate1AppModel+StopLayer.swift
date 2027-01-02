@@ -37,7 +37,7 @@ extension Gate1AppModel {
     }
 
     private func makeGoodPartsSheet(item: ItemDetailState, phase: GoodPartsModel.Phase) -> GoodPartsModel.Sheet {
-        let source = GoodPartsSheetWords.source(originalSourceURL: item.originalSourceURL, externalReference: item.externalReference)
+        let source = GoodPartsSheetWords.source(originalSourceURL: item.sendableSourceURL, externalReference: item.externalReference)
         let length = item.lengthTextCharacterCount ?? item.text.utf16.count
         return GoodPartsModel.Sheet(
             itemId: item.id, title: item.title,
@@ -69,14 +69,22 @@ extension Gate1AppModel {
         UIPasteboard.general.string = prompt
         #endif
         let itemId = sheet.itemId
-        // A brought-in item's text goes along as a file, written off the main thread.
+        // A brought-in item's text goes along as a file, written off the main thread. A sheet opened from a pasted reply
+        // can be for an item that isn't the open one: its text is read from the store.
         let attachesText: Bool
-        if case .attachedText = sheet.source { attachesText = selectedItem.id == itemId && !selectedItem.text.isEmpty } else { attachesText = false }
-        let text: String? = attachesText ? selectedItem.text : nil
+        if case .attachedText = sheet.source { attachesText = true } else { attachesText = false }
+        let openText: String? = attachesText && selectedItem.id == itemId && !selectedItem.text.isEmpty ? selectedItem.text : nil
+        let store = store
         let fileName = GoodPartsSheetWords.textFileName(title: sheet.title)
         Task { [weak self] in
             let file: URL? = await Task.detached(priority: .userInitiated) { () -> URL? in
-                guard let text else { return nil }
+                var text = openText
+                if text == nil, attachesText, let store {
+                    text = try? await StoreReader(store).read(priority: .userInitiated) { store in
+                        StopLayerPlan.itemText(id: itemId, store: store)?.text
+                    }
+                }
+                guard let text, !text.isEmpty else { return nil }
                 let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
                 return (try? Data(text.utf8).write(to: url, options: .atomic)) == nil ? nil : url
             }.value
@@ -238,7 +246,7 @@ extension Gate1AppModel {
         reply: StopLayerReply, preferredItemId: String?, fromListArrival: Bool
     ) async -> (preview: StopLayerPlan.Preview, itemTitle: String)? {
         guard let store, let first = reply.entries.first(where: { !$0.stops.isEmpty }) else { return nil }
-        let opened: (detail: StopLayerPlan.ItemText, preview: StopLayerPlan.Preview, urls: [String])? = try? await StoreReader(store).read(priority: .userInitiated) { store in
+        let opened: (detail: StopLayerPlan.ItemText, preview: StopLayerPlan.Preview, page: String?)? = try? await StoreReader(store).read(priority: .userInitiated) { store in
             let library = StopLayerPlan.candidates(from: try store.listItemSummaries())
             // For the playing item (the Conversation paste), the sheet's own rule: its link's entry, or a single entry
             // with stops that names no other item. Otherwise the entry's link or title finds the item.
@@ -253,10 +261,13 @@ extension Gate1AppModel {
             }
             guard let item, let text = StopLayerPlan.itemText(id: item.id, store: store) else { return nil }
             let existing = try StopLayerPlan.existingSets(itemId: item.id, store: store)
-            return (text, StopLayerPlan.preview(reply: reply, entry: entry, item: text, existing: existing), item.urls)
+            let page = item.urls.first.flatMap { link in
+                (try? store.loadItem(id: item.id)).flatMap { AutomaticSourceAccess.sendableLink(link, of: $0) }
+            }
+            return (text, StopLayerPlan.preview(reply: reply, entry: entry, item: text, existing: existing), page)
         }
         guard let opened else { return nil }
-        let source: GoodPartsPrompt.Source = opened.urls.first.map { .link($0) } ?? .attachedText(noun: "text")
+        let source = GoodPartsSheetWords.source(itemLinks: [opened.page].compactMap { $0 })
         // A sheet still up at the root (the Conversation paste's closing, the Add sheet around the Files route) would
         // swallow this one: it waits for the root to clear, and this returns now so the route can close its own.
         goodParts.present(GoodPartsModel.Sheet(

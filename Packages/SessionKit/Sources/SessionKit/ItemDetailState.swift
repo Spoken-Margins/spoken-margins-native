@@ -53,6 +53,11 @@ public struct ItemDetailState: Equatable, Sendable {
         let scenes = "\(listeningMapScenes.count) scene\(listeningMapScenes.count == 1 ? "" : "s")"
         return listeningMapIsCommunity ? "It has a community map with \(scenes)." : "It has a private Listening Map with \(scenes)."
     }
+    /// `originalSourceURL` is an episode's audio or feed link that must not leave the phone, whatever it looks like
+    /// (`AutomaticSourceAccess.sendableLink`).
+    public var originalLinkIsRestricted = false
+    /// `originalSourceURL` as a brief or an answer to an AI may carry it.
+    public var sendableSourceURL: URL? { originalLinkIsRestricted ? nil : originalSourceURL }
     /// The page this item was added from, when it has a public one (#1167).
     public var originalSourceURL: URL? {
         OriginalSourceLink.url(externalReference: externalReference, externalReferenceType: externalReferenceType)

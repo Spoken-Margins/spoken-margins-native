@@ -63,19 +63,20 @@ public enum AIBriefJob {
         }
     }
 
-    /// Whether a tile can be tapped: Tidy needs at least one followed show.
-    public static func isAvailable(_ tile: Tile, followCount: Int) -> Bool {
-        tile != .tidy || followCount > 0
+    /// Whether a tile can be tapped: Tidy needs at least one followed show whose link may go to an AI.
+    public static func isAvailable(_ tile: Tile, shows: TidyShows) -> Bool {
+        tile != .tidy || !shows.listed.isEmpty
     }
 
-    /// The example line a tile shows: its own, or Tidy's "Follow a few shows first" while nothing is followed.
-    public static func tileExample(_ tile: Tile, followCount: Int) -> String {
-        isAvailable(tile, followCount: followCount) ? tile.example : tidyNeedsFollows
+    /// The example line a tile shows: its own, or why Tidy is dimmed.
+    public static func tileExample(_ tile: Tile, shows: TidyShows) -> String {
+        guard !isAvailable(tile, shows: shows) else { return tile.example }
+        return shows.followCount == 0 ? tidyNeedsFollows : TidyShows.allPrivate
     }
 
     /// "New shows. Space news to follow." (VoiceOver adds "Button"); "Tidy my shows, dimmed. Follow a few shows first."
-    public static func tileAccessibilityLabel(_ tile: Tile, followCount: Int) -> String {
-        guard isAvailable(tile, followCount: followCount) else { return "\(tile.title), dimmed. \(tidyNeedsFollows)." }
+    public static func tileAccessibilityLabel(_ tile: Tile, shows: TidyShows) -> String {
+        guard isAvailable(tile, shows: shows) else { return "\(tile.title), dimmed. \(tileExample(tile, shows: shows))." }
         let example = tile.example.trimmingCharacters(in: CharacterSet(charactersIn: "\u{201C}\u{201D}"))
         return "\(tile.title). \(example)."
     }
@@ -272,25 +273,6 @@ public enum AIBriefJob {
     public static let tidyCountQuestion = "How many at most?"
     /// The most followed shows a Tidy brief lists; the most recently followed come first (device conditions, long-source).
     public static let maxTidyShows = 200
-
-    /// The shows a Tidy brief lists: every followed show (a Quiet one too), the most recently followed first, at most
-    /// `maxTidyShows`. Each link is the feed exactly as the app follows it, so the AI's reply names shows the listener
-    /// already follows.
-    public static func tidyShows(from subscriptions: [FeedSubscription]) -> [AssistantSetupPrompt.Show] {
-        subscriptions
-            .sorted { $0.createdAt > $1.createdAt }
-            .prefix(maxTidyShows)
-            .map { AssistantSetupPrompt.Show(title: FollowingShowRows.displayTitle(of: $0), url: $0.source.canonicalURL) }
-    }
-
-    /// The one brief that carries the listener's own data says so: "The brief lists the 23 shows you follow.", or
-    /// "The brief lists the names and links of 200 of the 400 shows you follow." past the cap.
-    public static func tidyPrivacyLine(followCount: Int) -> String {
-        if followCount > maxTidyShows {
-            return "The brief lists the names and links of \(maxTidyShows) of the \(followCount) shows you follow."
-        }
-        return followCount == 1 ? "The brief lists the 1 show you follow." : "The brief lists the \(followCount) shows you follow."
-    }
 
     // MARK: Brief
 
@@ -574,7 +556,7 @@ public struct AIBriefAnswers: Codable, Equatable, Sendable {
     /// The prompt job these answers ask for.
     /// - Parameters:
     ///   - quickFolderName: the chosen Quick Folder's name, for Crash course › Every morning.
-    ///   - shows: the shows Tidy lists (`AIBriefJob.tidyShows(from:)`).
+    ///   - shows: the shows Tidy lists (`TidyShows.shows`).
     public func job(quickFolderName: String?, shows: [AssistantSetupPrompt.Show]) -> AssistantSetupPrompt.Job {
         switch tile {
         case .newShows:

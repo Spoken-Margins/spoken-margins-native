@@ -127,7 +127,7 @@ struct YourAISettingsScreen: View {
     /// "What should your AI help with?" over the tiles: a 2-column grid, or one column of rows at accessibility sizes,
     /// where the question line drops (the title says it) and the examples wrap in full.
     private var jobsSection: some View {
-        let followCount = model.feedSubscriptions.count
+        let tidyShows = TidyShows(subscriptions: model.feedSubscriptions)
         let isLarge = dynamicTypeSize.isAccessibilitySize
         return Section {
             VStack(alignment: .leading, spacing: 14) {
@@ -140,13 +140,13 @@ struct YourAISettingsScreen: View {
                 if isLarge {
                     VStack(spacing: 12) {
                         ForEach(Array(AIBriefJob.Tile.allCases.enumerated()), id: \.element) { index, tile in
-                            jobButton(tile, followCount: followCount, index: index, asRow: true)
+                            jobButton(tile, shows: tidyShows, index: index, asRow: true)
                         }
                     }
                 } else {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                         ForEach(Array(AIBriefJob.Tile.allCases.enumerated()), id: \.element) { index, tile in
-                            jobButton(tile, followCount: followCount, index: index, asRow: false)
+                            jobButton(tile, shows: tidyShows, index: index, asRow: false)
                         }
                     }
                 }
@@ -161,12 +161,12 @@ struct YourAISettingsScreen: View {
     }
 
     /// One tile: a 40 pt circle with the job's symbol, its name and its example. A tapped tile opens its sheet once (a
-    /// double tap sets the same job twice). Tidy with nothing followed is dimmed and isn't a button.
+    /// double tap sets the same job twice). Tidy with no show it can list is dimmed and isn't a button.
     @ViewBuilder
-    private func jobButton(_ tile: AIBriefJob.Tile, followCount: Int, index: Int, asRow: Bool) -> some View {
-        let available = AIBriefJob.isAvailable(tile, followCount: followCount)
+    private func jobButton(_ tile: AIBriefJob.Tile, shows: TidyShows, index: Int, asRow: Bool) -> some View {
+        let available = AIBriefJob.isAvailable(tile, shows: shows)
         let hidden = !tilesRose && !reduceMotion
-        let content = jobTile(tile, example: AIBriefJob.tileExample(tile, followCount: followCount), available: available, asRow: asRow)
+        let content = jobTile(tile, example: AIBriefJob.tileExample(tile, shows: shows), available: available, asRow: asRow)
             .opacity(hidden ? 0 : 1)
             .offset(y: hidden ? 12 : 0)
             .motionAnimation(.easeOut(duration: 0.3).delay(0.05 * Double(index)), value: tilesRose)
@@ -178,13 +178,13 @@ struct YourAISettingsScreen: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(AIBriefJob.tileAccessibilityLabel(tile, followCount: followCount))
+            .accessibilityLabel(AIBriefJob.tileAccessibilityLabel(tile, shows: shows))
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier(tile.identifier)
         } else {
             content
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(AIBriefJob.tileAccessibilityLabel(tile, followCount: followCount))
+                .accessibilityLabel(AIBriefJob.tileAccessibilityLabel(tile, shows: shows))
                 .accessibilityIdentifier(tile.identifier)
         }
     }

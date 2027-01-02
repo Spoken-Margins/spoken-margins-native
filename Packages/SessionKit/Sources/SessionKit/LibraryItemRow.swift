@@ -38,6 +38,8 @@ public struct LibraryItemRow: Identifiable, Hashable, Sendable {
     public var addedAgainAt: Date?
     /// A PDF read through the structured-document reader (#359).
     public var usesNewReader = false
+    /// The item's feed or audio link stays on the phone (`AutomaticSourceAccess.restriction`), whatever it looks like.
+    public var sourceLinkIsRestricted = false
     /// Marked complete by hand, not finished by listening, so Mark Unfinished can clear it (#273).
     public var canMarkUnfinished = false
     public var textCharacterCount: Int?  // a text item's length for its time estimate (#305); nil for recorded audio

@@ -110,39 +110,120 @@ final class AIBriefJobsTests: XCTestCase {
         XCTAssertTrue(example?.entries.allSatisfy(\.follow) ?? false)
     }
 
+    private func follow(_ index: Int, url: String? = nil, title: String? = nil, state: FeedSubscriptionState = .active) -> FeedSubscription {
+        FeedSubscription(
+            id: "s\(index)",
+            source: SourceIdentity(id: "src\(index)", kind: .podcastFeed,
+                                   canonicalURL: url ?? "https://feeds.example.com/\(index).xml", host: "feeds.example.com",
+                                   title: title ?? "Show \(index)"),
+            state: state,
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000 + Double(index)))
+    }
+
+    private let privateURL = "https://feeds.example.org/supporters/rss?token=abc123"
+
     func testTidyCapsTheListAtTwoHundredMostRecentFirst() {
-        let start = Date(timeIntervalSince1970: 1_700_000_000)
-        let subscriptions = (0..<400).map { index in
-            FeedSubscription(
-                id: "s\(index)",
-                source: SourceIdentity(id: "src\(index)", kind: .podcastFeed, canonicalURL: "https://feeds.example.com/\(index).xml",
-                                       host: "feeds.example.com", title: "Show \(index)"),
-                state: index == 399 ? .muted : .active,
-                createdAt: start.addingTimeInterval(Double(index)))
-        }
-        let picked = AIBriefJob.tidyShows(from: subscriptions.shuffled())
+        let subscriptions = (0..<400).map { follow($0, state: $0 == 399 ? .muted : .active) }
+        let picked = TidyShows(subscriptions: subscriptions.shuffled()).shows
         XCTAssertEqual(picked.count, 200)
         XCTAssertEqual(picked.first, AssistantSetupPrompt.Show(title: "Show 399", url: "https://feeds.example.com/399.xml"),
                        "the most recently followed first, a Quiet show too")
         XCTAssertEqual(picked.last?.title, "Show 200")
-        let text = prompt(.tidy(theme: "Science", count: 10, shows: AIBriefJob.tidyShows(from: subscriptions)))
+        let text = prompt(.tidy(theme: "Science", count: 10, shows: picked))
         XCTAssertEqual(text.components(separatedBy: "\n").filter { $0.hasPrefix("- Show ") }.count, 200)
-        XCTAssertEqual(AIBriefJob.tidyPrivacyLine(followCount: 400),
+        XCTAssertEqual(TidyShows(subscriptions: subscriptions).privacyLine,
                        "The brief lists the names and links of 200 of the 400 shows you follow.")
-        XCTAssertEqual(AIBriefJob.tidyPrivacyLine(followCount: 23), "The brief lists the 23 shows you follow.")
-        XCTAssertEqual(AIBriefJob.tidyPrivacyLine(followCount: 1), "The brief lists the 1 show you follow.")
+    }
+
+    func testTidyLeavesPrivateFeedsOutByLinkAndName() {
+        let shows = TidyShows(subscriptions: [follow(1), follow(2, url: privateURL, title: "Supporters Hour"), follow(3)])
+        XCTAssertEqual(shows.shows.map(\.title), ["Show 3", "Show 1"])
+        let text = prompt(.tidy(theme: "Science", count: 10, shows: shows.shows))
+        XCTAssertFalse(text.contains("abc123"))
+        XCTAssertFalse(text.contains("Supporters Hour"))
+        XCTAssertTrue(text.contains("https://feeds.example.com/1.xml"), "a public link stays exactly as followed")
+        XCTAssertEqual(shows.leftOut, ["Supporters Hour"])
+    }
+
+    func testTidyPromptRefusesAPrivateAddressFromAnyCaller() {
+        let text = prompt(.tidy(theme: "Science", count: 10, shows: [
+            .init(title: "Supporters Hour", url: "  \(privateURL) "), .init(title: "", url: privateURL),
+            .init(title: privateURL, url: "https://feeds.example.com/1.xml"),
+        ]))
+        XCTAssertFalse(text.contains("abc123"))
+        XCTAssertFalse(text.contains("Supporters Hour"))
+        XCTAssertTrue(text.contains("- feeds.example.org — https://feeds.example.com/1.xml"))
+    }
+
+    func testTidyDropsPrivateShowsBeforeTheCap() {
+        let publicShows = (0..<50).map { follow($0) }
+        let newerPrivate = (50..<250).map { follow($0, url: "https://feeds.example.org/\($0)?token=abc") }
+        let shows = TidyShows(subscriptions: publicShows + newerPrivate)
+        XCTAssertEqual(shows.listed.count, 50)
+        XCTAssertEqual(shows.privacyLine, "The brief lists the names and links of 50 of the 250 shows you follow.")
+    }
+
+    func testTidyWordsForEveryCount() {
+        func shows(_ publicCount: Int, _ privateNames: [String]) -> TidyShows {
+            TidyShows(subscriptions: (0..<publicCount).map { follow($0) } + privateNames.enumerated().map { index, name in
+                follow(1000 - index, url: "\(privateURL)&n=\(index)", title: name)
+            })
+        }
+        XCTAssertEqual(shows(1, []).privacyLine, "The brief lists the name and link of the 1 show you follow.")
+        XCTAssertEqual(shows(12, []).privacyLine, "The brief lists the names and links of the 12 shows you follow.")
+        XCTAssertNil(shows(12, []).leftOutLine)
+        XCTAssertEqual(shows(12, ["Supporters Hour"]).privacyLine,
+                       "The brief lists the names and links of 12 of the 13 shows you follow.")
+        XCTAssertEqual(shows(12, ["Supporters Hour"]).leftOutLine,
+                       "1 private feed is left out: its link works like a password. You can add Supporters Hour to the collection yourself.")
+        XCTAssertEqual(shows(1, ["Back Room"]).privacyLine, "The brief lists the name and link of 1 of the 2 shows you follow.")
+        XCTAssertEqual(shows(1, ["Back Room", "Supporters Hour"]).leftOutLine,
+                       "2 private feeds are left out: their links work like a password. You can add Back Room and Supporters Hour to the collection yourself.")
+        XCTAssertEqual(shows(1, ["A", "B", "C"]).leftOutNames, "A, B and 1 more")
+        XCTAssertEqual(shows(1, ["Back Room", "Supporters Hour", "C", "D"]).leftOutNames, "Back Room, Supporters Hour and 2 more")
+
+        XCTAssertEqual(shows(12, []).note.text, "The brief lists the names and links of the 12 shows you follow.")
+        XCTAssertEqual(shows(12, ["Supporters Hour"]).note.text,
+                       "The brief lists the names and links of 12 of the 13 shows you follow. 1 private feed is left out: its link works like a password. Left out: Supporters Hour.")
+        XCTAssertEqual(shows(1, ["Back Room", "Supporters Hour"]).note.text,
+                       "The brief lists the name and link of 1 of the 3 shows you follow. 2 private feeds are left out: their links work like a password. Left out: Back Room and Supporters Hour.")
+        XCTAssertTrue(shows(1, ["A"]).note.canCopy)
+        XCTAssertEqual(shows(0, []).note.text, "Follow a few shows first.")
+        XCTAssertFalse(shows(0, []).note.canCopy)
+        XCTAssertEqual(shows(0, ["A"]).note.text, "All your shows are private feeds.")
+        XCTAssertFalse(shows(0, ["A"]).note.canCopy)
+    }
+
+    func testAShowNamedByItsAddressIsSaidAsItsSite() {
+        let table: [(String, String)] = [
+            ("https://feeds.example.org/rss?token=abc", "feeds.example.org"),
+            ("feeds.example.org/rss?token=abc", "feeds.example.org"),
+            ("feeds.example.org:443/rss?token=abc", "feeds.example.org"), ("Dr.Who?", "Dr.Who?"), ("AC/DC", "AC/DC"), ("St.Louis/Memphis", "St.Louis/Memphis"), ("Vol.II/III", "Vol.II/III"),
+            ("file:///x/notes.txt", "a private link"),
+            ("Notes on https://feeds.example.org/rss?token=abc today", "Notes on feeds.example.org today"),
+            ("Read https://example.org/a first", "Read https://example.org/a first"),
+            ("Feeds.Example.Org/rss?key=abc", "Feeds.Example.Org"),
+            ("Notes on feeds.example.org/rss?token=abc", "Notes on feeds.example.org"), ("9.5/10", "9.5/10"), ("Why?", "Why?"), ("Node.js", "Node.js"), ("Back Room", "Back Room"),
+        ]
+        for (title, name) in table { XCTAssertEqual(AIBriefLink.name(title), name, title) }
     }
 
     // Host test 6 and the first-run starting state.
     func testTidyNeedsAFollowedShow() {
-        XCTAssertFalse(AIBriefJob.isAvailable(.tidy, followCount: 0))
-        XCTAssertTrue(AIBriefJob.isAvailable(.tidy, followCount: 1))
+        let none = TidyShows(subscriptions: [])
+        let onlyPrivate = TidyShows(subscriptions: [follow(1, url: privateURL)])
+        XCTAssertFalse(AIBriefJob.isAvailable(.tidy, shows: none))
+        XCTAssertFalse(AIBriefJob.isAvailable(.tidy, shows: onlyPrivate))
+        XCTAssertTrue(AIBriefJob.isAvailable(.tidy, shows: TidyShows(subscriptions: [follow(1)])))
+        XCTAssertEqual(AIBriefJob.tileExample(.tidy, shows: onlyPrivate), "All your shows are private feeds")
+        XCTAssertEqual(AIBriefJob.tileAccessibilityLabel(.tidy, shows: onlyPrivate),
+                       "Tidy my shows, dimmed. All your shows are private feeds.")
         for tile in [AIBriefJob.Tile.newShows, .crashCourse, .friend] {
-            XCTAssertTrue(AIBriefJob.isAvailable(tile, followCount: 0))
+            XCTAssertTrue(AIBriefJob.isAvailable(tile, shows: none))
         }
-        XCTAssertEqual(AIBriefJob.tileExample(.tidy, followCount: 0), "Follow a few shows first")
-        XCTAssertEqual(AIBriefJob.tileAccessibilityLabel(.tidy, followCount: 0), "Tidy my shows, dimmed. Follow a few shows first.")
-        XCTAssertEqual(AIBriefJob.tileAccessibilityLabel(.newShows, followCount: 0), "New shows. Space news to follow.")
+        XCTAssertEqual(AIBriefJob.tileExample(.tidy, shows: none), "Follow a few shows first")
+        XCTAssertEqual(AIBriefJob.tileAccessibilityLabel(.tidy, shows: none), "Tidy my shows, dimmed. Follow a few shows first.")
+        XCTAssertEqual(AIBriefJob.tileAccessibilityLabel(.newShows, shows: none), "New shows. Space news to follow.")
         XCTAssertEqual(AIBriefJob.Tile.allCases.map(\.title), ["New shows", "Crash course", "For a friend", "Tidy my shows"])
     }
 

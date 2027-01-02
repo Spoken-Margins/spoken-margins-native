@@ -77,7 +77,7 @@ struct ResearchWhatNextSheet: View {
         row.progress.entries.map { entry in
             let isFinished = entry.state == .finished
             return ResearchNextRound.Source(
-                title: entry.row.title, url: entry.row.sourceURL,
+                title: entry.row.title, url: entry.row.sourceLinkIsRestricted ? nil : entry.row.sourceURL,
                 percentHeard: isFinished ? 100 : (entry.row.continuationProgressPercent ?? 0), isFinished: isFinished)
         }
     }

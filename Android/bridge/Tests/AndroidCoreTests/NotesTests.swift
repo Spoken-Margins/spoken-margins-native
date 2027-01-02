@@ -162,6 +162,29 @@ extension CoreDispatchSuites.CoreDispatchTests {
         #expect(try CoreContext.current().store.loadListeningRules().count == 1)
     }
 
+    @Test func aTidyBriefLeavesPrivateFeedsOutAndItsNoteSaysSo() async throws {
+        _ = try await library()
+        let store = try CoreContext.current().store
+        for (index, (title, url)) in [
+            ("Open Tides", "https://feeds.example.com/tides.xml"), ("Back Room", "https://feeds.example.org/desk?token=abc123"),
+        ].enumerated() {
+            try store.saveFeedSubscription(FeedSubscription(
+                id: "s\(index)",
+                source: SourceIdentity(id: "src\(index)", kind: .podcastFeed, canonicalURL: url, host: "feeds.example.com", title: title),
+                createdAt: Date(timeIntervalSince1970: 1_700_000_000 + Double(index))))
+        }
+        let note = try await dictionary("notes.ai.tidyNote")
+        #expect(note["text"] as? String == "The brief lists the name and link of 1 of the 2 shows you follow. "
+            + "1 private feed is left out: its link works like a password. Left out: Back Room.")
+        #expect(note["canCopy"] as? Bool == true)
+        let brief = try #require(try await dictionary("notes.ai.brief", [
+            "tile": "tidy", "topic": "Science", "name": "", "size": "", "level": "", "pace": "", "friendTime": "",
+        ])["text"] as? String)
+        #expect(brief.contains("- Open Tides — https://feeds.example.com/tides.xml"))
+        #expect(!brief.contains("abc123"))
+        #expect(!brief.contains("Back Room"))
+    }
+
     @Test func aBriefNamesTheTopicAndAReplyGivesItsLinks() async throws {
         _ = try await library()
         let prompt = try await dictionary("notes.ai.brief", [

@@ -197,12 +197,17 @@ public enum StopLayerPlan {
         }
         if only.url == nil, let title = only.title {
             let key = StopLayerReply.titleKey(title)
-            if !key.isEmpty, key == StopLayerReply.titleKey(item.title) { return .stops(reply, only) }
+            if !key.isEmpty, titleKeys(item.title).contains(key) { return .stops(reply, only) }
         }
         if let other = matchItem(only, in: library.filter { $0.id != item.id }) {
             return .refused(otherItemMessage(title: other.title))
         }
         return .stops(reply, only)
+    }
+
+    /// An item's title as a reply may say it: as saved, or as the prompt wrote it (`AIBriefLink.name`).
+    private static func titleKeys(_ title: String) -> [String] {
+        [StopLayerReply.titleKey(title), StopLayerReply.titleKey(AIBriefLink.name(title))]
     }
 
     /// The Library item an entry's stops are for, away from the sheet: by link (the form packets use), else, for an entry
@@ -217,7 +222,7 @@ public enum StopLayerPlan {
         let key = StopLayerReply.titleKey(title)
         guard !key.isEmpty else { return nil }
         let keyed = library.map { (candidate: $0, key: StopLayerReply.titleKey($0.title)) }
-        let found = keyed.filter { $0.key == key }
+        let found = keyed.filter { $0.key == key || titleKeys($0.candidate.title).contains(key) }
         if !found.isEmpty { return found.count == 1 ? found[0].candidate : nil }
         if let main = StopLayerReply.mainTitleKey(key) {
             let byWhole = keyed.filter { $0.key == main }
