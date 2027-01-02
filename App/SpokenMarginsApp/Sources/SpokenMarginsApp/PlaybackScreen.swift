@@ -1466,7 +1466,11 @@ struct PlaybackScreen: View {
             // away (#5898). In the scrolling rows, Mark complete arriving at three quarters of an item made them taller
             // than the dock, and resting at the bottom hid the bar on an iPhone SE at accessibility3 and 5. The chapter
             // row stays a scroll up, as #1933 chose.
-            if pinsProgressAtDockTop && !dockIsCompact { playbackPosition.dockPinnedUnderHeader() }
+            if pinsProgressAtDockTop && !dockIsCompact {
+                playbackPosition
+                    .environment(\.playbackScrubberStatus, pinnedScrubberStatus)
+                    .dockPinnedUnderHeader()
+            }
         } footer: {
             dockPaneSwitch.padding(.horizontal, dockIsCompact ? 22 : 0)
         }
@@ -1526,8 +1530,10 @@ struct PlaybackScreen: View {
                     backwardSpeech: model.chapterRowBackwardSpeech,
                     forwardSpeech: model.chapterRowForwardSpeech,
                     skimLocked: model.snapshot.isRecording,
-                    waitingText: model.playbackStartSlotText, // "Preparing voice…", or why a start ended without sound (#5905)
-                    startGaveUp: model.playbackStartGaveUp,
+                    // "Preparing voice…", "Waiting for audio…", or why a start ended without sound (#5905). Where the
+                    // pinned bar says it, this row keeps the title (#7196).
+                    waitingText: statusInPinnedBar ? nil : model.playbackStartSlotText,
+                    startGaveUp: !statusInPinnedBar && model.playbackStartGaveUp,
                     showItem: model.openCurrentPlaybackItem,
                     nextChapter: model.nextChapterFromChapterRow,
                     skimBackward: model.skimBackward,
@@ -1630,6 +1636,16 @@ struct PlaybackScreen: View {
     private var splitScrubberStatus: PlaybackScrubberStatus? {
         guard activeSplit != nil, let text = model.playbackStartSlotText else { return nil }
         return PlaybackScrubberStatus(text: text, gaveUp: model.playbackStartGaveUp)
+    }
+
+    /// Upright on an iPhone at accessibility sizes the dock can start under the chapter row (#7073), which left
+    /// "Waiting for audio…" and the give-up words scrolled out of sight (Test Desk, #7196). They go in the times' room of
+    /// the pinned bar, which is always in view.
+    private var statusInPinnedBar: Bool { pinsProgressAtDockTop && horizontalSizeClass == .compact }
+
+    private var pinnedScrubberStatus: PlaybackScrubberStatus? {
+        guard statusInPinnedBar, let text = model.playbackStartSlotText else { return nil }
+        return PlaybackScrubberStatus(text: text, gaveUp: model.playbackStartGaveUp, inTimesRoom: true)
     }
 
     /// Add a Margin with the pencil, and under it on Now the end line (Mark complete, Export, Share; #6166), or Return to
@@ -2461,7 +2477,10 @@ struct PlaybackScreen: View {
     /// In the landscape split's column at accessibility sizes the scrubber's labels go under the bar, so the bar keeps
     /// the column's width (#5490 Design). Elsewhere the row moves them under the bar itself when, at their widest, they
     /// would leave it narrower than `PlaybackScrubberFit.minimumBarWidth` (#5957).
-    private var scrubberLabelsUnderBar: Bool { activeSplit != nil && dynamicTypeSize.isAccessibilitySize }
+    // Under the bar wherever the status may take their place, so it has the row's width and nothing moves for it (#7196).
+    private var scrubberLabelsUnderBar: Bool {
+        statusInPinnedBar || (activeSplit != nil && dynamicTypeSize.isAccessibilitySize)
+    }
 
     @ViewBuilder
     private var playbackPosition: some View {

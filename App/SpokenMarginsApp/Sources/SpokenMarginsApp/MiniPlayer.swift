@@ -130,7 +130,7 @@ struct MiniPlayerBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Open Now Playing")
-            .accessibilityValue("\(model.playbackItemHeaderTitle)\(DraftDetail.spokenSuffix(model.playbackDraftNumber)), \(model.playbackChapterHeaderTitle ?? "Source"), \(model.playbackStartGaveUp ? model.playbackStartSlotText ?? "" : "\(model.displayPlaybackProgressPercent) percent")")
+            .accessibilityValue("\(model.playbackItemHeaderTitle)\(DraftDetail.spokenSuffix(model.playbackDraftNumber)), \(model.playbackChapterHeaderTitle ?? "Source"), \(model.playbackStartGaveUp || model.snapshot.audioWait == .shown ? model.playbackStartSlotText ?? "\(model.displayPlaybackProgressPercent) percent" : "\(model.displayPlaybackProgressPercent) percent")")
             .accessibilityIdentifier("miniPlayer.open.button")
 
             HStack(spacing: Self.controlSpacing) {

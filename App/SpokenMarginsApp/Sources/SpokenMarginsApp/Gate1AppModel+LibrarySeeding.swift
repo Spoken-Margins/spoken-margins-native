@@ -103,6 +103,7 @@ extension Gate1AppModel {
                     forKey: Self.welcomeSampleSeedVersionKey
                 )
             }
+            try UITestingLaunchSeedWriter.seedStallStreamIfRequested(into: store) // Debug only (#7196)
             // The engine is installed in `finishLibraryBootstrap`, after the Library read: installing it turns on the
             // Lock Screen and Live Activity command queue, whose commands must find the restored session (#3752).
             let recordingDraftNotice = reconcileRecordingDrafts(store: store)

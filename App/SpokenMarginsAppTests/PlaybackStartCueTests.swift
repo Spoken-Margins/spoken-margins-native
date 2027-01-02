@@ -44,6 +44,29 @@ final class PlaybackStartCueTests: XCTestCase {
         XCTAssertEqual(recorded["lastFirstAudioMs"], "14000")
     }
 
+    /// #7196: audio silent five seconds after its start chimes as a silent start does, stops when it sounds again, and
+    /// is not counted as a time to first audio.
+    func testAWaitShownMidPlayChimesAndStopsWhenSoundReturns() async throws {
+        let cue = makeCue()
+        cue.observe(snapshot("article", .playing))
+        recorded = [:]
+
+        var waiting = snapshot("article", .playing)
+        waiting.audioWait = .shown
+        cue.observe(waiting)
+        let pending = cue.cueTask
+        XCTAssertNotNil(pending)
+        clock += 1
+        try await pollUntil { self.chimes == 1 }
+        clock += 3
+        cue.observe(snapshot("article", .playing))
+
+        XCTAssertNil(cue.cueTask)
+        XCTAssertEqual(recorded["lastAudioWaitMs"], "article:4000")
+        XCTAssertNil(recorded["firstAudioMs:article"])
+        XCTAssertNil(recorded["lastFirstAudioMs"])
+    }
+
     func testQuickStartHasNoChime() async throws {
         let cue = makeCue()
 

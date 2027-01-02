@@ -54,7 +54,8 @@ extension Gate1AppModel {
             return
         }
         // The draft ended under the last change (its end is the draft's end): finished, already paused.
-        if !current.status.isPlaybackActive, current.currentPlaybackProgressPercent >= ItemFinishedRule.atEndPercent {
+        if !current.status.isPlaybackActive, !current.stoppedByWaitOrFailure,
+           current.currentPlaybackProgressPercent >= ItemFinishedRule.atEndPercent {
             if active.run.sourceEnded() {
                 draftChanges = active
                 AccessibilityNotification.Announcement(active.run.announcement).post()

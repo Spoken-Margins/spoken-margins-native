@@ -300,6 +300,33 @@ final class NarrationStartupProtectionTests: XCTestCase {
         _ = try engine.inspectSession(sessionId: session.id)
         return (engine, audio)
     }
+
+    /// #7196: audio silent after its start holds background time, and losing it ends the silence before it is given back.
+    @MainActor
+    func testAWaitHoldsBackgroundTimeAndExpiryGivesUpBeforeReleasing() {
+        let ledger = Ledger()
+        var endsWhenGivingUp: Int?
+        var protection: NarrationStartupProtection!
+        protection = NarrationStartupProtection(
+            begin: { _, expired in ledger.take(expired) },
+            record: { _, _ in },
+            outcomeChanged: { ledger.outcomes.append($0) },
+            giveUpSilent: {
+                endsWhenGivingUp = ledger.ends
+                protection.statusChanged(to: .paused, itemId: "e", eligible: { true })
+            }
+        )
+        protection.statusChanged(to: .playing, itemId: "e", eligible: { true })
+        XCTAssertEqual(ledger.begins, 0)
+        protection.statusChanged(to: .playing, itemId: "e", waiting: true, eligible: { false })
+        protection.statusChanged(to: .playing, itemId: "e", waiting: true, eligible: { false })
+        XCTAssertEqual(ledger.begins, 1)
+        ledger.expire(0)
+        XCTAssertEqual(endsWhenGivingUp, 0, "the player is silenced while the time is still held")
+        XCTAssertEqual(ledger.ends, 1)
+        XCTAssertEqual(ledger.outcomes, [.protected, .expired])
+    }
+
 }
 
 /// Counts the background time asked for and given back, standing in for UIApplication's background tasks.
@@ -329,6 +356,12 @@ private final class Ledger {
             outcomeChanged: { [unowned self] in self.outcomes.append($0) },
             now: now
         )
+    }
+
+    func take(_ expired: @escaping @MainActor () -> Void) -> (@MainActor () -> Void)? {
+        begins += 1
+        expiries.append(expired)
+        return { [unowned self] in ends += 1 }
     }
 
     func expire(_ index: Int) {

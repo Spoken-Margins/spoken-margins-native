@@ -296,6 +296,8 @@ public protocol AudioPlaybackClient {
     @discardableResult
     func captureHeardAudio(_ request: PostResumeAudioSampleRequest) -> Bool
     func pause() throws
+    /// The engine ended a silent start or wait (#7196). A pause; a client whose player may be dead also builds a new one at the next play.
+    func giveUpPlayback() throws
     func stop() throws
 }
 
@@ -396,6 +398,7 @@ public protocol TextAudioPreparationClient: Sendable {
 }
 
 public extension AudioPlaybackClient {
+    func giveUpPlayback() throws { try pause() }
     func currentPlayerRate() -> Double? { nil }
 
     func configureMediaContext(_ context: PlaybackMediaContext?) throws {}

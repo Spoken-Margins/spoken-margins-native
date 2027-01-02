@@ -73,6 +73,8 @@ public final class SessionEngine {
     private let textAudio: TextAudioPreparationClient?
     /// However long rendered audio takes, a start ends by then (#235).
     private var startAttempt: PlaybackStartAttempt
+    private var playbackWait = PlaybackWait()
+    private var endedWait: PlaybackWait.Ended?
     let now: () -> Date
     /// Set when a listener's start command arrives; the next published start carries it (#357).
     private var playbackRequestedAt: Date?
@@ -842,6 +844,7 @@ public final class SessionEngine {
             try audio.pause()
             snapshot.status = .paused
         } else if snapshot.status == .starting {
+            if startAttempt.isLongPast(now: now()), audio.playbackStartStatus(targetId: session.currentTargetId) != .confirmed { return giveUpSilentPlayback(reason: "app_was_away") }
             let startStatus = playbackStartStatus(for: session.currentTargetId, attemptId: startAttempt.currentAttemptId)
             if let recovered = currentSession, recovered.currentTargetId != session.currentTargetId {
                 // Start recovery moved playback to another target (#237); don't persist the old one.
@@ -879,6 +882,7 @@ public final class SessionEngine {
                     currentSession = session
                     try persistSession(session)
                 }
+                quietGivenUpPlayer()
                 snapshot.lastFailure = "playback_start_failed:\(message)"
                 publish(status: .failed, phase: session.phase)
                 return snapshot
@@ -893,9 +897,22 @@ public final class SessionEngine {
                     currentSession = session
                     try persistSession(session)
                 }
-                snapshot.lastFailure = "playback_failed:\(message)"
-                publish(status: .failed, phase: session.phase)
-                return snapshot
+                return stopMidPlay(failure: "\(PlaybackStartGaveUp.failedPrefix)\(message)")
+            }
+            let source = playbackWait.isActive || transportState == .waiting ? waitSource(for: session) : nil
+            let clockMs = source == nil || source == .voice ? nil : audio.currentMediaTimeMs()
+            let claimsPlaying = transportState == .playing && playbackWait.isActive
+                && !playbackWait.soundReturned(clockMs: clockMs, now: now())
+            if let source, transportState == .waiting || claimsPlaying, !playbackCompleted {
+                switch playbackWait.observe(
+                    targetId: session.currentTargetId, source: source, clockMs: clockMs, claimsPlaying: claimsPlaying, now: now()) {
+                case .waiting(let phase): snapshot.audioWait = phase
+                case .giveUp:
+                    currentSession = updated
+                    return stopMidPlay(failure: "\(PlaybackStartGaveUp.waitedOutPrefix)playback_wait_timeout")
+                }
+            } else {
+                endPlaybackWait(outcome: transportState == .playing ? "sound" : "other")
             }
         }
         if playbackCompleted {
@@ -5219,6 +5236,7 @@ public final class SessionEngine {
         if status != .starting {
             startAttempt.clear()
         }
+        if status != .playing || currentSession?.id != snapshot.sessionId { endPlaybackWait(outcome: "interrupted") }
         // A stall pause's reason holds only while that session stays paused (#5926): a play, a recording, a failure or
         // another item is something else happening. The listener's own pause and stop forget it too (`forgetStallPause`).
         if status != .paused || currentSession?.id != snapshot.sessionId { forgetStallPause() }
@@ -5281,6 +5299,7 @@ public final class SessionEngine {
         case .pending:
             publish(status: .starting, phase: phase)
         case .failed(let message):
+            quietGivenUpPlayer()
             snapshot.lastFailure = "playback_start_failed:\(message)"
             publish(status: .failed, phase: phase)
         }
@@ -5478,9 +5497,63 @@ public final class SessionEngine {
         }
     }
 
-    /// The voice's stall pause (#5926) is no longer what the snapshot shows.
+    private func endPlaybackWait(outcome: String) {
+        if let ended = playbackWait.end(outcome: outcome, now: now()) { endedWait = ended }
+        snapshot.audioWait = nil
+    }
+
+    /// The last wait of five seconds or more that ended, once, for the app's `playback.wait` diagnostic (#7196).
+    public func takeEndedWait() -> PlaybackWait.Ended? {
+        defer { endedWait = nil }
+        return endedWait
+    }
+
+    /// Whether the current session's audio is streamed, so a silent start of it needs background time (#7196).
+    public var currentAudioIsStream: Bool {
+        currentSession.map { waitSource(for: $0) == .stream } ?? false
+    }
+
+    private func stopMidPlay(failure: String) -> SessionSnapshot {
+        guard let session = currentSession else { return snapshot }
+        quietGivenUpPlayer() // silence first, then save (#7198)
+        try? persistSession(session)
+        interruptionResumePoint.forget()
+        endPlaybackWait(outcome: failure.hasPrefix(PlaybackStartGaveUp.failedPrefix) ? "failed" : "gave_up")
+        publish(status: .paused, phase: session.phase)
+        snapshot.lastFailure = failure
+        return snapshot
+    }
+
+    /// iOS is about to suspend the app while a start or a wait is silent: end it now, so nothing starts by itself on return.
+    @discardableResult
+    public func giveUpSilentPlayback(reason: String) -> SessionSnapshot {
+        // The snapshot can be half a second old, so the player is asked again: sound that has begun is left alone.
+        guard let targetId = currentSession?.currentTargetId else { return snapshot }
+        switch snapshot.status {
+        case .starting where audio.playbackStartStatus(targetId: targetId) != .confirmed,
+             .playing where snapshot.audioWait != nil && audio.playbackTransportState(targetId: targetId) == .waiting:
+            return stopMidPlay(failure: "\(PlaybackStartGaveUp.waitedOutPrefix)\(reason)")
+        default:
+            return snapshot
+        }
+    }
+
+    private func quietGivenUpPlayer() { try? audio.giveUpPlayback() }
+
+    private func waitSource(for session: Session) -> PlaybackWait.Source {
+        guard session.currentTargetType == .transcriptBackedMedia || session.currentTargetType == .browserOwnedMedia
+            || isPlayingPublisherAudio(session) else {
+            return PreparedNarrationFallback.fileURL(forTargetId: session.currentTargetId) == nil ? .voice : .localFile
+        }
+        let address = playbackMediaContext(for: session)?.playbackURL ?? session.currentTargetId
+        return ["http", "https"].contains(URL(string: address)?.scheme?.lowercased() ?? "") ? .stream : .localFile
+    }
+
+    /// The voice's stall pause (#5926), or a wait or failure's stop (#7196), is no longer what the snapshot shows.
     private func forgetStallPause() {
-        if snapshot.lastFailure?.hasPrefix(PlaybackStartGaveUp.stallPrefix) == true {
+        if let failure = snapshot.lastFailure,
+           failure.hasPrefix(PlaybackStartGaveUp.stallPrefix) || failure.hasPrefix(PlaybackStartGaveUp.waitedOutPrefix)
+            || failure.hasPrefix(PlaybackStartGaveUp.failedPrefix) {
             snapshot.lastFailure = nil
         }
     }

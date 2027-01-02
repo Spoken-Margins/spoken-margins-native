@@ -520,7 +520,8 @@ final class Gate1AppModel: ObservableObject {
     private lazy var narrationStartupProtection = NarrationStartupProtection(
         begin: NarrationStartupBackgroundTime.begin,
         record: { [weak self] kind, fields in self?.recordDeveloperDiagnostic(kind, fields) },
-        outcomeChanged: { [weak self] in self?.diagnostics["textAudioBackgroundStartup"] = $0.rawValue }
+        outcomeChanged: { [weak self] in self?.diagnostics["textAudioBackgroundStartup"] = $0.rawValue },
+        giveUpSilent: { [weak self] in self?.giveUpSilentPlayback() }
     )
     /// Background time over each seam between two chunks of on-device narration (#540).
     lazy var handOverBackgroundHold = HandOverBackgroundHold(
@@ -908,7 +909,8 @@ final class Gate1AppModel: ObservableObject {
             let completedCurrentAudio = previousStatus.isPlaybackActive &&
                 updated.status == .paused &&
                 previousTargetId == updated.targetId &&
-                updated.currentPlaybackProgressPercent >= ItemFinishedRule.atEndPercent
+                updated.currentPlaybackProgressPercent >= ItemFinishedRule.atEndPercent &&
+                !updated.stoppedByWaitOrFailure
             if updated != self.snapshot {
                 self.snapshot = updated
             }
@@ -954,7 +956,8 @@ final class Gate1AppModel: ObservableObject {
             let completedCurrentAudio = previousStatus.isPlaybackActive &&
                 updated.status == .paused &&
                 previousTargetId == updated.targetId &&
-                updated.currentPlaybackProgressPercent >= ItemFinishedRule.atEndPercent
+                updated.currentPlaybackProgressPercent >= ItemFinishedRule.atEndPercent &&
+                !updated.stoppedByWaitOrFailure
             if updated != snapshot {
                 snapshot = updated
             }
@@ -1333,8 +1336,8 @@ final class Gate1AppModel: ObservableObject {
 
     func reconcileNarrationStartupProtection() {
         let itemId = snapshot.itemId
-        narrationStartupProtection.statusChanged(to: snapshot.status, itemId: itemId) {
-            itemId.map { narrationRendersOnDevice(itemId: $0) } ?? false
+        narrationStartupProtection.statusChanged(to: snapshot.status, itemId: itemId, waiting: snapshot.audioWait != nil) {
+            engine?.currentAudioIsStream == true || (itemId.map { narrationRendersOnDevice(itemId: $0) } ?? false)
         }
     }
 

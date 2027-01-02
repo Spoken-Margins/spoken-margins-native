@@ -770,3 +770,7 @@ Packages/SessionKit/Sources/SessionKitSupertonic/SupertonicSpeechPlaybackClient.
 Packages/SessionKit/Sources/SessionKitSupertonic/SupertonicSpeechPlaybackClient.swift	stallContextFields["lastRateChangeAgoMs"]	ms(now - change.at)	1	Int ms, SupertonicSpeechPlaybackClient.swift:3418
 Packages/SessionKit/Sources/SessionKitSupertonic/SupertonicSpeechPlaybackClient.swift	stallContextFields["playerAgeMs"]	playerAge	1	Int ms or none, SupertonicSpeechPlaybackClient.swift:3413
 Packages/SessionKit/Sources/SessionKitSupertonic/SupertonicSpeechPlaybackClient.swift	stallContextFields["startRequestedAgoMs"]	startAgo	1	Int ms or never, SupertonicSpeechPlaybackClient.swift:3414
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+StartGaveUp.swift	recordDeveloperDiagnostic("playback.wait")["background"]	String(UIApplication.shared.applicationState == .background)	1	true or false
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+StartGaveUp.swift	recordDeveloperDiagnostic("playback.wait")["offline"]	String(connectivity.isOffline)	1	true or false
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+StartGaveUp.swift	recordDeveloperDiagnostic("playback.wait")["outcome"]	ended.outcome	1	one of the engine's fixed words: sound, other, interrupted, failed, gave_up
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+StartGaveUp.swift	recordDeveloperDiagnostic("playback.wait")["seconds"]	String(ended.seconds)	1	a number

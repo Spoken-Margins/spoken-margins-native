@@ -72,7 +72,8 @@ extension Gate1AppModel {
     /// The player reached the end of the item, playing or scrubbed there. The tick calls this after the shared-Margin
     /// gate, so a friend's Margin that plays "after the others" never sounds as the quiet listen ends.
     func endQuietListenIfReachedEnd(_ current: SessionSnapshot) {
-        guard let itemId = current.itemId, QuietListen.reachedEnd(progressPercent: current.currentPlaybackProgressPercent),
+        guard let itemId = current.itemId, !current.stoppedByWaitOrFailure, // a dead stream is not the end (#7196)
+              QuietListen.reachedEnd(progressPercent: current.currentPlaybackProgressPercent),
               isQuietListen(itemId: itemId) else { return }
         endQuietListen(itemId: itemId, reason: .endReached)
     }

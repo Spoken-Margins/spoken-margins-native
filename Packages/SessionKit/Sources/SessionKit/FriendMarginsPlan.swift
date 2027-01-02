@@ -61,6 +61,7 @@ public enum FriendMarginsPlan {
     /// opening a finished item must not play its Margins that wait for the end.
     public static func episodeEndReached(previous: SessionSnapshot, current: SessionSnapshot) -> Bool {
         guard previous.itemId != nil, previous.itemId == current.itemId, previous.sessionId == current.sessionId,
+              !current.stoppedByWaitOrFailure,
               current.currentPlaybackProgressPercent >= ItemFinishedRule.atEndPercent else { return false }
         return previous.currentPlaybackProgressPercent < ItemFinishedRule.atEndPercent
             || (previous.status.isPlaybackActive && current.status == .paused)

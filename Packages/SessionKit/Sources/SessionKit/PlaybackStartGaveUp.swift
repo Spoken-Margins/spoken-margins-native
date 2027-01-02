@@ -34,6 +34,11 @@ public enum PlaybackStartGaveUp {
     /// The prefix the engine gives the voice's own stall pause (`SessionEngine.markStalledPause`, #5926).
     public static let stallPrefix = "playback_stalled:"
 
+    /// The prefixes the engine gives a playback it stopped because nothing was sounding, and one whose player failed
+    /// after it started (#7196). Neither may start with `failurePrefix`, which makes a friend's Margins play (#3392).
+    public static let waitedOutPrefix = "playback_waited_out:"
+    public static let failedPrefix = "playback_failed:"
+
     /// The key of the banner's Retry, so a start that later plays can take the offer away.
     public static let retryKey = "playback.startGaveUp"
 
@@ -44,7 +49,14 @@ public enum PlaybackStartGaveUp {
     /// The voice's stall pause (#5926) counts too: `.paused` with its own reason, which the engine keeps only while that
     /// pause lasts.
     public static func isGivenUp(_ start: Start) -> Bool {
-        isStartGivenUp(start) || isStalled(start)
+        isStartGivenUp(start) || isStalled(start) || isStoppedMidPlay(start)
+    }
+
+    /// A wait that ran out, or a player that failed, stopped playback (#7196). It counts only while paused for it.
+    public static func isStoppedMidPlay(_ start: Start) -> Bool {
+        guard start.itemId != nil else { return false }
+        return start.status == .paused
+            && (start.lastFailure?.hasPrefix(failedPrefix) == true || start.lastFailure?.hasPrefix(waitedOutPrefix) == true)
     }
 
     /// The start ended at the engine's cap without sound.
@@ -74,6 +86,7 @@ public enum PlaybackStartGaveUp {
     public static func justGaveUp(from old: Start, to new: Start) -> Bool {
         guard old.itemId == new.itemId else { return false }
         if old.status == .starting, isStartGivenUp(new) { return true }
+        if old.status.isPlaybackActive, isStoppedMidPlay(new) { return true }
         return !isStalled(old) && isStalled(new)
     }
 
@@ -94,8 +107,11 @@ public enum PlaybackStartGaveUp {
     }
 
     /// The banner's words for this give-up: the start's, or the voice's stall pause's (#5926).
-    public static func bannerMessage(_ start: Start, isMedia: Bool) -> String {
-        isStalled(start) ? stallBannerMessage : bannerMessage(isMedia: isMedia)
+    public static func bannerMessage(_ start: Start, isMedia: Bool, offline: Bool = false) -> String {
+        if isStoppedMidPlay(start), isMedia {
+            return offline ? "There's no signal, so playback stopped." : "The audio stopped, so nothing is playing."
+        }
+        return isStalled(start) || isStoppedMidPlay(start) ? stallBannerMessage : bannerMessage(isMedia: isMedia)
     }
 
     /// The Now pane's line after the voice's stall pause (#5926). Only the on-device voice pauses itself this way, so
@@ -112,15 +128,37 @@ public enum PlaybackStartGaveUp {
     /// `short` is the mini player's form. `anotherVoiceHasTransport`: a Margin's voice, a recording or a skim bridge has
     /// Play over the failed item, so the give-up words would contradict what is sounding and stand down; a silent start
     /// keeps its waiting words regardless (audit of 8485465).
-    public static func slotText(_ start: Start, isMedia: Bool, short: Bool = false, anotherVoiceHasTransport: Bool = false) -> String? {
+    public static func slotText(
+        _ start: Start, isMedia: Bool, short: Bool = false, anotherVoiceHasTransport: Bool = false,
+        wait: PlaybackWaitPhase? = nil, offline: Bool = false
+    ) -> String? {
         if start.status == .starting { return PlaybackStartWatch.waitingText(isMedia: isMedia) }
+        if start.status == .playing, wait == .shown, !anotherVoiceHasTransport {
+            return midPlayWaitingText(isMedia: isMedia, short: short, offline: offline)
+        }
         guard isGivenUp(start, anotherVoiceHasTransport: anotherVoiceHasTransport) else { return nil }
-        if isStalled(start) { return short ? stallShortLine : stallStatusLine }
+        if isStoppedMidPlay(start), isMedia { return short ? "Audio stopped" : "Audio stopped. Tap Play to try again." }
+        if isStalled(start) || isStoppedMidPlay(start) { return short ? stallShortLine : stallStatusLine }
         return short ? shortLine(isMedia: isMedia) : statusLine(isMedia: isMedia)
+    }
+
+    /// The words while audio that had started is silent (#7196).
+    static func midPlayWaitingText(isMedia: Bool, short: Bool, offline: Bool) -> String {
+        guard isMedia else { return PlaybackStartWatch.waitingText(isMedia: false) }
+        if offline { return short ? "No signal" : "No signal. Waiting…" }
+        return short ? "Waiting…" : "Waiting for audio…"
     }
 
     /// Given up, and nothing else has Play: what the slots show and what the banner's Retry acts on.
     public static func isGivenUp(_ start: Start, anotherVoiceHasTransport: Bool) -> Bool {
         !anotherVoiceHasTransport && isGivenUp(start)
+    }
+}
+
+public extension SessionSnapshot {
+    /// Paused because a wait ran out or the player failed (#7196). Such a pause is never a finish, even at a place
+    /// that reads 100%.
+    var stoppedByWaitOrFailure: Bool {
+        PlaybackStartGaveUp.isStoppedMidPlay(.init(itemId: itemId, status: status, lastFailure: lastFailure))
     }
 }

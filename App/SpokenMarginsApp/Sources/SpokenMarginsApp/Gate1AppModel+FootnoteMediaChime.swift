@@ -72,7 +72,7 @@ extension Gate1AppModel {
             return
         }
         guard updated.status.isPlaybackActive else {
-            if updated.currentPlaybackProgressPercent >= ItemFinishedRule.atEndPercent { session.playedToEnd() }
+            if !updated.stoppedByWaitOrFailure, updated.currentPlaybackProgressPercent >= ItemFinishedRule.atEndPercent { session.playedToEnd() }
             chime.session = session
             return
         }

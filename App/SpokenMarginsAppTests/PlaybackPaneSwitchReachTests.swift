@@ -64,6 +64,74 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         try await assertSwitchReachable(kind: "podcast", build: makePodcastModel)
     }
 
+    /// #7196: at accessibility5 on an iPhone SE the dock starts under the chapter row (#7073), so "Waiting for audio…" and
+    /// "Audio stopped. Tap Play to try again." were drawn there only in the accessibility tree and never on screen (Test
+    /// Desk on 81872c0). The words must sit in the dock's pinned rows, between the bar's top and play/pause, and their
+    /// coming and going must move neither play/pause nor a pane switch slot. Fails with the words in the chapter row,
+    /// which is scrolled up behind the pinned bar.
+    func testTheWaitingAndGaveUpWordsAreOnScreenAtAccessibility5AndMoveNothing() async throws {
+        try await assertWaitWordsOnScreen(kind: "podcast", model: makePodcastModel())
+        // An article's times fit beside the bar, so its words take a different path, and its give-up line is longer.
+        try await assertWaitWordsOnScreen(kind: "article", model: makeArticleModel())
+    }
+
+    private func assertWaitWordsOnScreen(kind: String, model: Gate1AppModel) async throws {
+        let window = Self.windows[0]
+        let mounted = try mount(model, size: window.size, textSize: .accessibility5)
+        defer { mounted.close() }
+        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+        _ = try await tree.waitForNode("the play button") { $0.identifier == "playback.play.button" }
+        func controls() -> [String: CGRect] {
+            let nodes = tree.nodes()
+            var frames: [String: CGRect] = [:]
+            for id in ["playback.play.button"] + Self.slots {
+                frames[id] = nodes.first { $0.identifier == id }?.frame
+            }
+            return frames
+        }
+
+        var playing = model.snapshot
+        playing.status = .playing
+        var waiting = playing
+        waiting.audioWait = .shown
+        var gaveUp = playing
+        gaveUp.status = .paused
+        gaveUp.lastFailure = "playback_waited_out:\(kind == "article" ? "voice" : "stream")"
+
+        model.snapshot = playing
+        var before: [String: CGRect] = [:]
+        try await pollUntil {
+            let now = controls()
+            defer { before = now }
+            return now.count == 4 && now == before
+        }
+        for (snapshot, id) in [(waiting, "playback.starting.label"), (gaveUp, "playback.startGaveUp.label")] {
+            model.snapshot = snapshot
+            var problem = "no words"
+            let deadline = SuspendingClock.now + Self.stateCeiling
+            repeat {
+                let nodes = tree.nodes()
+                let words = nodes.filter { $0.identifier == id }.map(\.frame)
+                let now = controls()
+                if words.count == 1, let word = words.first, let play = now["playback.play.button"] {
+                    let top = Self.navigationBarBottom(in: mounted.window)
+                    if word.minY >= top, word.maxY <= play.minY + 0.5, word.minY >= play.minY - 150,
+                       word.minX >= 0, word.maxX <= window.size.width + 0.5 {
+                        problem = ""
+                    } else {
+                        problem = "the words at \(word) are not in the pinned rows over play/pause at \(play)"
+                    }
+                } else {
+                    problem = "\(words.count) copies of the words"
+                }
+                if problem.isEmpty, now == before { break }
+                if problem.isEmpty { problem = "a control moved from \(before) to \(now)" }
+                try await Task.sleep(for: .milliseconds(50))
+            } while SuspendingClock.now < deadline
+            XCTAssertEqual(problem, "", "\(kind) \(id), \(window.name), accessibility5")
+        }
+    }
+
     /// #5803, Done when 3: on Timeline and Margins at accessibility5 the player drew Now's whole dock (about half the
     /// screen, with the pill laid over the list), so on an iPhone SE not one whole Margin showed. Those panes now draw the
     /// compact dock: no scrubber and no row under play, the pill in a lane of its own, and the list keeps at least 240 pt
