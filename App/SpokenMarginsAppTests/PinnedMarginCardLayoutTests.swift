@@ -373,9 +373,10 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
         for size in [DynamicTypeSize.large, .xxxLarge] {
             let mounted = try mount(body, size: size, width: 375)
             defer { mounted.close() }
-            _ = try await mounted.waitForNode("Dismiss at \(size)") { $0.label == "Dismiss" && $0.traits.contains(.button) }
-            _ = try await mounted.waitForNode("the headline at \(size)") { $0.label == "Link note · about 31:05" }
-            XCTAssertFalse(mounted.nodes().contains { $0.identifier == "marginCard.noteScroll" }, "the large-text scroll at \(size)")
+            let dismiss = try await mounted.waitForNode("Dismiss at \(size)") { $0.label == "Dismiss" && $0.traits.contains(.button) }
+            let headline = try await mounted.waitForNode("the headline at \(size)") { $0.label == "Link note · about 31:05" }
+            // The large-text card's ✕ is beside its heading; this one's Dismiss is a row under the words, which may scroll.
+            XCTAssertGreaterThanOrEqual(dismiss.frame.minY, headline.frame.maxY, "Dismiss is beside the headline at \(size)")
             XCTAssertLessThanOrEqual(Self.height(of: body, size: size, width: 375), 430)
         }
     }

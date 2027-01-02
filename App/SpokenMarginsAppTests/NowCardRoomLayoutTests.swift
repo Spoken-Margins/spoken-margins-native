@@ -137,6 +137,7 @@ final class NowCardRoomLayoutTests: XCTestCase {
     /// card taller than the room ends on the title, none of it is drawn; it keeps its place and VoiceOver still reads it.
     func testACardOverTheTitleLeavesNoHalfOfIt() async throws {
         var cuts = 0
+        var seen: [String] = []
         for (name, words) in [("Ada", "So true. I kept coming back to this part, and then to the one after it, all week."),
                               ("Benjamin Oyelaran-Whitfield", "So true."),
                               ("Benjamin Oyelaran-Whitfield", "So true. I kept coming back to this part, and then to the one after it, all week.")] {
@@ -150,7 +151,9 @@ final class NowCardRoomLayoutTests: XCTestCase {
             let after = try await steady(mounted, place) { _ in self.headline(mounted) != nil && self.headline(mounted) != countdown }
             let card = PlayerSplitRoomProbe.cardDrawn
             let title = try XCTUnwrap(after["playback.title"], "\(place): the title left the page")
-            guard title.minY < card.maxY, title.maxY > card.maxY + 12 else { continue }
+            seen.append("\(place): card \(card), title \(title)")
+            // The card's soft edge alone covers about 6 pt under it.
+            guard title.minY < card.maxY, title.maxY > card.maxY + 8 else { continue }
             cuts += 1
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
@@ -158,11 +161,11 @@ final class NowCardRoomLayoutTests: XCTestCase {
             let image = try XCTUnwrap(UIGraphicsImageRenderer(bounds: mounted.window.bounds, format: format).image { _ in
                 _ = mounted.window.drawHierarchy(in: mounted.window.bounds, afterScreenUpdates: true)
             }.cgImage)
-            // Under the card's soft edge to the title's end: one colour all through.
-            let band = CGRect(x: title.minX, y: card.maxY + 10, width: title.width, height: title.maxY - card.maxY - 10)
+            // From just under the card to the title's end: one colour all through.
+            let band = CGRect(x: title.minX, y: card.maxY + 2, width: title.width, height: title.maxY - card.maxY - 2)
             XCTAssertLessThan(try Self.spread(of: image, in: band), 12, "\(place): part of the title at \(title) shows under the card at \(card)")
         }
-        XCTAssertGreaterThan(cuts, 0, "no card ended on the title, so this proves nothing")
+        XCTAssertGreaterThan(cuts, 0, "no card ended on the title, so this proves nothing: \(seen)")
     }
 
     /// The widest difference in any colour channel between two points of `rect`.
