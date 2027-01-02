@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -29,6 +30,7 @@ import journey_promotion  # noqa: E402
 
 BRANCH = 'claude/journey-promotion'
 LISTING = 'TestPlans/scripted-journeys.json'
+REPORT_COMMIT = re.compile(r'Lane report scripted-journeys-([0-9a-f]{7,40})')
 BOT = ('github-actions[bot]', '41898282+github-actions[bot]@users.noreply.github.com')
 
 
@@ -37,6 +39,40 @@ def run(cmd: list, cwd: Path) -> str:
     if done.returncode:
         raise RuntimeError(f'{" ".join(cmd[:3])} failed: {(done.stderr or done.stdout).strip()[-300:]}')
     return done.stdout
+
+
+def passed_on_probation(test: str, bodies: list, status_at: Callable) -> bool:
+    """Whether the script's newest runs passed twice on commits that listed it under probation.
+
+    Read newest first and stopped at the first report from a commit that had it elsewhere, so a pass from before a
+    person moved it back from gating never promotes it again."""
+    name = test.removesuffix('()').rsplit('/', 1)[-1]
+    passes = 0
+    for body in reversed(bodies):
+        said = journey_promotion.JOURNEY_LINE.search(body or '')
+        found = said and re.search(rf'(?:^|, ){re.escape(name)} (passed|failed|missing)\b', said.group(1))
+        if not found:
+            continue  # skipped or not run says nothing
+        commit = REPORT_COMMIT.search(body)
+        if found.group(1) != 'passed' or not commit or status_at(commit.group(1), test) != 'probation':
+            return False
+        passes += 1
+        if passes >= journey_promotion.PROMOTE_AFTER:
+            return True
+    return False
+
+
+def status_in_history(root: Path, sh: Callable) -> Callable:
+    """status_at(sha7, test): the list the script was on at that commit, or None when it can't be read."""
+    def status_at(sha: str, test: str):
+        try:
+            listing = json.loads(sh(['git', 'show', f'{sha}:{LISTING}'], root))
+        except (RuntimeError, ValueError):
+            return None
+        wanted = test.removesuffix('()')
+        return next((status for status in ('gating', 'probation')
+                     if any(e['test'].removesuffix('()') == wanted for e in listing.get(status, []))), None)
+    return status_at
 
 
 def message(names: list, sha: str) -> str:
@@ -55,7 +91,9 @@ def promote(root: Path, bodies: list, sh: Callable = run, *, repo: str, say: Cal
     """True when a PR was asked for. Nothing is asked when no script is due or one is already open."""
     path = root / LISTING
     listing = json.loads(path.read_text())
+    status_at = status_in_history(root, sh)
     moves = journey_promotion.due(listing, journey_promotion.streaks_from_reports(bodies, listing))
+    moves['promote'] = [t for t in moves['promote'] if passed_on_probation(t, bodies, status_at)]
     if not moves['promote']:
         say('No scripted journey is due to move to gating.')
         return False

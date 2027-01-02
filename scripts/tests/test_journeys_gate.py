@@ -133,6 +133,24 @@ class NoResult(unittest.TestCase):
         self.assertEqual(check(github, on_sleep=[finish])[0], 0)
         self.assertEqual(github.dispatched, [])
 
+    def test_a_run_going_at_first_look_counts_as_the_first_try(self):
+        github = GitHub(runs=[run(1, status='in_progress', conclusion=None)], outcomes=[None])
+
+        def finish(g):
+            g.runs[-1]['status'] = 'completed'
+
+        self.assertEqual(check(github, on_sleep=[finish])[0], 1)
+        self.assertEqual(len(github.dispatched), 1)
+
+    def test_a_re_run_still_going_is_waited_for_before_an_older_pass(self):
+        github = GitHub([report('PASS')], [run(1, status='in_progress', conclusion=None)])
+
+        def finish(g):
+            g.comments.append(report('FAIL', gating_failed=[J1]))
+            g.runs[0]['status'] = 'completed'
+
+        self.assertEqual(check(github, on_sleep=[finish])[0], 1)
+
     def test_a_branch_proof_run_and_a_cancelled_run_are_not_tries(self):
         runs = [run(1, branch='claude/x'), run(2, conclusion='cancelled')]
         github = GitHub(runs=runs, outcomes=[None, report('PASS')])

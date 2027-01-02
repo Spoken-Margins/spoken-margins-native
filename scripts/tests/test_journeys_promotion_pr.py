@@ -16,9 +16,9 @@ LISTING = {'version': 1, 'gating': [{'test': J3, 'journey': 'J3'}],
            'probation': [{'test': J1, 'journey': 'J1', 'batch': 'a'}, {'test': J2, 'journey': 'J2'}]}
 
 
-def report(**results):
+def report(sha='BASE', **results):
     said = ', '.join(f'{name} {status}' for name, status in results.items())
-    return f'Lane report scripted-journeys-abc1234\n  scripted journeys (only those on gating are verdict input): {said}\n'
+    return f'Lane report scripted-journeys-{sha}\n  scripted journeys (only those on gating are verdict input): {said}\n'
 
 
 TWO_PASSES = [report(J1Tests='passed', J2Tests='passed', J3Tests='failed'),
@@ -48,6 +48,9 @@ class Promotion(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder:
             root, origin = self.repo(folder)
+            head = subprocess.run(['git', '-C', str(root), 'rev-parse', '--short=7', 'HEAD'], capture_output=True,
+                                  text=True).stdout.strip()
+            bodies = [body.replace('BASE', head) for body in bodies]
             asked = promotion.promote(root, bodies, sh, repo='o/r', say=lambda line: None)
             log = subprocess.run(['git', '-C', str(origin), 'log', '--format=%H%x1f%B%x00', f'main..{promotion.BRANCH}'],
                                  capture_output=True, text=True).stdout
@@ -70,6 +73,11 @@ class Promotion(unittest.TestCase):
         self.assertEqual(list(request.labels), ['automerge'])
         for _, text in commits:
             self.assertIn('Signed-off-by: github-actions[bot]', text)
+
+    def test_a_pass_from_when_it_was_not_on_probation_never_promotes_it_back(self):
+        # J1 was demoted by hand: the older pass is from a commit that had it elsewhere (or unreadable here).
+        bodies = [report(sha='1234567', J1Tests='passed'), report(J1Tests='passed')]
+        self.assertFalse(self.run_promote(bodies)[0])
 
     def test_nothing_due_or_one_already_open_pushes_nothing(self):
         for bodies, pulls in ((TWO_PASSES[:1], '[]'), (TWO_PASSES, '[{"number": 1}]')):

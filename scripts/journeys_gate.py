@@ -121,22 +121,23 @@ def check(gh: Gh, repo: str, sha: str, *, sleep: Callable = time.sleep, clock: C
         if runs is None or reports is None:
             say('GitHub could not be read; trying again')
         else:
+            ids = {r.get('id') for r in runs}
+            going = [r for r in runs if r.get('status') != 'completed']
             decided = [(v, c) for v, c in reports if v != 'INCONCLUSIVE']
-            if decided:
+            if allowed is None:
+                allowed = 2 - min(len(runs), 1)  # a run already there, ended or going, was the first try
+            if waiting_for and (ids - waiting_for[0] or clock() - waiting_for[1] >= APPEAR_SECONDS):
+                waiting_for = None
+            # A run still going may overturn the result that is there (a re-run of a FAIL or a PASS), so it goes first.
+            if going:
+                say(f'waiting for the journeys run on {sha[:9]}: {going[0].get("html_url")}')
+            elif decided:
                 verdict, comment = decided[-1]
                 if verdict == 'PASS':
                     say(f'allowed {sha[:9]}: the scripted journeys passed on it ({comment.get("html_url")})')
                     return 0
                 say(refusal(sha, comment))
                 return 1
-            ids = {r.get('id') for r in runs}
-            going = [r for r in runs if r.get('status') != 'completed']
-            if allowed is None:
-                allowed = 2 - min(len(runs) - len(going), 1)
-            if waiting_for and (ids - waiting_for[0] or clock() - waiting_for[1] >= APPEAR_SECONDS):
-                waiting_for = None
-            if going:
-                say(f'waiting for the journeys run on {sha[:9]}: {going[0].get("html_url")}')
             elif waiting_for is None:
                 if started >= allowed:
                     last = runs[0].get('html_url') if runs else 'none appeared'

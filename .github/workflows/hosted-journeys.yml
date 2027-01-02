@@ -268,7 +268,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
-          fetch-depth: 1
+          fetch-depth: 0     # each report's commit is looked up for the list the script was on then
+          filter: blob:none
       - name: Ask for the PR that moves a twice-passed script to gating
         env:
           GH_TOKEN: ${{ github.token }}
