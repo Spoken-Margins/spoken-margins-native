@@ -35,7 +35,7 @@ final class LockedMarginIntentReportTests: XCTestCase {
         XCTAssertEqual(failed.fields["protectedData"], "unavailable_maybe_locked")
         XCTAssertEqual(failed.fields["liveActivitiesBefore"], "1")
         XCTAssertEqual(failed.fields["appState"], "background")
-        XCTAssertEqual(failed.fields["failure"], DiagnosticsExport.token("Compact control failed: CMSUtility_IsAllowedToStartRecording"))
+        XCTAssertEqual(failed.fields["failure"], "reported")
         XCTAssertTrue(failed.summary.contains("outcome=not_started"))
         XCTAssertTrue(failed.summary.contains("protectedData=unavailable_maybe_locked"))
     }

@@ -172,11 +172,13 @@ public enum DiagnosticsExport {
     /// An address with a scheme, in any case and any scheme (`https://`, `FILE://`, `obsidian://`), also percent-encoded,
     /// and the schemes that take no `//`. The path rule runs first, so `file://<redacted-path>` is left as it is.
     private static let schemeAddressPattern = try! NSRegularExpression(
-        pattern: #"(?i)(?:[a-z][a-z0-9+.-]*(?::|%3a)(?://|%2f%2f)(?!<redacted-path>)|(?<![a-z0-9+.-])(?:mailto|tel|sms|data|magnet|spotify|podcast):(?=[^\s:]))[^\s]+"#
+        pattern: #"(?i)(?:(?<![a-z0-9+.-])[a-z0-9+.-]++(?::|%3a)(?://|%2f%2f)(?!<redacted-path>)|(?<![a-z0-9+.-])(?:mailto|tel|sms|data|magnet|spotify|podcast):(?=[^\s:\]]))[^\s]+"#
     )
-    /// An address written without a scheme: `host.tld/…`, an IP address or `localhost` with a path, or any `www.` name.
+    /// An address written without a scheme: `host.tld/…`, `//host.tld/…`, an IP address or `localhost` with a path,
+    /// query or fragment, with or without `user:password@`, any `www.` name, and an email address. A host name alone
+    /// is left: `File.swift:12` and `main.stuck` have the same shape.
     private static let bareAddressPattern = try! NSRegularExpression(
-        pattern: #"(?i)(?<![\p{L}\p{N}\p{M}_./-])(?:(?:(?:[\p{L}\p{N}\p{M}_-]+\.)+(?:xn--[a-z0-9-]+|\p{L}[\p{L}\p{M}]+)\.?|(?:\d{1,3}\.){3}\d{1,3}|localhost)(?::\d{1,5})?/[^\s]*|www\.[\p{L}\p{N}_-]+\.[^\s]+)"#
+        pattern: #"(?i)(?<![\p{L}\p{N}\p{M}_.@-])(?:(?://)?(?:[^\s/@"'<>()]{1,200}@)?(?:(?:(?:[\p{L}\p{N}\p{M}_-]+\.)+(?:xn--[a-z0-9-]+|\p{L}[\p{L}\p{M}]+)\.?|(?:\d{1,3}\.){3}\d{1,3}|localhost)(?::\d{1,5})?(?:/|[?#](?=[^\s]))[^\s]*|www\.[\p{L}\p{N}_-]+\.[^\s]+)|[\p{L}\p{N}._%+-]{1,64}+@(?:[\p{L}\p{N}\p{M}-]+\.)+\p{L}[\p{L}\p{M}]+)"#
     )
     /// A string literal in JSON text. Possessive, so a long string can't run the matcher out of stack.
     private static let jsonStringPattern = try! NSRegularExpression(pattern: #""[^"\\]*+(?:\\.[^"\\]*+)*+""#)

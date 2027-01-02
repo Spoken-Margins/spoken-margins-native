@@ -20,8 +20,13 @@ CALL = re.compile(
     r'|(?:runtimeDiagnostics|pinnedDiagnostics|pinned|diagnostics)\??\.(?:keep|set)'
     r'|(?<![.\w])diagnostics\??)\(')
 SUBSCRIPT = re.compile(r'(?<![\w])diagnostics\??\[')
+# The whole dictionary assigned, or added to.
+WHOLE = re.compile(r'(?<![\w])diagnostics\??(?:\s*\+?=(?!=)|\.(?:merge|merging|updateValue)\()')
+# Closures and helpers that hand their argument on to Diagnostics, by the file that calls them.
+FORWARDERS = {'PreparedAudioCoordinator.swift': 'report', 'SharedLinkVoiceover.swift': 'note',
+              'HeadphoneEndGestureMonitor.swift': 'record|log'}
 # A function that builds a dictionary of Diagnostics fields: its whole body is a writer.
-BUILDER = re.compile(r'\bfunc\s+\w*(?:[Dd]iagnostics?|Fields)\w*\s*\(')
+BUILDER = re.compile(r'\b(?:func\s+\w*(?:[Dd]iagnostics?|[Ff]ields)\w*\s*\(|var\s+\w*[Ff]ields\w*(?=\s*:))')
 
 # Values passed through one of these can't carry text the listener chose or an address.
 REDACTORS = ('SafeErrorText.describe(', 'SafeErrorText.decodingDetail(', 'DeveloperDiagnosticRecording.token(',
@@ -196,11 +201,14 @@ def safe_by_form(expression):
     return False
 
 
-def writes(text):
+def writes(text, name=''):
     """(line, expression) for every value a writer in this file writes."""
     code = mask(text)
     spans = []
-    for match in CALL.finditer(code):
+    calls = list(CALL.finditer(code))
+    if name in FORWARDERS:
+        calls += re.finditer(rf'(?<![\w.])(?:{FORWARDERS[name]})\??\(', code)
+    for match in calls:
         if re.search(r'\bfunc\s+$', code[:match.start()]) or code[:match.start()].endswith('func '):
             continue
         open_paren = match.end() - 1
@@ -209,16 +217,25 @@ def writes(text):
             spans.append((a + (label.end() if label else 0), b))
     for match in SUBSCRIPT.finditer(code):
         close = close_of(code, match.end() - 1)
-        assign = re.compile(r'\s*=(?!=)').match(code, close + 1)
+        assign = re.compile(r'\s*\+?=(?!=)').match(code, close + 1)
         if assign:
             spans.append((assign.end(), statement_end(code, assign.end())))
+    for match in WHOLE.finditer(code):
+        if re.search(r'\b(?:var|let)\s+$', code[:match.start()]):
+            continue
+        if match[0].endswith('('):
+            open_paren = match.end() - 1
+            spans.append(split(code, open_paren + 1, close_of(code, open_paren), ',')[0])
+        else:
+            spans.append((match.end(), statement_end(code, match.end())))
     found = []
     for a, b in spans:
         found += [(text.count('\n', 0, a) + 1, v) for v in values(text, code, a, b)]
     for match in BUILDER.finditer(code):
-        params_end = close_of(code, match.end() - 1)
+        params_end = close_of(code, match.end() - 1) if match[0].endswith('(') else match.end()
         brace = code.find('{', params_end)
-        if brace < 0 or not re.search(r'->\s*\[String\s*:\s*String\]', code[params_end:brace]):
+        returns = r'->\s*\[String\s*:\s*String\]' if match[0].endswith('(') else r':\s*\[String\s*:\s*String\]\s*$'
+        if brace < 0 or not re.search(returns, code[params_end:brace]):
             continue
         end = close_of(code, brace)
         # Every dictionary value and interpolation in the body.
@@ -239,7 +256,7 @@ def unreviewed_candidates(root=ROOT):
             # ListeningSignalCollector writes the listening-signals log, which is a separate export (#5870).
             if 'Tests' in relative or relative.endswith('/ListeningSignalCollector.swift'):
                 continue
-            for line, expression in writes(path.read_text()):
+            for line, expression in writes(path.read_text(), path.name):
                 if not safe_by_form(expression):
                     found.setdefault((relative, expression), line)
     return found

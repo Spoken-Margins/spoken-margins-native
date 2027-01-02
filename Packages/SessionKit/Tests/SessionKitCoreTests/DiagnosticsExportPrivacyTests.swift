@@ -233,7 +233,7 @@ final class DiagnosticsExportPrivacyTests: XCTestCase {
             failure: "Could not open Secret Plans"
         )
         XCTAssertFalse(report.summary.contains("Secret"))
-        XCTAssertEqual(report.fields["failure"], DiagnosticsExport.token("Could not open Secret Plans"))
+        XCTAssertEqual(report.fields["failure"], "reported")
         XCTAssertEqual(TextSceneSummaryOutcome.failed("Secret Plans.pdf").diagnostic, "failed")
     }
 
@@ -263,6 +263,17 @@ final class DiagnosticsExportPrivacyTests: XCTestCase {
         ("192.168.1.20/secret", "<redacted-url>"),
         ("localhost:8787/s/secret", "<redacted-url>"),
         ("www.example.com", "<redacted-url>"),
+        ("//cdn.example.com/a/secret.mp3", "<redacted-url>"),
+        ("see //example.com/secret", "see <redacted-url>"),
+        ("user:pw@example.com/x", "<redacted-url>"),
+        ("example.com?q=secret", "<redacted-url>"),
+        ("example.com#secret", "<redacted-url>"),
+        ("secret@example.com", "<redacted-url>"),
+        ("from secret.name+x@mail.example.org.", "from <redacted-url>."),
+        ("1https://example.com/secret", "<redacted-url>"),
+        ("-[NSURLSession connection:data:] + 4", "-[NSURLSession connection:data:] + 4"),
+        ("is it done?", "is it done?"),
+        (String(repeating: "a", count: 80_000), String(repeating: "a", count: 80_000)),
         ("(example.com/secret)", "(<redacted-url>"),
         ("failed:\texample.com/a\nexample.org/b", "failed:\t<redacted-url>\n<redacted-url>"),
         ("url=example.com/a", "url=<redacted-url>"),

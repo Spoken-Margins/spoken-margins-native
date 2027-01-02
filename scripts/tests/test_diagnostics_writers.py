@@ -55,6 +55,11 @@ class DiagnosticsWritersTest(unittest.TestCase):
     def test_each_way_of_writing_is_seen(self):
         table = [
             ('diagnostics["a"] = item.title', ['item.title']),
+            ('diagnostics["a"] += item.title', ['item.title']),
+            ('diagnostics = ["a": item.title]', ['item.title']),
+            ('diagnostics.merge(["a": item.title]) { $1 }', ['item.title']),
+            ('var fields: [String: String] {\n    ["a": page.title]\n}', ['page.title']),
+            ('func fields(for x: X) -> [String: String] {\n    return ["a": x.title]\n}', ['x.title']),
             ('self?.diagnostics[key] = "saved \\(item.title) (\\(rows.count))"', ['item.title']),
             ('diagnostics["a"] = ok\n    ? item.title\n    : "none"', ['ok ? item.title : "none"']),
             ('diagnostics["a"] = "\\(flag ? url.absoluteString : "none")"', ['flag ? url.absoluteString : "none"']),
@@ -68,6 +73,10 @@ class DiagnosticsWritersTest(unittest.TestCase):
         ]
         for swift, expected in table:
             self.assertEqual(self.values_in(swift), expected, swift)
+
+    def test_a_forwarding_closure_is_seen_in_its_file(self):
+        found = [value for _, value in writers.writes('note("failed:\\(page.title)")', 'SharedLinkVoiceover.swift')]
+        self.assertEqual(found, ['page.title'])
 
     def test_plain_text_counts_redactors_and_comments_are_not_values(self):
         for swift in [

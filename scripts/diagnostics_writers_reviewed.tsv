@@ -67,7 +67,9 @@ App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+DraftChanges.swift	r
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+EndSession.swift	endFields	enum, hashed tokens, Int (PlaybackDiagnosticFields.sessionEnd)
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+EngineAttachOffMain.swift	diagnosticStatus	literals 'ready'/'supertonic_full_ready'
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+EngineAttachOffMain.swift	itemId	item or session id: the export tokenises it by shape, combining marks included
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+EngineInstall.swift	compactDiagnostics	fixed codes, numbers, times and Bools; no text from a source or the listener
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+EngineInstall.swift	fields	the recorder passes on what its callers wrote; each caller is listed here
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+EngineInstall.swift	gate2CompactControls.diagnostics()	a dictionary or closure whose own writers are listed here
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+EpisodeMapPreparation.swift	value	forwarder; all callers are EpisodeMapPreparer lines, all safe
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+FailedSharedArticles.swift	message	key recentFailure/lastStatus is dropped from export (DiagnosticsExport.swift:66,247)
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+Feedback.swift	FeedbackShownEvent.fields( kind: event.kind, fileID: fileID, line: line, message: event.message, hasAction: event.action != nil || event.retry != nil, replaced: replaced, suppressed: !accepted )	kind, source file:line, message hash re-salted at export (FeedbackShownEvent.swift:26)
@@ -131,8 +133,13 @@ App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+LibraryAudioPass.swi
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+LibraryAudioPass.swift	note	'ready_N_of_M' (LibraryAudioPass.swift:297)
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+LibraryAudioQueue.swift	manifest.chunks.count < targetChunkCount ? "queued_0_of_\(targetChunkCount)" : "ready_from_cache"	literal + count
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+LibrarySeeding.swift	Self.welcomeSampleSeedVersion	literal + count
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+LibrarySeeding.swift	String(1 + fillers.count)	seeded fixture values: ids, a rate, counts, the database file name
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+LibrarySeeding.swift	String(format: "%.2f", speechRate)	seeded fixture values: ids, a rate, counts, the database file name
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+LibrarySeeding.swift	databaseURL.lastPathComponent	seeded fixture values: ids, a rate, counts, the database file name
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+LibrarySeeding.swift	item.id	seeded fixture values: ids, a rate, counts, the database file name
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+LibrarySeeding.swift	libraryRead.unreadParts.joined(separator: ",")	literal table names (LibraryReadSnapshot+Store.swift:18-28)
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+LibrarySeeding.swift	restoredSession.id	item or session id: the export tokenises it by shape, combining marks included
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+LibrarySeeding.swift	selectedProfileId	seeded fixture values: ids, a rate, counts, the database file name
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+LinkedPageTranscript.swift	itemId	item or session id: the export tokenises it by shape, combining marks included
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+LinkedPageTranscript.swift	status	literals, counts, domain+code (LinkedPageTranscriptMapper.swift:97-257)
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+ListeningRules.swift	context	key recentFailure/lastStatus is dropped from export (DiagnosticsExport.swift:66,247)
@@ -340,6 +347,7 @@ App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel.swift	[ "type=\(inte
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel.swift	automaticMarginGatherMaxMs	Int values
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel.swift	diagnostic	literal or SafeErrorText, Gate1AppModel.swift:2523,2528
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel.swift	fields	the recorder passes on what its callers wrote; each caller is listed here
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel.swift	gate2CompactControls.diagnostics()	a dictionary or closure whose own writers are listed here
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel.swift	handoff.source.url	key lastBrowserTextSource is dropped, DiagnosticsExport.swift:78
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel.swift	importedItemId	key in keysHoldingAnItemId, whole value tokenised
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel.swift	isApproximate	a Bool
@@ -361,6 +369,7 @@ App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel.swift	sessions	Int c
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel.swift	snapshot.targetType ?? "none"	TargetType raw value String?, CompactControls.swift:24
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel.swift	streamingSpeechQueue.currentRecoveryOffset ?? presentationOffset	Int char offset, Gate1AppModel.swift:2203
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel.swift	streamingSpeechQueue.pendingCount	Int pendingCount
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel.swift	try engine.diagnostics()	a dictionary or closure whose own writers are listed here
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel.swift	turnId	turn-summary/response-NNN ids, SessionEngine.swift:3125,3397
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate2CompactControlController.swift	LiveSessionActivities.lastStartOutcome	disabled/started N/SafeErrorText, LiveSessionActivities.swift:72,93,101
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate2CompactControlController.swift	NowPlayingInfoOwnership.shared.summary()	enum kinds + fixed details/phase, NowPlayingInfoOwnership.swift:226-261
@@ -381,6 +390,15 @@ App/SpokenMarginsApp/Sources/SpokenMarginsApp/HeadphoneEndGestureMonitor.swift	H
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/HeadphoneEndGestureMonitor.swift	Self.commandAvailability()	command:0/1 flags, :201-212
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/HeadphoneEndGestureMonitor.swift	Self.routeSummary()	AVAudioSession port types only, :222-228
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/HeadphoneEndGestureMonitor.swift	String(max(0, now - beganAtMs))	Int ms
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/HeadphoneEndGestureMonitor.swift	baseFields()	route, mute and verdict codes, Bools; built by baseFields
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/HeadphoneEndGestureMonitor.swift	baseFields().merging(["command": name, "answer": answer]) { $1 }	route, mute and verdict codes, Bools; built by baseFields
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/HeadphoneEndGestureMonitor.swift	baseFields().merging(["command": name]) { $1 }	route, mute and verdict codes, Bools; built by baseFields
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/HeadphoneEndGestureMonitor.swift	baseFields().merging(["muted": "unreadable"]) { $1 }	route, mute and verdict codes, Bools; built by baseFields
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/HeadphoneEndGestureMonitor.swift	baseFields().merging(["muted": String(muted), "verdict": "ignored:already_ending"]) { $1 }	route, mute and verdict codes, Bools; built by baseFields
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/HeadphoneEndGestureMonitor.swift	baseFields().merging(["muted": String(muted), "verdict": Self.describe(verdict)]) { $1 }	route, mute and verdict codes, Bools; built by baseFields
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/HeadphoneEndGestureMonitor.swift	baseFields().merging(["reason": reason, "unmuted": String(unmuted)]) { $1 }	route, mute and verdict codes, Bools; built by baseFields
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/HeadphoneEndGestureMonitor.swift	baseFields().merging(["reason": reasonRaw.map(Self.describeRouteChange) ?? "unknown"]) { $1 }	route, mute and verdict codes, Bools; built by baseFields
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/HeadphoneEndGestureMonitor.swift	baseFields().merging(fields) { $1 }	route, mute and verdict codes, Bools; built by baseFields
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/HeadphoneEndGestureMonitor.swift	sincePrevious	Int ms or 'first', :178
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/ImportedPodcastPlacementCoordinator.swift	SharedMarginPlacementSummary(livingWork.map { ($0.0, $0.1) }).diagnosticValue	counts only, SharedMarginPlacement.swift:258
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/ImportedPodcastPlacementCoordinator.swift	itemId	id only in key suffix; tokenised, DiagnosticsExport.swift:108-114
@@ -390,6 +408,7 @@ App/SpokenMarginsApp/Sources/SpokenMarginsApp/MarginNoteIntent.swift	String(word
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/MemoryFootprintRecorder.swift	MemoryFootprintVerdict(samples: log.samples).diagnosticsLine	counts/enum text, MemoryFootprintVerdict.swift:150
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/MemoryFootprintRecorder.swift	Self.diagnosticsKey	constant, :21
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/MemoryFootprintRecorder.swift	Self.verdictKey	constant, :22
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/MemoryFootprintRecorder.swift	diagnostics	a dictionary or closure whose own writers are listed here
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/MemoryFootprintRecorder.swift	event	an event kind, a media type enum, a byte count or a time
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/MemoryFootprintRecorder.swift	log.diagnosticsLine	times, event, sanitised mediaType, MemoryFootprintLog.swift:77-95
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/MemoryFootprintRecorder.swift	mediaType	an event kind, a media type enum, a byte count or a time
@@ -413,6 +432,11 @@ App/SpokenMarginsApp/Sources/SpokenMarginsApp/PlaybackStartCue.swift	value	item 
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/PlayerRunController.swift	details	enum/bool/int/lane fields, PlayerRunController.swift:144-159
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/PlayerRunController.swift	published.itemId	item or session id: the export tokenises it by shape, combining marks included
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/PlayerRunController.swift	saved.id	margin id ij-voice-/ij-written-<uuid>, SessionEngine.swift:2315,2433
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/PreparedAudioCoordinator.swift	before	counts, state and engine codes; the item id in the key is tokenised
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/PreparedAudioCoordinator.swift	itemId	counts, state and engine codes; the item id in the key is tokenised
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/PreparedAudioCoordinator.swift	old.signature.engine	counts, state and engine codes; the item id in the key is tokenised
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/PreparedAudioCoordinator.swift	reason	counts, state and engine codes; the item id in the key is tokenised
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/PreparedAudioCoordinator.swift	stored.plannedChunkCount	counts, state and engine codes; the item id in the key is tokenised
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/QuickAccessFolderState.swift	description	SafeErrorText, QuickAccessFolderState.swift:441
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/QuickAccessFolderState.swift	errorDescription	SafeErrorText, QuickAddFeed.swift:226
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/QuickAccessFolderState.swift	folderURL.lastPathComponent	key quickAccessFolder is dropped at export, DiagnosticsExport.swift:66-75
@@ -423,7 +447,10 @@ App/SpokenMarginsApp/Sources/SpokenMarginsApp/ShareLinkFeedRecheck.swift	repair.
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/ShareLinkSender.swift	ShareLinkPlayCheck.diagnosticFields(for: outcome, milliseconds: milliseconds, packetBytes: job.packetBytes)	code, ms, size bucket, ShareLinkPlayCheckReads.swift:199
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/ShareLinkSender.swift	fields	only caller is :1282 (code, ms, bucket)
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/ShareLinkSender.swift	kind	only caller is :1282 (code, ms, bucket)
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/SharedLinkVoiceover.swift	$0	lookup status codes; errors go through SafeErrorText
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/SharedLinkVoiceover.swift	itemId	item or session id: the export tokenises it by shape, combining marks included
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/SharedLinkVoiceover.swift	reason	lookup status codes; errors go through SafeErrorText
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/SharedLinkVoiceover.swift	refusal	lookup status codes; errors go through SafeErrorText
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/SharedLinkVoiceover.swift	value	a lookup status code; errors go through SafeErrorText
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/SpokenMarginsApp.swift	IncomingURLDiagnostic.fields( for: url, appScheme: Gate2CompactCommandURL.scheme, compactHost: Gate2CompactCommandURL.host)	kind/filtered route word, IncomingURLDiagnostic.swift:10-33
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/SpokenMarginsApp.swift	MemoryExitMetricsSubscriber.diagnosticsKey	constant or MetricKit counts, MemoryExitMetricsSubscriber.swift:11,34
@@ -454,14 +481,54 @@ App/SpokenMarginsApp/Sources/SpokenMarginsApp/VoiceRenderTelemetryRecorder.swift
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/VoiceRenderTelemetryRecorder.swift	kind	enum voices, codes, numbers, VoiceRenderTelemetry.swift:167-220
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/WrittenMarginReadings.swift	marginId	margin uuid id
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/WrittenMarginReadings.swift	reason	literal/SafeErrorText/enum, MarginMomentConductor.swift:226-286
+Packages/SessionKit/Sources/SessionKit/AddMarginPlaybackTrace.swift	String(before == .playing && after == .playing)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/AddMarginPlaybackTrace.swift	String(saved)	fixed codes, numbers, times and Bools; no text from a source or the listener
 Packages/SessionKit/Sources/SessionKit/ClubPickup.swift	ClubDropReason.unopenable.diagnosticsLine	enum code line, ClubPickup.swift:77
+Packages/SessionKit/Sources/SessionKit/ClubPickup.swift	diagnostics	a dictionary or closure whose own writers are listed here
 Packages/SessionKit/Sources/SessionKit/ClubPickup.swift	reason.diagnosticsLine	enum code line, ClubPickup.swift:77
+Packages/SessionKit/Sources/SessionKit/CompactBeginContext.swift	since(backgroundedAt)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/CompactBeginContext.swift	since(playbackStartedAt)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/CompactBeginContext.swift	since(recordingEndedAt)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/CompactBeginContext.swift	transportOrigin ?? Self.notSeen	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/FeedbackShownEvent.swift	String(hasAction)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/FeedbackShownEvent.swift	String(replaced && !suppressed)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/FeedbackShownEvent.swift	String(suppressed)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/FeedbackShownEvent.swift	kindName(kind)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/FeedbackShownEvent.swift	site(fileID: fileID, line: line)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/FinalizedRecordingIntegrity.swift	String(reportedMs)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/FinalizedRecordingIntegrity.swift	fileMs == nil ? "unverified" : needsWarning ? "cut_short" : "consistent"	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/FinalizedRecordingIntegrity.swift	fileMs.map(String.init) ?? "unknown"	fixed codes, numbers, times and Bools; no text from a source or the listener
 Packages/SessionKit/Sources/SessionKit/HangTelemetry.swift	String(agoMs)	Int ms
 Packages/SessionKit/Sources/SessionKit/HangTelemetry.swift	lastTapCommand	command literals, +HangTelemetry.swift:76,91
+Packages/SessionKit/Sources/SessionKit/IncomingURLDiagnostic.swift	command.map { word($0, limit: 40) } ?? "none"	fixed kinds, or a short ASCII word: never a path, query, fragment or web host
+Packages/SessionKit/Sources/SessionKit/IncomingURLDiagnostic.swift	scheme == "https" || scheme == "http" ? "web" : "other_scheme"	fixed kinds, or a short ASCII word: never a path, query, fragment or web host
+Packages/SessionKit/Sources/SessionKit/IncomingURLDiagnostic.swift	word(host, limit: 24)	fixed kinds, or a short ASCII word: never a path, query, fragment or web host
+Packages/SessionKit/Sources/SessionKit/IncomingURLDiagnostic.swift	word(url.pathExtension.lowercased(), limit: 16)	fixed kinds, or a short ASCII word: never a path, query, fragment or web host
+Packages/SessionKit/Sources/SessionKit/LockedMarginIntentReport.swift	String(liveActivitiesAfter)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/LockedMarginIntentReport.swift	String(liveActivitiesBefore)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/LockedMarginIntentReport.swift	appState	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/LockedMarginIntentReport.swift	audioCategoryBefore	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/LockedMarginIntentReport.swift	microphonePermission	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/MarginCaptureTiming.swift	anchorReadyMs.map(String.init) ?? "not_observed"	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/MarginCaptureTiming.swift	engineEnteredMs.map(String.init) ?? "not_observed"	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/MarginCaptureTiming.swift	firstAudioObservedMs.map(String.init) ?? "not_observed"	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/MarginCaptureTiming.swift	firstInputRoute ?? "not_observed"	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/MarginCaptureTiming.swift	firstNonSilentObservedMs.map(String.init) ?? "not_observed"	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/MarginCaptureTiming.swift	formatter.string(from: request.tappedAt)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/MarginCaptureTiming.swift	readyCueMs.map(String.init) ?? "not_observed"	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/MarginCaptureTiming.swift	recorderInputRoute ?? "unknown"	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/MarginCaptureTiming.swift	recorderRequestedMs.map(String.init) ?? "not_observed"	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/MarginCaptureTiming.swift	recorderStartedMs.map(String.init) ?? "not_observed"	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/MarginCaptureTiming.swift	request.id.uuidString	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/MarginCaptureTiming.swift	sourcePausedMs.map(String.init) ?? "not_observed"	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/MarginReturnResume.swift	String(attempt)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/MarginReturnResume.swift	String(attempts)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/MarginReturnResume.swift	reason	fixed codes, numbers, times and Bools; no text from a source or the listener
 Packages/SessionKit/Sources/SessionKit/MarginTapTrace.swift	name	literal, MarginTapTrace.swift:19-25
 Packages/SessionKit/Sources/SessionKit/NarrationStartupProtection.swift	String(Self.milliseconds(from: start.startedAt, to: now()))	Int ms
 Packages/SessionKit/Sources/SessionKit/NarrationStartupProtection.swift	String(isProtecting)	Bool
 Packages/SessionKit/Sources/SessionKit/ReplyBoxPickup.swift	ReplyBoxAdmission.DropReason.unopenable.diagnosticsLine	enum code line, ReplyBoxRecord.swift:199
+Packages/SessionKit/Sources/SessionKit/ReplyBoxPickup.swift	diagnostics	a dictionary or closure whose own writers are listed here
 Packages/SessionKit/Sources/SessionKit/ReplyBoxPickup.swift	reason.diagnosticsLine	enum code line, ReplyBoxRecord.swift:199
 Packages/SessionKit/Sources/SessionKit/SessionEngine.swift	lastBackwardPositionWrite ?? "none"	item or session id: the export tokenises it by shape, combining marks included
 Packages/SessionKit/Sources/SessionKit/SessionEngine.swift	lastMarginRejoin ?? "none"	rejoin outcome codes, SessionEngine.swift:6569-6578
@@ -473,6 +540,14 @@ Packages/SessionKit/Sources/SessionKit/SessionEngine.swift	try currentSession.ma
 Packages/SessionKit/Sources/SessionKit/ShareLinkPlayCheckReads.swift	String(max(0, milliseconds))	Int ms / fixed code / size bucket, ShareLinkPlayCheckReads.swift:175-200
 Packages/SessionKit/Sources/SessionKit/ShareLinkPlayCheckReads.swift	code(for: outcome)	Int ms / fixed code / size bucket, ShareLinkPlayCheckReads.swift:175-200
 Packages/SessionKit/Sources/SessionKit/ShareLinkPlayCheckReads.swift	packetSizeBucket(packetBytes)	Int ms / fixed code / size bucket, ShareLinkPlayCheckReads.swift:175-200
+Packages/SessionKit/Sources/SessionKit/ShareSelectionDiagnostics.swift	String(Int(max(0, secondsInSheet).rounded()))	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/ShareSelectionDiagnostics.swift	String(margins.filter { $0.isStarred && !$0.isWritten }.count)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/ShareSelectionDiagnostics.swift	String(tally.starsElsewhere)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/ShareSelectionDiagnostics.swift	String(tally.starsNow)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/ShareSelectionDiagnostics.swift	String(tally.starsPlayerMargins)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/ShareSelectionDiagnostics.swift	String(tally.unstars)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/ShareSelectionDiagnostics.swift	String(written.filter { !$0.isStarred }.count)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/ShareSelectionDiagnostics.swift	String(written.filter(\.isStarred).count)	fixed codes, numbers, times and Bools; no text from a source or the listener
 Packages/SessionKit/Sources/SessionKit/SharedMarginOfferSkip.swift	String(crossed)	Int/Bool, SharedMarginOfferSkip.swift:45-54
 Packages/SessionKit/Sources/SessionKit/SharedMarginOfferSkip.swift	String(slot.momentVoice)	Int/Bool, SharedMarginOfferSkip.swift:45-54
 Packages/SessionKit/Sources/SessionKit/SharedMarginOfferSkip.swift	String(slot.pendingCard)	Int/Bool, SharedMarginOfferSkip.swift:45-54
@@ -482,6 +557,16 @@ Packages/SessionKit/Sources/SessionKit/SharedMarginOfferSkip.swift	String(source
 Packages/SessionKit/Sources/SessionKit/SharedMarginOfferSkip.swift	appState	foreground/background, +SharedMarginSkipDiagnostic.swift:20
 Packages/SessionKit/Sources/SessionKit/SkimPress.swift	rawValue	enum raw value, SkimPress.swift:89-102
 Packages/SessionKit/Sources/SessionKit/SkimPress.swift	reason	enum raw/literals, SkimBridgeController.swift:445-552
+Packages/SessionKit/Sources/SessionKit/SpeechSystemPause.swift	reason	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/StuckMainThreadLog.swift	Self.framesField(frames)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/StuckMainThreadLog.swift	String(report)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/StuckMainThreadLog.swift	String(waitedMs)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/StuckMainThreadLog.swift	operation.isEmpty ? "none" : operation	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/SystemInterruptionResume.swift	Self.interruptionReasonName(reason)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/SystemInterruptionResume.swift	String(acted)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/SystemInterruptionResume.swift	String(end.iosAllowsAudioToStart)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/SystemInterruptionResume.swift	String(lowPowerMode)	fixed codes, numbers, times and Bools; no text from a source or the listener
+Packages/SessionKit/Sources/SessionKit/SystemInterruptionResume.swift	appState	fixed codes, numbers, times and Bools; no text from a source or the listener
 Packages/SessionKit/Sources/SessionKit/VoiceCatalogCoordinator.swift	Self.failureFields(for: error).merging(["voice": voiceId]) { $1 }	about the app's own voice model files and catalog; addresses and paths are scrubbed
 Packages/SessionKit/Sources/SessionKit/VoiceCatalogCoordinator.swift	Self.fetchFailureReason(error)	about the app's own voice model files and catalog; addresses and paths are scrubbed
 Packages/SessionKit/Sources/SessionKit/VoiceCatalogCoordinator.swift	Self.reason(for: error)	about the app's own voice model files and catalog; addresses and paths are scrubbed
@@ -513,10 +598,21 @@ Packages/SessionKit/Sources/SessionKit/VoiceModelInstaller.swift	voiceId	about t
 Packages/SessionKit/Sources/SessionKit/VoiceRenderTelemetry.swift	Self.number(VoiceHeadroom.healthyMultiple)	number, VoiceRenderTelemetry.swift:169-177
 Packages/SessionKit/Sources/SessionKit/VoiceRenderTelemetry.swift	Self.number(median)	number, VoiceRenderTelemetry.swift:169-177
 Packages/SessionKit/Sources/SessionKit/VoiceRenderTelemetry.swift	Self.number(p10)	number, VoiceRenderTelemetry.swift:169-177
+Packages/SessionKit/Sources/SessionKit/VoiceRenderTelemetry.swift	String(chunk.isHealthy)	voice and engine ids, numbers and Bools
+Packages/SessionKit/Sources/SessionKit/VoiceRenderTelemetry.swift	String(chunk.isInBackground)	voice and engine ids, numbers and Bools
+Packages/SessionKit/Sources/SessionKit/VoiceRenderTelemetry.swift	String(chunk.isLowPowerModeEnabled)	voice and engine ids, numbers and Bools
 Packages/SessionKit/Sources/SessionKit/VoiceRenderTelemetry.swift	String(fallbackCount)	number, VoiceRenderTelemetry.swift:169-177
 Packages/SessionKit/Sources/SessionKit/VoiceRenderTelemetry.swift	String(healthyChunks)	number, VoiceRenderTelemetry.swift:169-177
 Packages/SessionKit/Sources/SessionKit/VoiceRenderTelemetry.swift	String(switchCount)	number, VoiceRenderTelemetry.swift:169-177
 Packages/SessionKit/Sources/SessionKit/VoiceRenderTelemetry.swift	chosenVoice	engine const or supertonic enum, Gate1AppModel+AudioClients.swift:239
+Packages/SessionKit/Sources/SessionKit/VoiceRenderTelemetry.swift	chunk.engine	voice and engine ids, numbers and Bools
+Packages/SessionKit/Sources/SessionKit/VoiceRenderTelemetry.swift	chunk.isCharging.map(String.init) ?? "unknown"	voice and engine ids, numbers and Bools
+Packages/SessionKit/Sources/SessionKit/VoiceRenderTelemetry.swift	chunk.voiceId	voice and engine ids, numbers and Bools
+Packages/SessionKit/Sources/SessionKit/VoiceRenderTelemetry.swift	number(chunk.audioSeconds)	voice and engine ids, numbers and Bools
+Packages/SessionKit/Sources/SessionKit/VoiceRenderTelemetry.swift	number(chunk.computeSeconds)	voice and engine ids, numbers and Bools
+Packages/SessionKit/Sources/SessionKit/VoiceRenderTelemetry.swift	number(chunk.headroom)	voice and engine ids, numbers and Bools
+Packages/SessionKit/Sources/SessionKit/VoiceRenderTelemetry.swift	number(chunk.listeningSpeed)	voice and engine ids, numbers and Bools
+Packages/SessionKit/Sources/SessionKit/VoiceRenderTelemetry.swift	number(chunk.realTimeFactor)	voice and engine ids, numbers and Bools
 Packages/SessionKit/Sources/SessionKit/WatchContract.swift	WatchDiagnosticsReport	Watch events: codes/counts, cleaned, WatchDiagnostics.swift:129-207
 Packages/SessionKit/Sources/SessionKitAudio/AudioAdapters.swift	(item.asset as? AVURLAsset)?.url.isFileURL == false ? "1" : "0"	literal 0/1, AudioAdapters.swift:2847
 Packages/SessionKit/Sources/SessionKitAudio/AudioAdapters.swift	String(Int((CMTimeGetSeconds(CMTimeRangeGetEnd(range)) - now.seconds) * 1_000))	Int ms, AudioAdapters.swift:2843
@@ -530,6 +626,7 @@ Packages/SessionKit/Sources/SessionKitAudio/AudioAdapters.swift	String(isCapturi
 Packages/SessionKit/Sources/SessionKitAudio/AudioAdapters.swift	String(max(capturedHighWaterMs, Int((recorder.currentTime * 1_000).rounded())))	Int ms, AudioAdapters.swift:4186
 Packages/SessionKit/Sources/SessionKitAudio/AudioAdapters.swift	String(pending.mediaTimeMs)	Int ms, AudioAdapters.swift:2822
 Packages/SessionKit/Sources/SessionKitAudio/AudioAdapters.swift	captureInputRoute() ?? ""	port type raw values, AudioAdapters.swift:4381
+Packages/SessionKit/Sources/SessionKitAudio/AudioAdapters.swift	encodeError	audio route, mode and status codes, numbers, an error type name
 Packages/SessionKit/Sources/SessionKitAudio/AudioAdapters.swift	failure	SafeErrorText, AudioAdapters.swift:4515
 Packages/SessionKit/Sources/SessionKitAudio/AudioAdapters.swift	fileMs	Int ms of stopped file, AudioAdapters.swift:4189
 Packages/SessionKit/Sources/SessionKitAudio/AudioAdapters.swift	item.status == .readyToPlay ? "ready" : (item.status == .failed ? "failed" : "unknown")	literal, AudioAdapters.swift:2838
@@ -537,6 +634,24 @@ Packages/SessionKit/Sources/SessionKitAudio/AudioAdapters.swift	mediaSeekStarted
 Packages/SessionKit/Sources/SessionKitAudio/AudioAdapters.swift	observedPlayerMediaTimeMs().map(String.init) ?? "none"	Int ms, AudioAdapters.swift:2828
 Packages/SessionKit/Sources/SessionKitAudio/AudioAdapters.swift	pending.retryCount	Int, AudioAdapters.swift:2818
 Packages/SessionKit/Sources/SessionKitAudio/AudioAdapters.swift	player.reasonForWaitingToPlay.map { $0.rawValue } ?? "none"	AVPlayer system waiting reason constant
+Packages/SessionKit/Sources/SessionKitAudio/AudioSessionDiagnostics.swift	String(format: "%.2f", player.rate)	audio route, mode and status codes, numbers, an error type name
+Packages/SessionKit/Sources/SessionKitAudio/AudioSessionDiagnostics.swift	String(format: "%.2f", session.outputVolume)	audio route, mode and status codes, numbers, an error type name
+Packages/SessionKit/Sources/SessionKitAudio/AudioSessionDiagnostics.swift	String(player.currentItem?.status.rawValue ?? -1)	audio route, mode and status codes, numbers, an error type name
+Packages/SessionKit/Sources/SessionKitAudio/AudioSessionDiagnostics.swift	String(session.isOtherAudioPlaying)	audio route, mode and status codes, numbers, an error type name
+Packages/SessionKit/Sources/SessionKitAudio/AudioSessionDiagnostics.swift	String(session.secondaryAudioShouldBeSilencedHint)	audio route, mode and status codes, numbers, an error type name
+Packages/SessionKit/Sources/SessionKitAudio/AudioSessionDiagnostics.swift	player.reasonForWaitingToPlay?.rawValue ?? "none"	audio route, mode and status codes, numbers, an error type name
+Packages/SessionKit/Sources/SessionKitAudio/AudioSessionDiagnostics.swift	seconds.isFinite ? String(Int(seconds * 1_000)) : "-1"	audio route, mode and status codes, numbers, an error type name
+Packages/SessionKit/Sources/SessionKitAudio/AudioSessionDiagnostics.swift	session.category.rawValue.replacingOccurrences(of: "AVAudioSessionCategory", with: "")	audio route, mode and status codes, numbers, an error type name
+Packages/SessionKit/Sources/SessionKitAudio/AudioSessionDiagnostics.swift	session.currentRoute.outputs.map(\.portType.rawValue).joined(separator: "+")	audio route, mode and status codes, numbers, an error type name
+Packages/SessionKit/Sources/SessionKitAudio/AudioSessionDiagnostics.swift	session.mode.rawValue.replacingOccurrences(of: "AVAudioSessionMode", with: "")	audio route, mode and status codes, numbers, an error type name
+Packages/SessionKit/Sources/SessionKitAudio/AudioSessionDiagnostics.swift	status	audio route, mode and status codes, numbers, an error type name
+Packages/SessionKit/Sources/SessionKitAudio/LiveInputTap.swift	String(cpuMs)	audio route, mode and status codes, numbers, an error type name
+Packages/SessionKit/Sources/SessionKitAudio/LiveInputTap.swift	String(cpuMsPerMinute)	audio route, mode and status codes, numbers, an error type name
+Packages/SessionKit/Sources/SessionKitAudio/LiveInputTap.swift	String(finalWordCount)	audio route, mode and status codes, numbers, an error type name
+Packages/SessionKit/Sources/SessionKitAudio/LiveInputTap.swift	String(firstWordAfterMs)	audio route, mode and status codes, numbers, an error type name
+Packages/SessionKit/Sources/SessionKitAudio/LiveInputTap.swift	String(heardEndPhrase)	audio route, mode and status codes, numbers, an error type name
+Packages/SessionKit/Sources/SessionKitAudio/LiveInputTap.swift	String(wallMs)	audio route, mode and status codes, numbers, an error type name
+Packages/SessionKit/Sources/SessionKitAudio/LiveInputTap.swift	String(wordCount)	audio route, mode and status codes, numbers, an error type name
 Packages/SessionKit/Sources/SessionKitSupertonic/SupertonicSpeechPlaybackClient.swift	Self.applicationStateName()	fixed app state, :4728, SupertonicSpeechPlaybackClient.swift:3408
 Packages/SessionKit/Sources/SessionKitSupertonic/SupertonicSpeechPlaybackClient.swift	String(activeSourceText == preparedSourceText)	Bool, SupertonicSpeechPlaybackClient.swift:3739
 Packages/SessionKit/Sources/SessionKitSupertonic/SupertonicSpeechPlaybackClient.swift	String(currentTargetId == targetId)	Bool, SupertonicSpeechPlaybackClient.swift:3738

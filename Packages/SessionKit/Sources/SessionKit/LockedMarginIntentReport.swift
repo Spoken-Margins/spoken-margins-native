@@ -87,8 +87,9 @@ public struct LockedMarginIntentReport: Equatable, Sendable {
             "audioCategoryBefore": audioCategoryBefore,
             "microphone": microphonePermission,
         ]
-        // The failure is the words the listener was shown, which can name an item, so only a token of them goes in (#7212).
-        if let failure, !failure.isEmpty { fields["failure"] = DiagnosticsExport.token(failure) }
+        // The failure is the words the listener was shown, which can name an item, so none of them go in, and no hash
+        // of them a guess could be checked against (#7212).
+        if let failure, !failure.isEmpty { fields["failure"] = "reported" }
         return fields
     }
 
