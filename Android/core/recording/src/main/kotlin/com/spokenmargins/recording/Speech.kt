@@ -49,7 +49,7 @@ class Recognition(
     private val language: String,
     private val onHeard: (Heard) -> Unit,
     private val onEnd: (error: Int?) -> Unit,
-    private val create: (Context) -> SpeechRecognizer = SpeechRecognizer::createOnDeviceSpeechRecognizer,
+    private val create: (Context) -> SpeechRecognizer = { SpeechRecognizer.createOnDeviceSpeechRecognizer(it) },
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val audio = LinkedBlockingQueue<ByteArray>()
