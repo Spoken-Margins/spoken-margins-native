@@ -184,6 +184,29 @@ final class NowCardRoomLayoutTests: XCTestCase {
         }.max() ?? 0
     }
 
+    /// The failure tag's place is chosen from `placeHeight` before it is drawn. A taller one would lie over a friend's card or
+    /// squeeze it after the choice (audit on d484dd6, which found the height guessed at 52).
+    func testEveryFeedbackTagIsAsTallAsItsPlace() throws {
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+        let origin = { (work: FeedbackOrigin.Work) in FeedbackOrigin(itemId: "item", sessionId: "session", work: work) }
+        let retry = UserFeedbackEvent.Retry(key: "test", action: {})
+        for (kind, work, offersRetry) in [(.error, .summary, true), (.error, .marginTranscription, true), (.warning, .marginTranscription, false)]
+            as [(UserFeedbackEvent.Kind, FeedbackOrigin.Work, Bool)] {
+            let event = UserFeedbackEvent(kind: kind, message: "It failed.", retry: offersRetry ? retry : nil, origin: origin(work))
+            let tag = try XCTUnwrap(PlaybackFeedbackTag(
+                kind: kind, origin: event.origin, offersRetry: offersRetry, playbackScreenVisible: true, playingItemId: "item",
+                playingSessionId: "session"))
+            // The narrowest is an iPhone SE's pane on its side, less the 60 pt the tag leaves beside a card's headline.
+            for width in [260, 315, 375, 402] as [CGFloat] { for size in [DynamicTypeSize.large, .xxxLarge, .accessibility5] {
+                let host = UIHostingController(rootView: AnyView(
+                    PlaybackFeedbackTagView(event: event, tag: tag).overPage.environmentObject(model).environment(\.dynamicTypeSize, size)))
+                host.safeAreaRegions = []
+                let height = host.sizeThatFits(in: CGSize(width: width, height: 4_000)).height
+                XCTAssertEqual(height, PlaybackFeedbackTagView.placeHeight, accuracy: 0.5, "\"\(tag.text)\", \(width) pt wide at \(size)")
+            } }
+        }
+    }
+
     // MARK: - Now, with no friend's Margins
 
     func testACardOnAnItemWithoutAFriendsMarginsFloatsAndMovesNothing() async throws {

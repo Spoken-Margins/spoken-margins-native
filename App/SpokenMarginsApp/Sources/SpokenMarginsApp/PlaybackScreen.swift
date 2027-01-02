@@ -67,8 +67,7 @@ struct PlaybackScreen: View {
     /// The card floating above Next Margin's place now, and the tallest this item has shown: the page's end keeps that.
     @State private var floatingCardHeight: CGFloat = 0
     @State private var pageEndCardRoom: CGFloat = 0
-    /// The feedback tag's height, and whether it sits over the slot card's headline because it would touch the card.
-    @State private var feedbackTagHeight: CGFloat = 52
+    /// The feedback tag sits over the slot card's headline because it would touch the card.
     @State private var tagSitsOnHeadline = false
     /// The tag stood under the card in the slot: that card stays above the tag's place until its stage changes.
     @State private var tagSharesRoom = false
@@ -785,13 +784,13 @@ struct PlaybackScreen: View {
         if showsCardRoom, pinnedTopHeight > 0.5, pageShowsUnderCard, !followOffer.isShowing, model.pinnedMarginCard?.hasButtons == false {
             cap = min(cap, pinnedTopHeight)
         }
-        if showsCardRoom, tagSharesRoom, let room = roomAboveTallPill { cap = min(cap, max(CGFloat(room) - feedbackTagHeight, openCardRoom)) }
+        if showsCardRoom, tagSharesRoom, let room = roomAboveTallPill { cap = min(cap, max(CGFloat(room) - PlaybackFeedbackTagView.placeHeight, openCardRoom)) }
         return cap
     }
 
     /// The tallest a card floating above Next Margin's place may be: up to the pane's top, less the feedback tag beside it.
     private var floatingSpotCap: CGFloat? {
-        roomAboveTallPill.map { max(CGFloat($0) - (feedbackTag != nil ? feedbackTagHeight : 0), 0) }
+        roomAboveTallPill.map { max(CGFloat($0) - (feedbackTag != nil ? PlaybackFeedbackTagView.placeHeight : 0), 0) }
     }
 
     /// The feedback tag due now; none while a recording holds the screen.
@@ -800,21 +799,20 @@ struct PlaybackScreen: View {
     }
 
     /// The tag sits above Next Margin's place unless it would touch the card in the slot; then it sits over that card's
-    /// headline, never over its buttons. Decided when it comes, and once more when its height is first known; a card that
-    /// comes or grows later is held above it (`pinnedSlotCap`), so neither the tag nor the card's buttons move by themselves.
+    /// headline, never over its buttons. Decided once, when it comes: its height is the same for every tag and text size
+    /// (`placeHeight`). A card that comes or grows later is held above it (`pinnedSlotCap`), so neither the tag nor the
+    /// card's buttons move by themselves.
     private func placeFeedbackTag() {
         guard feedbackTag != nil else { tagSitsOnHeadline = false; return }
         guard showsCardRoom, let room = roomAboveTallPill else { return }
-        tagSitsOnHeadline = Double(max(slotCardHeight, openCardRoom) + feedbackTagHeight) > room
+        tagSitsOnHeadline = Double(max(slotCardHeight, openCardRoom) + PlaybackFeedbackTagView.placeHeight) > room
         tagSharesRoom = !tagSitsOnHeadline
     }
 
     @ViewBuilder
     private var feedbackTagView: some View {
         if let feedback = feedbackTag {
-            PlaybackFeedbackTagView(event: feedback.event, tag: feedback.tag)
-                .padding(.horizontal, 12)
-                .cardOverPage(cornerRadius: 12)
+            PlaybackFeedbackTagView(event: feedback.event, tag: feedback.tag).overPage
                 .guardedOnArrival()
                 .id(feedback.event.id)
         }
@@ -840,12 +838,6 @@ struct PlaybackScreen: View {
             cardHeightChanged: { height in
                 floatingCardHeight = height
                 pageEndCardRoom = max(pageEndCardRoom, height)
-            },
-            tagHeightChanged: { height in
-                guard height > 0.5 else { return }
-                let isFirst = feedbackTagHeight == 0
-                feedbackTagHeight = height
-                if isFirst { placeFeedbackTag() }
             }
         ) {
             if selectedPane == .now {

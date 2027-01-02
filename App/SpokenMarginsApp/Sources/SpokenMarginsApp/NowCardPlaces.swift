@@ -165,9 +165,8 @@ struct CappedCards<Cards: View>: View {
 /// (`FloatingSpotStack`). It stands on the place the tallest pill would take, shown or not, so its bottom edge never moves.
 struct NowFloatingSpot<Card: View, Tag: View, Base: View>: View {
     let tagIsUp: Bool
-    /// The card's own height as drawn, 0 with none, and the tag's.
+    /// The card's own height as drawn, 0 with none.
     let cardHeightChanged: (CGFloat) -> Void
-    let tagHeightChanged: (CGFloat) -> Void
     @ViewBuilder let card: () -> Card
     @ViewBuilder let tag: () -> Tag
     /// What the spot stands on: the pill's measuring copy, or nothing where no pill floats.
@@ -190,7 +189,6 @@ struct NowFloatingSpot<Card: View, Tag: View, Base: View>: View {
             VStack(spacing: 0) { tag() }
                 .shadow(radius: 8, y: 3)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    tagHeightChanged(height)
                     if height > 0.5, stack.lower == .tag { keptHeight = height }
                 }
             VStack(spacing: 0) { base() }
