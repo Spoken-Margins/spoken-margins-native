@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"spokenmargins.dev/bridge/internal/api"
 )
 
 // caddyURIFilter reads the request>uri filter from the deployed Caddy
@@ -62,5 +64,30 @@ func TestCaddyErrorLogKeepsOnlyRoutes(t *testing.T) {
 		if got := filter(in); got != want {
 			t.Errorf("%s logged as %q, want %q", in, got, want)
 		}
+	}
+}
+
+// #7209: every route that takes an id or a key, read from the server's own
+// registrations, so a new one can't be left out of the filter.
+func TestCaddyErrorLogDropsEveryRouteID(t *testing.T) {
+	filter := caddyURIFilter(t)
+	wildcard := regexp.MustCompile(`\{[^}]*\}`)
+	checked := 0
+	for _, pattern := range api.RoutePatterns() {
+		_, path, ok := strings.Cut(pattern, " ")
+		if !ok {
+			path = pattern
+		}
+		if !wildcard.MatchString(path) {
+			continue
+		}
+		checked++
+		uri := wildcard.ReplaceAllString(path, "8badf00d5ec2e7")
+		if logged := filter(uri); strings.Contains(logged, "8badf00d5ec2e7") {
+			t.Errorf("%s: Caddy's error log would keep %q", pattern, logged)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no route with an id found")
 	}
 }
