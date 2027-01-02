@@ -224,7 +224,7 @@ func TestLinkCORSOtherRoutesRefuse(t *testing.T) {
 	noCORS(t, "upload", w)
 	// A report takes its link down, so it files against a second link.
 	reported := createdLink(t, h)
-	w = corsRequest(h, "POST", "/l/"+reported+"/report", webApp, nil, []byte("category=copyright"), "application/x-www-form-urlencoded")
+	w = corsRequest(h, "POST", "/l/"+reported+"/report", webApp, map[string]string{"Sec-Fetch-Site": "same-origin"}, []byte("category=copyright"), "application/x-www-form-urlencoded")
 	if w.Code != 200 {
 		t.Fatalf("report: %d %s", w.Code, w.Body)
 	}

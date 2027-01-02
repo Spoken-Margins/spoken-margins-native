@@ -385,16 +385,27 @@ func TestHonoursRetryAfter(t *testing.T) {
 	}
 	c.Advance(5 * time.Minute)
 	fetchBody(t, r, base+"/a.rss")
-	if _, err := r.Fetch(context.Background(), base+"/b.rss"); err == nil {
-		t.Fatal("a feed with no stored copy succeeded during Retry-After")
-	}
 	if asked.Load() != 2 {
-		t.Fatalf("the host was asked %d times during Retry-After, want 2", asked.Load())
+		t.Fatalf("the feed was asked for %d times during its Retry-After, want 2", asked.Load())
+	}
+	// A second address refused: now the host as a whole is left alone.
+	for range 2 {
+		if _, err := r.Fetch(context.Background(), base+"/b.rss"); err == nil {
+			t.Fatal("a feed with no stored copy succeeded while the publisher refused")
+		}
+	}
+	if _, err := r.Fetch(context.Background(), base+"/c.rss"); err == nil {
+		t.Fatal("a third feed succeeded while the host was held")
+	}
+	if asked.Load() != 3 {
+		t.Fatalf("the host was asked %d times with two addresses refused, want 3", asked.Load())
 	}
 	limited.Store(false)
-	c.Advance(6 * time.Minute)
+	c.Advance(6 * time.Minute) // a.rss may be asked for again, so only b.rss is held
+	fetchBody(t, r, base+"/c.rss")
+	c.Advance(5 * time.Minute)
 	fetchBody(t, r, base+"/b.rss")
-	if asked.Load() != 3 {
+	if asked.Load() != 5 {
 		t.Fatalf("after Retry-After the host was not asked again (asked %d)", asked.Load())
 	}
 }
@@ -546,7 +557,7 @@ func TestIdleEntryIsDroppedWithNoLaterRequest(t *testing.T) {
 }
 
 // 2: a Retry-After blocks the host that answered, not the host asked for, and
-// for at most an hour. Otherwise victim.test/x redirecting to an attacker
+// for at most ten minutes. Otherwise victim.test/x redirecting to another host
 // answering "429, Retry-After: 21600" would block victim.test for 6 hours.
 func TestRetryAfterBlocksOnlyTheHostThatAnswered(t *testing.T) {
 	var victim, otherHits atomic.Int32
@@ -577,15 +588,15 @@ func TestRetryAfterBlocksOnlyTheHostThatAnswered(t *testing.T) {
 	if victim.Load() != before+1 {
 		t.Fatal("the host that redirected was blocked by the host it redirected to")
 	}
-	other := "http://other.test:" + strconv.Itoa(port) + "/y.rss"
+	other := "http://other.test:" + strconv.Itoa(port) + "/x.rss"
 	r.Fetch(context.Background(), other)
 	if otherHits.Load() != 1 {
 		t.Fatalf("the host that answered 429 was asked again at once (%d)", otherHits.Load())
 	}
-	c.Advance(61 * time.Minute)
+	c.Advance(11 * time.Minute)
 	r.Fetch(context.Background(), other)
 	if otherHits.Load() != 2 {
-		t.Fatalf("the block lasted past an hour (%d)", otherHits.Load())
+		t.Fatalf("the block lasted past ten minutes (%d)", otherHits.Load())
 	}
 }
 
@@ -627,7 +638,7 @@ func TestRefusalsAndWaitersAreHeld(t *testing.T) {
 	fetchBody(t, r, base+"/warm.rss") // one real fetch time to draw from
 	r.Fetch(context.Background(), base+"/busy.rss")
 	n := len(c.Slept())
-	r.Fetch(context.Background(), base+"/other.rss") // same host, now blocked, nothing stored
+	r.Fetch(context.Background(), base+"/busy.rss") // now held, nothing stored
 	if s := c.Slept(); len(s) != n+1 || s[n] < 600*time.Millisecond {
 		t.Fatalf("the Retry-After refusal was not held: %v", s)
 	}

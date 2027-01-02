@@ -21,7 +21,7 @@ import (
 //     link has been taken down or held. Its sender can read for ReplyReadDays more, then it ends. The
 //     clubs' 7-day first-post rule and 90-day idle rule do not apply: a box nobody answers is normal.
 //   - Its caps are smaller: ReplyMaxPosts posts, ReplyMaxBoxBytes, ReplyMaxPostBytes a post. Its bytes
-//     count against the clubs' one pool.
+//     count against the reply boxes' own pool (Limits.MaxReplyTotalBytes), not the clubs'.
 //   - Its sender can close it (Close, with the read proof): it takes no more posts, and reads and reports
 //     still work until it ends.
 //
