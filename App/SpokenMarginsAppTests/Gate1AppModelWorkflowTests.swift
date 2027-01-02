@@ -1036,6 +1036,60 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         XCTAssertEqual(audio.playbackVolumes.last, 1, "the next time the listener plays it is at full volume")
     }
 
+    /// #7107: the phone voice can only change volume by starting its words again, so a fade in steps every quarter
+    /// second left it no time to say anything. It keeps its volume and is stopped at the set time.
+    func testSleepTimerLeavesTheVolumeOfAVoiceThatCannotFadeAlone() throws {
+        let restoreTerms = acceptTerms()
+        defer { restoreTerms() }
+        let audio = WorkflowRecordingAudioClient()
+        audio.sentenceEnds = 0
+        let model = Gate1AppModel(audioPlaybackClient: audio)
+        model.resetAndSeed()
+        model.startItem(id: "item-pill")
+        XCTAssertTrue(model.snapshot.status.isPlaybackActive)
+        model.armSleepTimer(.minutes15)
+        defer { model.cancelSleepTimer() }
+        guard case .armed(_, let deadline?, _) = model.sleepTimerState else {
+            return XCTFail("Expected armed sleep timer")
+        }
+        let before = audio.playbackVolumes.count
+
+        model.reconcileSleepTimer(now: deadline.addingTimeInterval(-5))
+        model.reconcileSleepTimer(now: deadline.addingTimeInterval(-2))
+        XCTAssertEqual(audio.playbackVolumes.count, before, "no volume step starts the words again")
+        XCTAssertTrue(audio.isPlaying)
+
+        model.reconcileSleepTimer(now: deadline.addingTimeInterval(1))
+        XCTAssertFalse(audio.isPlaying, "it still stops at the set time")
+        XCTAssertEqual(audio.playbackVolumes.count, before)
+    }
+
+    /// #7107, #1979: in place of the fade, the phone voice stops where a sentence ends.
+    func testSleepTimerStopsAVoiceThatCannotFadeAtTheNextSentenceEnd() throws {
+        let restoreTerms = acceptTerms()
+        defer { restoreTerms() }
+        let audio = WorkflowRecordingAudioClient()
+        audio.sentenceEnds = 3
+        let model = Gate1AppModel(audioPlaybackClient: audio)
+        model.resetAndSeed()
+        model.startItem(id: "item-pill")
+        model.armSleepTimer(.minutes15)
+        defer { model.cancelSleepTimer() }
+        guard case .armed(_, let deadline?, _) = model.sleepTimerState else {
+            return XCTFail("Expected armed sleep timer")
+        }
+        audio.sentenceEnds = 4 // ended before the last ten seconds: not the place to stop
+        model.reconcileSleepTimer(now: deadline.addingTimeInterval(-8))
+        model.reconcileSleepTimer(now: deadline.addingTimeInterval(-7))
+        XCTAssertTrue(audio.isPlaying)
+
+        audio.sentenceEnds = 5
+        model.reconcileSleepTimer(now: deadline.addingTimeInterval(-6))
+        XCTAssertFalse(audio.isPlaying)
+        XCTAssertEqual(model.snapshot.status, .paused)
+        XCTAssertEqual(model.sleepTimerState, .inactive)
+    }
+
     func testSleepTimerExpiryDefersThroughInterjectionRecording() throws {
         let restoreTerms = acceptTerms()
         defer { restoreTerms() }
@@ -7326,6 +7380,8 @@ private actor PreparedTextAudioPrewarmProbe {
 private final class WorkflowRecordingAudioClient: AudioPlaybackClient {
     var playedOffsets: [Int] = []
     var playbackVolumes: [Float] = []
+    /// Set for a voice that cannot change volume while it speaks, as the phone voice can't (#7107).
+    var sentenceEnds: Int?
     var configuredSpeechRates: [Float] = []
     var configuredSpeechVoices: [String?] = []
     var currentOffset: Int?
@@ -7335,6 +7391,10 @@ private final class WorkflowRecordingAudioClient: AudioPlaybackClient {
 
     func setPlaybackVolume(_ volume: Float) throws {
         playbackVolumes.append(volume)
+    }
+
+    func spokenSentenceEndsWhereVolumeCannotFade() -> Int? {
+        sentenceEnds
     }
 
     func prepareSpeechText(_ text: String) throws -> String {
