@@ -7,7 +7,7 @@ public final class SystemLanguageModel: @unchecked Sendable {
     public enum Availability: Equatable, Sendable { public enum UnavailableReason: Equatable, Sendable { case deviceNotEligible, appleIntelligenceNotEnabled, modelNotReady }; case available, unavailable(UnavailableReason) }
     public struct UseCase: Sendable { public static let general = Self(), contentTagging = Self() }; public struct Guardrails: Sendable { public static let `default` = Self(), permissiveContentTransformations = Self() }
     public static let `default` = SystemLanguageModel(); public init(useCase: UseCase = .general, guardrails: Guardrails = .default) {}
-    public var availability: Availability { AppleOnly.touch("FoundationModels"); return .unavailable(.deviceNotEligible) }; public var isAvailable: Bool { false }; public var contextSize: Int { 4096 }
+    public var availability: Availability { return .unavailable(.deviceNotEligible) }; public var isAvailable: Bool { false }; public var contextSize: Int { 4096 }
 }
 public struct GenerationOptions: Sendable { public struct SamplingMode: Sendable { public static let greedy = Self(); public static func random(top: Int, seed: UInt64? = nil) -> Self { .init() } }; public init(sampling: SamplingMode? = nil, temperature: Double? = nil, maximumResponseTokens: Int? = nil) {} }
 public struct Instructions { public init(_ s: String) {} }

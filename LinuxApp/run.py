@@ -6,7 +6,10 @@ can't answer as Apple's code would (AppleOnly.touch), whatever XCTest said about
 import argparse, collections, concurrent.futures as cf, json, os, pathlib, re, shutil, subprocess, sys, tempfile, time
 import build, mirror
 OUT, OBJS = build.OUT, build.OBJS
-STAGE = OUT / "run"; EXE = STAGE / "AppTests"; RES = STAGE / "AppTests.resources"
+STAGE = OUT / "run"; EXE = STAGE / "App.app/SpokenMarginsApp"; RES = EXE.parent  # one flat folder, as on a phone
+
+# Root can write to a read-only folder, which some tests check.
+AS_A_USER = "setpriv --bounding-set=-dac_override,-dac_read_search,-fowner --inh-caps=-all" if os.geteuid() == 0 else ""
 
 def discover():
     """{class: [(test, is async)]}, from the sources, since Linux has no Objective-C runtime to ask."""
@@ -34,7 +37,7 @@ var all: [XCTestCaseEntry] = []
         lines.append(f"func add_{c}() {{ let t: [(String, ({c}) -> () throws -> Void)] = [")
         lines += [f'    {"later" if a else "main"}("{n}") {{ {"try await" if a else "try"} $0.{n}() }},' for n, a in ts]
         lines.append(f'].filter {{ wanted.contains("{c}." + $0.0) }}; if !t.isEmpty {{ all.append(testCase(t)) }} }}\nadd_{c}()')
-    lines.append('let watcher = Watcher(); XCTestObservationCenter.shared.addTestObserver(watcher)\nXCTMain(all, arguments: [CommandLine.arguments[0]])')
+    lines.append('_ = OpenDescriptorGuard()\nAppleOnly.heard = { say("touch\\t" + $0) }\nlet watcher = Watcher(); XCTestObservationCenter.shared.addTestObserver(watcher)\nXCTMain(all, arguments: [CommandLine.arguments[0]])')
     path = STAGE / "main.swift"; STAGE.mkdir(parents=True, exist_ok=True)
     text = "\n".join(lines) + "\n"
     if not path.exists() or path.read_text() != text: path.write_text(text)
@@ -47,14 +50,19 @@ def resources():
     for p in [*[app / n for n in ("Supertonic", "Kitten", "Kokoro", "Legal", "VoiceCatalog", "Welcome", "InkJourneys", "SamplePaper")], root / "Contracts/voice-models/licenses",
               *[root / "App/SharedResources" / n for n in ("browserTextCapture.js", "Defuddle-LICENSE.txt", "BundledJavaScript-NOTICES.txt")], root / "Site/onboarding/catalog/v1/catalog.json",
               *[root / f"Contracts/fixtures/{n}" for n in ("items", "maps", "capabilities")], *(root / "App/TestFixtures").iterdir()]:
-        (RES / p.name).symlink_to(p)
+        copy(p, RES / p.name)
     shutil.copy(root / "App/SpokenMarginsApp/Info.plist", RES / "Info.plist")
+
+def copy(a, b):
+    # Links aren't found by Bundle, so these are second names for the same files.
+    if a.is_dir(): shutil.copytree(a, b, copy_function=os.link)
+    else: os.link(a, b)
 
 def link():
     tests = discover(); main = write_main(tests, ["SpokenMarginsAppTests"]); resources()
     objects = [o for o in OBJS.glob("*.o")] + [o for m in ("SessionKit", "SpokenMarginsApp", "SpokenMarginsAppTests") for o in newest(m)]
     (STAGE / "objects.txt").write_text("\n".join(map(str, objects)))
-    cmd = ["swiftc", "-swift-version", "5", "-suppress-warnings", "-Onone", *build.dep_flags(), "-I", str(build.DARWIN), str(main), f"@{STAGE / 'objects.txt'}", str(build.DEPS / "debug/libLinuxAppDeps.a"),
+    cmd = ["swiftc", "-module-name", "AppTestsMain", "-swift-version", "5", "-suppress-warnings", "-Onone", *build.dep_flags(), "-I", str(build.DARWIN), str(main), f"@{STAGE / 'objects.txt'}", str(build.DEPS / "debug/libLinuxAppDeps.a"),
            "-lsqlite3", "-lz", "-lstdc++", "-lFoundationNetworking", "-lFoundationXML", "-o", str(EXE)]
     log = build.LOGS / "link.log"
     with open(log, "w") as f: code = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, cwd=STAGE).returncode
@@ -73,22 +81,24 @@ def run_class(name, tests, limit):
                "TZ": os.environ.get("TZ", "UTC"), "LANG": "en_US.UTF-8", "SPOKEN_MARGINS_IPHONE_STACK_LIMIT": "off"}
         log = OUT / "testlogs" / f"{name}.log"; log.parent.mkdir(exist_ok=True); lines = home / "lines"
         with open(log, "w") as f, open(lines, "w") as l:
-            p = subprocess.Popen(["bash", "-c", f'exec "{EXE}" 3>"{lines}"'], stdout=f, stderr=subprocess.STDOUT, env=env, cwd=STAGE, start_new_session=True)
+            p = subprocess.Popen(["bash", "-c", f'exec {AS_A_USER} "{EXE}" 3>"{lines}"'], stdout=f, stderr=subprocess.STDOUT, env=env, cwd=STAGE, start_new_session=True)
             ended = "crashed"; seen = -1; since = time.time()
             while p.poll() is None:
                 time.sleep(0.05); size = lines.stat().st_size
-                if size != seen: seen, since = size, time.time()
-                elif time.time() - since > limit: ended = "hung"; os.killpg(p.pid, 9); p.wait()
-        current = None
+                if size != seen: seen, since = size, time.time(); waits = 3 if lines.read_text().rsplit('\n', 2)[-2:][0].startswith('touch') else limit
+                elif time.time() - since > waits: ended = "hung"; os.killpg(p.pid, 9); p.wait()
+        current, touched = None, []
         for line in lines.read_text().splitlines():
             part = line.split("\t")
-            if part[0] == "start": current = part[1]
+            if part[0] == "start": current, touched = part[1], []
+            elif part[0] == "touch": touched.append(part[1])
             elif part[0] == "end":
                 _, test, failed, needs, skipped, seconds = part; current = None
+                if 'UIWindowScene' in failed: needs = (needs + ', ' if needs else '') + 'a window'
                 results[test] = {"result": "needs-apple" if needs else "skipped" if skipped == "1" else "failed" if failed else "passed", "why": failed, "needs": needs, "seconds": float(seconds)}
         if current:
             tail = [x for x in log.read_text(errors="replace").splitlines() if "Fatal error" in x or "Assertion" in x or "rash" in x]
-            results[current] = {"result": ended, "why": (tail or [""])[0][:400], "needs": "", "seconds": 0}
+            results[current] = {"result": "needs-apple" if touched else ended, "why": ended + " " + (tail or [""])[0][:400], "needs": ", ".join(sorted(touched)), "seconds": 0}
         shutil.rmtree(home, ignore_errors=True)
         rest = [t for t in left if t not in results]
         if len(rest) == len(left):
@@ -98,7 +108,7 @@ def run_class(name, tests, limit):
     return results
 
 def main():
-    p = argparse.ArgumentParser(); p.add_argument("classes", nargs="*"); p.add_argument("--out", default=str(OUT / "results.json")); p.add_argument("--jobs", type=int, default=4); p.add_argument("--limit", type=float, default=40)
+    p = argparse.ArgumentParser(); p.add_argument("classes", nargs="*"); p.add_argument("--out", default=str(OUT / "results.json")); p.add_argument("--jobs", type=int, default=10); p.add_argument("--limit", type=float, default=12)
     p.add_argument("--link", action="store_true"); p.add_argument("--only", help="a file of Class.test names"); a = p.parse_args()
     if a.link and not link(): return 2
     if a.link and not a.classes and not a.only: return 0
@@ -108,7 +118,7 @@ def main():
     if a.classes: tests = {c: tests[c] for c in a.classes}
     started = time.time(); results = {}
     with cf.ThreadPoolExecutor(a.jobs) as pool:
-        for r in pool.map(lambda c: run_class(c, tests[c], a.limit), sorted(tests, key=lambda c: -len(tests[c]))): results.update(r)
+        for r in pool.map(lambda c: run_class(c, tests[c], a.limit), sorted(tests, key=lambda c: -len(tests[c]))): results.update(r); pathlib.Path(a.out).write_text(json.dumps(results, indent=0, sort_keys=True))
     pathlib.Path(a.out).write_text(json.dumps(results, indent=0, sort_keys=True))
     count = collections.Counter(r["result"] for r in results.values())
     print(f"{len(results)} tests in {time.time() - started:.0f} s:", ", ".join(f"{n} {k}" for k, n in count.most_common()))

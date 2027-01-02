@@ -6,9 +6,12 @@ public enum AppleOnly {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var names: [String] = []
 
+    /// Told at once, so a test that then waits for an answer forever is known by what it waited for.
+    nonisolated(unsafe) public static var heard: (@Sendable (String) -> Void)?
+
     public static func touch(_ name: String) {
         lock.lock(); defer { lock.unlock() }
-        if !names.contains(name) { names.append(name) }
+        if !names.contains(name) { names.append(name); heard?(name) }
     }
 
     /// What was touched since the last call, for the test run to read after each test.

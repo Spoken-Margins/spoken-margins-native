@@ -15,7 +15,7 @@ public protocol SpeechModule: AnyObject, Sendable {}
 public final class SpeechTranscriber: SpeechModule, @unchecked Sendable {
     public struct TranscriptionOption: Hashable, Sendable {}; public enum ReportingOption: Hashable, Sendable { case volatileResults, alternativeTranscriptions, fastResults }; public enum ResultAttributeOption: Hashable, Sendable { case audioTimeRange, transcriptionConfidence }
     public struct Result: Sendable { public let text: AttributedString, range: CMTimeRange, isFinal: Bool; public var resultsFinalizationTime: CMTime { .zero }; public var alternatives: [AttributedString] { [] } }
-    public static var isAvailable: Bool { AppleOnly.touch("speech recognition"); return false }; public static func supportedLocale(equivalentTo: Locale) async -> Locale? { nil }; public static var supportedLocales: [Locale] { get async { [] } }; public static var installedLocales: [Locale] { get async { [] } }
+    public static var isAvailable: Bool { false }; public static func supportedLocale(equivalentTo: Locale) async -> Locale? { nil }; public static var supportedLocales: [Locale] { get async { [] } }; public static var installedLocales: [Locale] { get async { [] } }
     public init(locale: Locale, transcriptionOptions: Set<TranscriptionOption>, reportingOptions: Set<ReportingOption>, attributeOptions: Set<ResultAttributeOption>) {}
     public var results: AsyncThrowingStream<Result, Error> { AsyncThrowingStream { $0.finish() } }
 }
