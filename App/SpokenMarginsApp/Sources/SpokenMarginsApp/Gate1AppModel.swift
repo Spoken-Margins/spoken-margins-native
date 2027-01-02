@@ -576,7 +576,7 @@ final class Gate1AppModel: ObservableObject {
     let sourceWindowContextBeforeMs = SourceAnchorContextResolver.windowBeforeMs
     let sourceWindowContextAfterMs = SourceAnchorContextResolver.windowAfterMs
     #if canImport(AVFoundation)
-    let speechPreviewSynthesizer = AVSpeechSynthesizer()
+    let speechPreviewVoice = SpeechPreviewVoice()
     var supertonicPreviewPlayer: AVAudioPlayer?
     var supertonicPreviewURL: URL?
     #endif
@@ -653,7 +653,7 @@ final class Gate1AppModel: ObservableObject {
             self.interjectionTranscriptionHandler = { audioPath in
                 try await transcriptionClient.transcribe(audioPath: audioPath, for: .playerMargin)
             }
-            self.alignedInterjectionTranscriptionHandler = alignedInterjectionTranscriptionHandler ?? { audioPath in
+            self.alignedInterjectionTranscriptionHandler = alignedInterjectionTranscriptionHandler ?? UITestingHooks.heardWords { audioPath in
                 try await transcriptionClient.transcribeAligned(audioPath: audioPath, for: .playerMargin)
             }
         }
@@ -941,6 +941,7 @@ final class Gate1AppModel: ObservableObject {
     }
 
     func syncPlaybackProgressForLifecycle(refreshingItem: Bool = true) {
+        do { try engine?.saveHeldPlace() } catch { diagnostics["playbackLifecycleSyncError"] = SafeErrorText.describe(error) } // #7198
         guard snapshot.status.isPlaybackActive, let engine else { return }
         do {
             synchronizeStreamingSpeechAnchorIfNeeded()
@@ -2188,7 +2189,7 @@ final class Gate1AppModel: ObservableObject {
                 streamingSpeechQueue.relinquishToCanonicalPlayback()
             }
             reportSuccess("Compact control \(command.rawValue) \(result.delegatedToCanonicalRuntime ? "delegated" : "handled").")
-            if command == .finishInterjection { reportMarginSaved(captureVerdict) }
+            reportCompactCaptureClose(command, verdict: captureVerdict)
         } catch {
             if command == .finishInterjection { recordSpokenMarginSavedBeforeFailure(engine?.lastStoredMargin) }
             if command == .beginInterjection || command == .finishInterjection || command == .cancelInterjection {
@@ -2352,6 +2353,9 @@ final class Gate1AppModel: ObservableObject {
         guard let engine else { return false }
         do {
             try hangTelemetry.labels.scoped(Self.engineRunLabel(caller: caller)) { try operation(engine) }
+            if let unsaved = engine.takeSilencedSaveFailure() { // the command worked; only its save didn't (#7198)
+                reportFailure(unsaved, context: "Your place was not saved", fileID: fileID, line: line)
+            }
             return true
         } catch {
             reportFailure(error, fileID: fileID, line: line)
@@ -2362,9 +2366,7 @@ final class Gate1AppModel: ObservableObject {
     func previewSpeech(label: String, mode: AppSpeechPreviewMode) {
         #if canImport(AVFoundation)
         do {
-            if speechPreviewSynthesizer.isSpeaking {
-                speechPreviewSynthesizer.stopSpeaking(at: .immediate)
-            }
+            speechPreviewVoice.stop()
             #if os(iOS)
             try PlaybackAudioSessionPolicy.ensurePlaybackCategory(options: [.duckOthers])
             try AVAudioSession.sharedInstance().setActive(true)
@@ -2385,7 +2387,7 @@ final class Gate1AppModel: ObservableObject {
                 utterance.rate = Float(speechRate)
                 utterance.prefersAssistiveTechnologySettings = true
             }
-            speechPreviewSynthesizer.speak(utterance)
+            speechPreviewVoice.speak(utterance)
             diagnostics["lastSpeechPreview"] = label
             reportSuccess("Previewing \(label).")
         } catch {
@@ -2647,9 +2649,9 @@ final class Gate1AppModel: ObservableObject {
                         await self.finishDiscoveredSourceTranscript(timeline, itemId: itemId, linkType: link.type)
                         return
                     }
-                    lastFailure = "empty:\(link.type)"
+                    lastFailure = "empty:\(DiagnosticsExport.mediaType(link.type))"
                 } catch {
-                    lastFailure = "\(link.type):\(SafeErrorText.describe(error))"
+                    lastFailure = "\(DiagnosticsExport.mediaType(link.type)):\(SafeErrorText.describe(error))"
                 }
             }
             await MainActor.run {

@@ -537,8 +537,8 @@ final class SpokenMarginsPackageImportCoordinatorTests: XCTestCase {
 
         h.navigationLocked = false
         h.coordinator.openDeferredItemIfReady()
-        let deadline = ContinuousClock.now + .seconds(5)
-        while h.shownItems.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        let deadline = SuspendingClock.now + .seconds(5)
+        while h.shownItems.isEmpty, SuspendingClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
 
         XCTAssertEqual(h.refreshedLibraries, 1, "the rows were loaded again")
         XCTAssertEqual(h.shownItems, [itemId], "and then the item opened")

@@ -187,8 +187,8 @@ final class LibraryAudioPreparationLoopWiringTests: XCTestCase {
         func committedIndexes() throws -> [Int] {
             try XCTUnwrap(try fixture.store.loadPreparedAudioManifest(id: fixture.manifestId)).chunks.map(\.index).sorted()
         }
-        let deadline = ContinuousClock.now + .seconds(30)
-        while try committedIndexes().count < 2, ContinuousClock.now < deadline {
+        let deadline = SuspendingClock.now + .seconds(30)
+        while try committedIndexes().count < 2, SuspendingClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTAssertEqual(Array(try committedIndexes().prefix(2)), [0, 1], "the holder's chunk and the replacement's, one after the other")
@@ -250,8 +250,8 @@ final class LibraryAudioPreparationLoopWiringTests: XCTestCase {
 
     private func waitFor(_ renderer: LoopHeldRenderer, toStart count: Int, within limit: Duration,
                          file: StaticString = #filePath, line: UInt = #line) async throws {
-        let deadline = ContinuousClock.now + limit
-        while await renderer.started < count, ContinuousClock.now < deadline {
+        let deadline = SuspendingClock.now + limit
+        while await renderer.started < count, SuspendingClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
         let started = await renderer.started

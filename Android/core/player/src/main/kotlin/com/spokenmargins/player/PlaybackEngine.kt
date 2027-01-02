@@ -135,6 +135,9 @@ class PlaybackEngine(
     private var savedAtMs = 0L
     private var arrived: Pair<String, Long>? = null
     private var notice: String? = null
+
+    /** The stand-in the listener has said OK to, until the chosen voice reads again or they choose another. */
+    private var standInSeen: VoiceNow? = null
     private var error: String? = null
 
     init {
@@ -305,6 +308,7 @@ class PlaybackEngine(
         if (itemId != loaded?.item?.id) {
             endMix()
             skipped = emptySet()
+            standInSeen = null
         }
         finishing = false
         broken = false
@@ -1057,7 +1061,7 @@ class PlaybackEngine(
     }
 
     override fun dismissNotice() {
-        notice = null
+        if (notice != null) notice = null else standInSeen = transport.voiceNow
         publish()
     }
 
@@ -1136,6 +1140,8 @@ class PlaybackEngine(
         val there = loaded
         val item = there?.item
         val at = mode
+        val voiceNow = transport.voiceNow
+        if (voiceNow != null && voiceNow.standIn == null) standInSeen = null
         mutableState.value = PlayerState(
             itemId = item?.id,
             title = item?.title.orEmpty(),
@@ -1160,7 +1166,7 @@ class PlaybackEngine(
             voiceLevel = voiceLevel,
             queue = store.queue,
             arrivedMarginId = arrived?.first,
-            notice = notice,
+            notice = notice ?: voiceNow?.takeIf { it != standInSeen }?.standIn,
             error = error,
         )
     }

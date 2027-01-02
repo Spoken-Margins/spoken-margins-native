@@ -72,4 +72,10 @@ class LibraryScreenshotTest {
     @Test fun article() = shoot("item-article") { s, n -> ItemScreen(s, n, Samples.article.id) }
 
     @Test fun notebookPage() = shoot("notebook", { tap("Read all Margins") }) { s, n -> ItemScreen(s, n, Samples.episode.id) }
+
+    @Test fun findPage() = shoot("find-in-text", { tap("Find in text") }) { s, n -> ItemScreen(s, n, Samples.article.id) }
+
+    @Test fun collectionSheet() = shoot("collection-sheet", {
+        tapLabel("${kindLabel(Samples.article)} options"); tap("Add to collection…")
+    }) { s, n -> ItemScreen(s, n, Samples.article.id) }
 }

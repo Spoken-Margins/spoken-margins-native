@@ -36,6 +36,10 @@
 #      owner's laptop 50 to 65 minutes of simulator time each, during his working day (11:20 to 12:59 on 2026-12-17).
 #   4. Waste signal: three uploads in a row with no new red and no listener bug found (then run it at a tester upload
 #      only, the `testflight/*` tag), or a script red at two cuts running that nobody ends (the 2026-11-09 rule).
+#
+# The busy-process sampler (#7180, scripts/ci-busy-processes.sh). Cost: one `top` and `ps` every 30 s, under 1 MB of
+# evidence a run; once per journeys run. Catches: what is running through the slow spell that 12 of 13 runs had and
+# that nothing recorded (#7178, five red J9 runs). Waste once the process is named on #7180 and dealt with: remove it.
 name: hosted-journeys
 # The commit is in the run's name, so the upload step's wait finds its own run among others (#4840, audit on 258a14e).
 run-name: "hosted-journeys ${{ inputs.sha || github.sha }}"
@@ -210,6 +214,12 @@ jobs:
           extra=()
           [ "$POST" = yes ] || extra+=(--no-report)
           [ "$AGAIN" = yes ] && extra+=(--again)
+          # What else is busy while the plan runs (#7180), written beside the evidence. It never fails the step.
+          if git show "$GITHUB_SHA:scripts/ci-busy-processes.sh" > "$RUNNER_TEMP/ci-busy-processes.sh"; then
+            bash "$RUNNER_TEMP/ci-busy-processes.sh" artifacts/integration-run/busy-processes.txt >/dev/null 2>&1 &
+            sampler=$!
+            trap 'kill "$sampler" 2>/dev/null || true' EXIT
+          fi
           python3 ops/testdesk/sm_integration_run.py --hosted --journeys --sha "$SHA" --why "$WHY" ${extra[@]+"${extra[@]}"}
 
       # Logs and manifests only: the script deletes the .xcresult bundles before the upload.

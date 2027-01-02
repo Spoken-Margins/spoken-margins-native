@@ -94,6 +94,17 @@ public final class SystemSpokenNoteTakeRecorder: NSObject, SpokenNoteTakeRecordi
         }
     }
 
+    /// The loudness now, in dB, and how long it has recorded; nil when nothing is recording. Metering starts with the
+    /// first call, so a spoken note, which never asks, records as before (#7152).
+    public func meter() -> (levelDB: Double, elapsedMs: Int)? {
+        lock.withLock {
+            guard let recorder, recorder.isRecording else { return nil }
+            if !recorder.isMeteringEnabled { recorder.isMeteringEnabled = true }
+            recorder.updateMeters()
+            return (Double(recorder.averagePower(forChannel: 0)), Int((recorder.currentTime * 1_000).rounded()))
+        }
+    }
+
     public func end() async throws -> Int {
         let taken = lock.withLock { () -> (AVAudioRecorder, URL, Int)? in
             guard let recorder, let url else { return nil }

@@ -82,8 +82,8 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
     func testCardDFindsOnlyTheAnswerThatCameThroughTheBox() async throws {
         let (model, _, record) = try makeModel(routes: Routes())
         model.replyBoxes.loadRecordsIfNeeded()
-        let deadline = ContinuousClock.now + .seconds(5)
-        while model.replyBoxes.records.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+        let deadline = SuspendingClock.now + .seconds(5)
+        while model.replyBoxes.records.isEmpty, SuspendingClock.now < deadline { await Task.yield() }
         XCTAssertEqual(model.replyBoxes.answer(carrying: Self.layerId)?.record.boxId, record.boxId)
         XCTAssertEqual(model.replyBoxes.answer(carrying: Self.layerId)?.seq, 1)
         XCTAssertNil(model.replyBoxes.answer(carrying: "layer-from-a-file"))

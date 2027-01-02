@@ -9,7 +9,7 @@ import { devices, expect, test, type BrowserContext, type Page, type Request } f
 import { readPacket } from '../src/packet/read.ts';
 import { listZip } from '../src/packet/zip.ts';
 import { ANSWER_OFFER_MS } from '../src/app/logic/answer-prompt.ts';
-import { nowTab, seconds, serveAudio, serveFixtures, shot, startFromBeginning } from './fixtures.ts';
+import { nowTab, seconds, serveAudio, serveFixtures, shot, startFromBeginning, storedRows } from './fixtures.ts';
 
 // The arrival's suggested start says how far in the friend's Margin is (#5801).
 const START_WITH_UNHEARD = /^Start (\d+ (sec|min) in, with|with (?!this)).+ Margins?$/;
@@ -326,6 +326,10 @@ test('a Margin written while a friend’s shows answers it: the row says so, the
   expect(saved.read.margins.map((m) => m.text)).toEqual(['Agreed, and here is why.']);
   expect(saved.read.margins[0].replyToId).toMatch(FRIEND_FIRST);
   expect(saved.paths).toContain(CONVERSATION);
+  // The file holds an answer, so the panel says how the listener hears that it arrived (#3902).
+  await expect(playing.locator('#share-why-not')).toHaveText(
+    'Send this file to Web fixture in a message. Spoken Margins can’t see when Web fixture opens it. Newer versions of the app give Web fixture a button to tell you it arrived.',
+  );
   await context.close();
 });
 
@@ -734,6 +738,16 @@ test('a link that can’t open says what happened and one thing to do, in the sa
     await expect(failed.getByRole('button'), name).toHaveCount(0);
     // One tap to the friends page, at the question a link that won't open raises (#5268).
     await expect(failed.getByRole('link', { name: 'Get help' }), name).toHaveAttribute('href', /\/friends\/#wont-open$/);
+  }
+  // A dead link is forgotten (#5650): the card has no way into the app, so a reload must open the app instead.
+  for (const id of ['expired00001', 'switchedoff1']) {
+    await page.goto(`${STUB}/l/${id}#${KEY}`);
+    await expect(failed, id).toBeVisible();
+    // The link is no longer kept in this history entry, which is what a reload reads.
+    await expect.poll(() => page.evaluate(() => history.state), { message: id }).toBeNull();
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Library' }), id).toBeVisible();
+    await expect(failed, id).toHaveCount(0);
   }
   // Offline: the help page can't load either, so the card offers no help link.
   await page.route(`${STUB}/l/vectorvoice01/packet`, (route) => route.abort());
@@ -1184,7 +1198,7 @@ test('the answer offer’s mic pauses the episode where it is, with no jump back
 // time, so a copy of a different length may put a Margin off its words. The player says so, with the size of the
 // length difference. The specs serve 180 s of audio: `vectorvoice01` names that length (no note), `vectorvoice33` names
 // 213 s, 33 s more (about 15% of the longer copy: "about 35 seconds", not "may not line up").
-const NOTE_SHORTER = 'Your copy is about 35 seconds shorter than Web fixture\u2019s, so Margins may be that far off.';
+const NOTE_SHORTER = 'Margins may be off by about 35 seconds';
 
 test('a copy 33 seconds shorter than the sender\u2019s says so on the countdown and under the Margin, in its last place (#4614)', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
@@ -1205,7 +1219,7 @@ test('a copy 33 seconds shorter than the sender\u2019s says so on the countdown 
   const arrived = playing.getByTestId('arrived-margin');
   await expect(arrived).toContainText('Web fixture wrote this', { timeout: 30_000 });
   await expect(line).toHaveAttribute('data-kind', 'playing');
-  await expect(arrived).not.toContainText('shorter');
+  await expect(arrived).not.toContainText('may be off');
   await expect(line).toHaveText(NOTE_SHORTER, { timeout: 30_000 });
   await context.close();
 });
@@ -1221,9 +1235,54 @@ test('a copy of the sender\u2019s own length shows no note on the countdown or u
   await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
   // Wait for the audio to report its length, so "no note" is not just "no length yet".
   await expect.poll(() => page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.duration)).toBeGreaterThan(100);
-  await expect(playing.getByTestId('now-status')).not.toContainText('Your copy');
+  await expect(playing.getByTestId('now-status')).not.toContainText('Margins may');
   await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 28; });
   await expect(playing.getByTestId('arrived-margin')).toContainText('Web fixture wrote this', { timeout: 30_000 });
-  await expect(playing.getByTestId('now-status')).not.toContainText('Your copy');
+  await expect(playing.getByTestId('now-status')).not.toContainText('Margins may');
+  await context.close();
+});
+
+test('the whole length note fits the one line under Play on a small phone (#4614)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 375, height: 667 }, serviceWorkers: 'block' });
+  const page = await friendPage(context);
+  await page.goto(`${STUB}/l/vectorvoice33#${KEY}`);
+  await page.getByTestId('arrival').getByRole('button', { name: 'Start from the beginning' }).click();
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await nowTab(page);
+  const line = playing.getByTestId('now-status');
+  await expect(line).toHaveText(NOTE_SHORTER);
+  // Cut off, the words end in "…" and are wider than their box.
+  const hidden = await line.locator('.now-status-words').evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(hidden).toBeLessThanOrEqual(0);
+  await context.close();
+});
+
+test('a written Margin on a podcast keeps its landmark clips, so a friend’s copy can be lined up by sound (#6017, #7266)', async ({ browser }) => {
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await friendPage(context);
+  // A constant-bitrate MP3 (the only kind clips are cut from), about 40 s, with byte ranges as a podcast host answers.
+  const mp3 = readFileSync(fileURLToPath(new URL('../../Contracts/fixtures/audio/evidence-length-48k-stereo.mp3', import.meta.url)));
+  await page.route('https://example.com/podcast/**', (route) => {
+    const headers = { 'content-type': 'audio/mpeg', 'accept-ranges': 'bytes', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'content-range, content-length' };
+    const range = /bytes=(\d+)-(\d*)/.exec(route.request().headers()['range'] ?? '');
+    if (!range) return route.fulfill({ status: 200, body: mp3, headers });
+    const start = Number(range[1]);
+    const end = range[2] ? Math.min(Number(range[2]), mp3.length - 1) : mp3.length - 1;
+    return route.fulfill({ status: 206, body: mp3.subarray(start, end + 1), headers: { ...headers, 'content-range': `bytes ${start}-${end}/${mp3.length}` } });
+  });
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeGreaterThan(0.3);
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => {
+    a.pause();
+    a.currentTime = 20;
+  });
+  await playing.getByRole('button', { name: 'Write a Margin' }).click();
+  await playing.getByLabel(/Your Margin at/).fill('Lined up by sound.');
+  await playing.getByRole('button', { name: 'Save Margin' }).click();
+  await expect
+    .poll(async () => (await storedRows<{ text?: string; landmark?: { clip?: unknown } }>(page, 'margins')).find((m) => m.text === 'Lined up by sound.')?.landmark?.clip ?? null, { timeout: 20_000 })
+    .not.toBeNull();
   await context.close();
 });

@@ -75,6 +75,15 @@ final class HangTelemetryTests: XCTestCase {
         XCTAssertNil(written.last?.fields["stack"])
     }
 
+    @MainActor func testAHangsProfileIsWrittenAndAHangWithoutOneHasNoField() async {
+        var profile = HangProfile()
+        profile.note(["#0 MediaPlayer read + 1", "#1 SpokenMarginsApp+0x1"])
+        report(MainThreadHangProbe.Hang(durationMs: 900, operation: "start", profile: profile))
+        report(hang())
+        XCTAssertEqual(written.first?.fields["profile"], "samples=1 | SpokenMarginsApp+0x1 > MediaPlayer read=1")
+        XCTAssertNil(written.last?.fields["profile"])
+    }
+
     @MainActor func testTheLastTapRidesAlongWithTheHang() async {
         telemetry.noteTap(command: "togglePlayPause", status: "paused")
         clock.now += 2.5

@@ -79,13 +79,13 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 _ = try await tree.waitForNode("the switch in \(place)") { $0.identifier == pane }
                 XCTAssertTrue(tree.activate { $0.identifier == pane }, "\(place): the switch slot did not take the tap")
                 var problems: [String] = []
-                let pollDeadline = ContinuousClock.now + Self.stateCeiling
+                let pollDeadline = SuspendingClock.now + Self.stateCeiling
                 repeat {
                     problems = Self.compactDockProblems(
                         in: tree.nodes(), window: window.size, navigationBarBottom: Self.navigationBarBottom(in: mounted.window))
                     if problems.isEmpty { break }
                     try await Task.sleep(for: .milliseconds(50))
-                } while ContinuousClock.now < pollDeadline
+                } while SuspendingClock.now < pollDeadline
                 for problem in problems { XCTFail("\(place): \(problem)") }
             }
         }
@@ -165,7 +165,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 return false
             }
             var problems: [String] = []
-            let pollDeadline = ContinuousClock.now + Self.stateCeiling
+            let pollDeadline = SuspendingClock.now + Self.stateCeiling
             repeat {
                 problems = []
                 let nodes = tree.nodes()
@@ -193,7 +193,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 }
                 if problems.isEmpty { break }
                 try await Task.sleep(for: .milliseconds(50))
-            } while ContinuousClock.now < pollDeadline
+            } while SuspendingClock.now < pollDeadline
             for problem in problems { XCTFail("\(place): \(problem)") }
         }
     }
@@ -223,7 +223,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             _ = try await tree.waitForNode("the card in \(place)") { $0.identifier == "marginCard" }
             let pills = ["playback.nextMargin.pill", "playback.marginsOff.pill", "playback.secondListen.pill"]
             var problems: [String] = []
-            let pollDeadline = ContinuousClock.now + Self.stateCeiling
+            let pollDeadline = SuspendingClock.now + Self.stateCeiling
             repeat {
                 problems = []
                 let nodes = tree.nodes()
@@ -277,7 +277,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 }
                 if problems.isEmpty { break }
                 try await Task.sleep(for: .milliseconds(50))
-            } while ContinuousClock.now < pollDeadline
+            } while SuspendingClock.now < pollDeadline
             // What a listener sees above the card: the window drawn to pixels, the strip between the slot's top and the
             // card's drawn top, at the card's middle and just left of it, where only the page's own background is
             // (Test Desk on e020e42: VoiceOver's frame began at y 0, 18 pt above the drawn card, on the iPhone 17 only).
@@ -359,7 +359,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// is drawn, the state the test waits for, not for a fixed time.
     private func showNow(_ tree: MountedTree, _ place: String) async throws {
         _ = try await tree.waitForNode("the switch's Now in \(place)") { $0.identifier == "playback.now.button" }
-        let deadline = ContinuousClock.now + Self.stateCeiling
+        let deadline = SuspendingClock.now + Self.stateCeiling
         var seen = 0
         repeat {
             // The card must still be there on a second read 300 ms on, so the opening task has not moved to Margins since.
@@ -372,7 +372,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             seen = 0
             _ = tree.activate { $0.identifier == "playback.now.button" }
             try await Task.sleep(for: .milliseconds(100))
-        } while ContinuousClock.now < deadline
+        } while SuspendingClock.now < deadline
         XCTFail("\(place): no card on Now after tapping the switch's Now")
     }
 
@@ -438,7 +438,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             }
             XCTAssertEqual(model.pinnedMarginCard?.stage.holdsThePane, false, "\(place): the card is not a resting one")
             var problems: [String] = []
-            let pollDeadline = ContinuousClock.now + Self.stateCeiling
+            let pollDeadline = SuspendingClock.now + Self.stateCeiling
             repeat {
                 let nodes = tree.nodes()
                 let isLast = card.name.contains("last")
@@ -460,7 +460,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 }
                 if problems.isEmpty { break }
                 try await Task.sleep(for: .milliseconds(50))
-            } while ContinuousClock.now < pollDeadline
+            } while SuspendingClock.now < pollDeadline
             for problem in problems { XCTFail("\(place): \(problem)") }
         } } }
     }
@@ -487,7 +487,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 let onSE = window.size.width < 700
                 var problems: [String] = []
                 var settled: (card: CGRect, pageShows: Bool, folds: Bool)?
-                var deadline = ContinuousClock.now + Self.stateCeiling
+                var deadline = SuspendingClock.now + Self.stateCeiling
                 repeat {
                     let nodes = tree.nodes()
                     func frame(_ id: String) -> CGRect? { nodes.first { $0.identifier == id }?.frame }
@@ -521,7 +521,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                         break
                     }
                     try await Task.sleep(for: .milliseconds(50))
-                } while ContinuousClock.now < deadline
+                } while SuspendingClock.now < deadline
                 for problem in problems { XCTFail("\(place): \(problem)") }
                 _ = settled
             }
@@ -575,7 +575,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 var problems: [String] = []
                 var before: (card: CGRect, pageShows: Bool, folds: Bool)?
                 var lastSample: CGRect?
-                var deadline = ContinuousClock.now + Self.stateCeiling
+                var deadline = SuspendingClock.now + Self.stateCeiling
                 repeat {
                     let nodes = tree.nodes()
                     func frame(_ id: String) -> CGRect? { nodes.first { $0.identifier == id }?.frame }
@@ -606,7 +606,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     print("#5490 measure, \(place), mid-item: card \(card), page \(before!.pageShows ? "shows" : "hidden"); "
                         + PlayerSplitRoomProbe.line)
                     break
-                } while ContinuousClock.now < deadline
+                } while SuspendingClock.now < deadline
                 for problem in problems { XCTFail("\(place), mid-item: \(problem)") }
                 guard let before else { continue }
 
@@ -614,7 +614,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 model.snapshot.currentPlaybackProgressPercent = 100
                 problems = []
                 var lastPill: CGRect?
-                deadline = ContinuousClock.now + Self.stateCeiling
+                deadline = SuspendingClock.now + Self.stateCeiling
                 repeat {
                     let nodes = tree.nodes()
                     func frame(_ id: String) -> CGRect? { nodes.first { $0.identifier == id }?.frame }
@@ -649,7 +649,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                         break
                     }
                     try await Task.sleep(for: .milliseconds(50))
-                } while ContinuousClock.now < deadline
+                } while SuspendingClock.now < deadline
                 for problem in problems { XCTFail("\(place), at the item's end: \(problem)") }
               }
             }
@@ -681,7 +681,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         func check(_ moment: String, pillID: String, before: CGRect?) async throws -> CGRect? {
             var problems: [String] = []
             var settled: CGRect?
-            let deadline = ContinuousClock.now + Self.stateCeiling
+            let deadline = SuspendingClock.now + Self.stateCeiling
             repeat {
                 let nodes = tree.nodes()
                 func frame(_ id: String) -> CGRect? { nodes.first { $0.identifier == id }?.frame }
@@ -711,7 +711,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     }
                 }
                 try await Task.sleep(for: .milliseconds(50))
-            } while ContinuousClock.now < deadline
+            } while SuspendingClock.now < deadline
             for problem in problems { XCTFail("\(place), \(moment): \(problem)") }
             return settled
         }
@@ -736,11 +736,11 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             try await showNow(tree, place)
             func has(_ id: String) -> Bool { tree.nodes().contains { $0.identifier == id } }
             func waitFor(_ what: String, _ condition: () -> Bool) async throws -> Bool {
-                let deadline = ContinuousClock.now + Self.stateCeiling
+                let deadline = SuspendingClock.now + Self.stateCeiling
                 repeat {
                     if condition() { return true }
                     try await Task.sleep(for: .milliseconds(50))
-                } while ContinuousClock.now < deadline
+                } while SuspendingClock.now < deadline
                 XCTFail("\(place): \(what)")
                 return false
             }
@@ -753,7 +753,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             XCTAssertTrue(tree.activate { $0.identifier == "marginCard.fold" }, "\(place): the fold did not take the tap")
             guard try await waitFor("folding left no unfold chevron and no page", { has("marginCard.unfold") && has("importedCommentary.autoPlay") }) else { continue }
             var problems: [String] = []
-            let pollDeadline = ContinuousClock.now + Self.stateCeiling
+            let pollDeadline = SuspendingClock.now + Self.stateCeiling
             repeat {
                 let nodes = tree.nodes()
                 problems = restingCardProblems(nodes: nodes, window: window.size, place: place, folded: true)
@@ -765,7 +765,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 }
                 if problems.isEmpty { break }
                 try await Task.sleep(for: .milliseconds(50))
-            } while ContinuousClock.now < pollDeadline
+            } while SuspendingClock.now < pollDeadline
             for problem in problems { XCTFail("\(place), folded: \(problem)") }
             XCTAssertTrue(tree.activate { $0.identifier == "marginCard.unfold" }, "\(place): the unfold did not take the tap")
             _ = try await waitFor("unfolding did not bring the card's buttons back") {
@@ -911,22 +911,22 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         // frame is read only once every watched control is drawn and two reads 250 ms apart agree. The first run of this
         // test read the pill mid-settle (#5490, branch-t3 on 4997c90).
         func settledFrames() async throws -> [String: CGRect] {
-            let deadline = ContinuousClock.now + Self.stateCeiling
+            let deadline = SuspendingClock.now + Self.stateCeiling
             var last = frames()
             repeat {
                 try await Task.sleep(for: .milliseconds(250))
                 let now = frames()
                 if now.count == watched.count, now == last { return now }
                 last = now
-            } while ContinuousClock.now < deadline
+            } while SuspendingClock.now < deadline
             return last
         }
         let before = try await settledFrames()
         XCTAssertEqual(Set(before.keys), Set(watched), "\(change): the switch and the pill must both show first, or this proves nothing")
         make()
         if cardLeaves {
-            let goneDeadline = ContinuousClock.now + Self.stateCeiling
-            while tree.nodes().contains(where: { $0.identifier == "marginCard" }), ContinuousClock.now < goneDeadline {
+            let goneDeadline = SuspendingClock.now + Self.stateCeiling
+            while tree.nodes().contains(where: { $0.identifier == "marginCard" }), SuspendingClock.now < goneDeadline {
                 try await Task.sleep(for: .milliseconds(50))
             }
             XCTAssertFalse(tree.nodes().contains { $0.identifier == "marginCard" }, "\(change): the card did not leave")
@@ -986,6 +986,123 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         return problems
     }
 
+    /// #6349: the owner reached for Add a Margin as a friend's Margin started, Return to Source came in under it and
+    /// pushed it, and he hit the wrong button. From the card being offered, through her voice, to it being gone, Add a
+    /// Margin and the pencil keep their place and size, on Now and on the compact dock, upright and on its side.
+    func testAFriendsMarginStartingAndEndingMovesNeitherAddAMarginNorThePencil() async throws {
+        let windows: [(name: String, size: CGSize)] = [
+            Self.windows[0], Self.windows[1], ("iPhone 17 portrait", CGSize(width: 402, height: 874)),
+            ("iPhone 17 landscape", CGSize(width: 874, height: 402)),
+        ]
+        // Speed sits beside Mark complete on its side, so it shows whether that row slid.
+        let buttons = ["playback.interject.button", "playback.write.button", "playback.rate.button"]
+        for window in windows {
+            for size in [DynamicTypeSize.large, .accessibility5] {
+                for pane in Self.slots {
+                    // Not covered: an iPhone SE upright on Now at the largest size. The dock is one row high under the
+                    // card there: play/pause until her voice starts (#5483), Add a Margin while it plays (#6157).
+                    if window.size.height == 667, size.isAccessibilitySize, pane == "playback.now.button" { continue }
+                    let place = "\(pane), \(window.name), \(size)"
+                    let model = makePodcastModelWithAFriendsCard(
+                        saying: String(repeating: "A friend's long words about this part. ", count: 7))
+                    defer { model.stopInterjectionAudioPlayback() }
+                    // Past three quarters, so Mark complete is due and its comings and goings are seen too.
+                    model.libraryItems = [LibraryItemRow(id: model.selectedItem.id, title: model.selectedItem.title,
+                                                         status: "Ready", canDelete: true)]
+                    model.snapshot.currentMediaTimeMs = 3_000_000
+                    let mounted = try mount(model, size: window.size, textSize: size)
+                    defer { mounted.close() }
+                    let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                    if pane == "playback.now.button" {
+                        try await showNow(tree, place)
+                    } else {
+                        // The screen picks its opening pane in a task, and a waiting card holds Now, so one early tap is
+                        // undone (branch-t3 on e1e8a61 read Now's dock as this pane's): tap until the compact dock is
+                        // there twice, 300 ms apart.
+                        _ = try await tree.waitForNode("the switch in \(place)") { $0.identifier == pane }
+                        let deadline = SuspendingClock.now + Self.stateCeiling
+                        var seen = 0
+                        while seen < 2, SuspendingClock.now < deadline {
+                            if tree.nodes().contains(where: { $0.identifier == "playback.compactDock" }) {
+                                seen += 1
+                            } else {
+                                seen = 0
+                                _ = tree.activate { $0.identifier == pane }
+                            }
+                            try await Task.sleep(for: .milliseconds(300))
+                        }
+                        XCTAssertEqual(seen, 2, "\(place): the compact dock never showed")
+                    }
+                    func frames() -> [CGRect?] {
+                        let nodes = tree.nodes()
+                        return buttons.map { id in nodes.first { $0.identifier == id }?.frame }
+                    }
+                    // Read once both are drawn and two reads 300 ms apart agree: the dock animates, and the column
+                    // settles its plan over a few turns.
+                    func settled() async throws -> [CGRect?] {
+                        let deadline = SuspendingClock.now + Self.stateCeiling
+                        var last = frames()
+                        repeat {
+                            try await Task.sleep(for: .milliseconds(300))
+                            let now = frames()
+                            if now[0] != nil, now == last { return now }
+                            last = now
+                        } while SuspendingClock.now < deadline
+                        return last
+                    }
+                    // Where everything identified sits, so a failure says what moved around the button.
+                    func layout() -> String {
+                        tree.nodes().compactMap { node in
+                            node.identifier.map { "\($0) \(Int(node.frame.minY))-\(Int(node.frame.maxY))" }
+                        }.joined(separator: ", ")
+                    }
+                    var earlier = ""
+                    func compare(_ old: [CGRect?], _ new: [CGRect?], _ moment: String) {
+                        let now = layout()
+                        if old.first != new.first { print("Add a Margin moved: \(place), \(moment)\n  was: \(earlier)\n  now: \(now)") }
+                        for (id, pair) in zip(buttons, zip(old, new)) {
+                            // Speed is not drawn on every pane.
+                            if id == "playback.rate.button", pair.0 == nil, pair.1 == nil { continue }
+                            guard let before = pair.0, let after = pair.1 else {
+                                XCTFail("\(place), \(moment): \(id) is not in the accessibility tree")
+                                continue
+                            }
+                            for (a, b) in [(before.minX, after.minX), (before.minY, after.minY),
+                                           (before.width, after.width), (before.height, after.height)] {
+                                XCTAssertEqual(a, b, accuracy: 0.5, "\(place), \(moment): \(id) moved from \(before) to \(after)")
+                            }
+                        }
+                    }
+                    let offered = try await settled()
+                    earlier = layout()
+                    model.listenToPendingImportedCommentary()
+                    try await pollUntil { model.playingImportedCommentary != nil }
+                    model.setImportedCommentaryPaused(true)
+                    _ = try await tree.waitForNode("Return to Source in \(place)") {
+                        $0.identifier == "importedCommentary.returnToSource"
+                    }
+                    let playing = try await settled()
+                    let back = try XCTUnwrap(tree.nodes().first { $0.identifier == "importedCommentary.returnToSource" }).frame
+                    // Upright on Now it may be a scroll down at the largest size (#7062); elsewhere it is in view.
+                    if !size.isAccessibilitySize || pane != "playback.now.button" {
+                        XCTAssertTrue(CGRect(origin: .zero, size: window.size).insetBy(dx: -0.5, dy: -0.5).contains(back),
+                                      "\(place): Return to Source at \(back) is not in view")
+                    }
+                    compare(offered, playing, "her voice starting")
+                    earlier = layout()
+                    model.returnToSourceFromImportedCommentary()
+                    try await pollUntil { model.playingImportedCommentary == nil }
+                    // #7118, on main too: on an iPhone SE on its side at the largest size the column's dock shifts
+                    // 8 pt on Timeline and Margins once the friend's card has gone. Only that moment is left out.
+                    let cardLeavingShifts = window.size.height == 375 && size == .accessibility5
+                        && pane != "playback.now.button"
+                    let gone = try await settled()
+                    if !cardLeavingShifts { compare(playing, gone, "back to the source") }
+                }
+            }
+        }
+    }
+
     /// #5483 (audit on cdc3dc4): a friend's card pinned over the panes keeps all of its height above the dock, so its
     /// Listen and Dismiss are never drawn under it, even where play/pause then needs a scroll.
     ///
@@ -1012,7 +1129,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
                 _ = try await tree.waitForNode("the card in \(place)") { $0.identifier == "marginCard" }
                 var problem: String?
-                let pollDeadline = ContinuousClock.now + Self.stateCeiling
+                let pollDeadline = SuspendingClock.now + Self.stateCeiling
                 repeat {
                     let nodes = tree.nodes()
                     if let card = nodes.first(where: { $0.identifier == "marginCard" })?.frame,
@@ -1060,7 +1177,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     }
                     if problem == nil { break }
                     try await Task.sleep(for: .milliseconds(50))
-                } while ContinuousClock.now < pollDeadline
+                } while SuspendingClock.now < pollDeadline
                 if let problem { XCTFail("\(place): \(problem)") }
             }
         }
@@ -1087,7 +1204,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
             _ = try await tree.waitForNode("Return to Source in \(place)") { $0.identifier == "importedCommentary.returnToSource" }
             var problems: [String] = []
-            let pollDeadline = ContinuousClock.now + Self.stateCeiling
+            let pollDeadline = SuspendingClock.now + Self.stateCeiling
             repeat {
                 let nodes = tree.nodes()
                 problems = []
@@ -1117,7 +1234,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 }
                 if problems.isEmpty { break }
                 try await Task.sleep(for: .milliseconds(50))
-            } while ContinuousClock.now < pollDeadline
+            } while SuspendingClock.now < pollDeadline
             for problem in problems { XCTFail("\(place): \(problem)") }
         }
     }
@@ -1147,19 +1264,19 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 _ = try await tree.waitForNode("the card in \(place)") { $0.identifier == "marginCard" }
                 // The card has stopped moving once two looks in a row agree.
                 var card = CGRect.null
-                let settleDeadline = ContinuousClock.now + Self.stateCeiling
+                let settleDeadline = SuspendingClock.now + Self.stateCeiling
                 repeat {
                     let now = tree.nodes().first(where: { $0.identifier == "marginCard" })?.frame ?? .null
                     if now == card { break }
                     card = now
                     try await Task.sleep(for: .milliseconds(300))
-                } while ContinuousClock.now < settleDeadline
+                } while SuspendingClock.now < settleDeadline
                 let before = try Self.pixels(of: mounted.window)
 
                 model.markCenter.strip = Self.mark(itemId: model.selectedItem.id)
 
                 var problems: [String] = []
-                let pollDeadline = ContinuousClock.now + Self.stateCeiling
+                let pollDeadline = SuspendingClock.now + Self.stateCeiling
                 repeat {
                     let nodes = tree.nodes()
                     let after = try Self.pixels(of: mounted.window)
@@ -1191,7 +1308,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     }
                     if problems.isEmpty { break }
                     try await Task.sleep(for: .milliseconds(100))
-                } while ContinuousClock.now < pollDeadline
+                } while SuspendingClock.now < pollDeadline
                 for problem in problems { XCTFail("\(place): \(problem)") }
             }
         }
@@ -1229,8 +1346,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             _ = try await tree.waitForNode("the play button in \(place)") { $0.identifier == "playback.play.button" }
             model.markCenter.strip = Self.mark(itemId: model.selectedItem.id)
             _ = try await tree.waitForNode("Undo in \(place)") { $0.identifier == "playback.mark.undo" }
-            let deadline = ContinuousClock.now + Self.stateCeiling
-            while model.markCenter.heldStripForm == nil, ContinuousClock.now < deadline {
+            let deadline = SuspendingClock.now + Self.stateCeiling
+            while model.markCenter.heldStripForm == nil, SuspendingClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(50))
             }
             let held = try XCTUnwrap(model.markCenter.heldStripForm, "\(place): the strip's form was never held")
@@ -1335,14 +1452,14 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
                     _ = try await tree.waitForNode("\(card.identifier) in \(place)") { $0.identifier == card.identifier }
                     var problems: [String] = []
-                    let pollDeadline = ContinuousClock.now + Self.stateCeiling
+                    let pollDeadline = SuspendingClock.now + Self.stateCeiling
                     repeat {
                         let nodes = tree.nodes()
                         problems = Self.splitProblems(in: nodes, window: window.size)
                             + Self.pinnedCardProblems(in: nodes, window: window.size, card: card.identifier, buttons: card.buttons)
                         if problems.isEmpty { break }
                         try await Task.sleep(for: .milliseconds(50))
-                    } while ContinuousClock.now < pollDeadline
+                    } while SuspendingClock.now < pollDeadline
                     for problem in problems { XCTFail("\(place): \(problem)") }
                 }
             }
@@ -1422,12 +1539,12 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                         _ = try await tree.waitForNode("Mark complete in \(place)") { $0.identifier == "playback.markComplete.button" }
                     }
                     var problems: [String] = []
-                    let pollDeadline = ContinuousClock.now + Self.stateCeiling
+                    let pollDeadline = SuspendingClock.now + Self.stateCeiling
                     repeat {
                         problems = Self.progressProblems(in: tree.nodes(), window: window.size)
                         if problems.isEmpty { break }
                         try await Task.sleep(for: .milliseconds(50))
-                    } while ContinuousClock.now < pollDeadline
+                    } while SuspendingClock.now < pollDeadline
                     for problem in problems { XCTFail("\(place): \(problem)") }
                 }
             }
@@ -1518,7 +1635,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 _ = try await tree.waitForNode("Mark complete in \(place)") { $0.identifier == "playback.markComplete.button" }
             }
             var problems: [String] = []
-            let pollDeadline = ContinuousClock.now + Self.stateCeiling
+            let pollDeadline = SuspendingClock.now + Self.stateCeiling
             repeat {
                 let nodes = tree.nodes()
                 problems = []
@@ -1548,7 +1665,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 }
                 if problems.isEmpty { break }
                 try await Task.sleep(for: .milliseconds(50))
-            } while ContinuousClock.now < pollDeadline
+            } while SuspendingClock.now < pollDeadline
             for problem in problems { XCTFail("\(place): \(problem)") }
         }
         if let before = playTops[0.5], let after = playTops[0.8] {
@@ -1575,7 +1692,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
             _ = try await tree.waitForNode("the play button in \(place)") { $0.identifier == "playback.play.button" }
             var problems: [String] = []
-            let pollDeadline = ContinuousClock.now + Self.stateCeiling
+            let pollDeadline = SuspendingClock.now + Self.stateCeiling
             repeat {
                 let nodes = tree.nodes()
                 problems = Self.splitProblems(in: nodes, window: window.size)
@@ -1586,7 +1703,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 }
                 if problems.isEmpty { break }
                 try await Task.sleep(for: .milliseconds(50))
-            } while ContinuousClock.now < pollDeadline
+            } while SuspendingClock.now < pollDeadline
             for problem in problems { XCTFail("\(place): \(problem)") }
         }
     }
@@ -1665,13 +1782,13 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// The pane title's frame once it holds still, nil once the header has left the tree.
     private static func titleAtRest(in tree: MountedTree) async throws -> CGRect? {
         var last: CGRect?
-        let deadline = ContinuousClock.now + stateCeiling
+        let deadline = SuspendingClock.now + stateCeiling
         repeat {
             try await Task.sleep(for: .milliseconds(250))
             let now = tree.nodes().first { $0.identifier == "playback.itemTitle.button" }?.frame
             if now == last { break }
             last = now
-        } while ContinuousClock.now < deadline
+        } while SuspendingClock.now < deadline
         return last
     }
 
@@ -1718,7 +1835,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             compatibleWith: UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge))
         let needed = 3 * body.lineHeight
         var problems: [String] = []
-        let pollDeadline = ContinuousClock.now + Self.stateCeiling
+        let pollDeadline = SuspendingClock.now + Self.stateCeiling
         repeat {
             let nodes = tree.nodes()
             problems = Self.splitProblems(in: nodes, window: window)
@@ -1761,7 +1878,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             }
             if problems.isEmpty { break }
             try await Task.sleep(for: .milliseconds(50))
-        } while ContinuousClock.now < pollDeadline
+        } while SuspendingClock.now < pollDeadline
         for problem in problems { XCTFail("\(place): \(problem)") }
     }
 
@@ -1786,13 +1903,13 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         model.snapshot.currentTextStart = text.distance(from: text.startIndex, to: start)
         func settle() async throws {
             var last: [CGRect] = []
-            let deadline = ContinuousClock.now + Self.stateCeiling
+            let deadline = SuspendingClock.now + Self.stateCeiling
             repeat {
                 try await Task.sleep(for: .milliseconds(250))
                 let now = tree.nodes().filter(isSentence).map(\.frame)
                 if !now.isEmpty, now == last { return }
                 last = now
-            } while ContinuousClock.now < deadline
+            } while SuspendingClock.now < deadline
         }
         try await settle()
         let host = try XCTUnwrap(mounted.window.rootViewController as? UIHostingController<AnyView>)
@@ -1825,13 +1942,13 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
         _ = try await tree.waitForNode("the play button") { $0.identifier == "playback.play.button" }
         var problems: [String] = []
-        let pollDeadline = ContinuousClock.now + Self.stateCeiling
+        let pollDeadline = SuspendingClock.now + Self.stateCeiling
         repeat {
             let nodes = tree.nodes()
             problems = Self.splitProblems(in: nodes, window: window.size) + Self.splitCoreProblems(in: nodes, window: window.size)
             if problems.isEmpty { break }
             try await Task.sleep(for: .milliseconds(50))
-        } while ContinuousClock.now < pollDeadline
+        } while SuspendingClock.now < pollDeadline
         for problem in problems { XCTFail("\(window.name), default size: \(problem)") }
     }
 
@@ -1848,7 +1965,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             _ = try await tree.waitForNode("the switch in \(place)") { $0.identifier == pane }
             XCTAssertTrue(tree.activate { $0.identifier == pane }, "\(place): the switch slot did not take the tap")
             var problems: [String] = []
-            let pollDeadline = ContinuousClock.now + Self.stateCeiling
+            let pollDeadline = SuspendingClock.now + Self.stateCeiling
             repeat {
                 problems = []
                 let nodes = tree.nodes()
@@ -1868,7 +1985,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 if paneFrame == nil { problems.append("the pane's list is not in the accessibility tree") }
                 if problems.isEmpty { break }
                 try await Task.sleep(for: .milliseconds(50))
-            } while ContinuousClock.now < pollDeadline
+            } while SuspendingClock.now < pollDeadline
             for problem in problems { XCTFail("\(place): \(problem)") }
         }
     }
@@ -2080,13 +2197,13 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 // The dock settles over a few layout passes as it measures its rows; wait for that state, with a
                 // ceiling, then assert on what was last seen.
                 var problems: [String] = []
-                let pollDeadline = ContinuousClock.now + Self.stateCeiling
+                let pollDeadline = SuspendingClock.now + Self.stateCeiling
                 repeat {
                     problems = Self.problems(in: tree.nodes(), window: window.size, size: size,
                                              navigationBarBottom: Self.navigationBarBottom(in: mounted.window))
                     if problems.isEmpty { break }
                     try await Task.sleep(for: .milliseconds(50))
-                } while ContinuousClock.now < pollDeadline
+                } while SuspendingClock.now < pollDeadline
                 for problem in problems { XCTFail("\(place): \(problem)") }
             }
         }
@@ -2343,14 +2460,14 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 func pill() -> CGRect? { tree.nodes().first { $0.identifier == "playback.nextMargin.pill" }?.frame }
                 // Settled: two reads 300 ms apart agree.
                 func settledPill() async throws -> CGRect? {
-                    let deadline = ContinuousClock.now + Self.stateCeiling
+                    let deadline = SuspendingClock.now + Self.stateCeiling
                     var last = pill()
                     repeat {
                         try await Task.sleep(for: .milliseconds(300))
                         let now = pill()
                         if now != nil, now == last { return now }
                         last = now
-                    } while ContinuousClock.now < deadline
+                    } while SuspendingClock.now < deadline
                     return last
                 }
                 let settled = try await settledPill()
@@ -2655,10 +2772,10 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// The screen's frames once `ready` holds and they are the same five looks running.
     private func waitForSteadyFrames(_ tree: MountedTree, _ place: String,
                                      until ready: ([String: CGRect]) -> Bool) async throws -> [String: CGRect] {
-        let deadline = ContinuousClock.now + Self.stateCeiling
+        let deadline = SuspendingClock.now + Self.stateCeiling
         var last: [String: CGRect] = [:]
         var same = 0
-        while ContinuousClock.now < deadline {
+        while SuspendingClock.now < deadline {
             let now = frames(tree)
             same = ready(now) && now == last ? same + 1 : 0
             if same >= 4 { return now }

@@ -41,7 +41,7 @@ const showTitles = (page: Page) => showList(page).locator('.row-title');
 const more = (page: Page, title: string) => page.getByRole('button', { name: `More for ${title}`, exact: true });
 const sheet = (page: Page, title: string) => page.getByRole('dialog', { name: title });
 const openShowButton = (page: Page) => page.getByRole('button', { name: new RegExp(`^Open ${SHOW}`) });
-// A toast with Undo keeps its words in their own span, so they match exactly; a plain toast's paragraph starts with its mark.
+// A toast's words are in their own span, so they match exactly; its paragraph starts with the mark.
 const toastText = (page: Page, text: string) => page.getByText(text, { exact: true });
 const plainToast = (page: Page, text: string) => page.locator('.toast').filter({ hasText: text });
 
@@ -319,6 +319,10 @@ test('12. A refused write: Unfollow and Dismiss change nothing, name the problem
   await expect(page.getByRole('button', { name: 'Unfollow' })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
 
+  // Close the note first, as a listener would: it floats over the foot of the list, and on a narrow phone with dated
+  // rows (any year after the feed's) it covers this row's button.
+  await page.locator('.toast-problem').getByRole('button', { name: 'Close' }).click();
+
   await failStore(page, 'settings');
   await more(page, EP1).click();
   await sheet(page, EP1).getByRole('button', { name: 'Dismiss' }).click();
@@ -330,4 +334,23 @@ test('12. A refused write: Unfollow and Dismiss change nothing, name the problem
   await failStore(page, undefined);
   await page.reload();
   expect(await storedShow(page)).not.toHaveProperty('unfollowedAt');
+});
+
+test('a refresh from a tab that has not seen the Unfollow keeps the show unfollowed (#4426, #7266)', async ({ page, context }) => {
+  await page.goto('./');
+  await follow(page);
+  // The second tab loads while the show is followed, and nothing tells it otherwise.
+  const stale = await context.newPage();
+  await serveFixtures(stale);
+  await stale.goto('./#following');
+  const refresh = stale.getByRole('button', { name: 'Check for new episodes' });
+  await expect(refresh).toBeVisible();
+
+  await openShow(page);
+  await page.getByRole('button', { name: 'Unfollow' }).click();
+  await expect.poll(async () => typeof (await storedShow(page))?.unfollowedAt).toBe('string');
+
+  await refresh.click();
+  await expect(stale.getByTestId('refresh-status')).toHaveText('Checked just now');
+  expect(typeof (await storedShow(page))?.unfollowedAt).toBe('string');
 });

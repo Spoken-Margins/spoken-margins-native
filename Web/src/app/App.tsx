@@ -1,9 +1,10 @@
 // The app's frame: Four tabs (Library, Following, Margins, Settings; Design/proposals/four-tabs.md), the
 // mini player above the tab bar, and Now Playing over everything.
-import { useCallback, useEffect, useState, type DragEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { DataProvider } from './data.tsx';
 import { FollowingIcon, LibraryIcon, MarginsIcon, SettingsIcon } from './icons.tsx';
-import { openFileBytes, openFiles, useOpenMarginFile, useOpenShareLink, type OpenMarginFile } from './import.tsx';
+import { openFiles, useFileWays, useOpenMarginFile, useOpenShareLink, type ArrivedFile } from './import.tsx';
 import type { Landing } from './logic/import.ts';
 import type { ParsedLink } from './logic/share-link.ts';
 import type { QuoteLaunch } from './launch-link.ts';
@@ -16,6 +17,7 @@ import { showIphoneStep } from './logic/arrival-card.ts';
 import type { PacketRead } from './ports.ts';
 import { capacitorBridge } from '../sources/native-http.ts';
 import { useData } from './data.tsx';
+import { FileArrival } from './screens/FileArrival.tsx';
 import { Following } from './screens/Following.tsx';
 import { Library } from './screens/Library.tsx';
 import { Margins } from './screens/Margins.tsx';
@@ -79,12 +81,18 @@ function Shell({ launchLink, quoteLaunch }: { launchLink: ParsedLink; quoteLaunc
   const [listening, setListening] = useState<PacketRead>();
   const openMarginFile = useOpenMarginFile(landed, setListening);
   const data = useData();
-  // Every way a file arrives goes through the same unpacking, so a backup `.zip` shared to the installed app, or
-  // opened with the Android app, opens its packets as a picked one does.
-  const openArrivedFile = useCallback<OpenMarginFile>((bytes, fileName) => openFileBytes(bytes, fileName, openMarginFile), [openMarginFile]);
-  useSharedFiles(openArrivedFile);
-  useNativeOpenedFiles(openArrivedFile);
-  useLaunchedFiles(openMarginFile);
+  // The file whose card is up, and what its answer settles (useFileWays asks about one at a time).
+  const [fileCard, setFileCard] = useState<{ file: ArrivedFile; done: () => void }>();
+  const showFile = useCallback((file: ArrivedFile) => new Promise<void>((done) => setFileCard({ file, done })), []);
+  const addFile = async ({ file, done }: { file: ArrivedFile; done: () => void }) => {
+    setFileCard(undefined);
+    for (const packet of file.packets) await openMarginFile(packet.bytes, packet.name, 'file');
+    done();
+  };
+  const fileWays = useFileWays(openMarginFile, showFile);
+  useSharedFiles(fileWays.arrived);
+  useNativeOpenedFiles(fileWays.arrived);
+  useLaunchedFiles(fileWays.picked);
   const openShareLink = useOpenShareLink(landed);
   // A page opened at a share link starts on the arrival page, not in the app (#2168).
   const [arriving, setArriving] = useState(launchLink.kind !== 'none');
@@ -116,7 +124,7 @@ function Shell({ launchLink, quoteLaunch }: { launchLink: ParsedLink; quoteLaunc
     if (!carriesFiles(event)) return;
     event.preventDefault();
     setDropping(false);
-    void openFiles(Array.from(event.dataTransfer.files), openMarginFile);
+    void openFiles(Array.from(event.dataTransfer.files), fileWays.picked);
   };
 
   // The tab's title names where the listener is, so a screen reader or the tab switcher can tell (WCAG 2.4.2).
@@ -126,6 +134,8 @@ function Shell({ launchLink, quoteLaunch }: { launchLink: ParsedLink; quoteLaunc
   // and the content inert, so one that drew nothing would freeze the whole page (#4433). Asked for while the voice is
   // being looked up, it shows when the episode arrives; asked for and nothing came, the request is dropped.
   const nowPlayingShown = nowPlaying && player.episode !== undefined;
+  // An arrival or the listen-here card asks first; a waiting file's card follows.
+  const askedFile = arriving || listening ? undefined : fileCard;
   useEffect(() => {
     if (nowPlaying && player.episode === undefined && !player.loading) {
       setNowPlaying(false);
@@ -165,7 +175,7 @@ function Shell({ launchLink, quoteLaunch }: { launchLink: ParsedLink; quoteLaunc
         {tab === 'library' && (
           <Library
             onPlay={openPlayer}
-            onOpenFile={openMarginFile}
+            onOpenFile={fileWays.picked}
             onFindShows={() => {
               setTab('following');
               setFollowOpen(true);
@@ -194,8 +204,8 @@ function Shell({ launchLink, quoteLaunch }: { launchLink: ParsedLink; quoteLaunc
             }}
           />
         )}
-        {tab === 'margins' && <Margins onPlay={openPlayer} onOpenFile={openMarginFile} onOpenLink={openShareLink} />}
-        {tab === 'settings' && <Settings />}
+        {tab === 'margins' && <Margins onPlay={openPlayer} onOpenFile={fileWays.picked} onOpenLink={openShareLink} />}
+        {tab === 'settings' && <Settings onRestoreFile={fileWays.restore} />}
       </main>
       {!nowPlayingShown && !arriving && !listening && <MiniPlayer onOpen={openPlayer} />}
       {arriving && <ArrivalOnDemand link={launchLink} onDone={arrived} />}
@@ -223,6 +233,23 @@ function Shell({ launchLink, quoteLaunch }: { launchLink: ParsedLink; quoteLaunc
             setNowPlaying(false);
             setOpenOnNow(false);
             setLanding(undefined);
+          }}
+        />
+      )}
+      {askedFile && (
+        <FileArrival
+          file={askedFile.file}
+          onAdd={() => void addFile(askedFile)}
+          onLeave={() => {
+            setFileCard(undefined);
+            askedFile.done();
+          }}
+          onSettings={() => {
+            // The card goes first, and puts back what it made inert; then the tabs change under it.
+            flushSync(() => setFileCard(undefined));
+            setNowPlaying(false);
+            setTab('settings');
+            askedFile.done();
           }}
         />
       )}

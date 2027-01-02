@@ -44,7 +44,7 @@ In the strings below, "<Sender>" is the sender's name as the packet carries it, 
    - A box holds at most 20 answers and 50 MB; one answer is at most 10 MB.
    - The clubs' 7-day "no post yet" deletion doesn't apply: a box nobody answers is normal.
    - Writes are limited to 30 an hour per address, as for clubs.
-   - Reply boxes count against the clubs' 5 GB pool.
+   - Reply boxes have a pool of their own, 2 GB (2027-01-02; until then they counted against the clubs' 5 GB), and one network may add 300 MB of answers a day.
 3. **How the sender learns an answer arrived.** No push and no background fetch.
    - The phone checks its open boxes when the app comes to the front, at most every 2 minutes, and on Following's pull-to-refresh. Then it shows one banner.
    - This is enough for the beta. It would be shown wrong if friends' answers sit unheard for days in the hand-counted closed-loop tally (#4679).

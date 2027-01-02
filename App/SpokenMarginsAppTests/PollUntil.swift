@@ -18,8 +18,8 @@ func pollUntil(
     pollEvery interval: Duration = .milliseconds(10),
     _ condition: @MainActor () async throws -> Bool
 ) async throws {
-    let deadline = ContinuousClock.now + timeout
-    while try await !condition(), ContinuousClock.now < deadline {
+    let deadline = SuspendingClock.now + timeout
+    while try await !condition(), SuspendingClock.now < deadline {
         try await Task.sleep(for: interval)
     }
 }

@@ -197,8 +197,8 @@ final class AccessibilityFixProofTests: XCTestCase {
             }
             var note = try await mounted.waitForNode("the Spoken Note tile", isNote)
             var steady = 0
-            let pollDeadline = ContinuousClock.now + .seconds(30)
-            while ContinuousClock.now < pollDeadline, steady < 3 {
+            let pollDeadline = SuspendingClock.now + .seconds(30)
+            while SuspendingClock.now < pollDeadline, steady < 3 {
                 let end = max(-scroll.adjustedContentInset.top,
                               scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
                 let moved = abs(scroll.contentOffset.y - end) > 0.5
@@ -642,8 +642,8 @@ struct MountedTree {
     func waitForNode(_ description: String, file: StaticString = #filePath, line: UInt = #line,
                      _ matches: (AccessibilityNode) -> Bool) async throws -> AccessibilityNode {
         var seen: [AccessibilityNode] = []
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             seen = nodes()
             if let node = seen.first(where: matches) { return node }
             try await Task.sleep(for: .milliseconds(50))

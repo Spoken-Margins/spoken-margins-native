@@ -55,12 +55,17 @@ package relay
 //     304 or a share of another's fetch that is itself slower than the
 //     draw, a feed whose content changes between two reads within 15
 //     minutes, and our own server, which sees every address as it is asked.
+//     Stored copies need no fetch slot, so they are still served while
+//     every slot is taken. A network's share of requests (relay.go, seats)
+//     is counted the same whether or not a copy is stored.
 //   - Polite. One upstream fetch per URL at a time (concurrent callers share
-//     it, and the fetch outlives a caller who leaves, bounded by the relay's
-//     own timeout). A 429 or 503 with Retry-After stops every request to the
-//     host that answered it until then (5 minutes for a 429 without one,
-//     never more than an hour), serving a stored copy meanwhile when there
-//     is one.
+//     it, and the fetch outlives a caller who leaves while another waits for
+//     it; when the last one leaves it is stopped). A 429 or 503 with
+//     Retry-After stops every request to the address that answered it, and
+//     for the address asked for when a redirect led there, until then (5
+//     minutes for a 429 without one, never more than 10 minutes). The whole
+//     host is left alone once two of its addresses have answered so. A
+//     stored copy is served meanwhile when there is one.
 
 import (
 	"context"
@@ -84,7 +89,7 @@ const (
 	DefaultCacheBytes     = 96 << 20
 	SweepEvery            = time.Minute
 	defaultTooManyBackoff = 5 * time.Minute
-	maxBackoff            = time.Hour
+	maxBackoff            = 10 * time.Minute
 	maxValidator          = 1 << 10
 	holdMin, holdSpread   = 0.85, 0.30
 	// defaultTook is the hold when no fetch has been timed yet.
@@ -124,7 +129,11 @@ type Cache struct {
 	entries  map[string]*entry
 	bytes    int64
 	inflight map[string]*call
-	backoff  map[string]time.Time
+	// refused is when each address (path) of a host that answered 429 or 503
+	// may be asked again; asked is the same for a feed (cacheKey) a redirect
+	// led from.
+	refused  map[string]map[string]time.Time
+	asked    map[string]time.Time
 	standing map[string]bool
 	waiters  int
 	// tooks are recent full-download times, durations only (no URL), to
@@ -149,10 +158,7 @@ type entry struct {
 	// within FreshFloor of it gets the same answer without asking again.
 	failedAt  time.Time
 	failedErr error
-	// blockedUntil is a Retry-After that answered this feed, whichever host
-	// it came from: a redirect's final host is not the host asked for.
-	blockedUntil time.Time
-	size         int64
+	size      int64
 }
 
 type call struct {
@@ -163,6 +169,75 @@ type call struct {
 	// stale is true when res is the stored copy, answered because the
 	// host said to wait; a fresh ask turns it down.
 	stale bool
+	// refs is how many callers still want the answer; stop ends the fetch
+	// when none does. Guarded by Cache.mu.
+	refs int
+	stop func()
+}
+
+// leave is one caller of cl going away. The last one stops the fetch, and
+// the next caller for that feed starts its own.
+func (c *Cache) leave(key string, cl *call) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if cl.refs--; cl.refs > 0 {
+		return
+	}
+	cl.stop()
+	if c.inflight[key] == cl {
+		delete(c.inflight, key)
+	}
+}
+
+// finish hands cl's answer to everyone waiting on it.
+func (c *Cache) finish(key string, cl *call, res *Result, err error, took time.Duration, stale bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.inflight[key] == cl {
+		delete(c.inflight, key)
+	}
+	cl.res, cl.err, cl.took, cl.stale = res, err, took, stale
+	close(cl.done)
+}
+
+// refuse records that the address final answered 429 or 503 when the feed
+// key was asked for. Called with c.mu held.
+func (c *Cache) refuse(key string, asked, final *url.URL, until time.Time) {
+	host := strings.ToLower(final.Hostname())
+	if c.refused[host] == nil {
+		c.refused[host] = map[string]time.Time{}
+	}
+	c.refused[host][final.EscapedPath()] = until
+	if final.String() != asked.String() {
+		c.asked[key] = until
+	}
+}
+
+// heldUntil is when the feed key at u may be asked for again, zero when now:
+// its own address's Retry-After, or the host's once two addresses have been
+// refused. Called with c.mu held.
+func (c *Cache) heldUntil(key string, u *url.URL, now time.Time) time.Time {
+	until := c.asked[key]
+	paths := c.refused[strings.ToLower(u.Hostname())]
+	if t := paths[u.EscapedPath()]; t.After(until) {
+		until = t
+	}
+	// The host is held while two addresses are, so until the second latest.
+	var latest, second time.Time
+	for _, t := range paths {
+		if t.After(latest) {
+			latest, second = t, latest
+		} else if t.After(second) {
+			second = t
+		}
+	}
+	if second.After(until) {
+		until = second
+	}
+	if !now.Before(until) {
+		return time.Time{}
+	}
+	return until
 }
 
 type freshKey struct{}
@@ -217,7 +292,8 @@ func (c *Cache) init() {
 		}
 		c.entries = map[string]*entry{}
 		c.inflight = map[string]*call{}
-		c.backoff = map[string]time.Time{}
+		c.refused = map[string]map[string]time.Time{}
+		c.asked = map[string]time.Time{}
 		c.standing = map[string]bool{}
 	})
 }
@@ -293,9 +369,19 @@ func (c *Cache) sweep(now time.Time) {
 			c.remove(k)
 		}
 	}
-	for h, until := range c.backoff {
+	for h, paths := range c.refused {
+		for p, until := range paths {
+			if !now.Before(until) {
+				delete(paths, p)
+			}
+		}
+		if len(paths) == 0 {
+			delete(c.refused, h)
+		}
+	}
+	for k, until := range c.asked {
 		if !now.Before(until) {
-			delete(c.backoff, h)
+			delete(c.asked, k)
 		}
 	}
 }
@@ -371,9 +457,9 @@ func (c *Cache) held(ctx context.Context, start time.Time, took time.Duration, r
 	return res, err
 }
 
-// fetch answers a shareable URL through the cache. The caller holds a slot,
-// so a hit counts toward "busy" exactly as a fetch does.
-func (c *Cache) fetch(ctx context.Context, r *Relay, u *url.URL) (*Result, error) {
+// fetch answers a shareable URL through the cache. The caller holds a seat;
+// only the one that asks the publisher takes a slot, waiting until giveUp.
+func (c *Cache) fetch(ctx context.Context, r *Relay, u *url.URL, giveUp time.Time) (*Result, error) {
 	c.init()
 	key := cacheKey(u)
 	fresh := freshAsked(ctx)
@@ -394,11 +480,7 @@ func (c *Cache) fetch(ctx context.Context, r *Relay, u *url.URL) (*Result, error
 			return c.held(ctx, start, took, nil, err)
 		}
 	}
-	until, blocked := c.backoff[strings.ToLower(u.Hostname())]
-	if e != nil && e.blockedUntil.After(until) {
-		until, blocked = e.blockedUntil, true
-	}
-	if blocked && start.Before(until) {
+	if !c.heldUntil(key, u, start).IsZero() {
 		if fresh {
 			took := c.typicalTook()
 			if e != nil {
@@ -418,11 +500,13 @@ func (c *Cache) fetch(ctx context.Context, r *Relay, u *url.URL) (*Result, error
 	}
 	if cl := c.inflight[key]; cl != nil {
 		c.waiters++
+		cl.refs++
 		c.mu.Unlock()
 		defer func() { c.mu.Lock(); c.waiters--; c.mu.Unlock() }()
 		select {
 		case <-cl.done:
 		case <-ctx.Done():
+			c.leave(key, cl)
 			return nil, ErrTimeout
 		}
 		took := cl.took
@@ -436,7 +520,11 @@ func (c *Cache) fetch(ctx context.Context, r *Relay, u *url.URL) (*Result, error
 		}
 		return c.held(ctx, start, took, cl.res, cl.err)
 	}
-	cl := &call{done: make(chan struct{})}
+	// The fetch is shared, so it must not end when this caller leaves while
+	// another waits; the relay's own timeout still bounds it.
+	shared, stop := context.WithCancel(context.WithoutCancel(ctx))
+	defer stop()
+	cl := &call{done: make(chan struct{}), refs: 1, stop: stop}
 	c.inflight[key] = cl
 	var cond *validators
 	if e != nil && (e.etag != "" || e.lastModified != "") {
@@ -444,15 +532,16 @@ func (c *Cache) fetch(ctx context.Context, r *Relay, u *url.URL) (*Result, error
 	}
 	c.mu.Unlock()
 
-	// The fetch is shared, so it must not end when this caller leaves; the
-	// relay's own timeout still bounds it.
-	res, err, holdFor, took, stale := c.refresh(context.WithoutCancel(ctx), r, u, key, cond, start)
-
-	c.mu.Lock()
-	delete(c.inflight, key)
-	cl.res, cl.err, cl.took, cl.stale = res, err, took, stale
-	close(cl.done)
-	c.mu.Unlock()
+	stayed := context.AfterFunc(ctx, func() { c.leave(key, cl) })
+	defer stayed()
+	free, err := r.takeSlot(shared, giveUp)
+	if err != nil {
+		c.finish(key, cl, nil, err, 0, false)
+		return nil, err
+	}
+	res, err, holdFor, took, stale := c.refresh(shared, r, u, key, cond, start)
+	free()
+	c.finish(key, cl, res, err, took, stale)
 	if err != nil {
 		return nil, err
 	}
@@ -489,7 +578,8 @@ func (c *Cache) refresh(ctx context.Context, r *Relay, u *url.URL, key string, c
 	defer c.mu.Unlock()
 	e := c.entries[key]
 	if err != nil {
-		if e != nil {
+		// A fetch stopped because everyone left says nothing about the feed.
+		if e != nil && ctx.Err() == nil {
 			e.failedAt, e.failedErr = now, err
 		}
 		return nil, err, 0, 0, false
@@ -506,13 +596,10 @@ func (c *Cache) refresh(ctx context.Context, r *Relay, u *url.URL, key string, c
 			wait = maxBackoff
 		}
 		if wait > 0 {
-			c.backoff[strings.ToLower(up.host)] = now.Add(wait)
+			c.refuse(key, u, up.final, now.Add(wait))
 		}
 		if e != nil {
 			e.failedAt, e.failedErr = now, ErrBusy
-			if wait > 0 {
-				e.blockedUntil = now.Add(wait)
-			}
 			return e.result(), nil, e.took, e.took, true
 		}
 		return nil, ErrUpstreamStatus, 0, 0, false
@@ -607,11 +694,7 @@ func (c *Cache) warm(ctx context.Context, r *Relay, u *url.URL) {
 	c.mu.Lock()
 	c.standing[key] = true
 	c.sweep(now)
-	if until, ok := c.backoff[strings.ToLower(u.Hostname())]; ok && now.Before(until) {
-		c.mu.Unlock()
-		return
-	}
-	if e := c.entries[key]; e != nil && now.Before(e.blockedUntil) {
+	if !c.heldUntil(key, u, now).IsZero() {
 		c.mu.Unlock()
 		return
 	}
@@ -619,7 +702,8 @@ func (c *Cache) warm(ctx context.Context, r *Relay, u *url.URL) {
 		c.mu.Unlock()
 		return
 	}
-	cl := &call{done: make(chan struct{})}
+	// The warmer wants the answer whoever leaves, so its fetch is never stopped.
+	cl := &call{done: make(chan struct{}), refs: 1, stop: func() {}}
 	c.inflight[key] = cl
 	var cond *validators
 	if e := c.entries[key]; e != nil && (e.etag != "" || e.lastModified != "") {
@@ -627,9 +711,5 @@ func (c *Cache) warm(ctx context.Context, r *Relay, u *url.URL) {
 	}
 	c.mu.Unlock()
 	res, err, _, took, stale := c.refresh(ctx, r, u, key, cond, now)
-	c.mu.Lock()
-	delete(c.inflight, key)
-	cl.res, cl.err, cl.took, cl.stale = res, err, took, stale
-	close(cl.done)
-	c.mu.Unlock()
+	c.finish(key, cl, res, err, took, stale)
 }

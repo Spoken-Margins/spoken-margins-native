@@ -11,6 +11,9 @@ enum PlayQueueController {
     /// or refused (#5736). Memory only: after a relaunch nothing is in flight. "Next" is held while it is set, so a tap in
     /// that gap can't start the item after it.
     static var advanceInFlight: String?
+    /// A source end a review took to play its last Margins (#7170): the queue moves on when the source would have carried
+    /// on. Held here, not on the review, so a review closed early (Margins off, another voice) doesn't lose it.
+    static var heldSourceEnd: (previous: SessionSnapshot, current: SessionSnapshot)?
     /// The item a minutes sleep timer was carried into by the queue's advance (#5736). Memory only, never written to the
     /// queue file. The first start of this item to reach a session keeps the timer and consumes the carry; a start of any
     /// other item, a later start, Turn Off and the timer's end clear it.
@@ -104,9 +107,31 @@ extension Gate1AppModel {
     /// the sleep timer cancelled, the old session ended as for any new start (so it keeps its place and isn't finished),
     /// and the item leaving the queue once it has started. `expectedId` is the item the button showed; if the queue has
     /// moved on since (a second tap, or the queue advancing by itself at the end), nothing starts.
+    ///
+    /// Skipped near its end, the item left behind is marked complete as Mark complete does, banner and Undo included
+    /// (#5835). A start that is refused or held for the Terms marks nothing. A Spoken Note may start a moment later,
+    /// through its chosen version, so the skip to one counts as soon as it is accepted.
     func playNextQueuedItem(expectedId: String) {
         guard chapterRowQueuedNextId == expectedId else { return }
+        let finishing = nearlyFinishedPlayingItemId // read before the start replaces the playing item
         playQueuedItemNow(itemId: expectedId)
+        let routed = expectedId.hasPrefix(SpokenNoteItem.itemId(forNoteId: ""))
+        if let finishing, snapshot.itemId == expectedId || routed { markItemCompleted(id: finishing) }
+    }
+
+    /// The playing item when its playhead is near the end (`SkipCompletionRule`), else nil. A Skim summary or a
+    /// generated turn is not the item's own audio, so neither counts.
+    private var nearlyFinishedPlayingItemId: String? {
+        guard let itemId = snapshot.itemId, let page = skimPage(itemId) else { return nil }
+        let position = playbackClock.position
+        if isMediaPlaybackSnapshot {
+            return SkipCompletionRule.isNearEnd(
+                mediaTimeMs: position.mediaTimeMs, durationMs: snapshot.currentPlaybackDurationMs) ? itemId : nil
+        }
+        guard snapshot.targetType == TargetType.itemTextTTS.rawValue else { return nil }
+        let length = page.timelineSource.characterCount > 0 ? page.timelineSource.characterCount : page.text.count
+        return SkipCompletionRule.isNearEnd(
+            textOffset: position.textStart, textLength: length, playbackSpeed: snapshot.playbackRate) ? itemId : nil
     }
 
     func removeFromQueue(itemId: String) {
@@ -159,6 +184,40 @@ extension Gate1AppModel {
         libraryItems.first(where: { $0.id == itemId })?.title ?? "Untitled"
     }
 
+    /// A review that still owes a Margin when its source ends plays it before anything follows the end (#7170). A
+    /// catch-up run ends paused and never moves the queue (#4785).
+    private func reviewTakesSourceEnd(from previous: SessionSnapshot, to current: SessionSnapshot) -> Bool {
+        guard PlayQueueAdvance.shouldAdvance(from: previous, to: current),
+              let conductor = marginMomentConductor, conductor.sequence.itemId == current.itemId,
+              conductor.sourceEnded(atMediaTimeMs: marginMomentPositionMs(in: current)) else { return false }
+        PlayQueueController.heldSourceEnd = conductor.sequence.review?.endsPaused == true ? nil : (previous, current)
+        return true
+    }
+
+    /// The source is to carry on after a Margin, but it ended under the review: the queue moves on instead. False when
+    /// nothing is held, or the source is no longer where it ended (the listener moved it).
+    func moveQueueOnAfterReview() -> Bool {
+        guard let held = PlayQueueController.heldSourceEnd else { return false }
+        guard sourceIsStill(at: held.current) else {
+            PlayQueueController.heldSourceEnd = nil
+            return false
+        }
+        guard marginMomentConductor?.sequence.isUnfinishedReview != true else { return true } // its Margins come first
+        // On the next turn, looking again: Skim Back carries the source on and then moves it, both in this one.
+        Task { @MainActor [weak self] in
+            guard let self, let held = PlayQueueController.heldSourceEnd else { return }
+            PlayQueueController.heldSourceEnd = nil
+            guard sourceIsStill(at: held.current) else { return }
+            hangTelemetry.labels.scoped("playQueueAdvance") { playQueueSnapshotChanged(from: held.previous, to: held.current) }
+        }
+        return true
+    }
+
+    private func sourceIsStill(at ended: SessionSnapshot) -> Bool {
+        snapshot.sessionId == ended.sessionId && snapshot.phase == .finished
+            && snapshot.currentMediaTimeMs == ended.currentMediaTimeMs && snapshot.currentTextStart == ended.currentTextStart
+    }
+
     /// Starts the next queued item when the one that was playing reaches its end. A sleep timer decides first (#5736):
     /// End of Item, End of Chapter and minutes whose time is up stop at the end and start nothing; minutes with time
     /// left let the queue move on and keep their deadline in the next item. Each end is recorded in Diagnostics as
@@ -170,6 +229,7 @@ extension Gate1AppModel {
         let available = Set(libraryItems.map(\.id))
         let isAvailable: (String) -> Bool = { available.contains($0) }
         let gate = SleepTimerPolicy.queueGate(state: sleepTimerState, now: Date())
+        if reviewTakesSourceEnd(from: previous, to: current) { return sleepTimerReachedItemEnd(gate) } // the Margins left still play
         guard let decision = PlayQueueAdvance.decision(
             from: previous, to: current, gate: gate,
             queueHasNext: PlayQueueController.current(self).peekNext(isAvailable: isAvailable) != nil

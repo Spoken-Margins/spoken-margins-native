@@ -299,6 +299,57 @@ final class MainThreadHangProbeTests: XCTestCase {
         }])
     }
 
+    /// #5741: a start of playback spends its stall in several places, under labels that name only some of them. The profile
+    /// is read all through it, labelled or not, and the next stall starts from nothing.
+    /// Each part of the stall lasts until the probe has read it three times, so a busy host only makes this slower.
+    func testAStallsProfileIsReadOnItsTicksLabelledOrNotAndStartsAfreshForTheNext() {
+        let hangs = Hangs()
+        let reads = ProfileReads()
+        let labels = labels
+        let firstReported = expectation(description: "the first stall was reported")
+        let secondReported = expectation(description: "the second stall was reported")
+        // A long threshold also makes a long frozen-process gap (four times it), so a slow tick doesn't drop the stall.
+        let probe = MainThreadHangProbe(thresholdMs: 500, watched: watched, labels: labels, profileSampler: {
+            let labelled = !labels.current.isEmpty
+            reads.add(labelled: labelled)
+            return labelled ? ["#0 MediaPlayer read + 1", "#1 SpokenMarginsApp+0x1"] : ["#0 SwiftUI layout + 1", "#1 SpokenMarginsApp+0x2"]
+        }) {
+            hangs.add($0)
+            (hangs.value.count == 1 ? firstReported : secondReported).fulfill()
+        }
+        probe.start(intervalMs: 50)
+        defer { probe.stop() }
+        watched.async {
+            labels.scoped("start") { reads.waitForThree(labelled: true) }
+            reads.waitForThree(labelled: false)
+            usleep(500_000) // past the threshold, however early the reads came
+        }
+        wait(for: [firstReported], timeout: 60)
+        watched.async {
+            reads.waitForThree(labelled: false)
+            usleep(500_000)
+        }
+        wait(for: [secondReported], timeout: 60)
+        let first = hangs.value.first?.profile.field ?? ""
+        XCTAssertTrue(first.contains("SpokenMarginsApp+0x1 > MediaPlayer read="), first)
+        XCTAssertTrue(first.contains("SpokenMarginsApp+0x2 > SwiftUI layout="), first)
+        let second = hangs.value.last?.profile
+        XCTAssertFalse(second?.field.contains("MediaPlayer") ?? true, "the first stall's reads are not the second's: \(second?.field ?? "")")
+        XCTAssertGreaterThan(second?.samples ?? 0, 0)
+    }
+
+    private final class ProfileReads: @unchecked Sendable {
+        private let lock = NSLock()
+        private var counts = [true: 0, false: 0]
+        func add(labelled: Bool) { lock.withLock { counts[labelled, default: 0] += 1 } }
+        /// Three more reads from now, or 20 s: the test then fails on what is missing instead of hanging.
+        func waitForThree(labelled: Bool) {
+            let target = lock.withLock { counts[labelled, default: 0] } + 3
+            let deadline = Date().addingTimeInterval(20)
+            while lock.withLock({ counts[labelled, default: 0] }) < target, Date() < deadline { usleep(5_000) }
+        }
+    }
+
     /// Review of #5741: the phase stays set for most of a pass, so a tick after a label popped must not replace the
     /// label the stall already found.
     func testAPhaseSeenAfterACodeLabelInTheSameStallDoesNotReplaceIt() throws {

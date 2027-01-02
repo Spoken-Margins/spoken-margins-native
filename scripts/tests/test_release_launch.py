@@ -1,6 +1,7 @@
 """#6028: the Release launch check (scripts/release_launch.py) and the Release switch it gives verify-tests.py."""
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
@@ -171,7 +173,7 @@ class TwoPartTests(unittest.TestCase):
         run = next(step for step in launch['steps'] if step.get('id') == 'run')['run']
         self.assertIn('run --part "$PART"', run)
         joined = jobs['release-launch-status']
-        self.assertEqual(joined['needs'], ['decide', 'release-launch'])
+        self.assertEqual(joined['needs'], ['decide', 'release-launch', 'release-launch-again'])
         self.assertEqual(joined['if'], "${{ always() && needs.decide.outputs.launch == 'true' }}")
         self.assertEqual(joined['runs-on'], 'ubuntu-latest')
         record = joined['steps'][-1]['run']
@@ -184,6 +186,93 @@ class TwoPartTests(unittest.TestCase):
         text = (SCRIPTS.parent / '.github/workflows/main-t3.yml').read_text()
         self.assertNotIn('restore-keys: xcode-cas-sparse-27.0-release', text)
         self.assertNotRegex(text, r'key: xcode-cas-sparse-27\.0-[^\n]*screens')
+
+
+DROPPED = 'The job was not acquired by Runner of type hosted even after multiple attempts'
+
+
+def job(part, conclusion='cancelled', runner='', steps=0, number=1, name=None):
+    return {'id': number, 'name': name or f'release-launch ({part}): the Release app opened on an iPhone-sized stack',
+            'conclusion': conclusion, 'runner_name': runner, 'steps': [{}] * steps}
+
+
+class NoMacTests(unittest.TestCase):
+    """#7089: a part GitHub never gave a Mac is asked for once more, and nothing else is."""
+
+    def reader(self, jobs, annotations):
+        def read(path):
+            if path.startswith('actions/runs/9/jobs'):
+                return {'jobs': jobs}
+            number = int(path.split('/')[1])
+            return [{'annotation_level': 'failure', 'message': m} for m in annotations[number]]
+        return read
+
+    def parts(self, jobs, annotations):
+        return R.unplaced_parts(self.reader(jobs, annotations), '9')[0]
+
+    def test_only_the_dropped_part_is_asked_again(self):
+        """Run 52218931728 (12-28): `build` got no Mac, `screens` passed."""
+        jobs = [job('build'), job('screens', 'success', 'GitHub Actions 1', 21, 2)]
+        self.assertEqual(self.parts(jobs, {1: [DROPPED]}), ['build'])
+
+    def test_both_dropped_parts_are_asked_again(self):
+        """Run 52184031211 (12-27)."""
+        jobs = [job('screens', number=2), job('build')]
+        self.assertEqual(self.parts(jobs, {1: [DROPPED], 2: [DROPPED]}), ['build', 'screens'])
+
+    def test_a_job_that_ran_or_was_cancelled_is_not_asked_again(self):
+        rows = [
+            ('a launch failure', job('build', 'failure', 'GitHub Actions 1', 21), ['Process completed with exit code 1.']),
+            ('a time limit', job('build', 'cancelled', 'GitHub Actions 1', 9), ['The job has exceeded the maximum time.']),
+            ('a cancel while it waited', job('build'), ['The run was canceled by @uncomposed.']),
+            ('a newer run', job('build'), ['Canceling since a higher priority waiting request for main-t3 exists']),
+            ('a drop and a cancel', job('build'), [DROPPED, 'The operation was canceled.']),
+            ('a pass', job('build', 'success', 'GitHub Actions 1', 21), []),
+        ]
+        for label, one, messages in rows:
+            with self.subTest(label):
+                self.assertEqual(self.parts([one], {1: messages}), [])
+
+    def test_the_second_ask_is_never_asked_a_third_time(self):
+        workflow = self.workflow()['release-launch-again']['name'].replace('${{ matrix.part }}', 'build')
+        self.assertIsNone(R.part_of(workflow))
+        self.assertEqual(R.part_of(self.workflow()['release-launch']['name'].replace('${{ matrix.part }}', 'build')),
+                         'build')
+
+    def command(self, read):
+        outputs, naps = [], []
+        with mock.patch.object(R.T, 'write_outputs', lambda **kw: outputs.append(kw)), \
+                mock.patch.object(R.T, 'write_summary', lambda text: None):
+            code = R.command_unplaced(argparse.Namespace(run_id='9'), read=read, sleep=naps.append)
+        return code, outputs, len(naps)
+
+    def test_a_late_annotation_is_read_again(self):
+        notes = iter([[], [{'annotation_level': 'failure', 'message': DROPPED}]])
+        read = lambda path: {'jobs': [job('screens')]} if 'jobs' in path else next(notes)
+        self.assertEqual(self.command(read), (0, [{'parts': '["screens"]'}], 1))
+
+    def test_a_read_that_keeps_failing_asks_for_nothing_and_does_not_fail(self):
+        def read(path):
+            raise RuntimeError('HTTP 502')
+        self.assertEqual(self.command(read), (0, [{'parts': '[]'}], 2))
+
+    def workflow(self):
+        import yaml
+        return yaml.safe_load((SCRIPTS.parent / '.github/workflows/main-t3.yml').read_text())['jobs']
+
+    def test_the_second_ask_runs_the_same_steps_on_the_dropped_parts_only(self):
+        jobs = self.workflow()
+        first, ask, again = (jobs[n] for n in ('release-launch', 'release-launch-unplaced', 'release-launch-again'))
+        self.assertEqual(ask['needs'], ['decide', 'release-launch'])
+        # `!cancelled()`: a cancelled run asks for nothing.
+        self.assertTrue(ask['if'].startswith('!cancelled() && '), ask['if'])
+        self.assertTrue(again['if'].startswith('!cancelled() && '), again['if'])
+        self.assertEqual(ask['permissions'], {'contents': 'read', 'actions': 'read', 'checks': 'read'})
+        self.assertIn('release_launch.py unplaced --run-id "$GITHUB_RUN_ID"', ask['steps'][-1]['run'])
+        self.assertEqual(again['strategy']['matrix']['part'],
+                         '${{ fromJSON(needs.release-launch-unplaced.outputs.parts) }}')
+        for key in ('runs-on', 'timeout-minutes', 'permissions', 'env', 'steps'):
+            self.assertEqual(again[key], first[key], key)
 
 
 class FilesTests(unittest.TestCase):

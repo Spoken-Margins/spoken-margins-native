@@ -51,18 +51,18 @@ public enum OlderNoteMargins {
                 let words = (margin.cleanedTranscript ?? margin.transcript)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 guard !words.isEmpty else { continue }
                 let created = margin.createdAt
-                if newestAny.map({ created > $0.createdAt }) ?? true { newestAny = (created, session.itemId, margin.id) }
+                if newestAny.map({ created > $0.createdAt }) ?? true { newestAny = (created, session.itemId, margin.sessionScopedId) }
                 let digest = perSource
                     ? ListeningEdition.digest(ItemMarginNote.noteID(itemId: session.itemId))
                     : OlderNotesRenamer.noteDigest(sessionID: session.id, marginID: margin.id)
                 guard journalDigests.contains(digest) else { continue }
-                if newestHeld.map({ created > $0.createdAt }) ?? true { newestHeld = (created, session.itemId, margin.id, digest) }
+                if newestHeld.map({ created > $0.createdAt }) ?? true { newestHeld = (created, session.itemId, margin.sessionScopedId, digest) }
             }
         }
         let pick = newestHeld.map { ($0.itemID, $0.marginID, Optional($0.digest)) } ?? newestAny.map { ($0.itemID, $0.marginID, String?.none) }
         guard let (itemID, marginID, digest) = pick,
               let item = try GrownNotesComposer.items(store: store, onlyItemID: itemID).first,
-              let margin = item.margins.first(where: { $0.id == marginID })
+              let margin = item.margins.first(where: { $0.key == marginID })
         else { return nil }
         return Example(item: item, margin: margin, oldNoteDigest: digest)
     }

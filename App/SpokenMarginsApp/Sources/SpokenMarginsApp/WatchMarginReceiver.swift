@@ -30,8 +30,14 @@ final class WatchMarginReceiver: NSObject {
     let files: LiveSessionFileWorker
     /// The on-device transcription, replaceable in tests (which must not ask for speech recognition).
     var transcribe: @Sendable (String) async -> String? = { await LiveSessionSpokenMargins.transcribe(audioPath: $0, for: .watchMargin) }
-    /// Waiting Lock Screen Marks, removed as they are read.
-    var drainMarks: () -> [Date] = { LiveSessionMarkQueue.drain() }
+    /// Waiting Lock Screen Marks by key. Each leaves the queue only once it is saved or refused (#7237).
+    var waitingMarks: () -> [String: Date] = { LiveSessionMarkQueue.waiting() }
+    var removeMarks: ([String]) -> Void = { LiveSessionMarkQueue.remove($0) }
+    /// True while a pass that has yet to read the Marks is queued, so the 500 ms poll doesn't queue more behind it.
+    private var markPassQueued = false
+    /// Live-session Resume taps taken from their queue and not yet applied: the next filing of Marks applies them first, whichever pass
+    /// it is, so a pass already under way can't file a Mark ahead of the Resume tapped before it.
+    private var heldSessionTaps: [(sessionId: String, at: Date)] = []
     /// Waiting Resumes tapped on the Lock Screen card (#2883), removed as they are read.
     var drainResumes: () -> [(sessionId: String, at: Date)] = { LiveSessionResumeQueue.drain() }
     /// What was last sent to the Watch as the session state, kept for the launch check and tests.
@@ -142,20 +148,35 @@ final class WatchMarginReceiver: NSObject {
 
     /// Files Lock Screen Marks now, if any are waiting. Cheap when none are.
     func fileWaitingMarks() {
-        let resumes = drainResumes()
-        let marks = drainMarks()
-        guard !marks.isEmpty || !resumes.isEmpty else { return }
+        heldSessionTaps += drainResumes()
+        guard !markPassQueued, !heldSessionTaps.isEmpty || !waitingMarks().isEmpty else { return }
+        markPassQueued = true
         let previous = lastPass
-        let files = files
         let pass = Task { [weak self] in
             await previous?.value
-            // A Resume tapped before a Mark opens the session the Mark belongs in.
-            let resumed = await self?.apply(resumes) ?? false
-            let result = await files.fileMarks(marks, playerRuns: PlayerRunController.runs(), filesAttached: PlayerRunController.filesAttached())
-            let placed = await self?.placeOnPlayerItems(result.placements)
-            if result.changed || resumed || placed?.changed == true { self?.announceChange() }
+            if await self?.fileMarks() == true { self?.announceChange() }
         }
         lastPass = pass
+    }
+
+    /// Applies Resumes, then files the waiting Marks. Returns true when something changed.
+    private func fileMarks() async -> Bool {
+        markPassQueued = false
+        return await LiveSessionMarkFiling.run(
+            files: files,
+            waiting: waitingMarks,
+            remove: removeMarks,
+            // A Resume tapped before a Mark opens the session the Mark belongs in.
+            applyResumes: {
+                let resumes = self.heldSessionTaps + self.drainResumes()
+                self.heldSessionTaps = []
+                return await self.apply(resumes)
+            },
+            playerRuns: { PlayerRunController.runs() },
+            filesAttached: { PlayerRunController.filesAttached() },
+            prepare: { await PlayerRunController.prepareForPlacement() },
+            // A Mark has no recording, so a failed item write has nothing to report: it falls back to a quick session.
+            placeOnItem: { PlayerRunController.fileOntoPlayerItem($0, onFailure: { _ in }) })
     }
 
     /// Applies Resumes the Lock Screen card noted, judged at the time of each tap. A Resume the rules refuse removes the
@@ -182,13 +203,7 @@ final class WatchMarginReceiver: NSObject {
             // Before the inbox is filed, so the Library row, the Watch and the screen never see a moved Margin twice.
             reconciledMovedMargins = await LiveMarginMoving.reconcileAtLaunch(store: store, files: files)
         }
-        var changed = await apply(drainResumes())
-        let marks = drainMarks()
-        if !marks.isEmpty {
-            let result = await files.fileMarks(marks, playerRuns: PlayerRunController.runs(), filesAttached: PlayerRunController.filesAttached())
-            changed = result.changed || changed
-            changed = await placeOnPlayerItems(result.placements).changed || changed
-        }
+        var changed = await fileMarks()
         let pass = await files.fileWatchInbox(playerRuns: PlayerRunController.runs(), filesAttached: PlayerRunController.filesAttached())
         changed = pass.changed || changed
         let placed = await placeOnPlayerItems(pass.placements)

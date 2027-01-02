@@ -48,9 +48,12 @@ let package = Package(
         // rather than a system library, which Xcode can't resolve as a package dependency. Apple platforms only:
         // Linux builds SessionKit without it, and BZip2ArchiveDecompressor says so.
         .target(name: "CBZip2", linkerSettings: [.linkedLibrary("bz2")]),
+        // The paused part of reading the main thread's stack for hang reports (#7120): C, so nothing in it can allocate,
+        // lock or call the Swift runtime while the main thread is paused. Apple platforms only, like CBZip2.
+        .target(name: "CThreadStackSampler"),
         .target(
             name: "SessionKit",
-            dependencies: [.target(name: "CBZip2")]
+            dependencies: [.target(name: "CBZip2"), .target(name: "CThreadStackSampler")]
         ),
         .target(
             name: "SessionKitPersistence",
@@ -195,6 +198,7 @@ let package = Package(
                 "ShippedPacketReader",
                 "ShippedSessionKit",
                 "SessionKitTestInputs",
+                "CThreadStackSampler",
                 .product(name: "ZIPFoundation", package: "ZIPFoundation")
             ],
             // Test fixtures read by path (#filePath), not bundled resources.
@@ -247,9 +251,10 @@ for target in package.targets where target.name == "SessionKitAudio" || target.n
     target.dependencies.append(.product(name: "Crypto", package: "swift-crypto"))
 }
 for target in package.targets where target.name == "SessionKit" {
-    // CBZip2 is Apple-only (left out above); its dependency goes with it.
+    // CBZip2 and CThreadStackSampler are Apple-only (left out above); their dependencies go with them.
     target.dependencies.removeAll {
         if case .targetItem(name: "CBZip2", _) = $0 { return true }
+        if case .targetItem(name: "CThreadStackSampler", _) = $0 { return true }
         return false
     }
 }

@@ -60,8 +60,8 @@ struct AudioLoopbackWindow {
     /// Waits until the Mac records. The server waits up to `lockWait` for another window to end (the request
     /// says so), then answers instead; an answer (busy, no BlackHole, recorder failed) skips with its reason.
     func waitUntilRecording(timeout: Duration = .seconds(AudioLoopbackWindow.lockWait + 45)) async throws {
-        let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
+        let deadline = SuspendingClock.now + timeout
+        while SuspendingClock.now < deadline {
             if FileManager.default.fileExists(atPath: file("recording").path) { return }
             if let answer = readResult() { throw XCTSkip("The audio window didn't open: \(answer["summary"] ?? answer)") }
             try await Task.sleep(for: .milliseconds(100))
@@ -71,8 +71,8 @@ struct AudioLoopbackWindow {
 
     /// The Mac's verdict once the window has ended and the recording has been checked.
     func verdict(timeout: Duration = .seconds(120)) async throws -> [String: Any] {
-        let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
+        let deadline = SuspendingClock.now + timeout
+        while SuspendingClock.now < deadline {
             if let answer = readResult() { return answer }
             try await Task.sleep(for: .milliseconds(250))
         }

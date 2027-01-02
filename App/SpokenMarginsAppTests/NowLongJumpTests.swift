@@ -102,8 +102,8 @@ final class NowLongJumpTests: XCTestCase {
     }()
 
     private func wait(_ what: String, _ done: @MainActor () -> Bool) async throws {
-        let ceiling = ContinuousClock.now + .seconds(20)
-        while ContinuousClock.now < ceiling {
+        let ceiling = SuspendingClock.now + .seconds(20)
+        while SuspendingClock.now < ceiling {
             if done() { return }
             try await Task.sleep(for: .milliseconds(50))
         }

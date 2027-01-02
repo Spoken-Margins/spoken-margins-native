@@ -74,6 +74,7 @@ class HostedSwiftJobsKeepTheirPackagesTests(unittest.TestCase):
         for expected in [('hosted-integration.yml', 'integration'),
                          ('hosted-portable.yml', 'sessionkit'), ('hosted-portable.yml', 'app-compile'),
                          ('hosted-portable.yml', 'mac-rest'), ('hosted-portable.yml', 'mac-group'),
+                         ('hosted-portable.yml', 'mac-group-again'),
                          ('shipped-build-compat.yml', 'compat'),
                          ('hosted-app-macos.yml', 'app'), ('phone-build.yml', 'build'), ('main-t3.yml', 't3')]:
             with self.subTest(expected=expected):

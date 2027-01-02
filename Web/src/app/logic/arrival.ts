@@ -64,11 +64,10 @@ export function marginSenderName(margin: Margin, sender: string | undefined): st
  * The copy-length note under a friend's Margin while it plays (#4614): `undefined` for the listener's own Margin (it has
  * no author), for one with no sender length, while the player has no length yet, and within 10 seconds.
  */
-export function arrivedLengthNote(margin: Margin, margins: readonly Margin[], measuredLengthSeconds: number | undefined): string | undefined {
+export function arrivedLengthNote(margin: Margin, measuredLengthSeconds: number | undefined): string | undefined {
   // A Margin placed on this copy by its landmark clips sits where its words are, whatever the lengths say (#6017).
   if (!margin.author || isPlaced(margin)) return undefined;
-  const who = marginSenderName(margin, friendMargins(margins)[0]?.author);
-  return copyLengthNote(margin.copyLengthSeconds, measuredLengthSeconds, possessive(who));
+  return copyLengthNote(margin.copyLengthSeconds, measuredLengthSeconds);
 }
 
 /** A name at the start of a sentence: "your friend" becomes "Your friend"; a name is left as the sender wrote it. */
@@ -211,7 +210,7 @@ export type MarginCue =
       startEarlier?: { to: number };
       /**
        * Last line of the card, when this load's length differs from the length of the copy the sender made the Margin on
-       * (#4614): "Your copy is about 35 seconds shorter than Cole’s, so Margins may be that far off." Absent while the
+       * (#4614): "Margins may be off by about 35 seconds". Absent while the
        * player has no length yet, when either length is missing, and when they are within 10 seconds.
        */
       lengthNote?: string;
@@ -279,7 +278,7 @@ export function cueFor(margins: readonly Margin[], time: number, sender: string 
   const run = leadInSecondsFor(next);
   const leadIn = away <= run + 1;
   const earlierTo = Math.max(0, time - START_EARLIER_SECONDS);
-  const lengthNote = isPlaced(next) ? undefined : copyLengthNote(next.copyLengthSeconds, episode?.measuredLengthSeconds, possessive(who));
+  const lengthNote = isPlaced(next) ? undefined : copyLengthNote(next.copyLengthSeconds, episode?.measuredLengthSeconds);
   return {
     kind: 'countdown',
     label: `${leading(possessive(who))} ${ordinal}Margin in`,

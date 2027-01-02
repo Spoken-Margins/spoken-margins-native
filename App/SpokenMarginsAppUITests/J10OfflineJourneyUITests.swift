@@ -12,6 +12,7 @@ final class J10OfflineJourneyUITests: XCTestCase {
     private var app: XCUIApplication!
     private let articleTitle = "J10: A walk with no server"
     private let articleId = "item-ui-text-regression"
+    private let ceiling = JourneyWait.ceiling
     private let note = "J10: written with the server unreachable"
 
     override func setUpWithError() throws {
@@ -37,44 +38,44 @@ final class J10OfflineJourneyUITests: XCTestCase {
 
         try XCTContext.runActivity(named: "J10 step 1: The article plays with the server unreachable") { _ in
             app.launch()
-            XCTAssertTrue(element("home.screen").waitForExistence(timeout: 8), "Library did not open")
+            XCTAssertTrue(element("home.screen").waitForExistence(timeout: ceiling), "Library did not open")
             try startArticle()
         }
 
         try XCTContext.runActivity(named: "J10 step 2a: Record a spoken Margin") { _ in
             tap("playback.interject.button")
-            XCTAssertTrue(element("recording.screen").waitForExistence(timeout: 5), "Recording did not open")
+            XCTAssertTrue(element("recording.screen").waitForExistence(timeout: ceiling), "Recording did not open")
             let duration = element("recording.duration.label")
-            XCTAssertTrue(duration.waitForExistence(timeout: 5), "Recording clock is missing")
-            waitUntil("Recording clock did not reach 3 s", timeout: 10) {
+            XCTAssertTrue(duration.waitForExistence(timeout: ceiling), "Recording clock is missing")
+            waitUntil("Recording clock did not reach 3 s", timeout: ceiling) {
                 self.seconds(duration.label).map { $0 >= 3 } ?? false
             }
             tap("recording.finish.button")
-            XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8), "Did not return to Now Playing")
+            XCTAssertTrue(element("playback.screen").waitForExistence(timeout: ceiling), "Did not return to Now Playing")
             try waitUntilPlaying("The article did not resume after the spoken Margin")
             try waitUntilAdvancing("The article is stuck after the spoken Margin")
         }
 
         try XCTContext.runActivity(named: "J10 step 2b: Write a Margin; both Margins show on the item") { _ in
             tap("playback.write.button")
-            XCTAssertTrue(element("writtenMargin.screen").waitForExistence(timeout: 5), "Write a Margin did not open")
+            XCTAssertTrue(element("writtenMargin.screen").waitForExistence(timeout: ceiling), "Write a Margin did not open")
             let field = element("writtenMargin.text")
-            XCTAssertTrue(field.waitForExistence(timeout: 5), "The Margin's text field is missing")
+            XCTAssertTrue(field.waitForExistence(timeout: ceiling), "The Margin's text field is missing")
             field.tap()
             field.typeText(note)
             tap("writtenMargin.save.button")
-            XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8), "Did not return to Now Playing")
+            XCTAssertTrue(element("playback.screen").waitForExistence(timeout: ceiling), "Did not return to Now Playing")
 
             tap("playback.timeline.button")
-            XCTAssertTrue(element("timeline.screen").waitForExistence(timeout: 5), "Timeline did not open")
+            XCTAssertTrue(element("timeline.screen").waitForExistence(timeout: ceiling), "Timeline did not open")
             // A row's open and star buttons share the prefix, so count the rows only.
             let margins = app.descendants(matching: .any).matching(NSPredicate(
                 format: "identifier BEGINSWITH %@ AND NOT (identifier CONTAINS %@) AND NOT (identifier CONTAINS %@)",
                 "timeline.interjection.", ".open.", ".star."))
-            waitUntil("The item does not show both Margins", timeout: 8) { margins.count == 2 }
+            waitUntil("The item does not show both Margins", timeout: ceiling) { margins.count == 2 }
             screenshot("J10 Timeline with a spoken and a written Margin")
             tap("playback.now.button")
-            XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 5), "Could not return to Now Playing")
+            XCTAssertTrue(element("playback.screen").waitForExistence(timeout: ceiling), "Could not return to Now Playing")
         }
 
         try XCTContext.runActivity(named: "J10 step 3: Build and verify a .spokenmargins packet") { _ in
@@ -85,19 +86,19 @@ final class J10OfflineJourneyUITests: XCTestCase {
             // Share on the playback screen opens the sheet on its review (#1507). The Export screen no longer
             // carries Share (#3211): Export is for taking Margins out for yourself.
             tap("playback.shareMargins.button")
-            XCTAssertTrue(element("build23.sender.experience").waitForExistence(timeout: 8), "The sender flow did not open")
+            XCTAssertTrue(element("build23.sender.experience").waitForExistence(timeout: ceiling), "The sender flow did not open")
             let cleanUpQuestion = app.alerts["Remove ums and long pauses?"]
             if cleanUpQuestion.waitForExistence(timeout: 2) { cleanUpQuestion.buttons["Not now"].tap() } // first share only
             // The Share Margins list is the one stage of a share that isn't a reply (#4647).
-            XCTAssertTrue(element("build23.sender.stage.list").waitForExistence(timeout: 5), "Share did not open on the Share Margins list")
+            XCTAssertTrue(element("build23.sender.stage.list").waitForExistence(timeout: ceiling), "Share did not open on the Share Margins list")
             senderElement("build23.sender.preview.build").tap()
-            XCTAssertTrue(element("build23.sender.recipient.verified-preview").waitForExistence(timeout: 12),
+            XCTAssertTrue(element("build23.sender.recipient.verified-preview").waitForExistence(timeout: ceiling),
                           "The packet was not written and verified with the server unreachable")
             let stage = element("build23.sender.recipient-test-session")
-            XCTAssertTrue(stage.waitForExistence(timeout: 5), "The verified packet can't be staged for import")
+            XCTAssertTrue(stage.waitForExistence(timeout: ceiling), "The verified packet can't be staged for import")
             stage.tap()
             // A packet that passes its check opens straight onto its item (#3291); one that fails never gets there.
-            XCTAssertTrue(element("item.screen").waitForExistence(timeout: 15),
+            XCTAssertTrue(element("item.screen").waitForExistence(timeout: ceiling),
                           "The verified packet did not open onto its item")
             XCTAssertFalse(element("build23.recipient.experience").exists, "The packet opened the Import sheet")
             screenshot("J10 the packet built offline, opened onto its item")
@@ -109,18 +110,18 @@ final class J10OfflineJourneyUITests: XCTestCase {
 
         try XCTContext.runActivity(named: "J10 step 1b: The imported PDF plays with the server unreachable") { _ in
             app.launch()
-            XCTAssertTrue(element("home.screen").waitForExistence(timeout: 8), "Library did not open")
+            XCTAssertTrue(element("home.screen").waitForExistence(timeout: ceiling), "Library did not open")
             let row = app.descendants(matching: .any)
                 .matching(NSPredicate(format: "identifier BEGINSWITH %@", "library.row.item-obsidian-")).firstMatch
-            XCTAssertTrue(row.waitForExistence(timeout: 20), "The PDF never finished importing into the Library")
+            XCTAssertTrue(row.waitForExistence(timeout: ceiling), "The PDF never finished importing into the Library")
             let itemId = String(row.identifier.dropFirst("library.row.".count))
             tap("queue.start.\(itemId)")
-            XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8), "Now Playing did not open")
+            XCTAssertTrue(element("playback.screen").waitForExistence(timeout: ceiling), "Now Playing did not open")
             let title = app.buttons["playback.itemTitle.button"].label
             XCTAssertTrue(title.contains("Walking Notes"), "A different item is playing: \(title)")
             try waitUntilPlaying("The PDF never reached the playing state")
             let first = try percent()
-            waitUntil("The PDF's position did not advance while playing", timeout: 15) {
+            waitUntil("The PDF's position did not advance while playing", timeout: ceiling) {
                 self.currentPercent().map { $0 > first } ?? false
             }
             screenshot("J10 PDF playing offline")
@@ -132,7 +133,7 @@ final class J10OfflineJourneyUITests: XCTestCase {
 
         try XCTContext.runActivity(named: "J10 step 4: Open a share link while the article plays") { _ in
             app.launch()
-            XCTAssertTrue(element("home.screen").waitForExistence(timeout: 8), "Library did not open")
+            XCTAssertTrue(element("home.screen").waitForExistence(timeout: ceiling), "Library did not open")
             try startArticle()
             // The real host, so the app recognises the link; the packet is fetched from the swapped host.
             // A link without its #key is called cut off before asking the server, so it carries one
@@ -153,12 +154,12 @@ final class J10OfflineJourneyUITests: XCTestCase {
             let confirm = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
             // The failure sheet (#3801), not a banner.
             let headline = element("packetOpenFailure.headline")
-            let deadline = Date().addingTimeInterval(10)
+            let deadline = Date().addingTimeInterval(ceiling)
             while Date() < deadline, !headline.exists {
                 if confirm.exists { confirm.tap(); break }
                 _ = headline.waitForExistence(timeout: 0.5)
             }
-            XCTAssertTrue(headline.waitForExistence(timeout: 20),
+            XCTAssertTrue(headline.waitForExistence(timeout: ceiling),
                           "The share link showed no message (the app is \(app.state == .runningForeground ? "in front" : "not in front"))")
             screenshot("J10 share link with the server unreachable")
             // "offline" means the fetch went to the swapped host; the real server would answer with a not-found.
@@ -173,7 +174,8 @@ final class J10OfflineJourneyUITests: XCTestCase {
 
     private var playPause: XCUIElement { app.buttons["playback.play.button"] }
 
-    /// Long enough to keep playing through both Margins and the trip to Export.
+    /// About six minutes, so it is still playing at the pause before Share even when the Mac is slow. At two minutes it
+    /// ended during a slow tap on Pause, and the tap landed on Replay and started it again (#7178).
     private func seedArticle() {
         app.launchEnvironment["SPOKEN_MARGINS_UI_TEST_SOURCE_TITLE"] = articleTitle
         app.launchEnvironment["SPOKEN_MARGINS_UI_TEST_SOURCE_TEXT"] = Array(repeating: [
@@ -183,13 +185,13 @@ final class J10OfflineJourneyUITests: XCTestCase {
             "The river bends toward the distant bridge.",
             "Willows lean above the shallow water.",
             "A bicycle waits beside the village shop."
-        ].joined(separator: " "), count: 6).joined(separator: " ")
+        ].joined(separator: " "), count: 18).joined(separator: " ")
         app.launchEnvironment["SPOKEN_MARGINS_UI_TEST_SOURCE_URL"] = "https://example.com/j10-article"
     }
 
     private func startArticle() throws {
         tap("queue.start.\(articleId)")
-        XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8), "Now Playing did not open")
+        XCTAssertTrue(element("playback.screen").waitForExistence(timeout: ceiling), "Now Playing did not open")
         XCTAssertEqual(app.buttons["playback.itemTitle.button"].label, articleTitle, "A different item is playing")
         try waitUntilPlaying("The article never reached the playing state")
         try waitUntilAdvancing("The article's position did not advance while playing")
@@ -205,7 +207,7 @@ final class J10OfflineJourneyUITests: XCTestCase {
     private func senderElement(_ identifier: String) -> XCUIElement {
         let candidate = element(identifier)
         let sender = element("build23.sender.experience")
-        XCTAssertTrue(sender.waitForExistence(timeout: 5), "The sender flow is missing")
+        XCTAssertTrue(sender.waitForExistence(timeout: ceiling), "The sender flow is missing")
         let pinned = ["build23.sender.recipient-test-session", "build23.sender.review.share", "build23.sender.select.continue"]
             .filter { $0 != identifier }
             .map { element($0) }
@@ -226,7 +228,7 @@ final class J10OfflineJourneyUITests: XCTestCase {
             origin.withOffset(CGVector(dx: x, dy: moveDown ? upper : lower))
                 .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: moveDown ? lower : upper)))
         }
-        XCTAssertTrue(candidate.waitForExistence(timeout: 5) && reachable(), "Can't reach \(identifier) in the sender flow")
+        XCTAssertTrue(candidate.waitForExistence(timeout: ceiling) && reachable(), "Can't reach \(identifier) in the sender flow")
         return candidate
     }
 
@@ -238,19 +240,19 @@ final class J10OfflineJourneyUITests: XCTestCase {
     }
 
     private func waitUntilPlaying(_ message: String) throws {
-        XCTAssertTrue(playPause.waitForExistence(timeout: 5), "Playback control is missing")
-        if let stalled = app.waitForPlaybackStart(timeout: 10, requireEnabled: true) { XCTFail("\(message): \(stalled)") }
+        XCTAssertTrue(playPause.waitForExistence(timeout: ceiling), "Playback control is missing")
+        if let stalled = app.waitForPlaybackStart(timeout: ceiling, requireEnabled: true) { XCTFail("\(message): \(stalled)") }
     }
 
     /// The article or PDF shows its position as a percentage.
     private func waitUntilAdvancing(_ message: String) throws {
         let start = try percent()
-        waitUntil(message, timeout: 15) { self.currentPercent().map { $0 > start } ?? false }
+        waitUntil(message, timeout: ceiling) { self.currentPercent().map { $0 > start } ?? false }
     }
 
     private func percent() throws -> Int {
         let label = element("playback.progress.label")
-        XCTAssertTrue(label.waitForExistence(timeout: 5), "The position is missing")
+        XCTAssertTrue(label.waitForExistence(timeout: ceiling), "The position is missing")
         return try XCTUnwrap(currentPercent(), "The position is not a percentage: \(label.label)")
     }
 
@@ -270,7 +272,7 @@ final class J10OfflineJourneyUITests: XCTestCase {
 
     private func tap(_ identifier: String) {
         let control = app.buttons[identifier].firstMatch
-        XCTAssertTrue(control.waitForExistence(timeout: 5), "Missing control: \(identifier)")
+        XCTAssertTrue(control.waitForExistence(timeout: ceiling), "Missing control: \(identifier)")
         // Ask isHittable only until it holds: a `where` clause asked it on all four turns, a second each on the hosted Mac (#6738).
         var swipes = 0
         while !control.isHittable, swipes < 4 {
@@ -285,7 +287,7 @@ final class J10OfflineJourneyUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
-    private func waitUntil(_ message: String, timeout: TimeInterval = 5, _ condition: @escaping () -> Bool) {
+    private func waitUntil(_ message: String, timeout: TimeInterval = JourneyWait.ceiling, _ condition: @escaping () -> Bool) {
         let met = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
         XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: timeout), .completed, message)
     }

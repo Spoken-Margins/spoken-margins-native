@@ -3,6 +3,7 @@ package api_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -140,31 +141,40 @@ func assertNoPosts(t *testing.T, c *clubHarness, k clubKeys) {
 	}
 }
 
-// At most three packets arrive at once: a fourth answers 503 busy, and the three are stored once they arrive.
-func TestAFourthUploadArrivingAtOnceAnswersBusy(t *testing.T) {
+// holdUpload starts an upload that stays open until release closes, and returns once the server is reading it.
+func holdUpload(c *clubHarness, path, proof, addr string, data []byte, release chan struct{}) <-chan reply {
+	gate := &gatedBody{started: make(chan struct{}), release: release, data: data}
+	done := make(chan reply, 1)
+	go func() { done <- c.do("POST", path, gate, proof, addr) }()
+	<-gate.started
+	return done
+}
+
+// At most sixteen packets arrive at once: one more answers 503 busy, costs its sender nothing, and the sixteen
+// are stored once they arrive.
+func TestAnUploadPastEverySlotAnswersBusyAndCostsNothing(t *testing.T) {
 	c := newClubHarness(t)
 	k := deriveClub(t, secretK(34))
 	c.create(k, sealedPart(links.PartClubHeader, 64, "h"), clubAddr)
 	release := make(chan struct{})
-	done := make(chan reply, 3)
-	for i := range 3 {
-		gate := &gatedBody{started: make(chan struct{}), release: release, data: sealedPart(2, 64, string(rune('a'+i)))}
-		go func() {
-			done <- c.do("POST", api.PathClubs+"/"+k.id+"/posts", gate, k.post, "198.51.100.30")
-		}()
-		<-gate.started
+	var held []<-chan reply
+	for i := range 16 {
+		held = append(held, holdUpload(c, api.PathClubs+"/"+k.id+"/posts", k.post, fmt.Sprintf("198.51.100.%d", 100+i), sealedPart(2, 64, fmt.Sprint("p", i)), release))
 	}
-	if r := c.post(k, sealedPart(2, 64, "fourth"), "198.51.100.31"); r.code != 503 || r.errCode() != "busy" {
-		t.Errorf("a fourth post while three arrive: HTTP %d %s, want 503 busy", r.code, r.body)
+	// More tries than the 30 an hour one network has.
+	for range 35 {
+		if r := c.post(k, sealedPart(2, 64, "one more"), "198.51.100.31"); r.code != 503 || r.errCode() != "busy" {
+			t.Fatalf("a post while sixteen arrive: HTTP %d %s, want 503 busy", r.code, r.body)
+		}
 	}
 	close(release)
-	for range 3 {
+	for _, done := range held {
 		if r := <-done; r.code != 201 {
 			t.Errorf("an arriving post: HTTP %d %s", r.code, r.body)
 		}
 	}
 	if r := c.post(k, sealedPart(2, 64, "after"), "198.51.100.31"); r.code != 201 {
-		t.Errorf("a post once the three are in: HTTP %d %s, want 201", r.code, r.body)
+		t.Errorf("a post once they are in: HTTP %d %s, want 201", r.code, r.body)
 	}
 }
 

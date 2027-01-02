@@ -115,6 +115,7 @@ struct ExperienceLibraryScreen: View {
     /// row that ticks while the Library is on screen shows ticked and is stored as shown, so it is gone from the next
     /// appearance (#5966).
     @State private var gettingStartedRows: [GettingStarted.Row] = []
+    @State private var pauses: PauseComparisonRequest?
     /// Between this screen's `onAppear` and `onDisappear`. A sheet over the Library (the catalog drawer) fires neither,
     /// so the Library still counts as on screen under it (#5966).
     @State private var isLibraryAppeared = false
@@ -320,7 +321,7 @@ struct ExperienceLibraryScreen: View {
                     // A new install (#5873, #5836): Getting started rows replace the tour strip. Placed only while this
                     // appearance has a row, so the last row's leaving leaves no blank cell; the ✕ hides it at once.
                     if !gettingStartedRows.isEmpty, !model.isGettingStartedDismissed {
-                        GettingStartedSection(rows: gettingStartedRows)
+                        GettingStartedSection(rows: gettingStartedRows) { pauses = PauseComparisonRequest(source: .practice) }
                             .experienceListBlock(horizontalSizeClass: horizontalSizeClass)
                     }
                 } else if model.shouldShowOnboardingCard, screenState.allowsAddingContent {
@@ -375,6 +376,7 @@ struct ExperienceLibraryScreen: View {
                 .environmentObject(model)
         }
         .playQueueSheet(isPresented: $isPlayQueuePresented, model: model)
+        .pauseComparisonSheet($pauses, services: { model.pauseComparisonServices }) // Getting started's "Hear your pauses disappear" (#7152)
         .onAppear {
             isLibraryAppeared = true
             model.loadPlayQueue()

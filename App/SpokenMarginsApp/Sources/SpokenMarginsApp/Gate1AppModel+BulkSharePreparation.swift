@@ -87,6 +87,7 @@ extension Gate1AppModel {
 
     func setShareAutoCleanSelectedEnabled(_ enabled: Bool) {
         ShareAutoCleanPreference.record(enabled: enabled)
+        MarginWayTipController.shared.shareQuestionAnswered()
         sharingState.needsAutoCleanDecision = false
         sharingState.autoCleanSelectedEnabled = enabled
         if enabled {

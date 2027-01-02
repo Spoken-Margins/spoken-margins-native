@@ -1,5 +1,5 @@
-import AVFoundation
 import Combine
+import Foundation
 import SessionKit
 import SessionKitAudio
 
@@ -35,8 +35,8 @@ final class PlaybackStartCue: ObservableObject {
     private var watch = PlaybackStartWatch()
     /// The pending chime and waiting-sound checks of the start being watched. Tests await it to know the cue is done.
     private(set) var cueTask: Task<Void, Never>?
-    private var player: AVAudioPlayer?
-    private var waitingPlayer: AVAudioPlayer?
+    /// Makes, starts and stops the real sounds, making them off the main thread (#5741).
+    let sounds: OffMainStartCuePlayer
     /// A stand-in chime (`playChime`) is sounding. Only tests set it; the real chime is known by its players.
     private var chimeSounding = false
     /// A first sound cancelled this start's cue; if the engine moves the start to another target, schedule it again.
@@ -72,6 +72,7 @@ final class PlaybackStartCue: ObservableObject {
         stopChime: (@MainActor () -> Void)? = nil,
         checkNow: (@MainActor () -> Void)? = nil,
         firstAudio: AnyPublisher<String, Never>? = nil,
+        sounds: OffMainStartCuePlayer = OffMainStartCuePlayer(),
         record: @escaping @MainActor (String, String) -> Void
     ) {
         self.now = now
@@ -82,6 +83,7 @@ final class PlaybackStartCue: ObservableObject {
         self.waitingCueLimit = waitingCueLimit
         self.stopChimeOverride = stopChime
         self.checkNow = checkNow
+        self.sounds = sounds
         self.record = record
         // The model is main-actor bound, so its snapshots are published on the main thread.
         subscription = snapshots?.sink { [weak self] snapshot in
@@ -150,14 +152,24 @@ final class PlaybackStartCue: ObservableObject {
             guard !Task.isCancelled, let self else { return }
             self.checkNow?()
             guard !Task.isCancelled, self.watch.takeCue(at: self.now()) else { return }
-            let result = MainThreadOperationLabels.shared.scoped("playbackStartChime") { self.playChime?() ?? self.playSoftChime() }
+            let result = if let playChime = self.playChime { playChime() } else { await self.sounds.playChime() }
+            // The start resolved while the chime was being made or as it began: the stop that came with that has already
+            // silenced it, and there is no waiting sound to schedule.
+            guard !Task.isCancelled else {
+                // A first sound that silenced a chime already kept has said so (`firstAudioHeard`); leave its word.
+                if result == "played", self.cueNeededAfterRetarget { return }
+                self.record("lastPlaybackStartCue", "\(waiting):" + (result == "played" ? "played_then_stopped" : result))
+                return
+            }
             self.record("lastPlaybackStartCue", "\(waiting):" + result)
             guard result == "played" else { return }
             self.chimeSounding = self.playChime != nil
             // The waiting sound is placed on the audio clock now, so it still sounds if the app is in the background.
             let chimedAt = ContinuousClock.now
-            let waitingResult = MainThreadOperationLabels.shared.scoped("playbackWaitingCue") {
-                self.scheduleWaitingCue?(self.waitingCueDelay) ?? self.scheduleWaitingLoop(after: self.waitingCueDelay)
+            let waitingResult = if let scheduleWaitingCue = self.scheduleWaitingCue {
+                scheduleWaitingCue(self.waitingCueDelay)
+            } else {
+                await self.sounds.scheduleWaitingSound(after: self.waitingCueDelay)
             }
             self.record("lastWaitingCue", "\(waiting):" + waitingResult)
             // Speech that begins under the chime stops it here, not at the next regular check.
@@ -191,18 +203,7 @@ final class PlaybackStartCue: ObservableObject {
             chimeSounding = false
             return true
         }
-        // Local copies and nil fields at once, so a later start's chime, or the next snapshot's `stopChime`, can't
-        // touch these players.
-        let sounding = [player, waitingPlayer].compactMap { $0 }
-        player = nil
-        waitingPlayer = nil
-        guard !sounding.isEmpty else { return nil }
-        for sound in sounding { sound.setVolume(0, fadeDuration: Self.firstAudioFade) }
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(Self.firstAudioFade + 0.01))
-            for sound in sounding { sound.stop() }
-        }
-        return true
+        return sounds.fadeOut(over: Self.firstAudioFade) ? true : nil
     }
 
     /// Long enough that cutting a sine mid-wave doesn't click, far shorter than a word's onset.
@@ -235,39 +236,6 @@ final class PlaybackStartCue: ObservableObject {
     private func stopChime() {
         chimeSounding = false
         if let stopChimeOverride { stopChimeOverride(); return }
-        player?.stop()
-        player = nil
-        waitingPlayer?.stop() // also cancels a repetition that is scheduled but hasn't begun
-        waitingPlayer = nil
-    }
-
-    private func scheduleWaitingLoop(after delay: TimeInterval) -> String {
-        #if os(iOS)
-        guard AVAudioSession.sharedInstance().category == .playback else { return "skipped:session_not_playback" }
-        #endif
-        do {
-            let player = try AVAudioPlayer(data: PlaybackWaitingCue.wavData())
-            player.numberOfLoops = -1
-            player.volume = 1
-            player.prepareToPlay()
-            self.waitingPlayer = player
-            return player.play(atTime: player.deviceCurrentTime + delay) ? "scheduled" : "skipped:player_refused"
-        } catch {
-            return "skipped:\(SafeErrorText.describe(error))"
-        }
-    }
-
-    private func playSoftChime() -> String {
-        #if os(iOS)
-        guard AVAudioSession.sharedInstance().category == .playback else { return "skipped:session_not_playback" }
-        #endif
-        do {
-            let player = try AVAudioPlayer(data: PlaybackStartChime.wavData())
-            player.volume = 1
-            self.player = player
-            return player.play() ? "played" : "skipped:player_refused"
-        } catch {
-            return "skipped:\(SafeErrorText.describe(error))"
-        }
+        sounds.stop() // also cancels a repetition that is scheduled but hasn't begun, and a sound still being made
     }
 }

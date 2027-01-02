@@ -54,6 +54,63 @@ def tick(percent, at, extra=''):
             'author_association': 'OWNER', 'created_at': ts(at)}
 
 
+# Real ticks from #337: the plain form, and the bold one the Mac has written since 2026-12-25 (#7053).
+PLAIN_TICK = '**2026-09-30 20:19 EDT (Mac tick)** · next `208ff2c`\n- pace: Claude 81% used (up 2), 65% of the week gone (16 over the line); five-hour 30%. Codex 23% used. Usage breaker stays tripped; no new alert.\n- advice for dispatch: HALT (usage breaker): start no new threads.'
+BOLD_TICK = '**12:32 AM CST, Dec 27 (Mac tick)** · main `56ff621`\n- pace: Claude **3% used**, about 11% of the week gone (under the line; resets Jan 2 5:00 AM CST); five-hour not shown by the tool. Dial: Paced (stop 97%). Codex 0% used, 0% of its week gone.\n- advice for dispatch: breaker clear; more than 5 points under pace and the runner is empty, so start more threads.'
+
+
+def posted(body, at):
+    return {'body': body, 'author_association': 'OWNER', 'created_at': ts(at)}
+
+
+class UsageNumber(unittest.TestCase):
+    def read(self, *bodies):
+        return g.parse_usage([posted(b, NOW - dt.timedelta(minutes=30 - i)) for i, b in enumerate(bodies)])
+
+    def test_real_ticks_plain_and_bold(self):
+        for body, want in ((PLAIN_TICK, 81), (BOLD_TICK, 3)):
+            u = self.read(body)
+            self.assertEqual((u['usage']['percent'], u['unreadable']), (want, None))
+
+    def test_other_bold_placings(self):
+        for text in ('Claude **40%** used', '**Claude 40% used**', 'Claude **40% used**'):
+            self.assertEqual(self.read(text)['usage']['percent'], 40, text)
+
+    def test_a_newer_tick_it_cannot_read_holds_paced_rather_than_reading_low(self):
+        for odd in ('Claude **~93% used**', 'Claude 92.5% used', '**Claude** 93% used', 'Claude unknown'):
+            u = self.read(BOLD_TICK, f'**x (Mac tick)**\n- pace: {odd}, 9% of the week gone')
+            self.assertEqual(u['usage']['percent'], 3, odd)
+            self.assertIsNotNone(u['unreadable'], odd)
+            d = g.decide(NOW, g.parse_dial(BODY), u, 5, None, {}, 0)
+            self.assertFalse(d['fire'], odd)
+            self.assertIn("can't be read", d['why'])
+            self.assertIn("can't be read", g.status_text(NOW, g.parse_dial(BODY), u, 5, None, {}, d, []))
+
+    def test_a_reworded_tick_or_one_under_a_banner_holds_too(self):
+        for body in ('**x (Mac tick)**\n- Pace: Claude **~93% used**', '**x (Mac tick)**\n- usage: Claude **~93% used**',
+                     '**x (Mac tick)**\n- pace: claude 93% used', '**x (Mac tick)**\n- pace:\n  - Claude **~93% used**',
+                     '**CoreSimulator is older than Xcode expects**\n\n**x (Mac tick)**\n- pace: Claude **~93% used**'):
+            self.assertIsNotNone(self.read(BOLD_TICK, body)['unreadable'], body)
+
+    def test_a_comment_that_only_mentions_a_tick_holds_nothing(self):
+        self.assertIsNone(self.read(BOLD_TICK, 'The newest (Mac tick) comment looks fine')['unreadable'])
+
+    def test_the_next_readable_number_clears_it(self):
+        u = self.read('**x (Mac tick)**\n- pace: Claude unknown', BOLD_TICK)
+        self.assertEqual((u['usage']['percent'], u['unreadable']), (3, None))
+
+    def test_cloud_max_still_ignores_usage(self):
+        u = self.read('**x (Mac tick)**\n- pace: Claude unknown')
+        dial = dict(g.parse_dial(BODY), mode='cloud max')
+        self.assertTrue(g.decide(NOW, dial, u, 5, None, {}, 0)['fire'])
+
+    def test_halt_and_resumed_still_work_beside_bold_numbers(self):
+        halt = '**HALT (usage breaker: Claude)** · Claude 94% used, 88% of its week gone.'
+        self.assertTrue(self.read(BOLD_TICK, halt)['halted'])
+        self.assertEqual(self.read(BOLD_TICK, halt)['usage']['percent'], 94)
+        self.assertFalse(self.read(halt, '**RESUMED (usage breaker: Claude)** · new week')['halted'])
+
+
 class ParseDial(unittest.TestCase):
     def test_codex_groups_leave_the_claude_dial_unchanged(self):
         codex = '''**Codex workers**
@@ -531,6 +588,90 @@ class ReadsTheNewestReport(unittest.TestCase):
         now = dt.datetime(2026, 11, 6, 14, 18, tzinfo=UTC)
         text = self.run_gate(now, [tick(69, now - dt.timedelta(days=9))])
         self.assertIn('no usage report', text)
+
+
+def row(number, *labels, body=None, pr=False):
+    out = {'number': number, 'labels': [{'name': n} for n in labels], 'body': body}
+    return dict(out, pull_request={}) if pr else out
+
+
+class WaitingOnARun(unittest.TestCase):
+    """#6999: a thread waiting on a hosted run says nothing on GitHub for hours."""
+
+    def at(self, clock):
+        return g.parse_time(f'2026-12-{clock}:00Z')
+
+    def state(self, comments, now, held=frozenset(), commits=None):
+        [t] = g.parse_threads(comments, [], now, held, (commits or {}).get)
+        return t['state']
+
+    def test_the_6910_thread_still_counts_at_00_47(self):
+        claimed = [claim('Fix player hang at largest text', 6910, self.at('24T21:04'))]
+        self.assertEqual(self.state(claimed, self.at('25T00:47'), {6910}), 'active')
+
+    def test_a_dead_thread_frees_its_slot_after_six_hours(self):
+        claimed = [claim('A', 6910, self.at('24T21:04'))]
+        self.assertEqual(self.state(claimed, self.at('25T03:05'), {6910}), 'quiet')
+
+    def test_commits_on_the_claimed_branch_count(self):
+        # #5360 on 2026-12-26: claimed 12:22, no comments, its last commit before the wait 18:27.
+        note = claim('Stop queue row going blank', 5360, self.at('26T12:22'))
+        note['body'] = 'Claimed by project thread "Stop queue row going blank"\nBranch: claude/project-thread-n4wbhz'
+        commits = {'claude/project-thread-n4wbhz': '2026-12-26T18:27:09Z'}
+        self.assertEqual(self.state([note], self.at('26T21:20'), {5360}, commits), 'active')
+        self.assertEqual(self.state([note], self.at('26T21:20'), {5360}), 'quiet')
+
+    def test_only_a_claude_branch_line_is_read(self):
+        for line, want in [('Branch: claude/project-thread-ab1', 'claude/project-thread-ab1'),
+                           ('Branch: `claude/topic-1`', 'claude/topic-1'), ('**Branch:** main', None),
+                           ('Branch: claude/../../x', None), ('The Branch: claude/x is mine', None),
+                           ('Branch: claude/x\r', 'claude/x'), ('**Branch:** `claude/x`', 'claude/x')]:
+            with self.subTest(line=line):
+                [t] = g.parse_threads([comment(1, ago(minutes=5), f'Claimed by project thread "A"\n{line}')], [], NOW)
+                self.assertEqual(t['branch'], want)
+
+    def test_an_earlier_claimer_of_the_issue_gets_no_longer_limit(self):
+        threads = g.parse_threads([claim('A', 1, ago(hours=4)), claim('B', 1, ago(hours=3))], [], NOW, {1})
+        self.assertEqual({t['title']: t['state'] for t in threads}, {'A': 'quiet', 'B': 'active'})
+
+    def test_a_later_claimer_that_stopped_hands_the_limit_back(self):
+        threads = g.parse_threads([claim('A', 1, ago(hours=3)), claim('B', 1, ago(hours=2, minutes=59)),
+                                   stop('B', 1, ago(hours=2, minutes=58))], [], NOW, {1})
+        self.assertEqual({t['title']: t['state'] for t in threads}, {'A': 'active', 'B': 'stopped'})
+
+    def test_what_is_held(self):
+        rows = [row(1, 'in-progress'), row(2, 'in-progress', 'needs-owner'), row(3, 'in-progress'),
+                row(4, 'in-progress'), row(5, 'ready'), row(6, 'in-progress', pr=True),
+                row(7, 'needs-owner-tap', body='Part of #3. Part of #9, #4.', pr=True)]
+        self.assertEqual(g.held_issues(rows), {1})
+
+    def test_the_gate_reads_the_labels_and_the_branch(self):
+        now = self.at('26T21:20')
+        note = claim('Stop queue row going blank', 5360, self.at('26T12:22'))
+        note['body'] += '\nBranch: claude/project-thread-n4wbhz'
+
+        def pages(path, token, max_pages=20):
+            if 'labels=in-progress' in path:
+                return [row(5360, 'in-progress')]
+            return [note] if '/issues/comments?' in path else []
+
+        def one(method, path, token, body=None):
+            if path.endswith('issues/589'):
+                return {'body': BODY}
+            if path.startswith('search/'):
+                return {'total_count': 10}
+            if 'matching-refs' in path:
+                return [{'ref': 'refs/heads/claude/project-thread-n4wbhz', 'object': {'sha': 'abc'}}]
+            if path.endswith('commits/abc'):
+                return {'commit': {'committer': {'date': '2026-12-26T18:27:09Z'}}}
+            return []
+
+        out = io.StringIO()
+        with mock.patch.object(g, 'gh', one), mock.patch.object(g, 'gh_pages', pages), \
+                mock.patch.object(g, 'load_state', lambda: {}), mock.patch.dict('os.environ', {'SM_DIAL_GITHUB_TOKEN': 'x'}), \
+                contextlib.redirect_stdout(out):
+            g.main(['--dry-run'], now=now)
+        self.assertIn('"Stop queue row going blank" on #5360', out.getvalue())
 
 
 class Strangers(unittest.TestCase):

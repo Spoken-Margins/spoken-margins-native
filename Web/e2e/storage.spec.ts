@@ -137,7 +137,7 @@ test('Back up all Margins saves one .zip that opens here and in a fresh browser,
   await page.getByRole('button', { name: 'Back up all Margins' }).click();
   const download = await downloading;
   const fileName = download.suggestedFilename();
-  // Always a .zip, even for one episode: it is how a restored backup is told from a friend's packet (#4226).
+  // Always a .zip, even for one episode (#4226).
   expect(fileName).toMatch(/\.zip$/);
   const filePath = `${SHOTS_DIR}/storage-${fileName}`;
   await download.saveAs(filePath);
@@ -155,20 +155,21 @@ test('Back up all Margins saves one .zip that opens here and in a fresh browser,
   expect(packet.margins.find((m) => m.text === placeholder)?.voice).toBeTruthy();
 
   // Opened again in the same browser, it adds nothing twice.
-  await tab(page, 'Margins');
-  await page.getByTestId('margin-file').setInputFiles(filePath);
+  await page.getByTestId('restore-file').setInputFiles(filePath);
   await expect(page.getByText(`Every Margin in this file is already here, on “${EPISODE_3}”.`)).toBeVisible();
   await page.getByRole('dialog', { name: EPISODE_3 }).getByRole('button', { name: 'Close Now Playing' }).click();
+  await tab(page, 'Margins');
   await expect(page.getByRole('button', { name: /Back me up\./ })).toHaveCount(1);
 
   // A browser whose storage was cleared gets the Margin back from the backup.
   const fresh = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, serviceWorkers: 'block' });
   const freshPage = await fresh.newPage();
   await serveFixtures(freshPage);
-  await freshPage.goto('./#margins');
-  await freshPage.getByTestId('margin-file').setInputFiles(filePath);
+  await freshPage.goto('./#settings');
+  await freshPage.getByTestId('restore-file').setInputFiles(filePath);
   await expect(freshPage.getByText(new RegExp(`Opened 2 Margins .*${EPISODE_3}`))).toBeVisible();
   await freshPage.getByRole('dialog', { name: EPISODE_3 }).getByRole('button', { name: 'Close Now Playing' }).click();
+  await tab(freshPage, 'Margins');
   await expect(freshPage.getByRole('button', { name: /Back me up\./ })).toBeVisible();
   // The listener's own Margin, not a friend's (#4226): no "Your friend" on its row, and it has the star only the
   // listener's own Margins get.
@@ -180,3 +181,52 @@ test('Back up all Margins saves one .zip that opens here and in a fresh browser,
   await shot(freshPage, info, '33-restored');
   await fresh.close();
 });
+
+/** Writes a Margin in the open player. */
+async function writeMargin(page: Page, words: string) {
+  const nowPlaying = page.getByRole('dialog', { name: EPISODE_3 });
+  await nowPlaying.getByRole('button', { name: 'Write a Margin' }).click();
+  await nowPlaying.getByLabel(/Your Margin at/).fill(words);
+  await nowPlaying.getByRole('button', { name: 'Save Margin' }).click();
+  await expect(nowPlaying.getByLabel(/Your Margin at/)).toHaveCount(0);
+}
+
+// A tab reads the store once, when it loads (#7240): the backup must read it again at the tap.
+for (const held of [1, 0]) {
+  test(`a tab opened earlier, holding ${held}, backs up the Margins another tab made since, and then lists them`, async ({ page, context }, info) => {
+    if (held) {
+      await followAndPlay(page);
+      await writeMargin(page, 'Made in this tab.');
+    }
+    await page.goto('./#settings');
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Back up all Margins' })).toBeVisible();
+    await expect(page.getByText('No Margins yet.')).toHaveCount(held ? 0 : 1);
+
+    const other = await context.newPage();
+    await serveFixtures(other);
+    if (held) {
+      await other.goto('./#following');
+      await other.getByRole('button', { name: /Play the newest episode/ }).click();
+    } else {
+      await followAndPlay(other);
+    }
+    for (const words of ['Newer tab, one.', 'Newer tab, two.', 'Newer tab, three.']) await writeMargin(other, words);
+
+    await page.bringToFront();
+    const downloaded = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Back up all Margins' }).click();
+    const download = await downloaded;
+    await expect(page.getByText(`Backed up ${held + 3} Margins from 1 episode as ${download.suggestedFilename()}.`)).toBeVisible();
+    await expect(page.getByTestId('last-backup')).toHaveText(/^Last backed up .+\.$/);
+    const packets = await packetsInBackup(new Uint8Array(readFileSync(await download.path())));
+    const read = await Promise.all(packets.map((p) => readPacket(p.bytes)));
+    expect(read.flatMap((p) => p.margins.map((m) => m.text)).sort()).toEqual(
+      [...(held ? ['Made in this tab.'] : []), 'Newer tab, one.', 'Newer tab, three.', 'Newer tab, two.'],
+    );
+    await shot(page, info, `36-backup-from-older-tab-${held}`);
+
+    await tab(page, 'Margins');
+    await expect(page.getByText('Newer tab, three.')).toBeVisible();
+  });
+}

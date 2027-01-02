@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatClock } from '../shared/clock.ts';
 import { PauseIcon, PlayIcon } from './icons.tsx';
+import { KeepsRoom } from './KeepsRoom.tsx';
 import { usePlayer } from './player.tsx';
 
 export function VoiceButton({ voice }: { voice: { blob: Blob; durationSeconds: number } }) {
@@ -41,7 +42,9 @@ export function VoiceButton({ voice }: { voice: { blob: Blob; durationSeconds: n
     // two look-alike triangles in one row don't say which is which.
     <button type="button" className="voice-button" onClick={toggle} aria-label={playing ? 'Pause this voice Margin' : `Hear this voice Margin, ${formatClock(voice.durationSeconds)}`}>
       {playing ? <PauseIcon size={18} /> : <PlayIcon size={18} />}
-      <span aria-hidden="true">{playing ? 'Pause' : 'Hear'}</span>
+      <span aria-hidden="true">
+        <KeepsRoom words={['Pause', 'Hear']}>{playing ? 'Pause' : 'Hear'}</KeepsRoom>
+      </span>
     </button>
   );
 }

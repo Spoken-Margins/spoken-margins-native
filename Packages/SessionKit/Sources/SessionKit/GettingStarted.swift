@@ -13,6 +13,8 @@ public enum GettingStarted {
 
     public enum Row: String, CaseIterable, Identifiable, Hashable, Sendable {
         case margin
+        /// Hear a practice recording with its pauses taken out (#7152).
+        case pauses
         case follow
         case safari
 
@@ -21,6 +23,7 @@ public enum GettingStarted {
         public var title: String {
             switch self {
             case .margin: return "Make your first Margin"
+            case .pauses: return MarginPauseWords.rowTitle
             case .follow: return "Follow a show you like"
             case .safari: return "Save pages from Safari"
             }
@@ -28,7 +31,7 @@ public enum GettingStarted {
 
         public var buttonTitle: String {
             switch self {
-            case .margin: return "Try it"
+            case .margin, .pauses: return "Try it"
             case .follow: return "Browse"
             case .safari: return "Set up"
             }
@@ -37,10 +40,14 @@ public enum GettingStarted {
         public var accessibilityIdentifier: String { "library.gettingStarted.\(rawValue)" }
     }
 
-    /// The order: "Make your first Margin" first, then the row that fits the tile the listener picked (An article →
+    /// The listener heard both versions of a recording, or answered the first-share question from there.
+    /// No dot in the key: the app keeps it in memory, and can't watch a dotted one.
+    public static let heardPausesKey = "gettingStartedHeardPausesV1"
+
+    /// The order: "Make your first Margin" first, then hearing the pauses go, then the row that fits the tile the listener picked (An article →
     /// Safari, anything else → Follow), then the other.
     public static func rows(pickedTile: FirstRunGuide.Tile?) -> [Row] {
-        pickedTile == .article ? [.margin, .safari, .follow] : [.margin, .follow, .safari]
+        pickedTile == .article ? [.margin, .pauses, .safari, .follow] : [.margin, .pauses, .follow, .safari]
     }
 
     /// Which rows are done.
@@ -50,9 +57,12 @@ public enum GettingStarted {
     ///   - followCount: followed sources.
     ///   - savedFromShareSheet: the `savedFromShareSheet` step is stored (not `addedFromSafari`, which an in-app link
     ///     sets too).
-    public static func ticks(heardFirstMargin: Bool, ownMarginCount: Int, followCount: Int, savedFromShareSheet: Bool) -> Set<Row> {
+    ///   - heardPausesGone: `heardPausesKey` is stored, or the first-share question is answered.
+    public static func ticks(heardFirstMargin: Bool, ownMarginCount: Int, followCount: Int, savedFromShareSheet: Bool,
+                             heardPausesGone: Bool) -> Set<Row> {
         var done: Set<Row> = []
         if heardFirstMargin || ownMarginCount > 0 { done.insert(.margin) }
+        if heardPausesGone { done.insert(.pauses) }
         if followCount > 0 { done.insert(.follow) }
         if savedFromShareSheet { done.insert(.safari) }
         return done

@@ -37,7 +37,7 @@ A job GitHub never gave a hosted runner (no_runner.py, #6822) has its own rule, 
 failed jobs are asked for again (`rerun-failed-jobs`), armed or not (the audit and the owner's alert read unarmed PRs
 too), when every job of the run that ended badly is such a job or a gate over one, its PR is open, not a draft and
 still on this head, and no newer run of those checks is on the head. It waits until no merge group run of a Mac
-workflow is queued or running, so it never takes a Mac from the queue: it looks every RUNNER_POLL_MINUTES, up to
+workflow is queued or running (a run whose queue branch is gone does not count, #7179), so it never takes a Mac from the queue: it looks every RUNNER_POLL_MINUTES, up to
 RUNNER_POLLS times, then gives up. A run is tried at most RUNNER_ATTEMPTS times in all, so it never loops.
 
 It runs no PR code. The token needs `actions: write` for the re-run; a re-run asked for with GITHUB_TOKEN runs
@@ -154,12 +154,15 @@ def unplaced_rerun(run: dict, pulls: list[dict], checks: list[dict], unplaced: s
 
 
 def merge_queue_busy(github) -> bool:
-    """Whether a merge group run of a workflow that needs a Mac is queued or running. A read that fails says busy."""
+    """Whether a merge group run of a workflow that needs a Mac is queued or running, its group still in the queue
+    (dequeued.of_live_groups). A read that fails says busy."""
     for status in ('queued', 'in_progress'):
         found = github.get(f'actions/runs?event=merge_group&status={status}&per_page=100')
         if not isinstance(found, dict) or 'workflow_runs' not in found:
             return True
-        if any(r.get('path') in MAC_QUEUE_WORKFLOWS for r in found['workflow_runs']):
+        ours = [r for r in found['workflow_runs'] if r.get('path') in MAC_QUEUE_WORKFLOWS]
+        live = dequeued.of_live_groups(ours, github.get)
+        if live is None or live:
             return True
     return False
 

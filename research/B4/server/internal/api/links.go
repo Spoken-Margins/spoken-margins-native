@@ -23,6 +23,9 @@ import (
 const PathLinks = "/api/v1/links"
 const routeLinks = "/l/*"
 
+// linksPerHour is how many links one client network may make (and withdraw) in an hour.
+const linksPerHour = 30
+
 func (s *Server) linksUp() bool {
 	doc, err := s.Config.Current()
 	return err == nil && doc.Enabled(config.ServiceLinks) && s.Links != nil && links.ValidInstallURL(s.LinkInstallURL)
@@ -44,18 +47,23 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 	if !s.linksOn(w) {
 		return
 	}
-	if !s.linkWindow.hit(s.clientKey(r), s.Now(), 30) {
+	from := s.client(r)
+	if !s.linkWindow.hitClient(from, s.Now(), linksPerHour) {
 		fail(w, http.StatusTooManyRequests, "rate_limited")
 		return
 	}
+	// A 503 is the server's trouble, so it gives the try back.
+	giveBack := func() { s.linkWindow.refundClient(from) }
 	// Full is answered before the body is read when its stated size, less the multipart framing, can't fit.
 	if !s.Links.HasRoom(r.ContentLength - (64 << 10)) {
+		giveBack()
 		fail(w, http.StatusServiceUnavailable, "full")
 		return
 	}
 	// A permit (sender.go) ties the new link to its sender for the strike ladder (#2239). A bad one is
 	// refused before the packet is read; it is spent only once the packet has passed its checks.
 	permit := r.Header.Get(HeaderLinkPermit)
+	allowance := networkAllowance("link", from)
 	if permit != "" || s.RequireLinkPermit {
 		if s.Senders == nil {
 			fail(w, http.StatusServiceUnavailable, "disabled")
@@ -65,10 +73,17 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusForbidden, "permit_required")
 			return
 		}
-		if _, ok := s.permits.peek(permit, s.Now()); !ok {
+		sender, ok := s.permits.peek(permit, s.Now())
+		if !ok {
 			fail(w, http.StatusForbidden, "bad_permit")
 			return
 		}
+		allowance = senderAllowance(sender)
+	}
+	// The day's bytes, answered before the body is read when its stated size can't fit.
+	if !s.shareFits(allowance, r.ContentLength-(64<<10), s.Now()) {
+		fail(w, http.StatusTooManyRequests, "rate_limited")
+		return
 	}
 	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || media != "multipart/form-data" || params["boundary"] == "" {
@@ -80,12 +95,12 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 	// The body is received to disk at the sender's pace (upload_spool.go, #6537); then one
 	// buffered packet at a time leaves room under the service's 128 MB limit for map uploads,
 	// runtime overhead and growing read buffers.
-	spooled, ok := s.spoolUpload(w, r, links.MaxPacketBytes+links.MaxPreviewBytes+(64<<10))
+	spooled, ok := s.spoolUpload(w, r, links.MaxPacketBytes+links.MaxPreviewBytes+(64<<10), from.slot(permit != ""), giveBack)
 	if !ok {
 		return
 	}
 	defer spooled()
-	slot, ok := s.takeLinkSlot(w, r)
+	slot, ok := s.takeLinkSlot(w, r, giveBack)
 	if !ok {
 		return
 	}
@@ -173,11 +188,17 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 		}
 		opts.ManageHash = h
 	}
+	undoBytes, ok := s.reserveShare(allowance, int64(len(packet)+len(preview)), now)
+	if !ok {
+		fail(w, http.StatusTooManyRequests, "rate_limited")
+		return
+	}
 	// An Android install's links today, counted as they are made so permits held together can't pass the cap.
 	day := ""
 	if daily > 0 {
 		var ok bool
 		if day, ok = s.androidLinks.reserve(handle, 1, daily, now); !ok {
+			undoBytes()
 			fail(w, http.StatusTooManyRequests, "daily_limit")
 			return
 		}
@@ -186,7 +207,11 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 	if err != nil && day != "" {
 		s.androidLinks.refund(handle, 1, day)
 	}
+	if err != nil {
+		undoBytes()
+	}
 	if errors.Is(err, links.ErrFull) {
+		giveBack()
 		fail(w, http.StatusServiceUnavailable, "full")
 		return
 	}
@@ -200,6 +225,7 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 		if err := s.Senders.Bind(id, handle, expires); err != nil {
 			log.Print("senders: link could not be tied to its sender, link removed")
 			s.Links.Takedown(id)
+			undoBytes()
 			fail(w, http.StatusInternalServerError, "internal")
 			return
 		}
@@ -219,6 +245,8 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 		// An audience link exists for its answers: without its box it is not made at all.
 		log.Print("audience: reply box not made, link removed")
 		s.Links.Takedown(id)
+		undoBytes()
+		giveBack()
 		fail(w, http.StatusServiceUnavailable, "replies_off")
 		return
 	}
@@ -226,6 +254,7 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 		out["audience"] = map[string]int{"reports": opts.AudienceReports, "days": opts.Days}
 	}
 	writeJSON(w, http.StatusCreated, out)
+	s.noteStorage(now)
 }
 
 // HeaderManageHash carries the SHA-256 (lowercase hex) of the sender's manage secret when a link is made
@@ -246,7 +275,7 @@ func (s *Server) withdrawLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.Now()
-	if !s.linkWindow.hit(s.clientKey(r), now, 30) {
+	if !s.linkWindow.hitClient(s.client(r), now, linksPerHour) {
 		fail(w, http.StatusTooManyRequests, "rate_limited")
 		return
 	}
@@ -510,6 +539,9 @@ func (s *Server) reportConfig() reportrules.Config {
 
 func (s *Server) reportLink(w http.ResponseWriter, r *http.Request) {
 	linkHeaders(w)
+	if !fromOwnPage(w, r) {
+		return
+	}
 	if !s.linksOn(w) {
 		return
 	}
@@ -544,7 +576,11 @@ func (s *Server) reportLink(w http.ResponseWriter, r *http.Request) {
 	now := s.Now()
 	cfg := s.reportConfig()
 	handle := s.Reports.Handle("net", s.clientNetOf(r))
-	prior := s.Reports.Note(handle, now, cfg.ReasonWindow)
+	// Counted only for a category and a link that exist.
+	var prior []time.Time
+	if _, err := reportrules.ParseCategory(categories[0]); err == nil && !errors.Is(s.Links.Live(id, now), links.ErrNotFound) {
+		prior = s.Reports.Note(handle, now, cfg.ReasonWindow, cfg.ReasonFromNth)
+	}
 	d := cfg.Intake(reportrules.Submission{Category: categories[0], Reason: reason, Channel: reportrules.ChannelForm}, prior, now)
 	if d.Err != nil {
 		fail(w, http.StatusBadRequest, "bad_category")
@@ -654,6 +690,9 @@ func (s *Server) reportLink(w http.ResponseWriter, r *http.Request) {
 // reportReason is the second page of the form: it adds the written reason to a report already filed.
 func (s *Server) reportReason(w http.ResponseWriter, r *http.Request) {
 	linkHeaders(w)
+	if !fromOwnPage(w, r) {
+		return
+	}
 	if !s.linksOn(w) {
 		return
 	}

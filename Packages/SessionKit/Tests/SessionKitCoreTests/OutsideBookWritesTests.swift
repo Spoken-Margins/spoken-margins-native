@@ -1,7 +1,12 @@
 import Foundation
 import XCTest
 @testable import SessionKit
-import SessionKitPersistence
+@testable import SessionKitPersistence
+#if canImport(SQLite3)
+import SQLite3
+#else
+import CSQLite
+#endif
 
 /// #1989 on a real SQLite store: sessions append to one book item, earlier Margins keep their places, a double End
 /// writes once, and Resume takes only the last session's block and Margins back off.
@@ -61,12 +66,12 @@ final class OutsideBookWritesTests: XCTestCase {
         XCTAssertEqual(again.record.laterSessions?.count, 1)
 
         // Resume takes the last block and its Margins back off, and nothing else.
+        let notLast = try LiveSessionWrites.takeOffBook(sessionId: "s1", bookItemId: "book", record: again.record, in: store)
+        XCTAssertNil(notLast.removedSession)
         let off = try LiveSessionWrites.takeOffBook(sessionId: "s2", bookItemId: "book", record: again.record, in: store)
         XCTAssertEqual(off.removedSession?.id, "s2")
         XCTAssertEqual(try store.loadItem(id: "book").text, first.item.text)
         XCTAssertEqual(Set(try active().map(\.id)), Set(before.map(\.id)))
-        let notLast = try LiveSessionWrites.takeOffBook(sessionId: "s1", bookItemId: "book", record: again.record, in: store)
-        XCTAssertNil(notLast.removedSession)
     }
 
     func testTheMarginsTabSaysWhereInTheBookNeverAPercent() throws {
@@ -193,5 +198,107 @@ final class OutsideBookWritesTests: XCTestCase {
         XCTAssertEqual(off.removedSession?.id, "s1")
         XCTAssertTrue(try store.loadInterjections(sessionId: placerSession).allSatisfy { $0.status == "deleted" })
         XCTAssertEqual(try others().filter { $0.status == "active" }.count, 2, "another session's Margin was deleted")
+    }
+
+    // MARK: A write that stops half way (#7236)
+
+    /// On the store's own connection, so a TEMP trigger refuses its writes.
+    private func execute(_ sql: String) throws {
+        XCTAssertEqual(sqlite3_exec(store.db, sql, nil, nil, nil), SQLITE_OK, sql)
+    }
+
+    /// Stands in for a kill or failed write part way: the rows `condition` picks refuse the write, every other row saves.
+    private func refuseWrites(_ event: String, when condition: String) throws {
+        try execute("CREATE TEMP TRIGGER refuse_write BEFORE \(event) ON main.records WHEN \(condition) BEGIN SELECT RAISE(ABORT, 'refused'); END;")
+    }
+
+    private func allowWrites() throws { try execute("DROP TRIGGER refuse_write;") }
+
+    private func activeTexts() throws -> [String] { try active().compactMap(\.displayText).sorted() }
+
+    private func expectedTexts(_ counts: [String: Int]) -> [String] {
+        counts.flatMap { id, count in (0..<count).map { "\(id) note \($0)" } }.sorted()
+    }
+
+    private func twoSessions() throws -> LiveSessionWrites.BookAppend {
+        let newBook = try XCTUnwrap(OutsideBook.makeItem(id: "book", kind: .audiobook, title: "The Tide Clock", author: nil, createdAt: day1))
+        let first = try LiveSessionWrites.appendToBook(session("s1", at: day1, from: 0, count: 3), bookItemId: "book", newBook: newBook, record: nil, timeZone: utc, in: store)
+        try first.record.save(in: root)
+        try LiveSessionWrites.settleBookRecord(itemId: "book", directory: root, in: store)
+        let second = try LiveSessionWrites.appendToBook(session("s2", at: day2, from: 1_800_000, count: 2), bookItemId: "book", newBook: nil, record: first.record, timeZone: utc, in: store)
+        try LiveSessionWrites.settleBookRecord(itemId: "book", directory: root, in: store)
+        return second
+    }
+
+    private func append(_ id: String, count: Int, record: LiveSessionRecord?) throws -> LiveSessionWrites.BookAppend {
+        try LiveSessionWrites.appendToBook(session(id, at: day2, from: 1_800_000, count: count), bookItemId: "book", newBook: nil, record: record, timeZone: utc, in: store)
+    }
+
+    func testAResumeThatStopsHalfWayKeepsEveryMargin() throws {
+        let second = try twoSessions()
+        try refuseWrites("UPDATE", when: "NEW.kind = 'item'")
+        XCTAssertThrowsError(try LiveSessionWrites.takeOffBook(sessionId: "s2", bookItemId: "book", record: second.record, in: store))
+        try allowWrites()
+        XCTAssertEqual(try activeTexts(), expectedTexts(["s1": 3, "s2": 2]))
+
+        _ = try append("s2", count: 2, record: second.record)
+        XCTAssertEqual(try activeTexts(), expectedTexts(["s1": 3, "s2": 2]))
+    }
+
+    func testASecondEndThatStopsHalfWayThenRetriedWritesEachMarginOnce() throws {
+        let second = try twoSessions()
+        try refuseWrites("UPDATE", when: "NEW.kind = 'item'")
+        XCTAssertThrowsError(try append("s2", count: 3, record: second.record))
+        try allowWrites()
+        XCTAssertEqual(try activeTexts(), expectedTexts(["s1": 3, "s2": 2]))
+
+        _ = try append("s2", count: 3, record: second.record)
+        XCTAssertEqual(try activeTexts(), expectedTexts(["s1": 3, "s2": 3]))
+    }
+
+    /// The placer's sibling: one commit per Margin, so a retry after the second one failed wrote the first again.
+    func testAnEndWhoseSecondMarginIsRefusedWritesEachMarginOnceWhenRetried() throws {
+        let newBook = try XCTUnwrap(OutsideBook.makeItem(id: "book", kind: .audiobook, title: "The Tide Clock", author: nil, createdAt: day1))
+        try refuseWrites("INSERT", when: "NEW.kind = 'interjection' AND instr(NEW.payload, 's1 note 1') > 0")
+        XCTAssertThrowsError(try LiveSessionWrites.appendToBook(session("s1", at: day1, from: 0, count: 3), bookItemId: "book", newBook: newBook, record: nil, timeZone: utc, in: store))
+        try allowWrites()
+        XCTAssertEqual(try activeTexts(), [])
+
+        _ = try LiveSessionWrites.appendToBook(session("s1", at: day1, from: 0, count: 3), bookItemId: "book", newBook: newBook, record: nil, timeZone: utc, in: store)
+        XCTAssertEqual(try activeTexts(), expectedTexts(["s1": 3]))
+    }
+
+    /// A kill after the database commit and before the record file: the file still names Margins the Resume deleted.
+    func testAResumeKilledBeforeItsRecordFileDoesNotHideTheMargins() throws {
+        _ = try twoSessions()
+        let stale = try XCTUnwrap(LiveSessionRecord.load(itemId: "book", from: root))
+        _ = try LiveSessionWrites.takeOffBook(sessionId: "s2", bookItemId: "book", record: stale, in: store)
+        // No settle: the process died here. The next End loads the old file.
+        _ = try append("s2", count: 2, record: stale)
+        XCTAssertEqual(try activeTexts(), expectedTexts(["s1": 3, "s2": 2]))
+    }
+
+    func testAnEndKilledBeforeItsRecordFileIsWrittenOnce() throws {
+        let second = try twoSessions()
+        let third = session("s3", at: day2, from: 3_600_000, count: 2)
+        let stale = second.record
+        _ = try LiveSessionWrites.appendToBook(third, bookItemId: "book", newBook: nil, record: stale, timeZone: utc, in: store)
+        let text = try store.loadItem(id: "book").text
+        _ = try LiveSessionWrites.appendToBook(third, bookItemId: "book", newBook: nil, record: stale, timeZone: utc, in: store)
+        XCTAssertEqual(try activeTexts(), expectedTexts(["s1": 3, "s2": 2, "s3": 2]))
+        XCTAssertEqual(try store.loadItem(id: "book").text, text)
+    }
+
+    func testAnOwedRecordFileIsWrittenAtTheNextSettleAndGoesWithAPermanentDelete() throws {
+        let second = try twoSessions()
+        let appended = try append("s3", count: 1, record: second.record)
+        XCTAssertEqual(LiveSessionRecord.load(itemId: "book", from: root)?.laterSessions?.count, 1)
+        XCTAssertEqual(try LiveSessionWrites.settleBookRecords(directory: root, in: store), ["book"])
+        XCTAssertEqual(LiveSessionRecord.load(itemId: "book", from: root)?.laterSessions?.count, appended.record.laterSessions?.count)
+        XCTAssertEqual(try LiveSessionWrites.settleBookRecords(directory: root, in: store), [])
+
+        _ = try append("s4", count: 1, record: appended.record)
+        try store.deleteItem(id: "book")
+        XCTAssertEqual(try LiveSessionWrites.settleBookRecords(directory: root, in: store), [])
     }
 }

@@ -22,9 +22,10 @@ import (
 // Every club route for a box of kind reply answers to the replies switch instead of clubs (boxOn), so
 // reply boxes work with clubs off and club creation, which takes no credential, stays closed.
 //
-// CORS: only the post route of a reply box, and its preflight, answer CORS, and only to an exact
-// -link-origins origin. The headers are set before any check, so a browser can read every error the post
-// answers (404, 409, 410, 413, 429, 503). Ordinary clubs and every other club route answer no CORS.
+// CORS: only the post route, and its preflight, answer CORS, and only to an exact -link-origins origin. The
+// headers are set before any check and for every id, so a browser can read every error the post answers (404,
+// 409, 410, 413, 429, 503). A club's posts answer alike; they still need its post proof. Every other club
+// route answers no CORS.
 const (
 	HeaderReplyID       = "X-SM-Reply-Id"
 	HeaderReplyReadHash = "X-SM-Reply-Read-Hash"
@@ -133,11 +134,11 @@ func (s *Server) getLinkReply(w http.ResponseWriter, r *http.Request) {
 func (s *Server) closeReplyBox(w http.ResponseWriter, r *http.Request) {
 	clubHeaders(w)
 	id := r.PathValue("id")
-	if _, ok := s.boxOn(w, id); !ok {
+	if _, ok := s.boxOn(w, r); !ok {
 		return
 	}
 	now := s.Now()
-	if !s.clubWindow.hit(s.clientKey(r), now, s.clubWritesPerHour()) {
+	if !s.clubWindow.hitClient(s.client(r), now, s.clubWritesPerHour()) {
 		fail(w, http.StatusTooManyRequests, "rate_limited")
 		return
 	}
@@ -148,15 +149,8 @@ func (s *Server) closeReplyBox(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"closed": true})
 }
 
-// answerable is true for an id a browser may post an answer to: a reply box, or an id that is no box at all
-// (unknown, or a reply box that has ended and been removed), whose 404 the page must be able to read. An
-// ordinary club never is, so its routes stay closed to browsers.
-func answerable(box clubs.BoxInfo) bool {
-	return box.Reply || !box.Exists
-}
-
-// replyCORS sets the CORS headers on a reply box's post answer, for an exact -link-origins origin. Never
-// credentials. With no origins listed it changes nothing.
+// replyCORS sets the CORS headers on a post's answer, for an exact -link-origins origin, the same whatever the
+// id is: a reply box, a club, or no box at all, whose 404 the page must be able to read. Never credentials. With no origins listed it changes nothing.
 func (s *Server) replyCORS(w http.ResponseWriter, r *http.Request) {
 	if len(s.LinkOrigins) == 0 {
 		return
@@ -172,9 +166,8 @@ func (s *Server) replyCORS(w http.ResponseWriter, r *http.Request) {
 var replyAllowedHeaders = map[string]bool{"authorization": true, "content-type": true}
 
 // replyPreflight answers OPTIONS on a box's post route. It allows POST with Authorization and Content-Type,
-// for a listed origin and a reply box or an id that is no box (so the post's 404 is readable); an ordinary
-// club, another origin, another method or another header is refused with no CORS headers, so the browser
-// blocks the post.
+// for a listed origin, and never looks at the id, so it answers the same for every one; another origin,
+// another method or another header is refused with no CORS headers, so the browser blocks the post.
 func (s *Server) replyPreflight(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Add("Vary", "Origin")
@@ -188,7 +181,7 @@ func (s *Server) replyPreflight(w http.ResponseWriter, r *http.Request) {
 			ok = false
 		}
 	}
-	if !ok || !answerable(s.box(r.PathValue("id"))) {
+	if !ok {
 		fail(w, http.StatusForbidden, "origin_refused")
 		return
 	}

@@ -29,7 +29,10 @@ extension Gate1AppModel {
             },
             // A hang no code label names carries the frames it was in, read once while it lasts (#5741). Deep: a start
             // hang's stack runs 64 frames and more in SwiftUI and the Swift runtime before it reaches the app's own.
-            stackSampler: { MainThreadStackSampler.sample(mainThread.thread, maxFrames: 256) }
+            stackSampler: { MainThreadStackSampler.sample(mainThread.thread, maxFrames: 256) },
+            // The same on every tick of a stall, counted: one stack is one instant of a start made of many parts (#5741).
+            // Deeper, so the app's innermost frame is reached under SwiftUI's longest runs (320 frames measured).
+            profileSampler: { MainThreadStackSampler.sample(mainThread.thread, maxFrames: 512) }
         )
     }
 

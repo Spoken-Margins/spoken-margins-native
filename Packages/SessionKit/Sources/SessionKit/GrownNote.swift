@@ -54,6 +54,11 @@ public struct GrownMargin: Equatable, Sendable {
     public var stanceLine: String?
     /// Non-empty when the Margin is filed in a project of the same vault: the note says where instead of its words.
     public var filedIn: [GrownFiledLink] = []
+    /// When it was recorded: of two Margins that share an id, the first recorded was written first.
+    public var recordedAt = Date.distantPast
+
+    /// What every grown-notes record, plan and lookup names this Margin by (#7232): `id` alone repeats across sessions.
+    public var key: String { Interjection.sessionScopedId(sessionId: sessionId, id: id) }
 
     public init(
         id: String, sessionId: String, words: String?, hasPlace: Bool = true, mediaTimeMs: Int? = nil, roughPercent: Int = 0,
@@ -132,9 +137,9 @@ public enum GrownNote {
     public static func itemNoteID(_ itemID: String) -> String { "grown:item:" + itemID }
     /// The n-th "– more" note (n from 1) after the item's note was edited, moved or deleted.
     public static func moreNoteID(_ itemID: String, _ n: Int) -> String { "grown:item:\(itemID):more:\(n)" }
-    public static func marginNoteID(_ marginID: String) -> String { "grown:margin:" + marginID }
+    public static func marginNoteID(_ marginKey: String) -> String { "grown:margin:" + marginKey }
     /// A Margin's second note, when its first closed (edited, moved or deleted) before its words arrived.
-    public static func laterMarginNoteID(_ marginID: String) -> String { "grown:margin:" + marginID + ":later" }
+    public static func laterMarginNoteID(_ marginKey: String) -> String { "grown:margin:" + marginKey + ":later" }
 
     // MARK: Names
 
@@ -205,8 +210,9 @@ public enum GrownNote {
     }
 
     /// One Margin's paragraph in an item note: the words, then the place as the link (with the block id when links are on).
-    static func paragraph(_ margin: GrownMargin, linksNotes: Bool) -> String {
-        let blockID = linksNotes ? " ^" + VaultNoteNames.blockID(marginID: margin.id) : ""
+    static func paragraph(_ margin: GrownMargin, linksNotes: Bool, repeatsID: Bool = false) -> String {
+        // The oldest listen keeps the id it always had, so a link the listener made still opens its paragraph.
+        let blockID = linksNotes ? " ^" + VaultNoteNames.blockID(marginID: repeatsID ? margin.key : margin.id) : ""
         let tags = [margin.stanceLine, margin.tagsLine].compactMap { $0.map { $0 + "\n" } }.joined()
         guard let words = margin.usableWords else {
             return tags + "[\(hearLine(margin))](\(margin.deepLink))" + blockID
@@ -225,8 +231,11 @@ public enum GrownNote {
     private static func body(_ margins: [GrownMargin], linksNotes: Bool) -> [String] {
         var lines: [String] = []
         if let filed = filedLine(margins) { lines += [filed, ""] }
+        let oldest = Dictionary(margins.map { ($0.id, $0) }, uniquingKeysWith: {
+            ($0.recordedAt, $0.key) <= ($1.recordedAt, $1.key) ? $0 : $1
+        })
         for margin in margins where margin.filedIn.isEmpty {
-            lines += [paragraph(margin, linksNotes: linksNotes), ""]
+            lines += [paragraph(margin, linksNotes: linksNotes, repeatsID: margin.key != oldest[margin.id]?.key), ""]
         }
         return lines
     }
@@ -282,8 +291,10 @@ public enum GrownNote {
 
     /// A note per Margin: the words, then `From [[Item]] at [12:34](…) ^m-…` in the same paragraph, then with Context on
     /// the passage before it as one quote.
-    public static func marginNote(item: GrownItem, margin: GrownMargin, linksNotes: Bool, includesContext: Bool) -> String {
-        var lines = properties(item: item, noteID: marginNoteID(margin.id), title: nil)
+    public static func marginNote(
+        item: GrownItem, margin: GrownMargin, linksNotes: Bool, includesContext: Bool, noteID: String? = nil
+    ) -> String {
+        var lines = properties(item: item, noteID: noteID ?? marginNoteID(margin.key), title: nil)
         let blockID = linksNotes ? " ^" + VaultNoteNames.blockID(marginID: margin.id) : ""
         let source = name(itemStem(title: item.title), linksNotes: linksNotes)
         let place = margin.onSource && margin.hasPlace ? "at" : "·"

@@ -93,14 +93,14 @@ public enum SpokenNoteCleanWords {
         case .asRecorded:
             return caption(state)
         case .untilPlayed:
-            return ("Filler words like um and uh are removed, and long pauses shortened, when the note plays. Your recording stays as it is.", nil)
+            return ("Long pauses are shortened, and the ums it catches taken out, when the note plays. Your recording stays as it is.", nil)
         case .making(let fraction):
             return ("Removing ums… \(percent(fraction))%. Playing as recorded until it's ready.", nil)
         case .needsPause(let fraction):
             return ("Removing ums is stuck at \(percent(fraction))% while the note plays. Pause to let it finish. Playing as recorded until then.", nil)
         case .ready(let recordedMs, let versionMs):
             return (
-                "Filler words and long pauses are removed. Your recording stays as it is.",
+                "Long pauses are shortened, and the ums it caught are taken out. Your recording stays as it is.",
                 "\(length(recordedMs)) as recorded, \(length(versionMs)) without ums."
             )
         case .nothingToRemove:

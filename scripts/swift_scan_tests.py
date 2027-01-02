@@ -38,7 +38,7 @@ SCANS = (
     'test_approximate_placement_readers',
     'test_accent_color_wiring', 'test_week_grouping_trial', 'test_app_shortcuts_bundle', 'test_app_intent_no_siri', 'test_release_launch', 'test_adaptive_stack_fit', 'test_app_test_negative_sleeps', 'test_app_test_poll_loops',
     'test_app_simulator_skips', 'test_article_entry_followups', 'test_assignment_keep_together_doors', 'test_baseline_build_34', 'test_core_env_skips', 'test_beat_kindle_job_table', 'test_building_md',
-    'test_book_session_sheets_a11y', 'test_camera_wording', 'test_collection_word', 'test_container_identifiers', 'test_dark_environment_sheets', 'test_deleted_margin_closes_detail', 'test_dark_plate_toolbar_glass', 'test_dark_toolbar_background_visible', 'test_designated_agent_links',
+    'test_book_session_sheets_a11y', 'test_camera_wording', 'test_collection_word', 'test_container_identifiers', 'test_dark_environment_sheets', 'test_deleted_margin_closes_detail', 'test_dark_plate_toolbar_glass', 'test_diagnostics_writers', 'test_dark_toolbar_background_visible', 'test_designated_agent_links',
     'test_dock_dynamic_type', 'test_dynamic_type_add_and_browse', 'test_dynamic_type_clock_and_titles', 'test_dynamic_type_following_rows',
     'test_dynamic_type_library_rows', 'test_dynamic_type_live_activity', 'test_dynamic_type_your_ai', 'test_filled_button_contrast', 'test_filled_button_labels', 'test_flow_map',
     'test_first_margin_prompt_pinned', 'test_getting_started_tick_wiring', 'test_model_defaults_getters', 'test_following_row_more_menu', 'test_friend_help', 'test_friend_path_words', 'test_hosted_app_paths', 'test_import_navigation_gate',
@@ -53,7 +53,7 @@ SCANS = (
     'test_selected_checkmarks_hidden', 'test_selected_trait', 'test_settings_info', 'test_notes_folder_row', 'test_settings_form_observation', 'test_server_contact_consent', 'test_sessionkit_test_inputs',
     'test_share_cleanup_words', 'test_share_extension_file_work_off_main', 'test_share_export_glyphs', 'test_share_sheet_observation', 'test_share_link_flag_symbols', 'test_share_link_policy_pages', 'test_privacy_page_wording', 'test_share_preview_no_packet_codes', 'test_share_review_card_words',
     'test_sharing_kit', 'test_shipped_compat_filter', 'test_siri_phrases', 'test_smallest_type_guard', 'test_sqlite_step_errors',
-    'test_swiftui_watchers_on_conditional', 'test_system_callback_isolation', 'test_tab_sheet_plays_after_close', 'test_tap_target_styles', 'test_task_cost_map', 'test_test_clock_ceilings',
+    'test_swiftui_watchers_on_conditional', 'test_system_callback_isolation', 'test_tab_sheet_plays_after_close', 'test_tap_target_styles', 'test_task_cost_map', 'test_test_clock_ceilings', 'test_thread_pause_in_c',
     'test_third_party_notices', 'test_tracked_presentations', 'test_type3_lookup_gate', 'test_ui_test_fold_labels', 'test_ui_test_guided_tour_fetch',
     'test_ui_test_hooks_debug_only', 'test_ui_test_pause_before_menu', 'test_ui_test_scroll_view_lookups', 'test_ui_test_waiter_messages', 'test_voiceover_label_nits', 'test_whole_title_labels',
     'test_watch_saves_before_removing', 'test_ink_stills',
@@ -68,6 +68,8 @@ PIPELINE = ('tests the lane, CI, release or repository tools; App/ and Packages/
 CONTRACTS = ('checks contracts, fixtures or catalog data, not a rule on the Swift code; the portable plan\'s contracts '
              'step validates the tree')
 NOT_SCANS = {
+    'test_linux_app_check': ('tests the Linux app check\'s result rules and its trial (#7291) on made-up results; it '
+                             'reads no Swift'),
     'test_lane_built_from': ('tests the desk build record (#6997) on temporary git repos it makes itself; its '
                              '`App`/`Packages` names are the build-input list and a stand-in test file, never the '
                              'real Swift tree'),

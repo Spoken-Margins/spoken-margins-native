@@ -51,6 +51,17 @@ class WorkflowFilesParse(unittest.TestCase):
                     self.assertIsInstance(job, dict, f'{path.name} job {job_name} is not a mapping')
 
 
+class DroppedJobResult(unittest.TestCase):
+    def test_a_condition_on_a_cancelled_job_also_takes_a_dropped_one(self):
+        """#7074: `needs.<job>.result` is `abandoned`, not `cancelled`, for a job GitHub never gave a runner. Two retry
+        jobs tested for `cancelled` alone, so neither ran after the drop it was written for."""
+        for path in WORKFLOWS:
+            for job_name, job in parse(path)['jobs'].items():
+                text = ' '.join(str(job.get('if', '')).split())
+                for needed in re.findall(r"needs\.([\w-]+)\.result == 'cancelled'", text):
+                    self.assertIn(f"needs.{needed}.result == 'abandoned'", text, f'{path.name} job {job_name}')
+
+
 class AlwaysOnCheck(unittest.TestCase):
     """workflow-files.yml is the check that notices a broken workflow, so nothing may be able to skip it."""
 
@@ -209,7 +220,8 @@ class OwnerReviewRunsTheMergePolicy(unittest.TestCase):
         # The review event carries the same pull_request object, so these read the PR and its head unchanged.
         self.assertEqual(step['env']['PR'], '${{ github.event.pull_request.number || inputs.pr }}')
         self.assertEqual(step['env']['HEAD_SHA'], '${{ github.event.pull_request.head.sha }}')
-        self.assertEqual(self.workflow['permissions'], {'contents': 'read', 'pull-requests': 'read', 'statuses': 'write'})
+        self.assertEqual(self.workflow['permissions'],
+                         {'contents': 'read', 'pull-requests': 'read', 'statuses': 'write', 'actions': 'write'})
 
 
 class WorkflowHonesty(unittest.TestCase):
@@ -357,7 +369,7 @@ class GuardsRunBeforeTheMacs(unittest.TestCase):
         macs = [name for name, job in self.jobs.items() if not str(job.get('runs-on', '')).startswith('ubuntu')]
         # app-compile and mac-rest choose their runner by event: a Mac on a dispatch, Linux readers of mac-group in a
         # merge group (#6486, test_merge_group_one_mac).
-        self.assertEqual(sorted(macs), ['app-compile', 'mac-group', 'mac-rest', 'sessionkit'])
+        self.assertEqual(sorted(macs), ['app-compile', 'mac-group', 'mac-group-again', 'mac-rest', 'sessionkit'])
         for name in macs:
             with self.subTest(job=name):
                 job = self.jobs[name]

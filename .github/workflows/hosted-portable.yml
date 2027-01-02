@@ -258,11 +258,13 @@ jobs:
       # PR 7001 (2026-12-25) added a SessionKit enum case the Android core did not handle, and main stopped compiling
       # for Android with every check green: nothing built it. In this job, not one of its own, because the merge queue
       # already requires it. Only when the diff can break that half (scripts/android_compile_scope.py).
-      # Cost and catch: free hosted Linux minutes (public repository), no Mac, no tokens. About 3 minutes for the Swift
-      # core (Android/bridge or SessionKit sources), about 6 for the Kotlin app (the rest of Android/), per PR push and
-      # again per merge group. The Swift half fails on PR 7001's break. Waste signal: two months in which neither step
-      # fails a PR or a group, or either passes 10 minutes.
-      - name: The Android core compiles
+      # #7049: the Swift half runs the bridge's tests too. Nothing did, and #6989 (two failing tests) was found by hand.
+      # Cost and catch: free hosted Linux minutes (public repository), no Mac, no tokens. A few minutes for the Swift
+      # core and its tests (Android/bridge or SessionKit sources, or a file the tests read), about 6 for the Kotlin app
+      # (the rest of Android/), per PR push and again per merge group. The Swift half fails on PR 7001's break and on a
+      # bridge test that fails. Waste signal: two months in which neither step fails a PR or a group, or either passes
+      # 10 minutes.
+      - name: The Android core compiles and its tests pass
         if: needs.scope.outputs.android_core != 'false'
         run: >-
           docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src swift:6.4.4-noble
@@ -358,11 +360,11 @@ jobs:
           python3 scripts/android_compile_scope.py "$list" | tee -a "$GITHUB_OUTPUT" || true
           # Docs-only: every changed path is one the old paths-ignore list skipped. No list says false. The Site/
           # folders that hold code with tests are not docs (Site/quiz/, #5048): a change there runs the portable plan,
-          # whose runner tests in the merge group include test_quiz_page.
+          # whose runner tests in the merge group include test_quiz_page. The Android core's tests read the catalog (#7049).
           if [ -s "$list" ] && python3 -c '
           import sys
           docs = ("docs/", "research/", "Design/", "references/", "Site/", "Contracts/docs/")
-          code = ("Site/quiz/",)
+          code = ("Site/quiz/", "Site/onboarding/catalog/")
           paths = [p.strip() for p in open(sys.argv[1]) if p.strip()]
           sys.exit(0 if paths and all(p.endswith(".md") or (p.startswith(docs) and not p.startswith(code)) for p in paths) else 1)
           ' "$list"; then
@@ -496,7 +498,7 @@ jobs:
     # skipped (a skipped required check passes), as hosted-web's gate does (#6080). On a dispatch it is the Mac job it
     # was, step for step.
     name: 'hosted app: build (no tests)'
-    needs: [scope, guards, mac-group]
+    needs: [scope, guards, mac-group, mac-group-again]
     if: >-
       ((github.event_name == 'merge_group' && always()) || !cancelled()) &&
       needs.scope.result == 'success' && needs.scope.outputs.app != 'false' &&
@@ -522,9 +524,10 @@ jobs:
         if: github.event_name == 'merge_group'
         env:
           PART: app
-          MAC_JOB: ${{ needs.mac-group.result }}
-          OUTCOME: ${{ needs.mac-group.outputs.app }}
-          APP_OUTCOME: ${{ needs.mac-group.outputs.app }}
+          # The second ask's result when there was one (#7074); a job that never got a Mac has no outputs.
+          MAC_JOB: ${{ needs.mac-group-again.result != 'skipped' && needs.mac-group-again.result || needs.mac-group.result }}
+          OUTCOME: ${{ needs.mac-group-again.outputs.app || needs.mac-group.outputs.app }}
+          APP_OUTCOME: ${{ needs.mac-group-again.outputs.app || needs.mac-group.outputs.app }}
         run: python3 scripts/merge_group_mac.py
       - name: Start the clock
         if: github.event_name != 'merge_group'
@@ -606,7 +609,7 @@ jobs:
     # table was measured on macOS 26), and RealSpeechTranscriberTests skipped, with no en_US SpeechTranscriber model.
     # macos-26 has no Xcode 27, and Xcode 26.6 does not compile SessionKit's tests (run 39836269608). #2469 tracks it.
     name: 'hosted fast: Mac rest'
-    needs: [scope, guards, mac-group]
+    needs: [scope, guards, mac-group, mac-group-again]
     # Merge queue (#4693): with the repository variable MERGE_QUEUE_MAC set to `queue-only`, this job runs in the
     # merge queue and on a dispatch, never on a PR push. On a PR it is then skipped, which reports success, so the
     # one required check name passes on the PR and is earned in the queue: one Mac run per merge instead of one per
@@ -643,9 +646,10 @@ jobs:
         if: github.event_name == 'merge_group'
         env:
           PART: guards
-          MAC_JOB: ${{ needs.mac-group.result }}
-          OUTCOME: ${{ needs.mac-group.outputs.guards }}
-          APP_OUTCOME: ${{ needs.mac-group.outputs.app }}
+          # The second ask's result when there was one (#7074); a job that never got a Mac has no outputs.
+          MAC_JOB: ${{ needs.mac-group-again.result != 'skipped' && needs.mac-group-again.result || needs.mac-group.result }}
+          OUTCOME: ${{ needs.mac-group-again.outputs.guards || needs.mac-group.outputs.guards }}
+          APP_OUTCOME: ${{ needs.mac-group-again.outputs.app || needs.mac-group.outputs.app }}
         run: python3 scripts/merge_group_mac.py
       - name: Start the clock
         if: github.event_name != 'merge_group'
@@ -821,10 +825,10 @@ jobs:
     # notifier would blame on the PR (needs-fix). 75 minutes plus a Mac wait and the Linux readers stays under the
     # queue's 120-minute check timeout unless the wait passes about 40 minutes.
     timeout-minutes: 75
-    outputs:
+    outputs: &mac-group-outputs
       app: ${{ steps.app-build.outcome }}
       guards: ${{ steps.mac-build.outcome }}
-    env:
+    env: &mac-group-env
       DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
@@ -834,7 +838,7 @@ jobs:
       SPM: ${{ github.workspace }}/.build/spm
       APP_PART: ${{ needs.scope.result == 'success' && needs.scope.outputs.app != 'false' }}
       MAC_PART: ${{ needs.scope.result != 'skipped' && needs.scope.outputs.mac != 'false' }}
-    steps:
+    steps: &mac-group-steps
       # Shared by both parts.
       - name: Start the clock
         run: |
@@ -980,6 +984,61 @@ jobs:
         run: |
           seconds=$(( $(date +%s) - STARTED ))
           echo "merge group Mac took ${seconds}s on xcode-27 (app build: ${APP:-not run}; guards: ${GUARDS:-not run})." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  mac-unplaced:
+    # #7074: did GitHub drop the merge group's Mac job without ever giving it a Mac? GitHub gives up on a hosted Mac job
+    # after 15 minutes or more ("The job was not acquired by Runner of type hosted even after multiple attempts"), and
+    # from 2026-12-22 to 12-28 it did that to 39% of the `xcode-27` jobs we asked for, mostly while under five of ours ran.
+    # The next request then got a Mac 6 times in 10, however soon it was made, so the group asks once more here instead
+    # of failing and running its Linux half again. Only a drop: a Mac job that hit its time limit ends `cancelled` too,
+    # and is not run twice. `needs` calls a dropped job `abandoned`, though the API calls the same job `cancelled`: runs
+    # 52640834221 and 52643899202 (12-30) tested only for `cancelled` and never asked. `!cancelled()` is true after a
+    # drop (branch-t3's report job runs on it) and false when the run itself was cancelled. The script never fails and
+    # says `false` when it can't tell, which is the old outcome.
+    name: 'hosted Mac: did a Mac come?'
+    needs: mac-group
+    if: >-
+      !cancelled() && github.event_name == 'merge_group' &&
+      (needs.mac-group.result == 'abandoned' || needs.mac-group.result == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    outputs:
+      again: ${{ steps.read.outputs.again }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/no_runner.py
+          sparse-checkout-cone-mode: false
+      - name: Read why the Mac job ended
+        id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+          JOB: 'hosted Mac: merge group (app build, then guards)'
+        run: python3 scripts/no_runner.py --run "$RUN" --job "$JOB" | tee -a "$GITHUB_OUTPUT"
+
+  mac-group-again:
+    # The second and last ask: `mac-group`, step for step (YAML aliases). It never overlaps the first, which has ended,
+    # so a group still uses one Mac at a time. The two required checks read whichever of the two ran.
+    # Cost and catch: Mac minutes only when the first job used none, so none extra per group; one Linux job of seconds
+    # per drop. It catches the groups that failed with nothing wrong in them: 126 not-acquired drops of this Mac work
+    # from 12-22 to 12-28. Waste signal: the second ask is dropped as often as not over a week.
+    name: 'hosted Mac: merge group, second ask'
+    needs: [scope, guards, mac-unplaced]
+    if: >-
+      !cancelled() && github.event_name == 'merge_group' &&
+      needs.mac-unplaced.outputs.again == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 75
+    outputs: *mac-group-outputs
+    env: *mac-group-env
+    steps: *mac-group-steps
 
   stop-macs-on-red:
     # #2596: the org's hosted-Mac pool is five jobs wide. In the 24 h to 2026-10-24, 22 Mac jobs of this workflow kept

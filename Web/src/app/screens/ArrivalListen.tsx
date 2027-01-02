@@ -5,7 +5,7 @@
 // row on its own row, as Now Playing's card does (#6054, #5802), and the friend answers in one panel and one tap. Every
 // word comes from logic/arrival-card.ts and logic/answer-prompt.ts.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BubbleOffIcon, PlayIcon } from '../icons.tsx';
+import { BubbleOffIcon, PlayIcon, StopIcon } from '../icons.tsx';
 import { cardSounds, type CardSounds } from '../arrival-run-effects.ts';
 import {
   CLIP_FAILED,
@@ -34,6 +34,8 @@ import { GET_APP_LINK, arrivalFacts, readingNote, readsAloud, senderName } from 
 import { webAddress } from '../logic/playability.ts';
 import type { PacketRead } from '../ports.ts';
 import { usePlayer } from '../player.tsx';
+import { KeepsRoom } from '../KeepsRoom.tsx';
+import { GuardedSwap } from './NowLane.tsx';
 import { LeadInLine } from './MarginsTab.tsx';
 import { QUIET_START, quietStartSpoken } from '../logic/quiet-listen.ts';
 import { FriendHelpLink } from './FriendHelpLink.tsx';
@@ -242,6 +244,9 @@ export function ArrivalListen(props: ArrivalListenProps) {
     (from: number, only: boolean) => {
       handle.current?.stop();
       const mine = ++runId.current;
+      // The row the tap starts is brought into view with the tap. The run going on by itself never scrolls the page: it
+      // would move every button (#7203).
+      rowsRef.current?.children[from]?.scrollIntoView?.({ block: 'nearest' });
       const fx = soundsNow();
       // Inside the tap: the clip element and the voice are readied before anything is awaited.
       fx.prime();
@@ -295,25 +300,14 @@ export function ArrivalListen(props: ArrivalListenProps) {
     [cards, steps, sender, iphoneStep, player, soundsNow, storeOnce, markHeard, offersAfter, props.onStart],
   );
 
-  // The answer row, and the Margin being answered while the panel is open, are brought into view (#6054).
-  const offeredIndex = offer?.index;
+  // The Margin being answered is brought into view as the panel opens, on the friend's own tap (#6054).
   const answeredIndex = answering?.index;
   useLayoutEffect(() => {
-    const index = answeredIndex ?? offeredIndex;
-    if (index === undefined) return;
-    const row = rowsRef.current?.children[index] as HTMLElement | undefined;
-    const target = answeredIndex === undefined ? row?.querySelector<HTMLElement>('.answer-offer') : row;
-    target?.scrollIntoView?.({ block: answeredIndex === undefined ? 'nearest' : 'center' });
-  }, [offeredIndex, answeredIndex]);
+    if (answeredIndex === undefined) return;
+    rowsRef.current?.children[answeredIndex]?.scrollIntoView?.({ block: 'center' });
+  }, [answeredIndex]);
 
   const playingIndex = run.state === 'playing' ? run.index : undefined;
-  // The row that is playing is scrolled into view.
-  useLayoutEffect(() => {
-    // An answer row showing keeps its place on screen: the run going on to the next row doesn't scroll it away.
-    if (playingIndex === undefined || offeredIndex !== undefined) return;
-    const row = rowsRef.current?.children[playingIndex] as HTMLElement | undefined;
-    row?.scrollIntoView?.({ block: 'nearest' });
-  }, [playingIndex]);
 
   // One ask at a time: the app card waits for the row, the panel and the Sent line (#5802), and for the run to finish.
   const runPlaying = run.state === 'playing';
@@ -346,15 +340,18 @@ export function ArrivalListen(props: ArrivalListenProps) {
   const primeForResume = () => {
     if (answeringRef.current?.resume) soundsNow().prime();
   };
+  /** The Sent line's 4 seconds ran out, or its × was tapped. */
+  const onSentDone = () => {
+    window.clearTimeout(sentTimer.current);
+    setSentIndex(undefined);
+    setAppDue((due) => due ?? 'answer-sent');
+  };
   const onAnswerSent = () => {
     markAnswered(browserStorage());
     setOffer(undefined);
     setSentIndex(answeringRef.current?.index);
     window.clearTimeout(sentTimer.current);
-    sentTimer.current = window.setTimeout(() => {
-      setSentIndex(undefined);
-      setAppDue((due) => due ?? 'answer-sent');
-    }, 4000);
+    sentTimer.current = window.setTimeout(onSentDone, 4000);
   };
   const onAnswerFiled = () => {
     markAnswered(browserStorage());
@@ -380,8 +377,19 @@ export function ArrivalListen(props: ArrivalListenProps) {
     if (run.state === 'finished') return run.line;
     return undefined;
   })();
+  // The status line keeps the room of the longest thing it will say, so no step of the run moves a row (#7203).
+  const statusRoom = [
+    hintLine(cards),
+    waitingLine(who),
+    ...cards.flatMap((card) =>
+      (['context', 'voice', 'written'] as const).map(
+        (phase) => statusLine(phase, card, cards.length - 1, cards.length, words, sender) + (phase === 'written' ? `\n${readingNote(card.margin)}` : ''),
+      )),
+    ...cards.slice(-1).map((last) => finishedLine(last, sender, iphoneStep)),
+  ];
   const readingCard = run.state === 'playing' && run.phase === 'written' ? cards[run.index] : undefined;
   const primaryLabel = hearButton(who, run.state === 'playing' ? 'playing' : run.state === 'finished' && run.again ? 'finished' : 'ready');
+  const offered = offer && cards[offer.index];
   const showLibrary = props.libraryFirst || stored;
   const none = cards.length === 0;
 
@@ -436,8 +444,10 @@ export function ArrivalListen(props: ArrivalListenProps) {
             <p className="arrival-count">{facts.countLine}</p>
             <p className="arrival-explain">{facts.explanation}</p>
             <div role="status" aria-live="polite" className="arrival-hint listen-status" data-testid="listen-status">
-              <p>{status ?? hintLine(cards)}</p>
-              {readingCard && <p className="listen-note">{readingNote(readingCard.margin)}</p>}
+              <KeepsRoom words={statusRoom}>
+                {status ?? hintLine(cards)}
+                {readingCard && <span className="listen-note">{readingNote(readingCard.margin)}</span>}
+              </KeepsRoom>
             </div>
             <ol className="listen-rows" ref={rowsRef}>
               {cards.map((card, index) => (
@@ -449,21 +459,6 @@ export function ArrivalListen(props: ArrivalListenProps) {
                   heard={heard.has(card.margin.id)}
                   failed={failed.has(card.margin.id)}
                   onHear={() => start(index, true)}
-                  extra={
-                    sentIndex === index ? (
-                      <div className="listen-sent">
-                        <SentCard who={answerWho} audience={box?.box.audience === true} />
-                      </div>
-                    ) : offer?.index === index && !answering ? (
-                      <AnswerOfferRow
-                        key={offer.seq}
-                        who={answerWho}
-                        onSpeak={() => startAnswer('record', index)}
-                        onType={() => startAnswer('write', index)}
-                        onLeave={() => setOffer(undefined)}
-                      />
-                    ) : undefined
-                  }
                 />
               ))}
             </ol>
@@ -480,28 +475,6 @@ export function ArrivalListen(props: ArrivalListenProps) {
               </section>
             )}
           </>
-        )}
-        {/* "A good part next" (#6490): once the whole run is heard (`again`: not after one row's Hear this one) and nothing is
-            asked of the friend any more (#5802).
-            Above the app card, which arrives at the same moment or later (so it never pushes this); while the card is up the
-            section's room is held, so a first arrival after the card (one row's Hear, an answer, then Hear all) never pushes it. */}
-        {!none && (
-          <FriendEndTastersOnDemand
-            show={run.state === 'finished' && run.again && !offer && !answering && sentIndex === undefined}
-            seed={address ?? read.episode.title}
-            itemUrl={address}
-            keepRoom={appCard}
-          />
-        )}
-        {appCard && (
-          <AppOffer
-            canGetApp={canGetApp}
-            onSee={() => {
-              setAppCard(false);
-              setPitch(true);
-            }}
-            onDismiss={() => setAppCard(false)}
-          />
         )}
         <footer className="arrival-foot">
           {props.footer && <p>{props.footer}</p>}
@@ -531,6 +504,17 @@ export function ArrivalListen(props: ArrivalListenProps) {
           )}
         </footer>
       </div>
+      {/* "A good part next" (#6490): once the whole run is heard (`again`: not after one row's Hear this one) and nothing is
+          asked of the friend any more (#5802). Last on the page, so its arrival moves nothing (#7203). */}
+      {!none && (
+        <div className="listen-tasters">
+          <FriendEndTastersOnDemand
+            show={run.state === 'finished' && run.again && !offer && !answering && sentIndex === undefined}
+            seed={address ?? read.episode.title}
+            itemUrl={address}
+          />
+        </div>
+      )}
       {answering && answer && sendTo && cards[answering.index] ? (
         <div className="arrival-starts">
           <answer.CardAnswer
@@ -544,17 +528,58 @@ export function ArrivalListen(props: ArrivalListenProps) {
           />
         </div>
       ) : !none && (
-        <div className="arrival-starts">
-          <button ref={primary} type="button" className="button button-primary arrival-play" onClick={onPrimary}>
-            {run.state !== 'playing' && <PlayIcon size={22} />}
-            {primaryLabel}
-          </button>
-          {quietFirst && (
-            <a className="button arrival-play" href={address} target="_blank" rel="noopener noreferrer" aria-label={quietStartSpoken(who, 'article')} onClick={readFirst}>
-              <BubbleOffIcon size={22} />
-              {QUIET_START.article}
-            </a>
-          )}
+        <div className="listen-dock">
+          {/* What comes by itself floats over the page just above the pinned buttons, one at a time, each with a way to put
+              it away, so it pushes nothing (#7203): the answer row, the Sent line, then the app card. One that takes another's
+              place ignores a tap already on its way. */}
+          <GuardedSwap swapKey={sentIndex !== undefined ? 'sent' : offer ? `answer-${offer.seq}` : appCard ? 'app-card' : 'empty'} className="listen-float">
+            {sentIndex !== undefined ? (
+              <SentCard who={answerWho} audience={box?.box.audience === true} onClose={() => {
+                  onSentDone();
+                  primary.current?.focus();
+                }}
+              />
+            ) : offered && offer ? (
+              <AnswerOfferRow
+                key={offer.seq}
+                who={answerWho}
+                {...(cards.length > 1 && rowPlace(offered) && { suffix: ` · ${rowPlace(offered)}` })}
+                onSpeak={() => startAnswer('record', offer.index)}
+                onType={() => startAnswer('write', offer.index)}
+                onLeave={() => setOffer(undefined)}
+                onClose={() => {
+                  setOffer(undefined);
+                  primary.current?.focus();
+                }}
+              />
+            ) : appCard ? (
+              <AppOffer
+                canGetApp={canGetApp}
+                onSee={() => {
+                  setAppCard(false);
+                  setPitch(true);
+                }}
+                onDismiss={() => {
+                  setAppCard(false);
+                  primary.current?.focus();
+                }}
+              />
+            ) : null}
+          </GuardedSwap>
+          <div className="arrival-starts">
+            <button ref={primary} type="button" className="button button-primary arrival-play" onClick={onPrimary}>
+              <KeepsRoom words={(['ready', 'playing', 'finished'] as const).map((state) => hearButton(who, state))}>
+                {run.state === 'playing' ? <StopIcon /> : <PlayIcon size={22} />}
+                {primaryLabel}
+              </KeepsRoom>
+            </button>
+            {quietFirst && (
+              <a className="button arrival-play" href={address} target="_blank" rel="noopener noreferrer" aria-label={quietStartSpoken(who, 'article')} onClick={readFirst}>
+                <BubbleOffIcon size={22} />
+                {QUIET_START.article}
+              </a>
+            )}
+          </div>
         </div>
       )}
       {pitch && <Pitch who={who} canGetApp={canGetApp} onClose={() => setPitch(false)} />}
@@ -562,15 +587,13 @@ export function ArrivalListen(props: ArrivalListenProps) {
   );
 }
 
-function ListenRow({ card, sender, playing, heard, failed, onHear, extra }: {
+function ListenRow({ card, sender, playing, heard, failed, onHear }: {
   card: CardMargin;
   sender: string | undefined;
   playing: boolean;
   heard: boolean;
   failed: boolean;
   onHear: () => void;
-  /** Under the row's buttons: the answer row after the sender's Margin ended, or the Sent line after an answer (#6054). */
-  extra?: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [cut, setCut] = useState(false);
@@ -582,6 +605,8 @@ function ListenRow({ card, sender, playing, heard, failed, onHear, extra }: {
   }, [words, expanded]);
   const name = cardName(card, sender);
   const place = rowPlace(card);
+  // A clip that couldn't play says so where its length was, in room kept for it (#7203).
+  const voice = voiceLine && <KeepsRoom words={[CLIP_FAILED]}>{failed ? <strong>{CLIP_FAILED}</strong> : voiceLine}</KeepsRoom>;
   const state = playing ? 'playing' : heard ? 'heard' : 'unheard';
   return (
     <li className={`mc-row mc-${state}`} data-testid="listen-row" aria-label={`${name}’s Margin${place ? ` ${place}` : ''}`}>
@@ -595,16 +620,15 @@ function ListenRow({ card, sender, playing, heard, failed, onHear, extra }: {
       </p>
       {card.context && <LeadInLine text={card.context} />}
       {words === null ? (
-        <p className="mc-text">{voiceLine}</p>
+        <p className="mc-text">{voice}</p>
       ) : (
         <>
           <p ref={textRef} className={`mc-text${expanded ? ' is-expanded' : ''}`}>
             {words}
           </p>
-          {voiceLine && <p className="listen-voice">{voiceLine}</p>}
+          {voice && <p className="listen-voice">{voice}</p>}
         </>
       )}
-      {failed && <p className="listen-failed">{CLIP_FAILED}</p>}
       <div className="mc-acts">
         {words !== null && (cut || expanded) && (
           <button type="button" className="mc-more" aria-expanded={expanded} onClick={() => setExpanded((e) => !e)}>
@@ -616,7 +640,6 @@ function ListenRow({ card, sender, playing, heard, failed, onHear, extra }: {
           Hear this one
         </button>
       </div>
-      {extra}
     </li>
   );
 }

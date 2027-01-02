@@ -39,7 +39,6 @@ SITES = {
     'LiveSessionLineUpView.swift': ['liveSessionLineUpSaved'],
     'LiveSessionView.swift': ['liveSessionSavedAsNotes'],
     'MarginOutputCoordinator.swift': ['marginOutputResolveFolder'],
-    'PlaybackStartCue.swift': ['playbackStartChime', 'playbackWaitingCue'],
     'ReadwiseHighlightSync.swift': ['readwiseLedgerOpen'],
 }
 

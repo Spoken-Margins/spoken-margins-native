@@ -99,6 +99,14 @@ test('found: the episode opens paused, the card says where the quote starts, and
   await expect(page.getByText('2 link notes kept')).toBeVisible();
   await expect(notes.getByText('1:35', { exact: true })).toBeVisible();
   await expect(notes.getByText('about 2:30')).toBeVisible();
+
+  // Kept is done with: the link is no longer kept in this history entry, so a reload opens the app, not the quote again
+  // (#7266).
+  await expect.poll(() => page.evaluate(() => history.state)).toBeNull();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  await expect(card).toHaveCount(0);
+  expect(asked).toHaveLength(1);
 });
 
 test('busy: the server can’t listen now, so it opens about here and nothing moves', async ({ page }) => {

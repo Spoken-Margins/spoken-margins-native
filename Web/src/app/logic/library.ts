@@ -252,20 +252,25 @@ export interface TimelinePost {
   atSeconds: number;
   fraction: number;
   margins: Margin[];
+  /** Each of `margins`' own place along the track: every one is drawn where it is, grouped or not (#4094). */
+  fractions: number[];
 }
 
 /**
- * Margins whose posts would sit closer than `minGap` (a fraction of the track's width: 44 px over the
- * track) share one post, so no post covers another and each stays a 44 px target. Tapping a shared post
- * plays from its earliest Margin; the list under the player still reaches each one.
+ * Margins closer to the one before than `minGap` (a fraction of the track's width: 24 px over the track) share a
+ * post, so the groups the listener sees are the clumps of marks, with a clear gap between two of them. While the
+ * length is unknown no Margin has a place, so there are no posts rather than all of them at the start (#4094).
  */
 export function timelinePosts(margins: readonly Margin[], durationSeconds: number | undefined, minGap: number): TimelinePost[] {
   const posts: TimelinePost[] = [];
+  if (!durationSeconds || !Number.isFinite(durationSeconds) || durationSeconds <= 0) return posts;
   for (const margin of [...margins].sort((a, b) => a.atSeconds - b.atSeconds)) {
     const fraction = timelineFraction(margin.atSeconds, durationSeconds);
     const last = posts.at(-1);
-    if (last && fraction - last.fraction < minGap) last.margins.push(margin);
-    else posts.push({ atSeconds: margin.atSeconds, fraction, margins: [margin] });
+    if (last && fraction - last.fractions[last.fractions.length - 1] < minGap) {
+      last.margins.push(margin);
+      last.fractions.push(fraction);
+    } else posts.push({ atSeconds: margin.atSeconds, fraction, margins: [margin], fractions: [fraction] });
   }
   return posts;
 }
