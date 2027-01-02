@@ -653,9 +653,9 @@ final class Gate1AppModel: ObservableObject {
             self.interjectionTranscriptionHandler = { audioPath in
                 try await transcriptionClient.transcribe(audioPath: audioPath, for: .playerMargin)
             }
-            self.alignedInterjectionTranscriptionHandler = alignedInterjectionTranscriptionHandler ?? UITestingHooks.heardWords { audioPath in
+            self.alignedInterjectionTranscriptionHandler = alignedInterjectionTranscriptionHandler ?? UITestingHooks.lateTranscript(UITestingHooks.heardWords { audioPath in
                 try await transcriptionClient.transcribeAligned(audioPath: audioPath, for: .playerMargin)
-            }
+            })
         }
         self.preparedTextAudioPrewarmHandler = preparedTextAudioPrewarmHandler
         self.shareMarginSilenceAnalysisHandler = shareMarginSilenceAnalysisHandler ?? UITestingHooks.pauseAnalysis { sourceURL, aligned in
