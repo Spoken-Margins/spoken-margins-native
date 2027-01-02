@@ -22,6 +22,18 @@ public enum PlaybackSourceLabels {
         return chapterTitle(chapter, sourceTitle: sourceTitle)
     }
 
+    /// Whether a second line naming the chapter would only say the title again (#7146). A chapterless item's "chapter"
+    /// is the item's own title, so a surface that draws both lines leaves the second one out. Case, spacing and closing
+    /// punctuation don't count: a chapter made from the first words of the text drops the full stop.
+    public static func repeatsTitle(_ chapter: String?, title: String?) -> Bool {
+        func read(_ line: String?) -> String {
+            (line ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                .trimmingCharacters(in: CharacterSet(charactersIn: ".!?;:, ")).lowercased()
+        }
+        let second = read(chapter)
+        return !second.isEmpty && second == read(title)
+    }
+
     /// The tag under Now Playing's title while a sleep timer runs. `noun` names the item for End of Item: "Sleep at
     /// episode end" (#5736).
     public static func sleepTag(state: SleepTimerState, remainingSeconds: Int?, noun: SourceNoun = .text) -> String? {

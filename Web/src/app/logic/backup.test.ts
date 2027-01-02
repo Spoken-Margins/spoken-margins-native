@@ -9,7 +9,7 @@ import { listZip, readZip, writeZip } from '../../packet/zip.ts';
 import { placeImport, unnamedAuthorFor } from './import.ts';
 import type { Episode, Margin } from '../../shared/model.ts';
 import { voicePlaceholder } from '../../shared/placeholder.ts';
-import { backupSummary, buildBackup, isBackupArchive, MARGINS_PER_PACKET, packetsInBackup, packetsToOpen, uniqueName, type WritePacket } from './backup.ts';
+import { backupSource, backupSummary, buildBackup, withMissing, isBackupArchive, MARGINS_PER_PACKET, packetsInBackup, packetsToOpen, uniqueName, type WritePacket } from './backup.ts';
 
 const fixtures = new URL('../../../../Contracts/fixtures/web-packets/', import.meta.url);
 
@@ -230,4 +230,14 @@ test('a restored backup keeps no copy length: a Margin made on a 1913 s copy nev
   // A packet opened on its own is a friend's: it keeps the sender's length.
   const friends = placeImport(read, [show], [episode], undefined, [], { unnamedAuthor: unnamedAuthorFor('file') }).margins;
   assert.deepEqual(friends.map((m) => m.copyLengthSeconds), [1946.018, 1946.018]);
+});
+
+test('a backup takes its Margins from the store, and keeps an episode the store never kept (#7240)', () => {
+  const margin = (id: string, text: string): Margin => ({ id, episodeId: episode.id, atSeconds: 1, createdAt: '2026-12-01T10:00:00Z', text }) as Margin;
+  const memory = { shows: [show], episodes: [episode], margins: [margin('a', 'stale words')], library: {}, positions: [], dismissed: {} };
+  const stored = { shows: [], episodes: [], margins: [margin('a', 'new words'), margin('b', 'other tab')], library: {}, positions: [], dismissed: {} };
+  const source = backupSource(memory, stored);
+  assert.deepEqual(source.margins.map((m) => m.text), ['new words', 'other tab']);
+  assert.deepEqual(source.episodes, [episode]);
+  assert.deepEqual(withMissing(memory, stored).margins.map((m) => m.text), ['stale words', 'other tab']);
 });

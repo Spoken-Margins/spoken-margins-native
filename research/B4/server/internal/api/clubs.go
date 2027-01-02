@@ -324,7 +324,13 @@ func (s *Server) postClub(w http.ResponseWriter, r *http.Request) {
 		clubFailure(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]int{"seq": seq})
+	// A friend answering a link is not told the answer's number, which counts the answers before theirs
+	// (#7214). A club's members read each other's posts, and the app needs the number.
+	if box.Reply {
+		writeJSON(w, http.StatusCreated, map[string]int{})
+	} else {
+		writeJSON(w, http.StatusCreated, map[string]int{"seq": seq})
+	}
 	s.noteStorage(now)
 }
 

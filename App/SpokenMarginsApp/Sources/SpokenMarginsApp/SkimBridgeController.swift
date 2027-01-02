@@ -427,7 +427,7 @@ final class SkimBridgeController {
             case (.margin, true): target.stop.isOwnWritten ? .wentToOwnWrittenMargin : .wentToSilentMargin
             case (.margin, false): .startedMarginLeadIn
             }
-            record(outcome, direction, detail: target.stop.id)
+            record(outcome, direction, detail: DiagnosticsExport.token(target.stop.id)) // a chapter id can hold its heading
             host.skimGo(to: target)
             return
         }

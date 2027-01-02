@@ -7,8 +7,8 @@ import SessionKit
 /// placed source Margins by place, then unplaced ones in the order recorded, then Margins on an AI reply.
 public enum GrownNotesComposer {
     /// `sessionIds` nil reads every session; a set reads only those. `marginsSince` keeps only Margins recorded from then
-    /// on, except the Margins in `earlierMargins` (ids an older per-source folder switched over still owed, #5551), which
-    /// are kept. `onlyItemID` gathers just that item (the first note, written before delivery is switched on).
+    /// on, except the Margins in `earlierMargins` (`GrownNotesDestination.owedMargins`: what an older per-source folder
+    /// switched over still owed, #5551), which are kept. `onlyItemID` gathers just that item (the first note, written before delivery is switched on).
     /// `tagLines` and `filedElsewhere` are by `sessionScopedId`: a Margin's vault tags (#6062), and the project notes of
     /// the same vault that hold a filed Margin's words instead.
     /// `onlyMargins` keeps only those Margins, by `sessionScopedId`: a project's filed ones (#6061). An item note that held
@@ -55,10 +55,11 @@ public enum GrownNotesComposer {
                 for margin in stored.sorted(by: { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }) {
                     let words = margin.cleanedTranscript ?? margin.transcript
                     guard SessionExportMarkdownRenderer.writesMarginNote(captureKind: margin.captureKind, text: words) else { continue }
-                    if let marginsSince, margin.recordedAt(in: session) < marginsSince, !earlierMargins.contains(margin.id) { continue }
+                    if let marginsSince, margin.recordedAt(in: session) < marginsSince, !earlierMargins.contains(margin.sessionScopedId),
+                       !earlierMargins.contains(margin.id) { continue } // a bare id: saved before #7232
                     if let onlyMargins, !onlyMargins.contains(margin.sessionScopedId) { continue }
                     let exportedMargin = exported[margin.id]
-                    let grown = GrownMargin(
+                    var grown = GrownMargin(
                         id: margin.id, sessionId: session.id, words: words, hasPlace: margin.hasPlace,
                         mediaTimeMs: exportedMargin?.mediaTimeMs, roughPercent: margin.roughPercent,
                         onSource: margin.targetType == .item,
@@ -67,6 +68,7 @@ public enum GrownNotesComposer {
                         filedIn: (filedElsewhere[margin.sessionScopedId] ?? []).filter { (words ?? "").isEmpty || $0.holdsWords },
                         stanceLine: margin.mark?.stance.map { "Stance: \($0.title)" }
                     )
+                    grown.recordedAt = margin.createdAt
                     index += 1
                     if !grown.onSource { onReplies.append(grown) }
                     else if !grown.hasPlace { unplaced.append(grown) }

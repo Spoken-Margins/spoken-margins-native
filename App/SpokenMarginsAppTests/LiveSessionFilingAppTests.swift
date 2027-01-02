@@ -23,8 +23,9 @@ final class LiveSessionFilingAppTests: XCTestCase {
     private func makeReceiver(_ files: LiveSessionFileWorker, marks: [Date] = []) -> WatchMarginReceiver {
         let receiver = WatchMarginReceiver(files: files)
         receiver.transcribe = { _ in "testing no session" }
-        var waiting = marks
-        receiver.drainMarks = { defer { waiting = [] }; return waiting }
+        var waiting = Dictionary(uniqueKeysWithValues: marks.enumerated().map { ("mark-key-\($0.offset)", $0.element) })
+        receiver.waitingMarks = { waiting }
+        receiver.removeMarks = { for key in $0 { waiting[key] = nil } }
         return receiver
     }
 

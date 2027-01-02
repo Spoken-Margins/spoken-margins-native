@@ -49,17 +49,20 @@ class Recognition(
     private val language: String,
     private val onHeard: (Heard) -> Unit,
     private val onEnd: (error: Int?) -> Unit,
+    private val create: (Context) -> SpeechRecognizer = { SpeechRecognizer.createOnDeviceSpeechRecognizer(it) },
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val audio = LinkedBlockingQueue<ByteArray>()
     private val ended = AtomicBoolean()
     private var recognizer: SpeechRecognizer? = null
     private var writeEnd: ParcelFileDescriptor? = null
+    private var readEnd: ParcelFileDescriptor? = null
     private var feeder: Thread? = null
 
     fun start() {
         val (read, write) = ParcelFileDescriptor.createPipe()
         writeEnd = write
+        readEnd = read
         feeder = Thread({
             runCatching {
                 ParcelFileDescriptor.AutoCloseOutputStream(write).use { out ->
@@ -72,12 +75,17 @@ class Recognition(
             }
         }, "margin-recognition").also { it.start() }
         main.post {
-            if (ended.get()) return@post read.close()
-            val speech = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-            recognizer = speech
-            speech.setRecognitionListener(listener)
-            speech.startListening(intent(read))
-            read.close()
+            if (ended.get()) return@post
+            try {
+                val speech = create(context)
+                recognizer = speech
+                speech.setRecognitionListener(listener)
+                // This only asks: the recognizer is handed [read] later, once it has connected, and Android crashes
+                // the app if it is closed by then (#7284). So [close] closes it, after the recognizer is gone.
+                speech.startListening(intent(read))
+            } catch (_: Exception) {
+                end(SpeechRecognizer.ERROR_CLIENT)
+            }
         }
     }
 
@@ -104,11 +112,13 @@ class Recognition(
     private fun close() {
         audio.clear()
         audio.put(ByteArray(0))
-        // A recognizer that stopped reading leaves the feeder blocked on a full pipe; closing it lets the thread go.
+        // A recognizer that stopped reading leaves the feeder blocked on a full pipe; closing both ends lets it go.
         runCatching { writeEnd?.close() }
         main.post {
-            recognizer?.destroy()
+            // Destroying also drops a start still waiting to be sent, so nothing reads [readEnd] after this.
+            runCatching { recognizer?.destroy() }
             recognizer = null
+            runCatching { readEnd?.close() }
         }
     }
 

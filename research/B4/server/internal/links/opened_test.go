@@ -191,7 +191,7 @@ func TestOpenedOnlyWhileServed(t *testing.T) {
 	if err := s2.Takedown(id2); err != nil {
 		t.Fatal(err)
 	}
-	if s2.IsOpened(id2, v.TokenHex, now) || keysOf(metaFields(t, s2, id2)) != "expiresAt" {
+	if s2.IsOpened(id2, v.TokenHex, now) || keysOf(metaFields(t, s2, id2)) != "endsAt,expiresAt" {
 		t.Fatal("a taken-down link kept its mark")
 	}
 	if err := s2.MarkOpened("0123456789abcdef0123456789abcdef", v.TokenHex, now); err == nil {

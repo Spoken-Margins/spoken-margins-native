@@ -111,14 +111,19 @@ public enum LinkedMarginNote {
         ]
         var lines = frontmatter(properties) + ["# " + title, ""]
         if let publisherStem { lines += ["From " + VaultNoteNames.link(publisherStem), ""] }
+        // Two listens' Margins can share an id (#7232). The first keeps the block id it always had.
+        var seen: [String: Int] = [:]
         for entry in margins ?? [] {
+            let earlier = seen[entry.margin.id, default: 0]
+            seen[entry.margin.id] = earlier + 1
             let named = VaultNoteNames.marginTitle(
                 text: entry.margin.transcript, hasPlace: entry.margin.hasPlace,
                 mediaTimeMs: entry.margin.mediaTimeMs, roughPercent: entry.margin.roughPercent
             )
             lines += ["## " + named.title, "", fromLine(sourceLink: nil, margin: entry.margin)]
             if let person = entry.person { lines += ["About " + VaultNoteNames.link(person)] }
-            lines += ["", withBlockID(words(entry.margin), marginID: entry.margin.id), ""]
+            let blockName = earlier == 0 ? entry.margin.id : "\(entry.margin.id)#\(earlier + 1)"
+            lines += ["", withBlockID(words(entry.margin), marginID: blockName), ""]
             if let stance = stanceLines[entry.margin.id] { lines += [stance, ""] }
         }
         return lines.joined(separator: "\n")

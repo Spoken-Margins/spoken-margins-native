@@ -83,8 +83,8 @@ public enum SharedPostVoiceoverLookup {
         let html: String
         let finalURL: URL
         if let page = remembered {
-            guard page.finalURL.scheme?.lowercased() == "https" else { return .failed(URLError(.secureConnectionFailed).localizedDescription) }
-            guard page.data.count <= maximumPageBytes else { return .failed(URLError(.dataLengthExceedsMaximum).localizedDescription) }
+            guard page.finalURL.scheme?.lowercased() == "https" else { return .failed(SafeErrorText.describe(URLError(.secureConnectionFailed))) }
+            guard page.data.count <= maximumPageBytes else { return .failed(SafeErrorText.describe(URLError(.dataLengthExceedsMaximum))) }
             (html, finalURL) = (String(decoding: page.data, as: UTF8.self), page.finalURL)
         } else {
             guard let pageURL = candidates.first(where: PublisherNarrationEvidence.mayHaveVoiceover) else {
@@ -94,7 +94,7 @@ public enum SharedPostVoiceoverLookup {
             do {
                 (html, finalURL) = try await fetchPage(pageURL)
             } catch {
-                return .failed(error.localizedDescription)
+                return .failed(SafeErrorText.describe(error))
             }
         }
         guard let audio = PublisherNarrationEvidence.publisherAudio(postPage: html, finalURL: finalURL, itemId: itemId) else {

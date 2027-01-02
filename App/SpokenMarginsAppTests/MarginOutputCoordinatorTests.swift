@@ -346,9 +346,9 @@ final class MarginOutputCoordinatorTests: XCTestCase {
 
         let pick = MarginOutputCoordinator.GrownPick(
             destinationID: project.id, created: false, name: "House", notesFolderName: "House", alreadyWriting: true)
-        let first = await coordinator.writeFirstGrownNote(pick, itemID: "item-1", marginID: "m-1")
+        let first = await coordinator.writeFirstGrownNote(pick, itemID: "item-1", marginKey: "session-1::m-1")
         XCTAssertEqual(first, .success(nil))
-        _ = await coordinator.finishGrown(project.id, shape: .margin, firstWrite: true, itemID: "item-1", marginID: "m-1")
+        _ = await coordinator.finishGrown(project.id, shape: .margin, firstWrite: true, itemID: "item-1", marginKey: "session-1::m-1")
         XCTAssertEqual(try f.notes(in: folder), [], "nothing unfiled is written into the project's folder")
     }
 
@@ -715,13 +715,13 @@ final class MarginOutputCoordinatorTests: XCTestCase {
         guard case .picked(let pick) = outcome else { return XCTFail("\(outcome)") }
         XCTAssertFalse(pick.created)
         XCTAssertFalse(pick.isAlreadySetUp(connectedFirst: false), "the first-Margin route keeps \"It's in\"")
-        let written = await coordinator.writeFirstGrownNote(pick, itemID: "item-1", marginID: "m-1")
+        let written = await coordinator.writeFirstGrownNote(pick, itemID: "item-1", marginKey: "session-1::m-1")
         guard case .success = written else { return XCTFail("\(written)") }
         XCTAssertEqual(try f.notes(in: notes).count, 1, "the note the listener asked for")
         XCTAssertEqual(coordinator.grownDestination(paused.id)?.isEnabled, false, "a paused folder stays paused")
         coordinator.keepGrown(pick.destinationID, shape: nil)
         XCTAssertEqual(coordinator.grownDestination(paused.id)?.isEnabled, false)
-        let target = await coordinator.grownOpenTarget(pick.destinationID, marginID: "m-1")
+        let target = await coordinator.grownOpenTarget(pick.destinationID, marginKey: "session-1::m-1")
         XCTAssertNotNil(target.file, "Show in Files finds the note")
     }
 

@@ -84,7 +84,7 @@ public enum TextSceneSummaryOutcome: Equatable, Sendable {
         case .audioPaused(let stop): "audio \(stop.code)"
         case .modelStopped(let written, let total): "model_stopped \(written) of \(total)"
         case .cancelled: "cancelled"
-        case .failed(let reason): "failed: \(reason)"
+        case .failed: "failed" // the reason is words for the screen, which can name a file (#7212)
         }
     }
 }

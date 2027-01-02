@@ -72,15 +72,71 @@ test('the first start control sends the token once, and the notice goes', async 
   expect(posts.length, 'a link this browser already signalled is not signalled again').toBe(1);
 });
 
-test('Don’t tell turns the switch off and swaps the notice; nothing is sent', async ({ page }) => {
+test('Don’t tell turns the switch off and says who still sees the play; nothing is sent', async ({ page }) => {
   const posts = await friend(page, true);
   await page.goto(LINK);
   const arrival = page.getByTestId('arrival');
+  // The audio's host is named before any Play, and nothing has been asked of it (#7211).
+  await expect(arrival.locator('.arrival-host')).toHaveText('Audio from example.com, which sees each play');
   await arrival.getByRole('button', { name: 'Don’t tell Web fixture' }).click();
-  await expect(arrival.getByTestId('arrival-opened')).toHaveText('Web fixture won’t be told. Change this in Settings.');
+  const told = arrival.getByTestId('arrival-opened');
+  await expect(told.locator('p > span')).toHaveText(['Spoken Margins won’t tell Web fixture. Change this in Settings.', 'The audio’s host still sees the play.']);
+  await expect(told).toBeFocused();
   await arrival.getByRole('button', { name: 'Start from the beginning', exact: true }).click();
   await page.locator('.now-playing').waitFor();
   expect(posts).toEqual([]);
+});
+
+test('Play asks the host the card named, even when a feed refresh changes the stored copy behind it (#7211)', async ({ page }) => {
+  await friend(page, false);
+  // The friend already follows this show, and has the episode from its feed.
+  const feedAddress = 'https://feeds.test/behind.rss';
+  const rss = (audio: string) => `<?xml version="1.0"?><rss version="2.0"><channel><title>Example Show</title><item><title>Episode 1 (example episode)</title><guid isPermaLink="false">example-episode-guid-1</guid><enclosure url="${audio}" length="1" type="audio/mpeg"/></item></channel></rss>`;
+  let body = rss('https://first.example.net/e1.mp3');
+  let reads = 0;
+  await page.route(feedAddress, (route) => {
+    reads += 1;
+    return route.fulfill({ status: 200, body, headers: { 'content-type': 'application/rss+xml', 'access-control-allow-origin': '*' } });
+  });
+  await serveAudio(page, 'https://first.example.net/**');
+  await serveAudio(page, 'https://second.example.net/**');
+  const asked: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().endsWith('.mp3')) asked.push(new URL(r.url()).hostname);
+  });
+  await page.clock.install();
+  await page.goto(`${STUB}/#following`);
+  await page.getByRole('button', { name: 'Follow a show' }).first().click();
+  await page.getByLabel('Name of a show or episode, or a feed link').fill(feedAddress);
+  await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
+  await expect.poll(() => reads).toBe(1);
+
+  await page.goto(LINK);
+  const arrival = page.getByTestId('arrival');
+  await expect(arrival.locator('.arrival-host')).toHaveText('Audio from first.example.net, which sees each play');
+  expect(asked, 'nothing is asked of the audio’s host before a start control').toEqual([]);
+
+  // The feed moves the audio while the card is up, and the page reads it again.
+  body = rss('https://second.example.net/e1.mp3');
+  await page.clock.fastForward('31:00');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const storedAudio = () =>
+    page.evaluate(
+      () =>
+        new Promise<string>((resolve) => {
+          const open = indexedDB.open('spoken-margins');
+          open.onsuccess = () => {
+            const all = open.result.transaction('episodes').objectStore('episodes').getAll();
+            all.onsuccess = () => resolve(all.result.map((e: { audioUrl?: string }) => e.audioUrl).join(' '));
+          };
+        }),
+    );
+  await expect.poll(storedAudio).toContain('second.example.net');
+  await expect(arrival.locator('.arrival-host')).toHaveText('Audio from first.example.net, which sees each play');
+  await arrival.getByRole('button', { name: 'Start from the beginning', exact: true }).click();
+  await page.locator('.now-playing').waitFor();
+  await expect.poll(() => asked.length).toBeGreaterThan(0);
+  expect([...new Set(asked)]).toEqual(['first.example.net']);
 });
 
 test('a server that keeps no marks shows no notice and gets no post', async ({ page }) => {

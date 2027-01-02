@@ -388,3 +388,26 @@ test('the arrival’s own list keeps each head on one line on a narrow phone at 
   for (const head of await heads.all()) expect((await head.boundingBox())?.height).toBeLessThanOrEqual(24);
   await context.close();
 });
+
+test('tapping Don’t tell leaves the arrival’s start buttons where they are (#7211)', async ({ browser }) => {
+  for (const viewport of [{ width: 375, height: 667 }, { width: 320, height: 568 }]) {
+    const context = await browser.newContext({ viewport, hasTouch: true, serviceWorkers: 'block' });
+    const page = await context.newPage();
+    await serveFixtures(page);
+    await context.route('**/l/*/packet', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, headers: { ...response.headers(), 'x-sm-link-opened': '1' } });
+    });
+    await page.goto(LINK);
+    const arrival = page.getByTestId('arrival');
+    await expect(arrival.locator('.arrival-host')).toBeVisible();
+    const frames = () =>
+      arrival.locator('.arrival-starts button').evaluateAll((all) => all.map((el) => JSON.stringify(el.getBoundingClientRect())));
+    const before = await frames();
+    expect(before).toHaveLength(3);
+    await arrival.getByRole('button', { name: /^Don’t tell/ }).click();
+    await expect(arrival.getByTestId('arrival-opened').locator('p > span')).toHaveCount(2);
+    expect(await frames()).toEqual(before);
+    await context.close();
+  }
+});

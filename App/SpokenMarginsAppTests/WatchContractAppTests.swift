@@ -22,7 +22,7 @@ final class WatchContractAppTests: XCTestCase {
     private func makeReceiver(_ files: LiveSessionFileWorker) -> WatchMarginReceiver {
         let receiver = WatchMarginReceiver(files: files)
         receiver.transcribe = { _ in "johnny was talking about the budget" }
-        receiver.drainMarks = { [] }
+        receiver.waitingMarks = { [:] }
         return receiver
     }
 
