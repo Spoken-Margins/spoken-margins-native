@@ -58,14 +58,14 @@ for filter_line in \
   'log default {' 'level INFO' 'format filter {' 'wrap json' \
   'request>remote_ip delete' 'request>remote_port delete' 'request>client_ip delete' \
   'request>headers delete' 'request>tls delete' \
-  'request>uri regexp (^/api/v1/maps/|^/api/v1/clubs/|^/api/v1/links/|^/l/|^/c/|[?]).* $1*'; do
+  'request>uri regexp (^/api/v1/maps/|^/api/v1/clubs/|^/api/v1/links/|^/api/v1/stories/|^/l/|^/c/|[?]).* $1*'; do
   grep -qxF -e "${filter_line}" <<<"${global_block}" || die "log filter line missing from the global block: ${filter_line}"
 done
 grep -q 'reverse_proxy 127.0.0.1:8795' "${work}/c1" || die "port not rendered"
 grep -q 'root \* /srv/www/spokenmargins-server' "${work}/c1" || die "server root not rendered"
 grep -q 'handle /l/\*' "${work}/c1" || die "share link routing missing"
 grep -q 'handle /c/\*' "${work}/c1" || die "club invite page routing missing"
-grep -Fq 'request>uri regexp (^/api/v1/maps/|^/api/v1/clubs/|^/api/v1/links/|^/l/|^/c/|[?]).* $1*' "${work}/c1" || die "share link, episode and query privacy filter missing"
+grep -Fq 'request>uri regexp (^/api/v1/maps/|^/api/v1/clubs/|^/api/v1/links/|^/api/v1/stories/|^/l/|^/c/|[?]).* $1*' "${work}/c1" || die "share link, episode and query privacy filter missing"
 # Everything outside the managed blocks is byte-for-byte unchanged.
 diff <(sed -n '/^proximitytoprogress.com {/,/^}/p;/^other.proximitytoprogress.com {/,/^}/p' "${work}/live") \
   <(sed -n '/^proximitytoprogress.com {/,/^}/p;/^other.proximitytoprogress.com {/,/^}/p' "${work}/c1") >/dev/null ||
@@ -315,6 +315,8 @@ if [[ -n "${CADDY:-}" && -n "${SMSERVER:-}" ]]; then
   mapkey=5ec2e7a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1
   [[ "$(code http://127.0.0.1:18443/api/v1/maps/${mapkey})" == 502 ]] || die "map fetch should 502 with smserver down"
   [[ "$(code http://127.0.0.1:18443/api/v1/health)" == 502 ]] || die "api should 502 with smserver down"
+  storyid=5707125707125707125707125707125a
+  [[ "$(code -X POST http://127.0.0.1:18443/api/v1/stories/${storyid}/fetch)" == 502 ]] || die "story fetch should 502 with smserver down"
   relayurl='https%3A%2F%2Ffeeds.example%2Fprivate%3Ftoken%3DRELAYSECRET'
   [[ "$(code "http://127.0.0.1:18443/api/v1/relay?url=${relayurl}")" == 502 ]] || die "relay should 502 with smserver down"
   "${SMSERVER}" serve -listen 127.0.0.1:8795 -state "${work}/state" -public "${root}" >/dev/null 2>&1 &
@@ -329,6 +331,8 @@ if [[ -n "${CADDY:-}" && -n "${SMSERVER:-}" ]]; then
   grep -q '"uri":"/c/\*"' "${work}/caddy.log" || die "club invite page not logged as /c/*"
   ! grep -q "${mapkey}" "${work}/caddy.log" || die "Caddy error log leaked an episode key"
   grep -q '"uri":"/api/v1/maps/\*"' "${work}/caddy.log" || die "map fetch not logged as /api/v1/maps/*"
+  ! grep -q "${storyid}" "${work}/caddy.log" || die "Caddy error log leaked a story id"
+  grep -q '"uri":"/api/v1/stories/\*"' "${work}/caddy.log" || die "story fetch not logged as /api/v1/stories/*"
   ! grep -qE 'RELAYSECRET|url=' "${work}/caddy.log" || die "Caddy error log leaked a relay URL"
   grep -q '"uri":"/api/v1/relay?\*"' "${work}/caddy.log" || die "relay not logged as /api/v1/relay?*"
   grep 'http.log.error' "${work}/caddy.log" | head -1 | grep -q '^{' || die "error log is not JSON"
