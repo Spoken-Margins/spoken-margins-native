@@ -518,6 +518,15 @@ public struct OPMLExportInclude: Equatable, Sendable {
 }
 
 public enum OPMLExporter {
+    /// How many of `subscriptions` an export leaves out as private.
+    public static func withheldCount(_ subscriptions: [FeedSubscription]) -> Int {
+        subscriptions.filter { !isExportable($0) }.count
+    }
+
+    private static func isExportable(_ subscription: FeedSubscription) -> Bool {
+        ShareableLinkPolicy.shareableLink(subscription.source.canonicalURL) != nil
+    }
+
     /// - Parameters:
     ///   - lists: the follow lists. A show is written with a `category` for each list it is in (`/<name>`, comma-separated),
     ///     so any reader that knows `category` keeps the grouping and any that doesn't still imports every feed.
@@ -528,15 +537,6 @@ public enum OPMLExporter {
     ///
     /// With none of those the output is what it was before lists: plain rows, no namespaces. Private feeds are left out,
     /// and so is everything attached to them.
-    /// How many of `subscriptions` an export leaves out as private.
-    public static func withheldCount(_ subscriptions: [FeedSubscription]) -> Int {
-        subscriptions.filter { !isExportable($0) }.count
-    }
-
-    private static func isExportable(_ subscription: FeedSubscription) -> Bool {
-        ShareableLinkPolicy.shareableLink(subscription.source.canonicalURL) != nil
-    }
-
     public static func export(
         _ subscriptions: [FeedSubscription],
         title: String = "Spoken Margins follows",
