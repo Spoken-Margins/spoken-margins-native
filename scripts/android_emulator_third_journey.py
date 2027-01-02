@@ -344,20 +344,21 @@ class Third(More):
         self.press("Harbor notes")
         self.press("JSON")
         time.sleep(3)
-        shell("sh", "-c", "rm -f /sdcard/Download/*.json")
+        # The picker opens wherever it was last, which may be the notes folder.
+        places = "/sdcard/Download /sdcard/Documents"
+        shell("sh", "-c", f"find {places} -name '*.json' -delete")
         self.press("Save to a file")
         self.tap("SAVE", "Save", seconds=30)
         self.j.wait("Saved.", seconds=30)
         self.shot("export-json-saved")
-        saved = shell("ls", "-t", "/sdcard/Download").splitlines()
-        name = next((line for line in saved if line.endswith(".json")), None)
-        if not name:
-            raise Failed(f"No JSON file in Download: {saved}")
-        saved_text = shell("cat", f"/sdcard/Download/{name}")
+        saved = shell("sh", "-c", f"find {places} -name '*.json'").splitlines()
+        if not saved:
+            raise Failed("No JSON file was saved")
+        saved_text = shell("cat", saved[0])
         json.loads(saved_text)
         if MARGIN not in saved_text:
             raise Failed(f"The saved JSON does not hold the Margin: {saved_text[:300]}")
-        self.j.say(f"Saved JSON: {name}")
+        self.j.say(f"Saved JSON: {saved[0]}")
         self.export_page("All Margins, one file")
         time.sleep(5)
         self.shot("export-all-share")
