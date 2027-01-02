@@ -90,10 +90,16 @@ export function dontTellLabel(who: string): string {
   return `Don’t tell ${who === 'your friend' ? 'them' : who}`;
 }
 
-/** What the notice says after Don't tell, for the rest of the arrival. */
+/**
+ * What the notice says after Don't tell, for the rest of the arrival. It promises only what this page controls: our
+ * mark to the sender. The audio's host, which the sender's packet can name, still sees the play (#7211).
+ */
 export function toldNotNotice(who: string): string {
-  return `${who === 'your friend' ? 'Your friend' : who} won’t be told. Change this in Settings.`;
+  return `Spoken Margins won’t tell ${who}. Change this in Settings.`;
 }
+
+/** The second line after Don't tell, shown when the page names the audio's host. */
+export const HOST_STILL_SEES = 'The audio’s host still sees the play.';
 
 /** The dependencies of one arrival's signal, so the tests can drive it with no network. */
 export interface OpenedSignalPorts {

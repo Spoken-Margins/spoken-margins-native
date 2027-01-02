@@ -45,9 +45,9 @@ final class StreamedPodcastLandmarks {
     private let deps: Dependencies
     private(set) var pinned: PinnedCopy?
     private var work: Task<Void, Never>?
-    /// The copy each item's friend Margins were last placed on, with what was found, so a session on the same copy
-    /// writes them again without a scan. Memory only.
-    private var placedOn: [String: (copy: PinnedCopy, placements: [String: Int])] = [:]
+    /// What was found and searched on the copy each item's friend Margins were last placed on, so a session on the same
+    /// copy writes the placements again and goes on with the rest, reading nothing twice. Memory only.
+    private var placedOn: [String: (copy: PinnedCopy, progress: LandmarkPlacementProgress)] = [:]
 
     init(dependencies: Dependencies) {
         deps = dependencies
@@ -114,12 +114,13 @@ final class StreamedPodcastLandmarks {
             guard let self, isCurrent() else { return }
             self.deps.refresh(itemId)
         }
+        var progress = LandmarkPlacementProgress()
         if let earlier = placedOn[itemId], earlier.copy.url == copy.url, earlier.copy.totalBytes == copy.totalBytes {
-            // The same copy as last time: its placements hold again, with no scan.
-            let placements = earlier.placements
+            // The same copy as last time: its placements hold again at once, and the scan goes on from where it was.
+            progress = earlier.progress
+            let placements = progress.placements
             await Task.detached(priority: .userInitiated) { Self.save(store: store, itemId: itemId, placements: placements) }.value
             refreshIfCurrent()
-            return
         }
         let requests = await Task.detached(priority: .utility) { () -> [LandmarkPlacementRequest] in
             Self.landmarkWork(store: store, itemId: itemId).flatMap { _, records in
@@ -136,7 +137,8 @@ final class StreamedPodcastLandmarks {
         // Each Margin is saved at its place as soon as it is found, first to last, so the listener reaches it there
         // even while later Margins are still being read. Nothing is saved once this copy is no longer the one playing,
         // and a cancelled session stops the scan itself.
-        let found = PlacedSoFar()
+        let found = PlacedSoFar(progress.placements)
+        let earlierProgress = progress
         let (url, totalBytes) = (copy.url, copy.totalBytes)
         let scan = Task.detached(priority: .utility) {
             // Built here so its reads and decoding sit off the main thread, where they run.
@@ -148,7 +150,7 @@ final class StreamedPodcastLandmarks {
                 },
                 decode: { try LandmarkAudioDecoder.decode8k($0) }
             )
-            return await placer.place(requests) { marginId, ms in
+            return await placer.place(requests, progress: earlierProgress) { marginId, ms in
                 guard !Task.isCancelled, await isCurrent() else { return }
                 let placements = await found.adding(marginId, ms)
                 Self.save(store: store, itemId: itemId, placements: placements)
@@ -156,10 +158,9 @@ final class StreamedPodcastLandmarks {
             }
         }
         let report = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
+        // Kept even when the scan was cut short (a network error, the byte cap, another item): it holds for this copy.
+        placedOn[itemId] = (copy, report.progress)
         guard !Task.isCancelled, isCurrent() else { return }
-        // Only a scan that read to the end is kept for the same copy: one cut short (a network error, the byte cap) scans
-        // again next session.
-        if report.stopReason == nil { placedOn[itemId] = (copy, await found.all) }
         let placed = report.outcomes.values.filter { $0.listenerMediaTimeMs != nil }.count
         deps.recordDiagnostic("landmarkStream:\(itemId)",
                               "placed \(placed) of \(requests.count), \(report.bytesFetched / 1_024) KB, \(report.stopReason ?? "done")")
@@ -167,12 +168,12 @@ final class StreamedPodcastLandmarks {
 
     /// The placements found so far in one scan.
     private actor PlacedSoFar {
-        private var placements: [String: Int] = [:]
+        private var placements: [String: Int]
+        init(_ placements: [String: Int]) { self.placements = placements }
         func adding(_ marginId: String, _ ms: Int) -> [String: Int] {
             placements[marginId] = ms
             return placements
         }
-        var all: [String: Int] { placements }
     }
 
     /// A Margin this path may place: not yet placed, placed by an earlier stream scan, or placed only as a guess from

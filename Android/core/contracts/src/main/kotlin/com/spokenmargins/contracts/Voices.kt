@@ -16,7 +16,8 @@ data class Voice(
     val progress: Float? = null,
 ) {
     enum class Engine { Kitten, Supertonic, Kokoro, System }
-    enum class State { Ready, NotDownloaded, Downloading, Failed }
+    /** [Unavailable] is the phone's own voice on a phone with no speech engine that reads offline. */
+    enum class State { Ready, NotDownloaded, Downloading, Failed, Unavailable }
 }
 
 /** A stretch of narration: mono 16-bit PCM for UTF-16 [charStart] until [charEnd] of the item's text. */
@@ -27,6 +28,8 @@ class NarrationChunk(
     val pcm: ShortArray,
     /** Set on a footnote read where it is cited, and on the tone that stands in for it. */
     val footnote: Footnote? = null,
+    /** Set when another voice than the chosen one made this: why, to say while it is heard. */
+    val standIn: String? = null,
 )
 
 /**

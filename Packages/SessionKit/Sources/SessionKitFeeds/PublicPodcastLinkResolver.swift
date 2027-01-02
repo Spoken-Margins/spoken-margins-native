@@ -1375,11 +1375,15 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
     /// publisher's feed declared it audio (`LinkResolutionRequest.declaredAudio`).
     private func isDirectAudioURL(_ url: URL) -> Bool {
         if Self.audioExtensions.contains(url.pathExtension.lowercased()) { return true }
-        guard let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return false }
-        return items.contains { item in
-            guard let value = item.value else { return false }
+        return !audioFilesNamedInQuery(url).isEmpty
+    }
+
+    private func audioFilesNamedInQuery(_ url: URL) -> [String] {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        return items.compactMap { item in
+            guard let value = item.value else { return nil }
             let path = value.split(separator: "?", maxSplits: 1).first.map(String.init) ?? value
-            return Self.audioExtensions.contains((path as NSString).pathExtension.lowercased())
+            return Self.audioExtensions.contains((path as NSString).pathExtension.lowercased()) ? path : nil
         }
     }
 
@@ -1480,6 +1484,13 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
     }
 
     private func title(from url: URL) -> String {
+        // A redirector's own name ("ccdn.php") is not the episode's: the audio file it names in its query is (#7304).
+        if !Self.audioExtensions.contains(url.pathExtension.lowercased()),
+           let file = audioFilesNamedInQuery(url).first {
+            let stem = ((file as NSString).lastPathComponent as NSString).deletingPathExtension
+                .replacingOccurrences(of: "-", with: " ")
+            if !stem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return stem }
+        }
         let last = url.deletingPathExtension().lastPathComponent
         if !last.isEmpty, last != "/" {
             return last.replacingOccurrences(of: "-", with: " ")

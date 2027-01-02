@@ -237,6 +237,31 @@ final class QuoteLinkNotesTests: XCTestCase {
         XCTAssertTrue(PinnedMarginCard.Subject.linkNote(atMs: 1_865_000).floatsOverPane, "a link note's card floats over Now")
     }
 
+    /// #7083: Next Margin starts a moment that runs until its Margin plays, so a note reached after a rewind showed no
+    /// sign. Only a Margin's voice hides a note, in a moment and in a review of new Margins alike.
+    func testOnlyASoundingMarginHidesALinkNoteWhileAMomentRuns() throws {
+        let ada = MarginMomentAnchor(marginId: "ada", mediaTimeMs: 270_000, label: "Ada")
+        let ben = MarginMomentAnchor(marginId: "ben", mediaTimeMs: 420_000, label: "Ben")
+        XCTAssertTrue(QuoteLinkNotes.mayShow(during: nil), "no moment")
+
+        var moment = MarginMomentSequence(itemId: "item-1", target: ada, otherMargins: [ben])
+        XCTAssertNil(moment.progressed(from: 179_800, to: 180_300), "rewound to before the note, the moment still runs")
+        XCTAssertEqual(moment.phase, .leadIn)
+        XCTAssertTrue(QuoteLinkNotes.mayShow(during: moment), "counting down to a Margin")
+        XCTAssertEqual(moment.progressed(from: 269_800, to: 270_300), ada)
+        XCTAssertFalse(QuoteLinkNotes.mayShow(during: moment), "a Margin's voice has the floor")
+        moment.marginFinished()
+        XCTAssertEqual(moment.phase, .listening)
+        XCTAssertTrue(QuoteLinkNotes.mayShow(during: moment), "listening on for later Margins")
+
+        var review = try XCTUnwrap(MarginMomentSequence(itemId: "item-1", reviewing: [ada, ben]))
+        XCTAssertTrue(QuoteLinkNotes.mayShow(during: review), "a review before its first Margin")
+        XCTAssertEqual(review.progressed(from: 269_800, to: 270_300), ada)
+        XCTAssertFalse(QuoteLinkNotes.mayShow(during: review), "a review's Margin sounding")
+        review.marginFinished(sourceAtMediaTimeMs: 270_300)
+        XCTAssertTrue(QuoteLinkNotes.mayShow(during: review), "a review between Margins")
+    }
+
     /// Going to a kept note from its row lands on the same card, not on "Stop from Claude".
     func testGoingToAKeptNoteNamesItALinkNote() throws {
         let (layer, stops) = kept(try threeStops(), first: .init(mediaTimeMs: 1_492_000, heard: true))

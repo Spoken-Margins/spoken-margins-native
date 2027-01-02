@@ -27,8 +27,11 @@ const RETRY = 'Couldn’t send. Check your connection, then try again.';
 // Playwright's Chromium can't hand files to a share sheet, so the file button is today's download.
 const FILE_BUTTON = 'Save as a file instead';
 
-test.beforeEach(async ({}, info) => {
+// The stub keeps each box's posts and its remaining error answers, so every test starts from fresh boxes: one test's
+// posts, or the retry box's one 429, never change what the next one meets (#7266).
+test.beforeEach(async ({ request }, info) => {
   test.skip(info.project.name !== 'phone', 'These journeys open their own contexts.');
+  expect((await request.post(`${STUB}/__stub/reset`)).status()).toBe(204);
 });
 
 async function friendPage(context: BrowserContext): Promise<Page> {
@@ -465,5 +468,32 @@ test('an answer sent from another tab is not posted again by the tab left open, 
   await expect(page.getByText('Your Margins changed in another tab, so nothing was sent.').first()).toBeVisible();
   await expect(playing.locator('.reply-back li').filter({ hasText: 'Only once.' }).getByRole('checkbox')).not.toBeChecked();
   expect(await postsIn(page, 'replyvoice01')).toHaveLength(before + 1);
+  await context.close();
+});
+
+test('Try again after a post the box took but the page never heard about sends the same bytes, so it is kept once (#6538, #7266)', async ({ browser }) => {
+  const context = await newContext(browser);
+  const page = await friendPage(context);
+  await page.goto(linkTo('replyvoice01'));
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await hearSpokenMargin(page);
+  await playing.getByRole('region', { name: `Answer ${SENDER}` }).getByRole('button', { name: `Type an answer to ${SENDER}` }).click();
+  await playing.getByLabel(`Answering ${SENDER}`).fill('Only once.');
+  const sent: Buffer[] = [];
+  await page.route(`${STUB}/api/v1/clubs/**`, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    sent.push(route.request().postDataBuffer() as Buffer);
+    if (sent.length > 1) return route.continue();
+    // The box takes the first try; its answer never reaches the page.
+    await route.fetch();
+    await route.abort('connectionreset');
+  });
+  await playing.getByRole('button', { name: `Send to ${SENDER}` }).click();
+  await playing.locator('.np-composer').getByRole('button', { name: 'Try again' }).click();
+  await expect(playing.getByRole('region', { name: `Sent to ${SENDER}` })).toContainText(SENT);
+  expect(sent).toHaveLength(2);
+  // Byte for byte: the server keeps a byte-equal post once (research/B4/server/internal/clubs, samePost).
+  expect(sent[1].equals(sent[0])).toBe(true);
   await context.close();
 });

@@ -12,8 +12,9 @@ import kotlinx.coroutines.withContext
 internal const val SAMPLE_LINE = "This is how I sound when I read to you."
 
 /** Renders one line in [voiceId] and plays it through. Cancelling stops the sound. */
-internal suspend fun playSample(narration: NarrationEngine, voiceId: String) = withContext(Dispatchers.Default) {
+internal suspend fun playSample(narration: NarrationEngine, voiceId: String, rendered: () -> Unit = {}) = withContext(Dispatchers.Default) {
     val chunks = narration.narrate(SAMPLE_LINE, 0, voiceId).toList()
+    rendered()
     val rate = chunks.firstOrNull()?.sampleRate ?: return@withContext
     val pcm = ShortArray(chunks.sumOf { it.pcm.size })
     var at = 0

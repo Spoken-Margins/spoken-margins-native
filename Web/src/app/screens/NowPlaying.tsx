@@ -950,6 +950,13 @@ function ShareMargins({
   const [sentToBox, setSentToBox] = useState(false);
   const [sendingToBox, setSendingToBox] = useState(false);
   const sendingRef = useRef(false);
+  // Focus goes to the file button once it is drawn and enabled again; a frame asked for at the failure could come first.
+  const focusFile = useRef(false);
+  useEffect(() => {
+    if (busy || !focusFile.current) return;
+    focusFile.current = false;
+    document.getElementById('share-save')?.focus();
+  }, [busy]);
 
   // What a tap writes, read from the store at that moment (#7286): another tab may have added, sent or starred a Margin
   // since the list was drawn. When that changes which Margins would go, nothing goes: the list is redrawn and says so.
@@ -993,7 +1000,7 @@ function ShareMargins({
         // Kept for a reload no longer (#5419): the next visit shows today's section. This page keeps the line below.
         if (result.failure === 'ended') forgetReplyBox(episode.id, box.box.linkId);
         // The box can't take answers: Send goes, so focus moves to the file button that now leads.
-        if (result.failure === 'ended') requestAnimationFrame(() => document.getElementById('share-save')?.focus());
+        if (result.failure === 'ended') focusFile.current = true;
         return;
       }
       // Marked after the server took it, so a reopened link shows what went. A mark that isn't kept has already said so.
@@ -1044,7 +1051,7 @@ function ShareMargins({
           // The sentence sits on the panel, whose status region announces it; the focused Send is about to go, so focus moves to Save.
           setSendRefused(true);
           setNextStep(sendRefusedNextStep(offer));
-          requestAnimationFrame(() => document.getElementById('share-save')?.focus());
+          focusFile.current = true;
           return;
         }
       } else {

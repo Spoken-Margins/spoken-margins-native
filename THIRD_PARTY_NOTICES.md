@@ -328,6 +328,14 @@ Builds the page-reading scripts. Not shipped.
 
 Stands in for a browser page in the page-reading tests. Not shipped.
 
+### Linux app check dependencies (SwiftPM)
+
+- Licence: MIT (OpenCombine, ZIPFoundation); Apache-2.0 (swift-crypto, swift-asn1)
+- From: Their authors
+- Where: `LinuxApp`
+
+LinuxApp/Deps names what the app's code needs to compile on Linux (#7291, on trial): OpenCombine 0.14.0 (MIT) stands in for Combine, beside ZIPFoundation and swift-crypto, which have entries of their own. SwiftPM fetches them on the machine that runs the check. None of it ships in the app.
+
 ### Web app build and test tools (npm)
 
 - Licence: MIT (Vite, @vitejs/plugin-react, @types/node, @types/react, @types/react-dom); Apache-2.0 (TypeScript, Playwright); MPL-2.0 (axe-core)

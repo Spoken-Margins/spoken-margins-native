@@ -122,6 +122,37 @@ class SettingsScreensTest {
         assertTrue(fakes.library.items.value.any { it.id == "item-paper" })
     }
 
+    @Test fun aPhoneVoiceWithNothingToReadWithIsNotCalledReady() {
+        fakes.narration.voices.value = listOf(
+            com.spokenmargins.contracts.Voice("system", "Phone voice", com.spokenmargins.contracts.Voice.Engine.System,
+                com.spokenmargins.contracts.Voice.State.Unavailable),
+        )
+        fakes.narration.selected.value = fakes.narration.voices.value.single()
+        show { VoicesScreen(services, navigator) }
+        compose.onNodeWithText("No offline voice on this phone", substring = true).assertExists()
+        compose.onNodeWithText("Reading to you").assertDoesNotExist()
+        compose.onNodeWithText("Ready").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Hear a sample of Phone voice").assertDoesNotExist()
+    }
+
+    @Test fun aRefusedDownloadSaysWhyUnderTheVoiceAskedFor() {
+        val why = "This phone doesn't have the memory for a downloaded voice."
+        val words = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+        val refusing = object : Services by services {
+            override val narration = object : com.spokenmargins.contracts.NarrationEngine by fakes.narration {
+                override val notice = words
+                override suspend fun download(voiceId: String) { words.value = why }
+            }
+        }
+        runBlocking { fakes.settings.update { it.copy(termsAcceptedVersion = "1.0") } }
+        fakes.narration.voices.value = fakes.narration.voices.value.map { it.copy(downloadBytes = 0) }
+        show { VoicesScreen(refusing, navigator) }
+        compose.onNodeWithText(why).assertDoesNotExist()
+        compose.onNodeWithText("Download James").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(why).assertExists()
+    }
+
     @Test fun jamesWaitsForTheTerms() {
         show { VoicesScreen(services, navigator) }
         compose.onNodeWithText("Download James").performScrollTo().performClick()
