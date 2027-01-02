@@ -1,6 +1,9 @@
 // c1-extract: runs the app's PDF extractor over the C1 corpus.
 //
 //   swift run -c release c1-extract --root <repo>/research/C1 [--v2] [--repeat <n>] [--only <id> ...]
+//   swift run -c release c1-extract --root <repo>/research/C1 --figure-clips <dir> [--only <id> ...]
+//
+// --figure-clips writes the pictures the app would cut for picture-only figures (#4587); see FigureClips.swift.
 //
 // --v2 scores extraction v2 (I13 roles, C1 M3) as extractor `app-v2`:
 // `markdown` is the structured document's canonical text (Item.text for a v2
@@ -35,6 +38,7 @@ struct Options {
     var only: Set<String> = []
     var v2 = false
     var repeats = 1
+    var figureClips: URL?
 }
 
 func dumpDirectory() -> URL? {
@@ -48,6 +52,7 @@ func parseOptions() -> Options {
     var only: Set<String> = []
     var v2 = false
     var repeats = 1
+    var figureClips: URL?
     while !arguments.isEmpty {
         let flag = arguments.removeFirst()
         switch flag {
@@ -56,6 +61,9 @@ func parseOptions() -> Options {
             root = URL(fileURLWithPath: arguments.removeFirst(), isDirectory: true)
         case "--v2":
             v2 = true
+        case "--figure-clips":
+            guard !arguments.isEmpty else { fail("--figure-clips needs a directory") }
+            figureClips = URL(fileURLWithPath: arguments.removeFirst(), isDirectory: true)
         case "--repeat":
             guard let value = arguments.first.flatMap({ Int($0) }), value >= 1 else { fail("--repeat needs a count of 1 or more") }
             arguments.removeFirst()
@@ -70,7 +78,7 @@ func parseOptions() -> Options {
     }
     guard let root else { fail("usage: c1-extract --root <repo>/research/C1 [--v2] [--repeat <n>] [--only <id> ...]") }
     guard repeats == 1 || v2 else { fail("--repeat needs --v2") }
-    return Options(root: root, only: only, v2: v2, repeats: repeats)
+    return Options(root: root, only: only, v2: v2, repeats: repeats, figureClips: figureClips)
 }
 
 func fail(_ message: String) -> Never {
@@ -129,6 +137,10 @@ guard let manifestData = try? Data(contentsOf: manifestURL),
       let manifest = try? JSONSerialization.jsonObject(with: manifestData) as? [String: Any],
       let entries = manifest["entries"] as? [[String: Any]] else {
     fail("can't read \(manifestURL.path); run from a checkout of ws/c1-pdf")
+}
+if let directory = options.figureClips {
+    runFigureClips(entries, only: options.only, pdfDirectory: pdfDirectory, to: directory, wordListURL: wordListURL)
+    exit(0)
 }
 try FileManager.default.createDirectory(at: outDirectory, withIntermediateDirectories: true)
 try FileManager.default.createDirectory(at: resultsDirectory, withIntermediateDirectories: true)

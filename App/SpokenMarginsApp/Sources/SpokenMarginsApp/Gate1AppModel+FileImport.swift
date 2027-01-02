@@ -334,6 +334,8 @@ extension Gate1AppModel {
         if !saved.imported.isEmpty || !saved.alreadyHere.isEmpty, engine == nil {
             installEngine(try makeEngine(store: store))
         }
+        // A reopened PDF may have taken a document with picture regions (#4587): the engine reads it again.
+        written.alreadyHere.forEach { engine?.storedDocumentDidChange(itemId: $0.id) }
         return saved
     }
 
@@ -374,6 +376,13 @@ extension Gate1AppModel {
                             existing.deletedAt = nil
                             existing = ItemFinishedRule.addedAgain(existing, at: Date())
                             try store.saveItem(existing)
+                        }
+                        // A PDF added before pictures were cut takes them now (#4587); its words stay as they are.
+                        if let document = prepared.structuredDocument,
+                           (try? StructuredDocumentReimport.adoptClipRegions(
+                               from: document, itemId: existing.id, held: stillListeningItemIds.contains(existing.id),
+                               repository: store)) == true, !prepared.clips.isEmpty {
+                            try? clipStore?.replaceClips(prepared.clips, forItem: existing.id, document: document)
                         }
                         // The same file twice in one pick was added by its first copy: it counts once, as added.
                         if !result.imported.contains(where: { $0.id == existing.id }) { result.alreadyHere.append(existing) }

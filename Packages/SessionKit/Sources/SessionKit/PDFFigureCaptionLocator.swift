@@ -77,10 +77,15 @@ public enum PDFFigureCaptionLocator {
     public struct TextArea: Equatable, Sendable {
         public var top: Double
         public var bottom: Double
+        /// Where the text starts and ends across a page, when known.
+        public var left: Double?
+        public var right: Double?
 
-        public init(top: Double, bottom: Double) {
+        public init(top: Double, bottom: Double, left: Double? = nil, right: Double? = nil) {
             self.top = top
             self.bottom = bottom
+            self.left = left
+            self.right = right
         }
     }
 
@@ -100,19 +105,24 @@ public enum PDFFigureCaptionLocator {
     public static func textArea(pages: [[PDFNormalizedRect]]) -> TextArea? {
         var tops: [Double] = []
         var bottoms: [Double] = []
+        var lefts: [Double] = []
+        var rights: [Double] = []
         for lines in pages {
             let usable = lines.filter(PDFClipLocator.isUsable)
             guard usable.count >= minimumLinesForTextArea,
                   let top = usable.map({ $0.y + $0.height }).max(), let bottom = usable.map(\.y).min() else { continue }
             tops.append(top)
             bottoms.append(bottom)
+            lefts.append(usable.map(\.x).min() ?? 0)
+            rights.append(usable.map { $0.x + $0.width }.max() ?? 1)
         }
         guard tops.count >= minimumPagesForTextArea else { return nil }
         func nearestRank(_ values: [Double], _ p: Double) -> Double {
             let sorted = values.sorted()
             return sorted[max(0, min(sorted.count - 1, Int((p * Double(sorted.count)).rounded(.up)) - 1))]
         }
-        return TextArea(top: nearestRank(tops, 0.75), bottom: nearestRank(bottoms, 0.25))
+        return TextArea(top: nearestRank(tops, 0.75), bottom: nearestRank(bottoms, 0.25),
+                        left: nearestRank(lefts, 0.25), right: nearestRank(rights, 0.75))
     }
 
     /// The regions for one page, in the order of `captions`; a caption that gives no clear region has none.
@@ -159,7 +169,7 @@ public enum PDFFigureCaptionLocator {
         figures: [PDFNormalizedRect], furniture: [PDFNormalizedRect], textArea: TextArea?
     ) -> PDFNormalizedRect? {
         let box = caption.bounds
-        let (left, right) = span(of: box, text: text, everything: everything)
+        let (left, right) = span(of: box, text: text, others: others.map(\.bounds), everything: everything, textArea: textArea)
         guard right - left >= PDFClipLocator.minimumWidth else { return nil }
 
         struct Obstacle { var bounds: PDFNormalizedRect; var isCaption: Bool }
@@ -219,8 +229,21 @@ public enum PDFFigureCaptionLocator {
     /// own width widened to the column's text. A short centred caption under a wide figure then still spans the figure's
     /// column. Only blocks narrower than a full-width caption widen it (a title, an abstract or a full-width caption
     /// never does), and only when they overlap the caption's column.
-    private static func span(of box: PDFNormalizedRect, text: [PDFNormalizedRect], everything: [PDFNormalizedRect]) -> (Double, Double) {
-        if box.width >= fullWidthCaption {
+    ///
+    /// A page whose text is mostly full-width lines has one column, so a short caption there may sit under a figure as
+    /// wide as the text: it spans the text area too, unless another caption sits beside it (two figures side by side).
+    /// A page with no text but one caption says nothing about its columns, so the figure may be as wide as the
+    /// document's text (a full-page figure over a short caption).
+    private static func span(
+        of box: PDFNormalizedRect, text: [PDFNormalizedRect], others: [PDFNormalizedRect], everything: [PDFNormalizedRect],
+        textArea: TextArea?
+    ) -> (Double, Double) {
+        if text.isEmpty, others.isEmpty, let left = textArea?.left, let right = textArea?.right {
+            return (max(0, min(left, box.x)), min(1, max(right, box.x + box.width)))
+        }
+        let oneColumn = text.filter { $0.width >= fullWidthCaption }.count * 2 > text.count
+            && !others.contains { min($0.y + $0.height, box.y + box.height) > max($0.y, box.y) }
+        if box.width >= fullWidthCaption || oneColumn {
             guard let minX = everything.map(\.x).min(), let maxX = everything.map({ $0.x + $0.width }).max()
             else { return (max(0, box.x), min(1, box.x + box.width)) }
             return (max(0, min(minX, box.x)), min(1, max(maxX, box.x + box.width)))

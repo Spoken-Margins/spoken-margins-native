@@ -6275,6 +6275,34 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         XCTAssertEqual(model.diagnostics["lastObsidianImportCount"], "1", "the item already here still lands")
     }
 
+    /// #4587: a PDF added before pictures were cut takes them when the same file is added from Files again.
+    func testTheSamePDFAddedFromFilesAgainTakesItsFigurePictures() async throws {
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "picture-only-figure", withExtension: "pdf"))
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+        model.resetAndSeed()
+        let store = try model.libraryStoreForTesting()
+        let clips = try XCTUnwrap(model.pdfClipStore())
+        func add() async throws {
+            model.importObsidianMarkdownFiles(urls: [file])
+            try await waitFor("PDF import to finish", timeoutNanoseconds: 30_000_000_000) { !model.isImportingSources }
+        }
+
+        try await add()
+        let id = model.selectedItem.id
+        let current = try XCTUnwrap(store.loadStructuredDocument(itemId: id))
+        let floats = current.floats.map(\.id)
+        XCTAssertFalse(clips.savedFloatIds(forItem: id, among: floats).isEmpty)
+        // As an earlier build left it: the same words, no picture regions, no pictures.
+        try store.saveStructuredDocument(current.withoutClipGeometry, itemId: id)
+        try clips.removeClips(forItem: id)
+
+        try await add()
+        XCTAssertEqual(model.diagnostics["lastObsidianImportCount"], "1")
+        XCTAssertEqual(model.selectedItem.id, id, "the same single item")
+        XCTAssertEqual(try store.loadStructuredDocument(itemId: id)?.floats.map(\.id), floats)
+        XCTAssertFalse(clips.savedFloatIds(forItem: id, among: floats).isEmpty)
+    }
+
     /// A scanned reading, pages that are only pictures, was refused as "only pictures of pages" (#6408). Now its
     /// pages are read on the device and the words become the item, with each page's words kept on that page.
     func testScannedPDFOfPagePicturesImportsItsWords() async throws {

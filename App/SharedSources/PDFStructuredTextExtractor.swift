@@ -487,12 +487,16 @@ enum PDFStructuredTextExtractor {
                     continue
                 }
                 resultIndex[lineIndex] = result.count
+                // Every line carries its place, so a figure's caption can be told from the text around it (#4587).
+                let place = normalizedBounds(line.bounds, on: page)
                 if let match = outlineLines[lineIndex] {
-                    result.append(StructuredDocumentLine(text: match.text, role: .heading, pageIndex: pageIndex, level: match.heading.level))
+                    result.append(StructuredDocumentLine(
+                        text: match.text, role: .heading, pageIndex: pageIndex, level: match.heading.level,
+                        bounds: normalizedBounds(of: pageLines[lineIndex..<(lineIndex + match.span)].map(\.bounds), on: page)))
                 } else if let role = furnitureRole(line, page: page) {
-                    result.append(StructuredDocumentLine(text: line.text, role: role, pageIndex: pageIndex))
+                    result.append(StructuredDocumentLine(text: line.text, role: role, pageIndex: pageIndex, bounds: place))
                 } else if tableOfContentsLines.contains(lineIndex) {
-                    result.append(StructuredDocumentLine(text: line.text, role: .frontMatter, pageIndex: pageIndex))
+                    result.append(StructuredDocumentLine(text: line.text, role: .frontMatter, pageIndex: pageIndex, bounds: place))
                 } else if let role = titlePage[lineIndex] {
                     // A printed title keeps the heading level v1 gave it, so `itemTitle`
                     // still finds v1's title and a re-imported PDF stays the same item.
@@ -500,17 +504,15 @@ enum PDFStructuredTextExtractor {
                         && (firstContentsPage.map({ pageIndex > $0 }) ?? true)
                         && isVisualHeading(line, bodySize: bodySize)
                         ? visualHeadingLevel(line, bodySize: bodySize) : nil
-                    result.append(StructuredDocumentLine(text: line.text, role: role, pageIndex: pageIndex, level: v1Level))
+                    result.append(StructuredDocumentLine(text: line.text, role: role, pageIndex: pageIndex, level: v1Level, bounds: place))
                 } else if footnotes.contains(lineIndex) {
-                    result.append(StructuredDocumentLine(text: line.text, role: .footnote, pageIndex: pageIndex))
+                    result.append(StructuredDocumentLine(text: line.text, role: .footnote, pageIndex: pageIndex, bounds: place))
                 } else if tableLines.contains(lineIndex) {
-                    result.append(StructuredDocumentLine(text: line.text, role: .table, pageIndex: pageIndex,
-                                                         bounds: normalizedBounds(line.bounds, on: page)))
+                    result.append(StructuredDocumentLine(text: line.text, role: .table, pageIndex: pageIndex, bounds: place))
                 } else if figureLines.contains(lineIndex) {
-                    result.append(StructuredDocumentLine(text: line.text, role: .figureText, pageIndex: pageIndex,
-                                                         bounds: normalizedBounds(line.bounds, on: page)))
+                    result.append(StructuredDocumentLine(text: line.text, role: .figureText, pageIndex: pageIndex, bounds: place))
                 } else if layout.looksLikeDisplayMath(line) {
-                    result.append(StructuredDocumentLine(text: line.text, role: .equation, pageIndex: pageIndex))
+                    result.append(StructuredDocumentLine(text: line.text, role: .equation, pageIndex: pageIndex, bounds: place))
                 } else if outline.isEmpty
                     && (firstContentsPage.map({ pageIndex > $0 }) ?? true)
                     && isVisualHeading(line, bodySize: bodySize) {
@@ -531,9 +533,12 @@ enum PDFStructuredTextExtractor {
                     }
                     wrappedHeadingLines.formUnion(run.dropFirst())
                     let text = run.count == 1 ? line.text : PDFWrappedHeading.joined(run.map { pageLines[$0].text })
-                    result.append(StructuredDocumentLine(text: text, role: .heading, pageIndex: pageIndex, level: level))
+                    result.append(StructuredDocumentLine(
+                        text: text, role: .heading, pageIndex: pageIndex, level: level,
+                        bounds: normalizedBounds(of: run.map { pageLines[$0].bounds }, on: page)))
                 } else {
-                    result.append(StructuredDocumentLine(text: line.text, role: .body, pageIndex: pageIndex, superscripts: line.superscripts))
+                    result.append(StructuredDocumentLine(
+                        text: line.text, role: .body, pageIndex: pageIndex, superscripts: line.superscripts, bounds: place))
                 }
             }
             // An invisible placeholder line is neither read nor shown (#6902). Its text is joined to its neighbours'
@@ -573,6 +578,14 @@ enum PDFStructuredTextExtractor {
             width: Double(clipped.width / crop.width),
             height: Double(clipped.height / crop.height)
         )
+    }
+
+    /// The place of one line made of several printed lines: the box around them all. Nil when any of them has none,
+    /// so a clip is never measured past text whose place is unknown.
+    static func normalizedBounds(of lines: [CGRect?], on page: PDFPage) -> PDFNormalizedRect? {
+        let boxes = lines.compactMap { $0 }
+        guard boxes.count == lines.count, let first = boxes.first else { return nil }
+        return normalizedBounds(boxes.dropFirst().reduce(first) { $0.union($1) }, on: page)
     }
 
     /// Marks line-end hyphens that only split a word for layout: "agree-" + "ment"
