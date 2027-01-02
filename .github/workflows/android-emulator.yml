@@ -95,7 +95,7 @@ jobs:
       - name: Boot an emulator
         run: |
           source Android/scripts/env.sh
-          image='system-images;android-34;default;x86_64'
+          image='system-images;android-34;google_apis;x86_64'
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator "$image" >/dev/null
           # One folder for both tools, which otherwise may not agree on where a virtual phone lives.
           export ANDROID_AVD_HOME="$HOME/.android/avd"
