@@ -139,25 +139,51 @@ struct MarginRecordingScreen: View {
     }
 
     /// The words and the icon carry the state together, never colour alone (#937).
-    private var statusTitle: String {
-        if state.isFinishing { return "Saving Margin…" }
-        if isPreparing { return "Preparing microphone" }
-        if isStartingCapture { return "Starting microphone" }
-        if isNotCapturing { return "Microphone isn't recording" }
-        return "Recording Margin"
+    private struct Status {
+        var title: String
+        var icon: String
+
+        init(phase: MarginRecordingScreenState.Phase, isFinishing: Bool) {
+            switch phase {
+            case .preparing, .primer: (title, icon) = ("Preparing microphone", "mic.badge.plus")
+            case .starting: (title, icon) = ("Starting microphone", "mic.badge.plus")
+            case .notCapturing: (title, icon) = ("Microphone isn't recording", "exclamationmark.triangle.fill")
+            case .recording: (title, icon) = ("Recording Margin", "record.circle.fill")
+            }
+            if isFinishing { title = "Saving Margin…" }
+        }
+
+        /// Every status a recording moves through, for the room kept under the words (`status`).
+        static let all = [
+            Status(phase: .preparing, isFinishing: false), Status(phase: .starting, isFinishing: false),
+            Status(phase: .recording, isFinishing: false), Status(phase: .notCapturing, isFinishing: false),
+            Status(phase: .recording, isFinishing: true), Status(phase: .notCapturing, isFinishing: true),
+        ]
     }
 
-    private var statusIcon: String {
-        if isPreparing || isStartingCapture { return "mic.badge.plus" }
-        if isNotCapturing { return "exclamationmark.triangle.fill" }
-        return "record.circle.fill"
-    }
+    private var currentStatus: Status { Status(phase: state.phase, isFinishing: state.isFinishing) }
 
+    private var statusTitle: String { currentStatus.title }
+
+    /// Whether a control sits under the status words: a live session's photo or Paste, or the reply choice.
+    private var hasControlUnderStatus: Bool { (lead != nil && !showsMicrophonePrimer) || state.reply != nil }
+
+    /// At large text the statuses wrap to different numbers of lines. With a control under the words, the tallest
+    /// status's room is kept from the first frame, so the control doesn't move when recording starts (#7309, #6478).
     private var status: some View {
-        Label(statusTitle, systemImage: statusIcon)
+        ZStack(alignment: .topLeading) {
+            if hasControlUnderStatus {
+                ForEach(Status.all.indices, id: \.self) { statusLabel(Status.all[$0]).hidden() }
+            }
+            statusLabel(currentStatus)
+                .accessibilityIdentifier("recording.status.label")
+        }
+    }
+
+    private func statusLabel(_ status: Status) -> some View {
+        Label(status.title, systemImage: status.icon)
             .font(.headline)
             .foregroundStyle(AppColors.listeningAccent)
-            .accessibilityIdentifier("recording.status.label")
     }
 
     @ViewBuilder
