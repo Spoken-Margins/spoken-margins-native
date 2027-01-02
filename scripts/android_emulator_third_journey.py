@@ -12,7 +12,7 @@ import zipfile
 from pathlib import Path
 
 from android_emulator_areas_journey import WORD, words
-from android_emulator_journey import PACKAGE, Failed, shell, adb
+from android_emulator_journey import MAIN, PACKAGE, Failed, shell, adb
 from android_emulator_more_journey import MARGIN, PDF, More
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -124,7 +124,7 @@ class Third(More):
         """Kokoro's download, with the app killed half way: what was fetched is kept, and it finishes."""
         self.clear()
         self.voices_page()
-        adb("emu", "network", "speed", "40000:40000", check=False)  # slow enough to stop it part way
+        adb("emu", "network", "speed", "16000:16000", check=False)  # slow enough to stop it part way
         try:
             self.press("Download Kokoro")
             if self.has("Terms of Use", seconds=3):
@@ -132,27 +132,27 @@ class Third(More):
             if self.has(r"Download Kokoro without Wi-Fi\?", seconds=2):
                 self.last("Download")
             end = time.monotonic() + 300
-            while self.downloaded_bytes() < 30_000_000:
+            while self.downloaded_bytes() < 15_000_000:  # nothing else here: a screen dump takes long enough to miss it
                 if time.monotonic() > end:
                     raise Failed(f"Only {self.downloaded_bytes()} bytes of Kokoro arrived in five minutes")
-                time.sleep(1)
-            self.shot("kokoro-downloading")
+                time.sleep(0.5)
             self.j.kill()
             kept = self.downloaded_bytes()
             self.j.say(f"Kokoro: app killed with {kept} bytes on the phone")
+            shell("am", "start", "-W", "-n", MAIN)
+            sizes = []
+            for _ in range(8):
+                sizes.append(self.downloaded_bytes())
+                time.sleep(1)
+            self.j.say(f"Kokoro: sizes in the seconds after reopening: {sizes}")
+            if min(sizes) < kept - 1_000_000:
+                raise Failed(f"The download started over: {kept} bytes before, {min(sizes)} after")
             self.voices_page()
             self.shot("kokoro-after-kill")
             if self.has("Try Kokoro again", "Download Kokoro", seconds=5):
                 self.press("Try Kokoro again", "Download Kokoro")
                 if self.has(r"Download Kokoro without Wi-Fi\?", seconds=2):
                     self.last("Download")
-            low = kept
-            for _ in range(5):
-                time.sleep(2)
-                low = min(low, self.downloaded_bytes())
-            self.j.say(f"Kokoro: lowest size seen after reopening {low} bytes")
-            if low < kept - 2_000_000:
-                raise Failed(f"The download started over: {kept} bytes before, {low} after")
         finally:
             adb("emu", "network", "speed", "full", check=False)
         self.seek("Remove Kokoro", r"Downloading \d+%")
@@ -201,7 +201,7 @@ class Third(More):
         self.j.wait("Shared Margin", seconds=30)
         self.shot("shared-detail")
         self.press("Reply in writing")
-        self.tap("Your Margin")
+        self.tap(r"What do you want to say to Ana\?")
         self.type("I agree about the ferry")
         self.tap("Save Margin", "Save & resume")
         time.sleep(4)
@@ -258,6 +258,9 @@ class Third(More):
         finally:
             self.set_clock(0)
             shell("settings", "put", "global", "auto_time", "1", check=False)
+            adb("unroot", check=False)
+            adb("wait-for-device")
+            time.sleep(3)
         self.write_margin("Orchard notes", "Pick the apples on Monday")
         self.start("Margins")
         self.j.wait("Your week", seconds=30)
@@ -303,11 +306,7 @@ class Third(More):
         time.sleep(3)
         self.shot("folder-picker")
         if not self.has("Vault", seconds=5):
-            if not self.has("Documents", seconds=5):
-                self.tap("Show roots")
-                self.last(r".*(sdk_gphone|Android SDK).*", "Documents")
-            if not self.has("Vault", seconds=5):
-                self.press("Documents")
+            self.press("Documents")  # the picker opens at the top of the phone's storage
         self.press("Vault")
         self.tap("USE THIS FOLDER", "Use this folder")
         self.tap("ALLOW", "Allow")
@@ -428,6 +427,8 @@ class Third(More):
 
     def ai_brief(self):
         self.clear()
+        self.notes("Harbor notes", "harbor")
+        self.write_margin("Harbor notes", MARGIN)
         self.export_page("Your AI")
         self.press("Ask for things to hear")
         self.press("What should the collection be about?")
@@ -467,15 +468,30 @@ class Third(More):
 
     def apps(self):
         """No real accounts: a made-up key must be refused by the service itself, and say so."""
+        self.clear()
+        self.notes("Harbor notes", "harbor", "ferry")
+        self.write_margin("Harbor notes", MARGIN)
         self.export_page("Readwise and Zotero")
-        for label, button, shot in (("Readwise access token", "Connect Readwise", "readwise-refused"),
-                                    ("Zotero API key", "Connect Zotero", "zotero-refused")):
-            self.press(label)
-            self.type("notarealkey000000000000")
-            self.keyboard_away()
-            self.press(button)
-            time.sleep(15)
-            self.shot(shot)
+        self.press("Zotero API key")
+        self.type("notarealkey000000000000")
+        self.keyboard_away()
+        self.press("Connect Zotero")
+        self.j.wait(r"(?i).*(refused|not|couldn.t|isn.t).*(key|zotero).*|.*Zotero.*(refused|problem).*", seconds=60)
+        self.shot("zotero-refused")
+        self.start("Margins")
+        self.tap("Export Margins")
+        self.press("Readwise and Zotero")
+        self.press("Readwise access token")
+        self.type("notarealkey000000000000")
+        self.keyboard_away()
+        self.press("Connect Readwise")
+        self.seek("Send Margins to Readwise")
+        self.shot("readwise-saved")
+        self.press("Send Margins to Readwise")
+        time.sleep(3)
+        self.shot("readwise-send")
+        time.sleep(5)
+        self.shot("readwise-send-later")
 
 
 THIRD = ("voice_resume", "voice_kokoro", "voice_james", "voice_phone", "replies", "listen_back", "notes_folder",
