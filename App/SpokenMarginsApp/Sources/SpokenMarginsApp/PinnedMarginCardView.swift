@@ -964,10 +964,15 @@ struct LinkNoteScroll<Words: View>: View {
         WholeLinesHeight(line: line, under: under) {
             ScrollView { words() }
                 .scrollBounceBehavior(.basedOnSize)
-                .scrollTargetBehavior(WholeLineScrollTarget(line: line))
+                .scrollTargetBehavior(WholeLineScrollTarget(line: line, under: under))
                 .onScrollGeometryChange(for: Bool.self) { geometry in
                     geometry.contentOffset.y + geometry.containerSize.height < geometry.contentSize.height - 1
-                } action: { _, more in moreBelow = more }
+                } action: { _, more in
+                    moreBelow = more
+                    #if DEBUG
+                    PlayerSplitRoomProbe.moreWordsBelow = more
+                    #endif
+                }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("marginCard.noteScroll")
         }
@@ -1024,10 +1029,15 @@ private struct WholeLinesHeight: Layout {
 
 private struct WholeLineScrollTarget: ScrollTargetBehavior {
     let line: CGFloat
+    let under: LinesUnderHeadline?
 
     func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-        let end = max(context.contentSize.height - context.containerSize.height, 0)
-        let rest = CGFloat(ScrollLines.rest(offset: Double(target.rect.origin.y), line: Double(line)))
-        target.rect.origin.y = min(max(rest, 0), end)
+        let viewport = Double(context.containerSize.height), offset = Double(target.rect.origin.y)
+        let end = Double(context.contentSize.height) - viewport
+        target.rect.origin.y = CGFloat(
+            under.map {
+                ScrollLines.rest(offset: offset, viewport: viewport, head: Double($0.height), headLine: Double(line),
+                                 gap: Double($0.gap), line: Double($0.line), end: end)
+            } ?? ScrollLines.rest(offset: offset, line: Double(line), end: end))
     }
 }

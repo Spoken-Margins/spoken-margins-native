@@ -579,6 +579,45 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
         }
     }
 
+    /// Test Desk on 789d36ec, iPhone SE: a flick to the end of the countdown's words rested short of it, with the last line's
+    /// tails cut and the chevron still up. Ends the drag through the scroll view's delegate, as a finger leaving does.
+    func testWordsScrolledToTheirEndShowTheLastLineWholeAndNoChevron() async throws {
+        let card = PinnedMarginCard(
+            subject: .friend("Ada"), stage: .comingUp(msRemaining: 42_000), position: "1 of 4", voiceTime: nil, noun: .episode,
+            nextPress: .seekToLeadIn(mediaTimeMs: 60_000), run: .review, canStartEarlier: true)
+        let size = DynamicTypeSize.large, width: CGFloat = 375
+        let uncapped = try mountCard(card, size: size, width: width, cap: nil, onItsSide: false)
+        _ = try await uncapped.waitForNode("the uncapped detail") { $0.identifier == "marginCard.detail" }
+        let bottom = try XCTUnwrap(Self.buttons(of: card, size: size, in: uncapped.nodes()).map(\.frame.maxY).max())
+        let top = try XCTUnwrap(uncapped.nodes().first { Self.isHeadline($0) }).frame.minY
+        uncapped.close()
+        for short in [4, 9, 15] as [CGFloat] {
+            PlayerSplitRoomProbe.moreWordsBelow = true
+            let mounted = try mountCard(card, size: size, width: width, cap: bottom - top - short, onItsSide: false)
+            defer { mounted.close() }
+            _ = try await mounted.waitForNode("\(short) pt short: the scroll") { $0.identifier == "marginCard.noteScroll" }
+            let scroll = try XCTUnwrap(Self.scrollView(in: mounted.window), "\(short) pt short: no scroll view")
+            let end = scroll.contentSize.height - scroll.bounds.height
+            XCTAssertGreaterThan(end, 1, "\(short) pt short: nothing to scroll")
+            var rest = CGPoint(x: 0, y: end)
+            let delegate = try XCTUnwrap(scroll.delegate)
+            XCTAssertTrue(delegate.responds(to: #selector(UIScrollViewDelegate.scrollViewWillEndDragging(_:withVelocity:targetContentOffset:))),
+                          "the scroll's resting place can't be asked for")
+            delegate.scrollViewWillEndDragging?(scroll, withVelocity: .zero, targetContentOffset: &rest)
+            XCTAssertEqual(rest.y, end, accuracy: 0.5, "\(short) pt short: it rests \(end - rest.y) pt before its end")
+            scroll.setContentOffset(rest, animated: false)
+            let deadline = ContinuousClock.now + .seconds(10)
+            while PlayerSplitRoomProbe.moreWordsBelow, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(30)) }
+            XCTAssertFalse(PlayerSplitRoomProbe.moreWordsBelow, "\(short) pt short: the chevron still says there is more")
+        }
+    }
+
+    private static func scrollView(in view: UIView) -> UIScrollView? {
+        if let scroll = view as? UIScrollView { return scroll }
+        for child in view.subviews { if let found = scrollView(in: child) { return found } }
+        return nil
+    }
+
     /// #7247, Test Desk on 831a5e4d: at the largest size on an iPhone SE "Want your Margins as text too?" showed only the tops
     /// of its first line above Yes. In the player's room the question is whole and both answers are on the card.
     func testTheSpeechQuestionIsWholeInAShortRoomAtTheLargestSize() async throws {

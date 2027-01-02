@@ -4041,6 +4041,8 @@ enum PlayerSplitRoomProbe {
     static var slotInsets = ""
     static var card = ""
     static var cardDrawn: CGRect = .null
+    /// Whether a card's scrolled words have more below, which is when its chevron shows.
+    static var moreWordsBelow = true
     /// The tallest the player's own content has measured since a test set this to 0. Taller than the window means the pane
     /// grew past its room (#6910).
     static var tallestScreen: CGFloat = 0

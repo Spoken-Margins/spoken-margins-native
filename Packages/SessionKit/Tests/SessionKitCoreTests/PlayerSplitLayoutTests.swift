@@ -365,7 +365,27 @@ final class PlayerSplitLayoutTests: XCTestCase {
         XCTAssertEqual(ScrollLines.height(room: 190, line: 52.5), 157.5)
         XCTAssertEqual(ScrollLines.height(room: 157.5, line: 52.5), 157.5)
         XCTAssertEqual(ScrollLines.height(room: 20, line: 52.5), 52.5)
-        XCTAssertEqual(ScrollLines.rest(offset: 80, line: 52.5), 105)
-        XCTAssertEqual(ScrollLines.rest(offset: 20, line: 52.5), 0)
+        XCTAssertEqual(ScrollLines.rest(offset: 80, line: 52.5, end: 210), 105)
+        XCTAssertEqual(ScrollLines.rest(offset: 20, line: 52.5, end: 210), 0)
+        XCTAssertEqual(ScrollLines.rest(offset: 200, line: 52.5, end: 210), 210)
+        XCTAssertEqual(ScrollLines.rest(offset: 165, line: 52.5, end: 210), 157.5)
+    }
+
+    /// Test Desk on 789d36ec: scrolled to its end, the countdown's second line rested with its tails cut and the chevron up.
+    /// The end was 24 pt down and the scroll stopped at the nearest 20 pt line.
+    func testAScrollToTheEndRestsAtTheEnd() {
+        for offset in [24, 21, 13] as [Double] {
+            XCTAssertEqual(ScrollLines.rest(offset: offset, line: 20.3, end: 24), 24, "from \(offset)")
+        }
+        XCTAssertEqual(ScrollLines.rest(offset: 5, line: 20.3, end: 24), 0)
+        func underHeadline(_ offset: Double, viewport: Double, lines: Double) -> Double {
+            ScrollLines.rest(offset: offset, viewport: viewport, head: 40, headLine: 20, gap: 8, line: 15, end: 48 + 15 * lines - viewport)
+        }
+        XCTAssertEqual(underHeadline(23, viewport: 40, lines: 1), 23)
+        XCTAssertEqual(underHeadline(20, viewport: 40, lines: 1), 23)
+        XCTAssertEqual(underHeadline(20, viewport: 40, lines: 2), 23, "the first smaller line's end is at the bottom edge")
+        XCTAssertEqual(underHeadline(36, viewport: 40, lines: 2), 38)
+        XCTAssertEqual(underHeadline(19, viewport: 20, lines: 1), 20, "the headline's second line")
+        XCTAssertEqual(ScrollLines.rest(offset: 30, line: 20, end: -5), 0, "nothing to scroll")
     }
 }
