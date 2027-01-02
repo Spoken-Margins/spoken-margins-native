@@ -226,27 +226,3 @@ private struct FloatingSpotLayout: Layout {
         }
     }
 }
-
-/// A row of the page that a card's bottom edge would cut in half is covered whole, in the page's own colour (#7112, Test Desk
-/// on 831a5e4d: half an item's title under "Margin from Ada is here"). Drawn over, not hidden, so nothing moves, VoiceOver
-/// still reads it, and a tap can't reach a switch nobody can see.
-private struct CoveredWhenCut: ViewModifier {
-    let edge: CGFloat?
-    let space: String
-
-    func body(content: Content) -> some View {
-        content.overlay {
-            if let edge {
-                GeometryReader { row in
-                    AppColors.listeningBackground
-                        .opacity(row.frame(in: .named(space)).minY < edge ? 1 : 0)
-                }
-                .accessibilityHidden(true)
-            }
-        }
-    }
-}
-
-extension View {
-    func coveredWhenCut(above edge: CGFloat?, in space: String) -> some View { modifier(CoveredWhenCut(edge: edge, space: space)) }
-}
