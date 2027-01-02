@@ -144,15 +144,7 @@ extension Gate1AppModel {
         Task {
             let settled = (try? await settle.value) ?? []
             await OutsideBookShelf.shared.loadIfNeeded(store: store)
-            for itemId in settled {
-                // The photo lookup loaded at launch, maybe from the file before this write.
-                if let directory, let record = await Task.detached(priority: .utility, operation: {
-                    LiveSessionRecord.load(itemId: itemId, from: directory)
-                }).value {
-                    SavedMarginPhotoIndex.shared.add(record)
-                }
-                await OutsideBookShelf.shared.reload(itemId: itemId, store: store)
-            }
+            for itemId in settled { await OutsideBookShelf.shared.reload(itemId: itemId, store: store) }
         }
     }
 }
