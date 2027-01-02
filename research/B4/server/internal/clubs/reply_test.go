@@ -119,11 +119,11 @@ func TestReplyBoxCaps(t *testing.T) {
 	if _, err := s.Post(c.id, c.post, answer(links.SealedOverhead, ""), t0); !errors.Is(err, ErrClubFull) {
 		t.Fatalf("past 50 MB: %v, want ErrClubFull", err)
 	}
-	// Reply boxes count against the clubs' one pool.
-	if s.Total() != 5*int64(ReplyMaxPostBytes) {
-		t.Fatalf("pool total %d", s.Total())
+	// Reply boxes count against their own pool, and nothing against the clubs'.
+	if s.ReplyTotal() != 5*int64(ReplyMaxPostBytes) || s.Total() != 0 {
+		t.Fatalf("reply pool %d, clubs' pool %d", s.ReplyTotal(), s.Total())
 	}
-	s.Limits.MaxTotalBytes = s.Total() + 10
+	s.Limits.MaxReplyTotalBytes = s.ReplyTotal() + 10
 	c2 := newClub(7)
 	madeReply(t, s, c2)
 	if _, err := s.Post(c2.id, c2.post, answer(100, "x"), t0); !errors.Is(err, ErrFull) {
@@ -171,8 +171,8 @@ func TestPostsStopWithTheLinkAndReadsGoOnSevenDays(t *testing.T) {
 		t.Fatalf("sweep at readsUntil: %d %v", n, err)
 	}
 	assertOnlyTombstone(t, s, c.id)
-	if s.Total() != 0 {
-		t.Fatalf("an ended box still counts %d bytes", s.Total())
+	if s.ReplyTotal() != 0 {
+		t.Fatalf("an ended box still counts %d bytes", s.ReplyTotal())
 	}
 	if info := s.Box(c.id); info.LinkID != "" {
 		t.Fatal("an ended box still names its link")
@@ -379,12 +379,12 @@ func TestARetryOfTheSameSealedAnswerIsStoredOnce(t *testing.T) {
 	if err != nil || seq != 1 {
 		t.Fatalf("first post: %d %v", seq, err)
 	}
-	total := s.Total()
+	total := s.ReplyTotal()
 	if again, err := s.Post(c.id, c.post, first, t0.Add(time.Minute)); err != nil || again != 1 {
 		t.Fatalf("the same bytes again: %d %v, want 1 nil", again, err)
 	}
-	if got, _ := s.List(c.id, c.read, 0, t0); len(got) != 1 || s.Total() != total {
-		t.Fatalf("after a retry the box lists %v and the pool holds %d, want one post and %d", got, s.Total(), total)
+	if got, _ := s.List(c.id, c.read, 0, t0); len(got) != 1 || s.ReplyTotal() != total {
+		t.Fatalf("after a retry the box lists %v and the pool holds %d, want one post and %d", got, s.ReplyTotal(), total)
 	}
 	if other, err := s.Post(c.id, c.post, answer(100, "another answer"), t0); err != nil || other != 2 {
 		t.Fatalf("another answer of the same size: %d %v, want 2 nil", other, err)
@@ -407,5 +407,34 @@ func TestARetryOfTheSameSealedAnswerIsStoredOnce(t *testing.T) {
 	}
 	if got, _ := s.List(c.id, c.read, 0, t0); len(got) != ReplyMaxPosts {
 		t.Fatalf("the box lists %d posts, want %d", len(got), ReplyMaxPosts)
+	}
+}
+
+// Clubs and reply boxes can't crowd each other out: with either pool full the other still takes posts, and a
+// restart counts each box in its own pool.
+func TestClubsAndReplyBoxesHaveSeparatePools(t *testing.T) {
+	s, box, book := open(t), newClub(21), newClub(22)
+	madeReply(t, s, box)
+	if _, err := s.Create(book.id, book.readHash, book.postHash, sealed(links.PartClubHeader, 64, "h"), t0); err != nil {
+		t.Fatal(err)
+	}
+	post := func(c club, name string) error { _, err := s.Post(c.id, c.post, answer(100, name), t0); return err }
+	s.Limits = Limits{MaxTotalBytes: s.Total() + 10}
+	if err := post(book, "c1"); !errors.Is(err, ErrFull) {
+		t.Fatalf("a post past the clubs' pool: %v, want ErrFull", err)
+	}
+	if err := post(box, "a1"); err != nil {
+		t.Fatalf("an answer while the clubs' pool is full: %v", err)
+	}
+	s.Limits = Limits{MaxReplyTotalBytes: s.ReplyTotal() + 10}
+	if err := post(box, "a2"); !errors.Is(err, ErrFull) {
+		t.Fatalf("an answer past the reply pool: %v, want ErrFull", err)
+	}
+	if err := post(book, "c1"); err != nil {
+		t.Fatalf("a club post while the reply pool is full: %v", err)
+	}
+	again, err := OpenStore(s.dir)
+	if err != nil || again.Total() != s.Total() || again.ReplyTotal() != s.ReplyTotal() || again.ReplyTotal() != 100 {
+		t.Fatalf("after a restart: clubs %d, replies %d (%v), want %d and %d", again.Total(), again.ReplyTotal(), err, s.Total(), s.ReplyTotal())
 	}
 }
