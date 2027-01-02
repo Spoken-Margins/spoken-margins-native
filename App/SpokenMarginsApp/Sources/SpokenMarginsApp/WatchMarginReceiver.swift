@@ -35,6 +35,9 @@ final class WatchMarginReceiver: NSObject {
     var removeMarks: ([String]) -> Void = { LiveSessionMarkQueue.remove($0) }
     /// True while a pass that has yet to read the Marks is queued, so the 500 ms poll doesn't queue more behind it.
     private var markPassQueued = false
+    /// Resumes taken from their queue and not yet applied: the next filing of Marks applies them first, whichever pass
+    /// it is, so a pass already under way can't file a Mark ahead of the Resume tapped before it.
+    private var pendingResumes: [(sessionId: String, at: Date)] = []
     /// Waiting Resumes tapped on the Lock Screen card (#2883), removed as they are read.
     var drainResumes: () -> [(sessionId: String, at: Date)] = { LiveSessionResumeQueue.drain() }
     /// What was last sent to the Watch as the session state, kept for the launch check and tests.
@@ -145,26 +148,30 @@ final class WatchMarginReceiver: NSObject {
 
     /// Files Lock Screen Marks now, if any are waiting. Cheap when none are.
     func fileWaitingMarks() {
-        let resumes = drainResumes()
-        guard !resumes.isEmpty || (!markPassQueued && !waitingMarks().isEmpty) else { return }
+        pendingResumes += drainResumes()
+        guard !markPassQueued, !pendingResumes.isEmpty || !waitingMarks().isEmpty else { return }
         markPassQueued = true
         let previous = lastPass
         let pass = Task { [weak self] in
             await previous?.value
-            if await self?.fileMarks(resumes: resumes) == true { self?.announceChange() }
+            if await self?.fileMarks() == true { self?.announceChange() }
         }
         lastPass = pass
     }
 
     /// Applies Resumes, then files the waiting Marks. Returns true when something changed.
-    private func fileMarks(resumes: [(sessionId: String, at: Date)] = []) async -> Bool {
+    private func fileMarks() async -> Bool {
         markPassQueued = false
         return await LiveSessionMarkFiling.run(
             files: files,
             waiting: waitingMarks,
             remove: removeMarks,
             // A Resume tapped before a Mark opens the session the Mark belongs in.
-            applyResumes: { await self.apply(resumes + self.drainResumes()) },
+            applyResumes: {
+                let resumes = self.pendingResumes + self.drainResumes()
+                self.pendingResumes = []
+                return await self.apply(resumes)
+            },
             playerRuns: { PlayerRunController.runs() },
             filesAttached: { PlayerRunController.filesAttached() },
             prepare: { await PlayerRunController.prepareForPlacement() },
