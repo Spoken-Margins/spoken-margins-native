@@ -149,19 +149,24 @@ def sparse_exp(ep, c, o, sender):
     X = published(ep, sender)
     if o.get('times') == 'none':
         at = untimed(ep); X = sparse.Transcript([(w, float(x) * c.seconds / at[-1]) for w, x in zip(ep.tokens[ep.lo:ep.hi + 1], at)], timed=False)
+    if o.get('text') == 'whole':   # every word of the page or book, spoken or not; times=none only
+        assert o.get('times') == 'none'; first, ep.lo, ep.hi = (ep.lo, ep.hi), 0, len(ep.tokens) - 1; at = untimed(ep)
+        X = sparse.Transcript([(w, float(x) * c.seconds / at[-1]) for w, x in zip(ep.tokens, at)], timed=False)
+    if o.get('text') == 'whole': ep.lo, ep.hi = first
     rows = []; T = [i for i in c.targets(int(o.get('n', 12))) if sender.places(ep.time[i])]
+    base = 0 if o.get('text') == 'whole' else ep.lo
     raw = c.real if o.get('audio') == 'real' else c.quick
     hear = lambda a, n: [(s, w) for w, s in toks_timed(raw(a, n))]
     def row(rule, i, f, **k):
         tr = c.truth(i); rows.append(dict(rule=rule, t=i, how=f.outcome, result=grade(f.time, tr), err=abs(f.time - tr[-1]) if f.time is not None and tr else None, seconds=f.seconds, windows=f.windows, there=bool(tr), **k))
     if 'alone' in o.get('ways', 'alone,row,infer'):
-        for i in T: row('hear the spot, one Margin', i, sparse.Listener(X, hear, c.seconds, R).place(i - ep.lo))
+        for i in T: row('hear the spot, one Margin', i, sparse.Listener(X, hear, c.seconds, R).place(i - base))
     if 'row' in o.get('ways', 'alone,row,infer'):
         L = sparse.Listener(X, hear, c.seconds, R)
-        for k, i in enumerate(T): row('hear the spot, all Margins', i, L.place(i - ep.lo), order=k)
+        for k, i in enumerate(T): row('hear the spot, all Margins', i, L.place(i - base), order=k)
     if 'infer' in o.get('ways', 'alone,row,infer'):
         L = sparse.Listener(X, hear, c.seconds, R)
-        for k, i in enumerate(T): row('infer between, all Margins', i, L.infer(i - ep.lo), order=k)
+        for k, i in enumerate(T): row('infer between, all Margins', i, L.infer(i - base), order=k)
     return rows
 
 def spot_exp(ep, c, o):
@@ -183,9 +188,11 @@ def spot_exp(ep, c, o):
 
 def landmark_exp(ep, c, o, sender):
     T = [i for i in c.targets(int(o.get('n', 12))) if sender.places(ep.time[i])]; S = [sender.places(ep.time[i])[-1] for i in T]
-    t = time.time(); r = swift([dict(op='land', sender=f'{c.work}/{ep.id}.sender.mp3', listener=c.path, times=[int(x * 1000) for x in S])])[0]; t = time.time() - t
+    ask = lambda ts: swift([dict(op='land', sender=f'{c.work}/{ep.id}.sender.mp3', listener=c.path, times=[int(x * 1000) for x in ts])])[0]
+    t = time.time(); alone = o.get('one') == '1'; R = [ask([x]) for x in S] if alone else [ask(S)]; t = time.time() - t   # one=1: each Margin gets the whole 24 MB budget
     rows = []
-    for k, i in enumerate(T):
+    for m, i in enumerate(T):
+        r, k = (R[m], 0) if alone else (R[0], m)
         ms = r['placed'].get(str(k), -1); at = ms / 1000 if ms >= 0 else None; tr = c.truth(i)
         rows.append(dict(rule='app landmarks', t=i, result=grade(at, tr), err=abs(at - tr[-1]) if at is not None and tr else None, there=bool(tr), why=r['why'].get(str(k), '') or r['stop'], mb=r['bytes'] / 1e6, took=t))
     return rows

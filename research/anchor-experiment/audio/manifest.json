@@ -1,0 +1,490 @@
+[
+ {
+  "id": "curious-066254",
+  "show": "curious",
+  "split": "test",
+  "title": "The Astronaut Training Pool",
+  "page": "https://www.nasa.gov/podcasts/curious-universe/the-astronaut-training-pool/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/07/ep3theastronauttrainingpool.mp3",
+   "b": "https://chrt.fm/track/477F33/traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION8075219800.mp3?updated=1747854039"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "curious-096766",
+  "show": "curious",
+  "split": "test",
+  "title": "Field Notes: Astronaut Shannon Walker",
+  "page": "https://www.nasa.gov/podcasts/curious-universe/field-notes-astronaut-shannon-walker/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/07/cu_4_field_notes_shannon_walker_master_mixdown4.mp3",
+   "b": "https://chrt.fm/track/477F33/traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION1399365108.mp3?updated=1747852740"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "curious-112981",
+  "show": "curious",
+  "split": "test",
+  "title": "Mysteries of the Moon",
+  "page": "https://www.nasa.gov/podcasts/curious-universe/mysteries-of-the-moon/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/07/mysteries_of_the_moon.mp3",
+   "b": "https://chrt.fm/track/477F33/traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION7166610424.mp3?updated=1747852995"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "curious-185669",
+  "show": "curious",
+  "split": "tune",
+  "title": "Special Delivery from Outer Space",
+  "page": "https://www.nasa.gov/podcasts/curious-universe/special-delivery-from-outer-space/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/12/specialdeliveryfromouterspace.mp3",
+   "b": "https://chrt.fm/track/477F33/traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION9905986116.mp3?updated=1749062161"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "curious-532517",
+  "show": "curious",
+  "split": "tune",
+  "title": "Curious Universe: Building Highways in the Sky",
+  "page": "https://www.nasa.gov/podcasts/curious-universe/building-highways-in-the-sky/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/07/building_highways_in_the_sky.mp3",
+   "b": "https://chrt.fm/track/477F33/traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION2494560516.mp3?updated=1747853509"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "curious-707572",
+  "show": "curious",
+  "split": "test",
+  "title": "Meet the Artemis III Crew",
+  "page": "https://www.nasa.gov/podcasts/curious-universe/meet-the-artemis-iii-crew/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2026/06/meet-the-artemis-iii-crew-curious-universe-version.mp3",
+   "b": "https://chrt.fm/track/477F33/traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION6756666120.mp3"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "curious-756869",
+  "show": "curious",
+  "split": "test",
+  "title": "Field Notes: Nhulunbuy, Australia",
+  "page": "https://www.nasa.gov/podcasts/curious-universe/field-notes-nhulunbuy-australia/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/07/field_notes_nhulunbuy_australia.mp3",
+   "b": "https://chrt.fm/track/477F33/traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION8251936851.mp3?updated=1747852501"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "hpr-4226",
+  "show": "hpr",
+  "split": "tune",
+  "title": "HPR 4226",
+  "page": "https://hackerpublicradio.org/eps/hpr4226/",
+  "licence": "CC BY-SA 4.0",
+  "copies": {
+   "a": "https://hub.hackerpublicradio.org/ccdn.php?filename=/eps/hpr4226/hpr4226.mp3",
+   "b": "https://hub.hackerpublicradio.org/ccdn.php?filename=/eps/hpr4226/hpr4226.ogg"
+  },
+  "text": "publisher's own machine transcript"
+ },
+ {
+  "id": "hpr-4264",
+  "show": "hpr",
+  "split": "test",
+  "title": "HPR 4264",
+  "page": "https://hackerpublicradio.org/eps/hpr4264/",
+  "licence": "CC BY-SA 4.0",
+  "copies": {
+   "a": "https://hub.hackerpublicradio.org/ccdn.php?filename=/eps/hpr4264/hpr4264.mp3",
+   "b": "https://hub.hackerpublicradio.org/ccdn.php?filename=/eps/hpr4264/hpr4264.ogg"
+  },
+  "text": "publisher's own machine transcript"
+ },
+ {
+  "id": "hpr-4308",
+  "show": "hpr",
+  "split": "test",
+  "title": "HPR 4308",
+  "page": "https://hackerpublicradio.org/eps/hpr4308/",
+  "licence": "CC BY-SA 4.0",
+  "copies": {
+   "a": "https://hub.hackerpublicradio.org/ccdn.php?filename=/eps/hpr4308/hpr4308.mp3",
+   "b": "https://hub.hackerpublicradio.org/ccdn.php?filename=/eps/hpr4308/hpr4308.ogg"
+  },
+  "text": "publisher's own machine transcript"
+ },
+ {
+  "id": "hpr-4402",
+  "show": "hpr",
+  "split": "tune",
+  "title": "HPR 4402",
+  "page": "https://hackerpublicradio.org/eps/hpr4402/",
+  "licence": "CC BY-SA 4.0",
+  "copies": {
+   "a": "https://hub.hackerpublicradio.org/ccdn.php?filename=/eps/hpr4402/hpr4402.mp3",
+   "b": "https://hub.hackerpublicradio.org/ccdn.php?filename=/eps/hpr4402/hpr4402.ogg"
+  },
+  "text": "publisher's own machine transcript"
+ },
+ {
+  "id": "hpr-4470",
+  "show": "hpr",
+  "split": "test",
+  "title": "HPR 4470",
+  "page": "https://hackerpublicradio.org/eps/hpr4470/",
+  "licence": "CC BY-SA 4.0",
+  "copies": {
+   "a": "https://hub.hackerpublicradio.org/ccdn.php?filename=/eps/hpr4470/hpr4470.mp3",
+   "b": "https://hub.hackerpublicradio.org/ccdn.php?filename=/eps/hpr4470/hpr4470.ogg"
+  },
+  "text": "publisher's own machine transcript"
+ },
+ {
+  "id": "hpr-4507",
+  "show": "hpr",
+  "split": "test",
+  "title": "HPR 4507",
+  "page": "https://hackerpublicradio.org/eps/hpr4507/",
+  "licence": "CC BY-SA 4.0",
+  "copies": {
+   "a": "https://hub.hackerpublicradio.org/ccdn.php?filename=/eps/hpr4507/hpr4507.mp3",
+   "b": "https://hub.hackerpublicradio.org/ccdn.php?filename=/eps/hpr4507/hpr4507.ogg"
+  },
+  "text": "publisher's own machine transcript"
+ },
+ {
+  "id": "hpr-4571",
+  "show": "hpr",
+  "split": "tune",
+  "title": "HPR 4571",
+  "page": "https://hackerpublicradio.org/eps/hpr4571/",
+  "licence": "CC BY-SA 4.0",
+  "copies": {
+   "a": "https://hub.hackerpublicradio.org/ccdn.php?filename=/eps/hpr4571/hpr4571.mp3",
+   "b": "https://hub.hackerpublicradio.org/ccdn.php?filename=/eps/hpr4571/hpr4571.ogg"
+  },
+  "text": "publisher's own machine transcript"
+ },
+ {
+  "id": "hpr-4710",
+  "show": "hpr",
+  "split": "tune",
+  "title": "HPR 4710",
+  "page": "https://hackerpublicradio.org/eps/hpr4710/",
+  "licence": "CC BY-SA 4.0",
+  "copies": {
+   "a": "https://hub.hackerpublicradio.org/ccdn.php?filename=/eps/hpr4710/hpr4710.mp3",
+   "b": "https://hub.hackerpublicradio.org/ccdn.php?filename=/eps/hpr4710/hpr4710.ogg"
+  },
+  "text": "publisher's own machine transcript"
+ },
+ {
+  "id": "hpr-4711",
+  "show": "hpr",
+  "split": "test",
+  "title": "HPR 4711",
+  "page": "https://hackerpublicradio.org/eps/hpr4711/",
+  "licence": "CC BY-SA 4.0",
+  "copies": {
+   "a": "https://hub.hackerpublicradio.org/ccdn.php?filename=/eps/hpr4711/hpr4711.mp3",
+   "b": "https://hub.hackerpublicradio.org/ccdn.php?filename=/eps/hpr4711/hpr4711.ogg"
+  },
+  "text": "publisher's own machine transcript"
+ },
+ {
+  "id": "hwhap-014286",
+  "show": "hwhap",
+  "split": "test",
+  "title": "Eat Like a Martian",
+  "page": "https://www.nasa.gov/podcasts/houston-we-have-a-podcast/eat-like-a-martian/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/07/ep164_eat_like_a_martian_.mp3",
+   "b": "https://traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION6229934311.mp3?updated=1746022865"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "hwhap-088730",
+  "show": "hwhap",
+  "split": "tune",
+  "title": "Captain and Commander",
+  "page": "https://www.nasa.gov/podcasts/houston-we-have-a-podcast/captain-and-commander/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/07/ep138_captain_and_commander.mp3",
+   "b": "https://traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION7876191076.mp3?updated=1746025611"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "hwhap-113033",
+  "show": "hwhap",
+  "split": "test",
+  "title": "Mapping Lunar Ice",
+  "page": "https://www.nasa.gov/podcasts/houston-we-have-a-podcast/mapping-lunar-ice/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/07/ep242_lunar_ice_cubes.mp3",
+   "b": "https://traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION4962654362.mp3?updated=1745336392"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "hwhap-149430",
+  "show": "hwhap",
+  "split": "test",
+  "title": "Mission Patches",
+  "page": "https://www.nasa.gov/podcasts/houston-we-have-a-podcast/mission-patches/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/07/ep130_mission_patches.mp3",
+   "b": "https://traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION2015486292.mp3?updated=1746028065"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "hwhap-237059",
+  "show": "hwhap",
+  "split": "tune",
+  "title": "Apollo 13",
+  "page": "https://www.nasa.gov/podcasts/houston-we-have-a-podcast/apollo-13/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/07/ep139_apollo_13.mp3",
+   "b": "https://traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION5012351260.mp3?updated=1746025594"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "hwhap-249736",
+  "show": "hwhap",
+  "split": "tune",
+  "title": "The Heroes Behind the Heroes",
+  "page": "https://www.nasa.gov/podcasts/houston-we-have-a-podcast/the-heroes-behind-the-heroes/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/07/ep88_heroesbehindheroes_pt1.mp3",
+   "b": "https://traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION1571438616.mp3?updated=1746027202"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "hwhap-602339",
+  "show": "hwhap",
+  "split": "test",
+  "title": "Lunar Surface Research",
+  "page": "https://www.nasa.gov/podcasts/houston-we-have-a-podcast/lunar-surface-research/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2025/08/ep396-lunar-surface-research.mp3",
+   "b": "https://traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION2721222939.mp3?updated=1754659074"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "hwhap-686210",
+  "show": "hwhap",
+  "split": "tune",
+  "title": "Neutral Buoyancy",
+  "page": "https://www.nasa.gov/podcasts/houston-we-have-a-podcast/neutral-buoyancy/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/07/ep146_neutral_buoyancy.mp3",
+   "b": "https://traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION9916519254.mp3?updated=1746025456"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "hwhap-802293",
+  "show": "hwhap",
+  "split": "test",
+  "title": "We're Not in Kansas Anymore",
+  "page": "https://www.nasa.gov/podcasts/houston-we-have-a-podcast/were-not-in-kansas-anymore/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/07/ep65_not_in_kansas.mp3",
+   "b": "https://traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION3508204649.mp3?updated=1746028393"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "hwhap-849039",
+  "show": "hwhap",
+  "split": "tune",
+  "title": "Private Astronauts",
+  "page": "https://www.nasa.gov/podcasts/houston-we-have-a-podcast/private-astronauts-2/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/07/ep212_private_astronauts.mp3",
+   "b": "https://traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION9617271781.mp3?updated=1745435969"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "librivox-119-5",
+  "show": "librivox",
+  "split": "test",
+  "title": "Art of War: 11 - The Nine Situations",
+  "page": "https://librivox.org/the-art-of-war-by-sun-tzu/",
+  "licence": "Public domain",
+  "copies": {
+   "a": "https://www.archive.org/download/art_of_war_librivox/art_of_war_11_sun_tzu_64kb.mp3"
+  },
+  "text": "Project Gutenberg 17405"
+ },
+ {
+  "id": "librivox-314-2",
+  "show": "librivox",
+  "split": "test",
+  "title": "Adventures of Sherlock Holmes: A Case of Identity",
+  "page": "https://librivox.org/the-adventures-of-sherlock-holmes/",
+  "licence": "Public domain",
+  "copies": {
+   "a": "https://www.archive.org/download/adventures_holmes/adventureholmes_03_doyle_64kb.mp3"
+  },
+  "text": "Project Gutenberg 1661"
+ },
+ {
+  "id": "librivox-381-6",
+  "show": "librivox",
+  "split": "test",
+  "title": "Frankenstein, or The Modern Prometheus: 06 - Chapter 7",
+  "page": "https://librivox.org/frankenstein-or-modern-prometheus-by-mary-w-shelley/",
+  "licence": "Public domain",
+  "copies": {
+   "a": "https://www.archive.org/download/frankenstein_shelley/frankenstein_06_shelley_64kb.mp3"
+  },
+  "text": "Project Gutenberg 84"
+ },
+ {
+  "id": "librivox-549-3",
+  "show": "librivox",
+  "split": "test",
+  "title": "Walden: Chapter 1, Part 4",
+  "page": "https://librivox.org/walden-by-henry-david-thoreau/",
+  "licence": "Public domain",
+  "copies": {
+   "a": "https://www.archive.org/download/walden_librivox/walden_c01_p04_64kb.mp3"
+  },
+  "text": "Project Gutenberg 205"
+ },
+ {
+  "id": "librivox-615-4",
+  "show": "librivox",
+  "split": "test",
+  "title": "Origin of Species by Means of Natural Selection: Natural Selection; or the Survival of the Fittest \u2013 Part 1",
+  "page": "https://librivox.org/the-origin-of-species-by-charles-darwin/",
+  "licence": "Public domain",
+  "copies": {
+   "a": "https://www.archive.org/download/origin_species_librivox/origin_of_species_04A_darwin_64kb.mp3"
+  },
+  "text": "Project Gutenberg 2009"
+ },
+ {
+  "id": "librivox-727-3",
+  "show": "librivox",
+  "split": "test",
+  "title": "Souls of Black Folk: Chapter 3 - Of Mr. Booker T. Washington and Others",
+  "page": "https://librivox.org/souls-of-black-folks-by-web-du-bois/",
+  "licence": "Public domain",
+  "copies": {
+   "a": "https://www.archive.org/download/souls_of_black_folk_librivox/souls_of_black_folk_03_du_bois_64kb.mp3"
+  },
+  "text": "Project Gutenberg 408"
+ },
+ {
+  "id": "smallsteps-143924",
+  "show": "smallsteps",
+  "split": "test",
+  "title": "Small Steps, Giant Leaps: Episode 19, Magic Inside the Orion Spacesuit",
+  "page": "https://www.nasa.gov/podcasts/small-steps-giant-leaps/small-steps-giant-leaps-episode-19-magic-inside-the-orion-spacesuit/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/07/episode-19-magic-inside-the-orion-spacesuit.mp3",
+   "b": "https://traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION1390807828.mp3?updated=1725385527"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "smallsteps-319963",
+  "show": "smallsteps",
+  "split": "test",
+  "title": "Small Steps, Giant Leaps: Episode 29, Centennial Challenges",
+  "page": "https://www.nasa.gov/podcasts/small-steps-giant-leaps/small-steps-giant-leaps-episode-29-centennial-challenges/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/07/episode-29-centennial-challenges.mp3",
+   "b": "https://traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION9278532510.mp3?updated=1725385522"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "smallsteps-447156",
+  "show": "smallsteps",
+  "split": "test",
+  "title": "Small Steps, Giant Leaps: Episode 20, Exploration Spacesuit Design",
+  "page": "https://www.nasa.gov/podcasts/small-steps-giant-leaps/small-steps-giant-leaps-episode-20-exploration-spacesuit-design/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/07/episode-20-exploration-spacesuit-design.mp3",
+   "b": "https://traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION2488332490.mp3?updated=1725385526"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "smallsteps-459989",
+  "show": "smallsteps",
+  "split": "test",
+  "title": "Small Steps, Giant Leaps: Episode 57, Shuttle Program Closeout Complexities",
+  "page": "https://www.nasa.gov/podcasts/small-steps-giant-leaps/small-steps-giant-leaps-episode-57-shuttle-program-closeout-complexities/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/07/episode-57-shuttle-program-closeout-complexities.mp3",
+   "b": "https://traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION8931716157.mp3?updated=1725385509"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "smallsteps-502825",
+  "show": "smallsteps",
+  "split": "test",
+  "title": "Small Steps, Giant Leaps: Episode 101: Artemis Missions",
+  "page": "https://www.nasa.gov/podcasts/small-steps-giant-leaps/small-steps-giant-leaps-episode-101-artemis-missions/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/06/episode-101-artemis-missions.mp3",
+   "b": "https://traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION2892155957.mp3?updated=1725385490"
+  },
+  "text": "human transcript"
+ },
+ {
+  "id": "smallsteps-739256",
+  "show": "smallsteps",
+  "split": "test",
+  "title": "Small Steps, Giant Leaps: Episode 92: Evolved Structures",
+  "page": "https://www.nasa.gov/podcasts/small-steps-giant-leaps/small-steps-giant-leaps-episode-92-evolved-structures/",
+  "licence": "NASA, US Government work",
+  "copies": {
+   "a": "https://www.nasa.gov/wp-content/uploads/2023/07/episode-92-evolved-structures.mp3",
+   "b": "https://traffic.megaphone.fm/NATIONALAERONAUTICSANDSPACEADMINISTRATION5345190502.mp3?updated=1725385494"
+  },
+  "text": "human transcript"
+ }
+]
