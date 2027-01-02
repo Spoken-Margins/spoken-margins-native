@@ -463,7 +463,7 @@ struct AIBriefFlow: View {
     private var heardRows: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
-                Label(answers.topic, systemImage: "sparkles")
+                Label(answers.trimmedCourseTopic, systemImage: "sparkles")
                     .foregroundStyle(AppColors.text)
                 Text(AIBriefJob.crashCourseTopicDetail(answers))
                     .font(.subheadline)

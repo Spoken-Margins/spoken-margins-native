@@ -264,6 +264,9 @@ final class AIBriefJobsTests: XCTestCase {
              "How did the idea of zero travel west \u{1F9EE}\u{1F30D}"),
             (String(repeating: "x", count: 39) + "\u{1F30D}yz", String(repeating: "x", count: 39) + "\u{1F30D}yz",
              String(repeating: "x", count: 39) + "\u{1F30D}"),
+            // A word-end cut that would keep almost nothing: cut at 40 instead.
+            ("Explain " + String(repeating: "y", count: 50), "Explain " + String(repeating: "y", count: 50),
+             "Explain " + String(repeating: "y", count: 32)),
         ]
         for (typed, question, name) in table {
             let once = prompt(.crashCourse(topic: typed, level: .basics, pace: .allAtOnce, quickFolderName: nil))

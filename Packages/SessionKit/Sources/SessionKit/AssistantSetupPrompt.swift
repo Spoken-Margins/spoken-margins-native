@@ -306,7 +306,8 @@ public enum AssistantSetupPrompt {
     }
 
     /// The Crash course's question as a collection's name: `cleanedTopic`, but a long one ends on a whole word, not
-    /// wherever the 40th character falls. A single word longer than that is still cut.
+    /// wherever the 40th character falls. Where that would keep under half the room (a long link or word), it is cut as
+    /// `cleanedTopic` cuts it.
     static func courseName(_ raw: String) -> String {
         let whole = FollowListName.cleaned(FollowListName.visible(quoteSafe(raw)).replacingOccurrences(of: ",", with: " "))
         guard whole.count > FollowListName.maxLength else { return cleanedTopic(raw) }
@@ -315,6 +316,7 @@ public enum AssistantSetupPrompt {
         guard let space = head.lastIndex(of: " ") else { return cleanedTopic(raw) }
         var name = head[..<space]
         while let last = name.last, " :;-–—(".contains(last) { name.removeLast() }
+        guard name.count >= FollowListName.maxLength / 2 else { return cleanedTopic(raw) }
         return cleanedTopic(String(name))
     }
 
