@@ -595,7 +595,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(self.jobs['check']['outputs']['sha'], '${{ steps.pick.outputs.sha }}')
         self.assertIn('check', self.jobs['approve']['needs'])
         self.assertEqual(self.jobs['approve']['if'],
-                         "${{ !cancelled() && needs.check.result == 'success' && github.ref == 'refs/heads/main' }}")
+                         "${{ !cancelled() && needs.check.result == 'success' && needs.journeys.result == 'success' && github.ref == 'refs/heads/main' }}")
         self.assertIn('approve', self.jobs['upload']['needs'])
         checkout = next(s for s in self.jobs['upload']['steps'] if 'actions/checkout@' in s.get('uses', ''))
         self.assertEqual(checkout['with']['ref'], '${{ needs.check.outputs.sha }}', 'uploads the commit that passed')

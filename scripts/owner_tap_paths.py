@@ -54,6 +54,8 @@ OWNER_TAP_FILES = frozenset({
     'scripts/deploy_check.py',
     'scripts/freeze-shipped-reader.sh',
     'scripts/hosted_t3_check.py',
+    'scripts/journeys_gate.py',  # holds an upload on a red journey (#7267)
+    'scripts/journeys_promotion_pr.py',  # runs with a token that can push
     'scripts/lane_merge_rules.py',
     'scripts/linux_core_tests.py',
     'scripts/main_slow.py',

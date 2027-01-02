@@ -19,19 +19,21 @@
 #      project.yml, refused if a `testflight/*` tag or App Store Connect already has it, and the merged PRs since the
 #      last upload tag. Refuses a commit without green `main-t3` and `release-launch` statuses (#6028). GET
 #      requests only.
-#   2. `notice` (no environment, no secrets): one comment as github-actions[bot] that @mentions the owner on the PR
+#   2. `journeys` (no environment, no secrets): the scripted journeys on that commit (scripts/journeys_gate.py, #7267).
+#      A red gating journey refuses, naming the script and the report. With no result it starts a journeys run and waits.
+#   3. `notice` (no environment, no secrets): one comment as github-actions[bot] that @mentions the owner on the PR
 #      behind the commit, saying what would ship and linking this run (scripts/testflight_upload.py notice).
-#   3. `approve` (environment `testflight-upload`: required reviewer uncomposed, prevent self-review, main only). It
+#   4. `approve` (environment `testflight-upload`: required reviewer uncomposed, prevent self-review, main only). It
 #      holds no secret and waits for his tap. It then checks the environment's rules and this run's approval itself
 #      (scripts/testflight_upload.py gate), since GitHub would create a missing environment with no rules and let
 #      the job straight through. Every later job needs it.
-#   4. `upload` (environment `phone-build`): archive the Release app with a placeholder signature, check the archive,
+#   5. `upload` (environment `phone-build`): archive the Release app with a placeholder signature, check the archive,
 #      then export with the App Store Connect method and upload in one xcodebuild call, the way the Mac does, with
 #      scripts/TestFlightUploadOptions.plist. Apple's cloud-managed distribution certificate signs it through the
 #      team API key, as in phone-build.yml, so no certificate lives on GitHub.
-#   5. `confirm` (environment `phone-build`, GET requests only): wait until App Store Connect lists the build, because
+#   6. `confirm` (environment `phone-build`, GET requests only): wait until App Store Connect lists the build, because
 #      "EXPORT SUCCEEDED" alone is not proof. A re-run of this job after a real upload waits again.
-#   6. `tag` (environment `agent-identity`): as the spoken-margins-agent App, the annotated tag
+#   7. `tag` (environment `agent-identity`): as the spoken-margins-agent App, the annotated tag
 #      testflight/<version>-build-N on the commit, carrying the archive's flags line (scripts/sm_live.py reads it).
 #
 # This run never assigns tester groups, submits for review or releases anything. Those stay the owner's own steps in
@@ -59,6 +61,11 @@
 # lower build number before anyone taps, a phone-build setting leaking into an upload, and an upload Xcode called
 # a success that App Store Connect never listed. Waste signal: uploads keep going out from the Mac anyway, or runs
 # sit unapproved for weeks.
+#
+# The journeys gate (#7267). Cost: seconds of a Linux job when the commit has a result; when it has none, one hosted
+# journeys run (90 to 120 macOS minutes) and a Linux job that polls once a minute until it ends. How often: once per
+# upload to testers. Catches: an upload going out on a red gating journey (12 of 45 reports on #184 were FAIL and none
+# stopped anything). Waste signal: it holds two uploads for a journey failure with no app bug behind it.
 name: testflight-upload
 
 on:
@@ -145,8 +152,30 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: python3 scripts/testflight_upload.py asc-check --build "$BUILD"
 
-  notice:
+  # Its own job, so the run that can start workflows holds no key, and `check` stays a five-minute job.
+  journeys:
     needs: check
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      actions: write  # start hosted-journeys on the commit when it has no result
+      issues: read    # the reports on #184
+    steps:
+      - name: Check the ref
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::main only"; exit 1; }'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Refuse a commit with a red gating journey, and wait for the journeys when it has none
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.check.outputs.sha }}
+        run: python3 scripts/journeys_gate.py check --sha "$SHA"
+
+  notice:
+    needs: [check, journeys]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -176,9 +205,9 @@ jobs:
           --last-tag "$LAST_TAG" --share-links "$SHARE_LINKS" --run-url "$RUN_URL" --why "$WHY"
 
   approve:
-    needs: [check, notice]
-    # A failed notice still leaves the run for the owner to find; a failed check never reaches him.
-    if: ${{ !cancelled() && needs.check.result == 'success' && github.ref == 'refs/heads/main' }}
+    needs: [check, journeys, notice]
+    # A failed notice still leaves the run for the owner to find; a failed check or journeys gate never reaches him.
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.journeys.result == 'success' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     environment: testflight-upload
     timeout-minutes: 5
