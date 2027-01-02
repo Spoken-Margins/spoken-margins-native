@@ -80,12 +80,12 @@ export function Settings({ onRestoreFile }: { onRestoreFile: OpenFile }) {
             onChange={(event) => void setSetting('openedReceipts', event.target.checked)}
           />
         </label>
-        <p id="opened-help">Opening them sends only a mark that the link was opened: no name, device or time of day.</p>
+        <p id="opened-help">Opening them sends only a mark that the link was opened: no name, device or time of day. The host an episode’s audio comes from sees the play either way.</p>
         <details className="more">
           <summary>More about privacy</summary>
           <p>Opening a friend’s link and pressing Play (or another start button) tells our server that link was opened, unless you turn that off above.</p>
           <p>Clearing this site’s data in your browser removes them.</p>
-          <p>Episodes play straight from each show’s own host, which sees the request as it would from any podcast app.</p>
+          <p>Episodes play straight from the address in the show’s feed or in your friend’s link. That host, and any it passes the request to, sees the play, as with any podcast app.</p>
           <p>The microphone is used only while you record a voice Margin.</p>
           <p>Writing out a voice Margin’s words happens on this device. The recording is never uploaded.</p>
         </details>

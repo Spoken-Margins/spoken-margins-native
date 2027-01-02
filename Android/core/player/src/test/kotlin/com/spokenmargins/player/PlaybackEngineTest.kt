@@ -21,6 +21,32 @@ class PlaybackEngineTest {
         assertTrue(state.playing)
     }
 
+    @Test fun anotherVoiceReadingIsSaidOnceUntilTheChosenOneIsBack() = rigTest {
+        val why = "Kitten is reading because the phone's voice couldn't."
+        transport.voiceNow = VoiceNow(why)
+        engine.play(article)
+        pass(1_000)
+        assertEquals(why, state.notice)
+        engine.dismissNotice()
+        pass(1_000)
+        assertNull("said, and OK'd", state.notice)
+        transport.voiceNow = null // between one narration and the next
+        pass(500)
+        transport.voiceNow = VoiceNow(why)
+        pass(500)
+        assertNull(state.notice)
+        transport.voiceNow = VoiceNow(null)
+        pass(500)
+        assertNull(state.notice)
+        transport.voiceNow = VoiceNow(why)
+        pass(500)
+        assertEquals("it happened again", why, state.notice)
+        engine.dismissNotice()
+        transport.voiceNow = VoiceNow(why, "another")
+        pass(500)
+        assertEquals("another voice chosen, and it can't read either", why, state.notice)
+    }
+
     @Test fun anItemHeardToItsEndStartsAgain() = rigTest(MemoryStore().apply {
         places[Samples.episode.id] = SavedPlace(positionMs = 2_520_000, durationMs = 2_520_000, finished = true)
     }) {
