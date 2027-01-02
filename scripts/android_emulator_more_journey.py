@@ -26,7 +26,6 @@ NASA_FEED = "https://www.nasa.gov/feeds/podcasts/houston-we-have-a-podcast"
 HPR_EPISODE = "https://hpr.nyc3.cdn.digitaloceanspaces.com/eps/hpr4737/hpr4737.mp3"
 SUBSTACK = "https://www.astralcodexten.com"
 PICTURED = "https://en.wikipedia.org/wiki/Lighthouse"
-KIT_ARTICLE = "https://www.archives.gov/founding-docs/declaration-transcript"
 MARGIN = "The ferry matters here"
 PARAGRAPHS = "\n\n".join(words(place).split(". Part 5 ")[0] + "." for place in ("harbor", "ferry", "breakwater", "slipway"))
 MAP = json.dumps({
@@ -72,6 +71,7 @@ class More(Screens):
         shell("pm", "clear", PACKAGE)
         for permission in ("RECORD_AUDIO", "POST_NOTIFICATIONS"):
             shell("pm", "grant", PACKAGE, f"android.permission.{permission}", check=False)
+        time.sleep(8)  # Android is still removing the old task, and can take a new process down with it
 
     def push(self, path, name=None):
         """Puts a file in Download and returns its number in the media list."""
@@ -300,7 +300,12 @@ class More(Screens):
         self.listen("now-pictured")
         self.tap(r"Open Now Playing", "Lighthouse.*")
         self.tap("Timeline")
-        self.seek(r".*Picture · .*", swipes=40)
+        for _ in range(60):
+            if self.has(r".*Picture · .*", seconds=1):
+                break
+            shell("input", "swipe", "540", "1200", "540", "450", "400")  # the list ends where the player's controls begin
+            time.sleep(1)
+        self.j.wait(r".*Picture · .*", seconds=10)
         time.sleep(15)  # pictures are fetched when their rows are drawn
         self.shot("timeline-pictures")
 
@@ -457,25 +462,25 @@ class More(Screens):
         self.shot("restored-margins")
 
     def kit_article(self):
-        """The kit's article packet, made on a Mac by the iPhone's own code, opened before and after the article."""
+        """The kit's article packet, made on a Mac by the iPhone's own code. Android fetches the article it names."""
         self.clear()
         packet = KIT / "kit-4-article.spokenmargins"
         self.push(packet)
         self.choose_file(packet.name)
-        self.j.wait(r"From Dee.*", r".*Declaration of Independence.*", seconds=120)
-        self.shot("kit-article-without-it")
-        self.add_link(KIT_ARTICLE)
-        self.said("Added to Library", seconds=240)
-        self.choose_file(packet.name)
-        self.j.wait(r"From Dee.*", seconds=120)
+        self.j.wait(r"From Dee.*", seconds=240)
         self.j.wait(r"3 Margins, placed in your copy\.")
         self.shot("kit-article-arrival")
         self.press(r"Listen with .*Margins")
         self.j.state("PLAYING", seconds=240)
         self.j.pause()
         self.tap("Timeline")
+        if not self.has(r"From Dee.*", seconds=5):
+            self.tap(r"Show In Congress.*")  # the chapter that holds them starts folded
         self.seek(r"From Dee.*")
         self.shot("kit-article-timeline")
+        self.start()
+        self.seek(r"Declaration of Independence.*")
+        self.shot("kit-article-library")
 
     def kit_episode(self):
         """The kit's episode packet onto the same episode. Android places by transcript, and this one has none."""
@@ -492,7 +497,9 @@ class More(Screens):
         self.shot("kit-episode-margins")
 
 
-MORE = ("paste_button", "opml", "pictures", "friend_file", "hide_and_back_up", "kit_article", "kit_episode")
+MORE = ("pdf", "markdown", "epub_file", "audio_file", "apple_link", "paste_button", "browse_and_search", "opml",
+        "quiet_and_collections", "substack", "pictures", "map_and_jump", "queue", "friend_file", "hide_and_back_up",
+        "kit_article", "kit_episode")
 
 
 def more_journey(journey):
