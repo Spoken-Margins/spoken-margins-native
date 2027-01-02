@@ -31,21 +31,16 @@ for (const row of cases) {
   });
 }
 
-test('the sentences, for a named sender and for "your friend"', () => {
-  for (const whose of ['Cole’s', 'your friend’s']) {
-    assert.equal(copyLengthNote(1946.018, 1913, whose), `Your copy is about 35 seconds shorter than ${whose}, so Margins may be that far off.`);
-    assert.equal(copyLengthNote(1800, 1810, whose), `Your copy is about 10 seconds longer than ${whose}, so Margins may be that far off.`);
-    assert.equal(copyLengthNote(1800, 600, whose), `Your copy is about 20 minutes shorter than ${whose}, so Margins may not line up.`);
-    assert.equal(copyLengthNote(1800, 2400, whose), `Your copy is about 10 minutes longer than ${whose}, so Margins may not line up.`);
-  }
+test('the words put what may be wrong first, so a cut line still says it (#4614)', () => {
+  assert.equal(copyLengthNote(1946.018, 1913), 'Margins may be off by about 35 seconds');
+  assert.equal(copyLengthNote(1800, 1810), 'Margins may be off by about 10 seconds');
+  assert.equal(copyLengthNote(1800, 600), 'Margins may not line up');
+  assert.equal(copyLengthNote(1800, 2400), 'Margins may not line up');
 });
 
-test('the sentences name no early or late, and use the curly apostrophe', () => {
-  const notes = [copyLengthNote(1946.018, 1913, 'Cole’s'), copyLengthNote(1800, 600, 'Cole’s')] as string[];
-  for (const note of notes) {
-    assert.doesNotMatch(note, /\b(early|late|earlier|later)\b/);
-    assert.doesNotMatch(note, /'/);
-  }
+test('the words name no early or late', () => {
+  const notes = [copyLengthNote(1946.018, 1913), copyLengthNote(1800, 600)] as string[];
+  for (const note of notes) assert.doesNotMatch(note, /\b(early|late|earlier|later)\b/);
 });
 
 test('the words table is frozen', () => {
@@ -54,16 +49,16 @@ test('the words table is frozen', () => {
 
 test('no note when either length is missing, zero, negative or not a number', () => {
   for (const bad of [undefined, null, 0, -5, NaN, Infinity]) {
-    assert.equal(copyLengthNote(bad, 1800, 'Cole’s'), undefined, `sender ${bad}`);
-    assert.equal(copyLengthNote(1800, bad, 'Cole’s'), undefined, `listener ${bad}`);
+    assert.equal(copyLengthNote(bad, 1800), undefined, `sender ${bad}`);
+    assert.equal(copyLengthNote(1800, bad), undefined, `listener ${bad}`);
   }
 });
 
 test('the web\'s fractional seconds become whole milliseconds before the rule runs, so 10.000 s apart is a note and 9.999 s is not', () => {
-  assert.ok(copyLengthNote(1800, 1810, 'Cole’s'));
-  assert.equal(copyLengthNote(1800, 1809.999, 'Cole’s'), undefined);
+  assert.ok(copyLengthNote(1800, 1810));
+  assert.equal(copyLengthNote(1800, 1809.999), undefined);
   // a float that is 10 s apart in seconds but 9.9999999 in a naive subtraction
-  assert.ok(copyLengthNote(1946.018, 1956.018, 'Cole’s'));
+  assert.ok(copyLengthNote(1946.018, 1956.018));
 });
 
 const margin: Margin = { id: 'm1', episodeId: 'e1', atSeconds: 12, createdAt: '2026-11-22T00:00:00Z', text: 'x' };

@@ -497,7 +497,7 @@ export function NowPlaying({
       quiet: player.quiet,
     },
   };
-  const arrivedNote = arrived && !arrived.blocked ? arrivedLengthNote(arrived.margin, margins, player.measuredLengthSeconds) : undefined;
+  const arrivedNote = arrived && !arrived.blocked ? arrivedLengthNote(arrived.margin, player.measuredLengthSeconds) : undefined;
 
   return (
     <div

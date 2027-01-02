@@ -345,11 +345,11 @@ test('Start a minute earlier follows the Margin\u2019s own run-up (#4171)', () =
 const notEpisodeFailed = { failed: false, heardWithoutEpisode: false };
 const countdownNote = (cue: ReturnType<typeof cueFor>): string | undefined => (cue?.kind === 'countdown' ? cue.lengthNote : undefined);
 
-test('a copy 33 seconds shorter than the sender’s gets the note with the sender’s name (#4614)', () => {
+test('a copy 33 seconds shorter than the sender’s gets the note (#4614)', () => {
   const m = [margin('a', 300, { copyLengthSeconds: 1946.018 })];
   assert.equal(
     countdownNote(cueFor(m, 0, 'Cole', { ...notEpisodeFailed, measuredLengthSeconds: 1913 })),
-    'Your copy is about 35 seconds shorter than Cole’s, so Margins may be that far off.',
+    'Margins may be off by about 35 seconds',
   );
 });
 
@@ -372,33 +372,33 @@ test('two senders on one episode: each countdown carries the note for the Margin
     margin('b', 400, { author: 'Dana', copyLengthSeconds: 1800 }),
   ];
   const episode = { ...notEpisodeFailed, measuredLengthSeconds: 1913 };
-  assert.equal(countdownNote(cueFor(m, 0, 'Cole', episode)), 'Your copy is about 35 seconds shorter than Cole’s, so Margins may be that far off.');
-  assert.equal(countdownNote(cueFor(m, 200, 'Cole', episode)), 'Your copy is about 115 seconds longer than Dana’s, so Margins may be that far off.');
-  assert.equal(arrivedLengthNote(m[0], m, 1913), 'Your copy is about 35 seconds shorter than Cole’s, so Margins may be that far off.');
-  assert.equal(arrivedLengthNote(m[1], m, 1913), 'Your copy is about 115 seconds longer than Dana’s, so Margins may be that far off.');
+  assert.equal(countdownNote(cueFor(m, 0, 'Cole', episode)), 'Margins may be off by about 35 seconds');
+  assert.equal(countdownNote(cueFor(m, 200, 'Cole', episode)), 'Margins may be off by about 115 seconds');
+  assert.equal(arrivedLengthNote(m[0], 1913), 'Margins may be off by about 35 seconds');
+  assert.equal(arrivedLengthNote(m[1], 1913), 'Margins may be off by about 115 seconds');
 });
 
-test('the note under a playing Margin: never for the listener’s own, none without lengths, the card’s own name for a stand-in author', () => {
+test('the note under a playing Margin: never for the listener’s own, none without lengths, shown for a stand-in author', () => {
   const friend = margin('a', 300, { copyLengthSeconds: 1946.018 });
-  assert.equal(arrivedLengthNote(margin('mine', 300, { author: null, copyLengthSeconds: 1946.018 }), [friend], 1913), undefined, 'own Margin');
-  assert.equal(arrivedLengthNote(friend, [friend], undefined), undefined, 'no length yet');
-  assert.equal(arrivedLengthNote(margin('b', 300), [margin('b', 300)], 1913), undefined, 'no sender length');
+  assert.equal(arrivedLengthNote(margin('mine', 300, { author: null, copyLengthSeconds: 1946.018 }), 1913), undefined, 'own Margin');
+  assert.equal(arrivedLengthNote(friend, undefined), undefined, 'no length yet');
+  assert.equal(arrivedLengthNote(margin('b', 300), 1913), undefined, 'no sender length');
   const standIn = margin('c', 300, { author: 'Someone', copyLengthSeconds: 1946.018 });
-  assert.equal(arrivedLengthNote(standIn, [standIn], 1913), 'Your copy is about 35 seconds shorter than your friend’s, so Margins may be that far off.');
+  assert.equal(arrivedLengthNote(standIn, 1913), 'Margins may be off by about 35 seconds');
 });
 
-test('far apart copies say they may not line up; a longer copy says longer', () => {
+test('far apart copies say they may not line up; a longer copy gets the same words as a shorter one', () => {
   const far = countdownNote(cueFor([margin('a', 300, { copyLengthSeconds: 1800 })], 0, 'Cole', { ...notEpisodeFailed, measuredLengthSeconds: 600 }));
-  assert.equal(far, 'Your copy is about 20 minutes shorter than Cole’s, so Margins may not line up.');
+  assert.equal(far, 'Margins may not line up');
   const longer = countdownNote(cueFor([margin('a', 300, { copyLengthSeconds: 1946.018 })], 0, 'Cole', { ...notEpisodeFailed, measuredLengthSeconds: 1976.118 }));
-  assert.equal(longer, 'Your copy is about 30 seconds longer than Cole’s, so Margins may be that far off.');
+  assert.equal(longer, 'Margins may be off by about 30 seconds');
 });
 
-test('a name that stands in for a missing one reads "your friend’s" in the note', () => {
+test('a Margin whose author stands in for a missing name still gets the note', () => {
   const m = [margin('a', 300, { author: 'Someone', copyLengthSeconds: 1946.018 })];
   assert.equal(
     countdownNote(cueFor(m, 0, undefined, { ...notEpisodeFailed, measuredLengthSeconds: 1913 })),
-    'Your copy is about 35 seconds shorter than your friend’s, so Margins may be that far off.',
+    'Margins may be off by about 35 seconds',
   );
 });
 
