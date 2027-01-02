@@ -1419,7 +1419,7 @@ struct ExperienceItemDetailScreen: View {
                                 .accessibilityLabel(RowAccessibilityLabel.label("Resume this session", row: sessionTitle(row.session, index: index), "\(row.session.completionPercent)%"))
                                 .accessibilityIdentifier("session.resume.\(row.session.id)")
                                 Button { model.openExport(sessionId: row.session.id) } label: {
-                                    Image(systemName: "doc.text").frame(width: 44, height: 44)
+                                    Image(systemName: "doc.text").frame(width: 44, height: 44).contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel(RowAccessibilityLabel.label("Export this session", row: sessionTitle(row.session, index: index), "\(row.session.completionPercent)%"))

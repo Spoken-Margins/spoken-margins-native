@@ -22,7 +22,9 @@ final class J8CollectionsJourneyUITests: XCTestCase {
         app.launchArguments = ["--ui-testing",
             "-libraryContentTypeFilter", "all", "-libraryListeningStateFilter", "unfinished",
             "-libraryOfflineStateFilter", "all", "-librarySort", "recently_added",
-            "-libraryUnfinishedDefaultApplied", "YES"]
+            "-libraryUnfinishedDefaultApplied", "YES",
+            // The item stays a row of its own after it joins a collection; the Collections view files it inside (#3769).
+            "-libraryViewMode", "allItems"]
         app.launchEnvironment["SPOKEN_MARGINS_UI_TESTING"] = "1"
         app.launchEnvironment["SPOKEN_MARGINS_UI_TEST_SOURCE_TITLE"] = articleTitle
         app.launchEnvironment["SPOKEN_MARGINS_UI_TEST_SOURCE_TEXT"] = String(

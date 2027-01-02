@@ -161,6 +161,7 @@ struct MiniPlayerBar: View {
                         .frame(width: 20, height: 26)
                         .foregroundStyle(AppColors.coral)
                         .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Record a Margin")
@@ -202,6 +203,7 @@ struct MiniPlayerBar: View {
                         .scaledToFit()
                         .frame(width: 22, height: 22)
                         .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(AppColors.secondaryText)

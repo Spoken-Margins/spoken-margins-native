@@ -21,6 +21,7 @@ final class J1SafariShareJourneyUITests: XCTestCase {
     private let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
     private let pageURL = URL(string: "https://example.com/")!
     private let pageTitle = "Example Domain"
+    private let pageWords = "This domain is for use in"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -48,7 +49,9 @@ final class J1SafariShareJourneyUITests: XCTestCase {
         XCTContext.runActivity(named: "Open the page in Safari") { _ in
             XCUIDevice.shared.system.open(pageURL)
             XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 10), "Safari did not open the page")
-            XCTAssertTrue(safari.webViews.staticTexts[pageTitle].waitForExistence(timeout: 20),
+            // The page has a title and no heading (it dropped its "Example Domain" one, #7164), so wait for its words.
+            let words = safari.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", pageWords))
+            XCTAssertTrue(words.firstMatch.waitForExistence(timeout: 20),
                           "Safari did not show \(pageURL.absoluteString); the simulator may have no network")
         }
 
