@@ -147,6 +147,7 @@ public enum PlayQueueAdvance {
             return gate == .carryOn ? .advanceCarryingSleepTimer : .advance
         }
         guard previous.status.isPlaybackActive, current.status == .paused, current.phase != .finished,
+              !current.stoppedByWaitOrFailure,
               current.currentPlaybackProgressPercent >= ItemFinishedRule.atEndPercent,
               let sessionId = current.sessionId, previous.sessionId == sessionId,
               let itemId = current.itemId, previous.itemId == itemId,

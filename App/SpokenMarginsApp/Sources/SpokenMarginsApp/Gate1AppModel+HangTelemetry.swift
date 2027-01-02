@@ -177,6 +177,7 @@ extension Gate1AppModel {
         }
         labels.scoped("snapshot.progressTicker") { reconcilePlaybackProgressTicker() }
         labels.scoped("snapshot.narrationProtection") { reconcileNarrationStartupProtection() }
+        recordEndedPlaybackWait()
         labels.scoped("snapshot.skimAvailability") { updateSkimAvailability(refreshResources: false) }
         updateGate2CompactState()
     }

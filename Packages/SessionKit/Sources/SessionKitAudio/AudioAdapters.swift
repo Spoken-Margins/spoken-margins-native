@@ -1995,6 +1995,13 @@ public final class AVPlayerStreamPlaybackClient: AudioPlaybackClient, HeardAudio
     var preciseTimingSwapWindow: TimeInterval = 1.5
     private var activeItemHasPreciseTiming = false
     private var activeItemBuiltAt: TimeInterval = 0
+    /// The item broke off partway (`AVPlayerItemFailedToPlayToEndTime`). iOS may leave `item.error` nil, and the
+    /// stopped player would then read as waiting for ever (#7196). Cleared by the next item.
+    private var failedToPlayToEnd = false
+    private var failedToEndObserver: NSObjectProtocol?
+    /// The engine gave up on this player, so the next `play` builds another (#7196). Never set by an ordinary pause:
+    /// a rebuild cancels podcast evidence capture.
+    private var needsNewPlayer = false
     private var completedTargetId: String?
     private var playbackComplete = false
     private var lastRequestedMediaTimeMs = 0
@@ -2152,6 +2159,8 @@ public final class AVPlayerStreamPlaybackClient: AudioPlaybackClient, HeardAudio
         let item = AVPlayerItem(asset: Self.playbackAsset(for: url, probe: vbrProbe))
         activeItemHasPreciseTiming = keyed
         activeItemBuiltAt = ProcessInfo.processInfo.systemUptime
+        failedToPlayToEnd = false
+        needsNewPlayer = false
         player = AVPlayer(playerItem: item)
         player?.volume = playbackVolume
         player?.automaticallyWaitsToMinimizeStalling = true
@@ -2202,14 +2211,20 @@ public final class AVPlayerStreamPlaybackClient: AudioPlaybackClient, HeardAudio
         // Resuming immediately after navigation (for example after a Skim
         // bridge) must not supersede the very seek the engine is awaiting.
         // Only reuse it for the same player, target and exact destination.
-        let continuesNavigationSeek = activeTargetId == targetId
+        // A dead or given-up player is replaced, and a new one must seek: a seek the old one was making would leave it
+        // at 0:00 (#7196).
+        let replacesDeadPlayer = activeTargetId == targetId && activePlaybackURL == url && player != nil
+            && (needsNewPlayer || failedToPlayToEnd || player?.status == .failed
+                || player?.currentItem?.status == .failed || player?.currentItem?.error != nil)
+        if replacesDeadPlayer { invalidatePendingMediaSeek() }
+        let continuesNavigationSeek = !replacesDeadPlayer && activeTargetId == targetId
             && activePlaybackURL == url && player != nil
             && mediaSeekLifecycle.pending?.purpose == .navigation
             && mediaSeekLifecycle.pending?.targetId == targetId
             && mediaSeekLifecycle.pending?.mediaTimeMs == max(0, mediaTimeMs)
         let traceStartedAt = ProcessInfo.processInfo.systemUptime
-        let rebuildsItem = activeTargetId != targetId || activePlaybackURL != url || player == nil
-        if activeTargetId != targetId || activePlaybackURL != url || player == nil {
+        let rebuildsItem = activeTargetId != targetId || activePlaybackURL != url || player == nil || replacesDeadPlayer
+        if rebuildsItem {
             installPlayerItem(url: url, targetId: targetId)
         }
         // A player that is already sounding this target makes no new `.playing` change, so arming would hold the
@@ -2575,6 +2590,10 @@ public final class AVPlayerStreamPlaybackClient: AudioPlaybackClient, HeardAudio
 
     public func playbackStartStatus(targetId: String) -> PlaybackStartStatus {
         guard activeTargetId == targetId else { return .pending }
+        if brokeOffBeforeTheEnd(targetId: targetId) {
+            releaseBackgroundAudio()
+            return .failed("failed_to_play_to_end")
+        }
         if let mediaSeekFailure {
             releaseBackgroundAudio()
             return .failed(mediaSeekFailure)
@@ -2606,7 +2625,7 @@ public final class AVPlayerStreamPlaybackClient: AudioPlaybackClient, HeardAudio
 
     public func playbackTransportState(targetId: String) -> PlaybackTransportState? {
         guard activeTargetId == targetId else { return .stopped }
-        if mediaSeekFailure != nil {
+        if mediaSeekFailure != nil || brokeOffBeforeTheEnd(targetId: targetId) {
             releaseBackgroundAudio()
             return .failed
         }
@@ -2649,6 +2668,17 @@ public final class AVPlayerStreamPlaybackClient: AudioPlaybackClient, HeardAudio
         #endif
         publishNowPlaying(isPlaying: false)
         #endif
+    }
+
+    public func giveUpPlayback() throws {
+        try pause()
+        needsNewPlayer = true
+    }
+
+    /// Completion wins: a file a second shorter than its stated length ends with this notification's neighbour, and
+    /// must still count as finished.
+    private func brokeOffBeforeTheEnd(targetId: String) -> Bool {
+        failedToPlayToEnd && !effectivePlaybackComplete(targetId: targetId)
     }
 
     public func stop() throws {
@@ -3103,6 +3133,13 @@ public final class AVPlayerStreamPlaybackClient: AudioPlaybackClient, HeardAudio
                   self.player?.currentItem === jumpedItem else { return }
             self.abandonOverrunMediaSeek(uptime: ProcessInfo.processInfo.systemUptime, observation: .nativeTimeJump)
         }
+        failedToEndObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main
+        ) { [weak self] notification in
+            guard let self, let failedItem = notification.object as? AVPlayerItem,
+                  self.player?.currentItem === failedItem else { return }
+            self.failedToPlayToEnd = true
+        }
         completionObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
             object: item,
@@ -3124,6 +3161,10 @@ public final class AVPlayerStreamPlaybackClient: AudioPlaybackClient, HeardAudio
         if let timeJumpObserver {
             NotificationCenter.default.removeObserver(timeJumpObserver)
             self.timeJumpObserver = nil
+        }
+        if let failedToEndObserver {
+            NotificationCenter.default.removeObserver(failedToEndObserver)
+            self.failedToEndObserver = nil
         }
         if let completionObserver {
             NotificationCenter.default.removeObserver(completionObserver)
@@ -3759,6 +3800,18 @@ public final class RoutedAudioPlaybackClient: AudioPlaybackClient, @unchecked Se
         case nil:
             try speech.pause()
             try media.pause()
+        }
+    }
+
+    public func giveUpPlayback() throws {
+        switch activeRoute {
+        case .speech:
+            try speech.giveUpPlayback()
+        case .media:
+            try media.giveUpPlayback()
+        case nil:
+            try speech.giveUpPlayback()
+            try media.giveUpPlayback()
         }
     }
 

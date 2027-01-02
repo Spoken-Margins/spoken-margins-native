@@ -64,6 +64,12 @@ public struct PlaybackStartAttempt: Equatable, Sendable {
         return now >= deadline
     }
 
+    /// The deadline passed more than one whole timeout ago: the app was not running to see it.
+    public func isLongPast(now: Date) -> Bool {
+        guard let deadline else { return false }
+        return now.timeIntervalSince(deadline) > timeout
+    }
+
     /// The client still reports `targetId` as pending for `attemptId`. A different target or attempt than the one already
     /// pending is a new wait that starts a fresh deadline. An old wait past its deadline is `expired`, unless the client is
     /// still rendering audio and the wait cap has not passed, which extends the deadline instead.

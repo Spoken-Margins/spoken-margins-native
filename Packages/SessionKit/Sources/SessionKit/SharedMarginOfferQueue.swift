@@ -76,6 +76,7 @@ public struct SharedMarginOfferQueue: Equatable {
         offerable: @autoclosure () -> [ImportedCommentaryPrompt]
     ) -> ImportedCommentaryPrompt? {
         guard slotIsFree, !waitingIDs.isEmpty, snapshot.itemId == selectedItemID, !snapshot.status.isPlaybackActive,
+              !snapshot.stoppedByWaitOrFailure,
               snapshot.currentPlaybackProgressPercent >= ItemFinishedRule.atEndPercent else { return nil }
         return next(from: offerable())
     }

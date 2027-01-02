@@ -1773,6 +1773,11 @@ public struct Session: Codable, Equatable, Sendable {
     }
 }
 
+/// What the snapshot carries while audio that had started is silent (`PlaybackWait`, #7196): `brief` holds background
+/// time, `shown` also has words and a sound. Only a stream is ever `brief`: a voice waits at ordinary seams, which
+/// `HandOverBackgroundHold` already covers, and a `brief` there would republish the whole snapshot at each one (#2074).
+public enum PlaybackWaitPhase: String, Codable, Equatable, Sendable { case brief, shown }
+
 public struct SessionSnapshot: Codable, Equatable, Sendable {
     public var sessionId: String?
     public var itemId: String?
@@ -1818,6 +1823,8 @@ public struct SessionSnapshot: Codable, Equatable, Sendable {
     /// Where the recording that is reading the current article came from (`PublisherAudio.detectedFrom`), while the
     /// publisher's audio plays it; nil while the app's voice reads (#4640). Optional, so older decoders ignore it.
     public var publisherAudioSource: String?
+    /// The player has gone silent after its start was confirmed, without being asked to (#7196). Optional, so older decoders ignore it.
+    public var audioWait: PlaybackWaitPhase?
 
     public init() {
         sessionId = nil

@@ -1,5 +1,6 @@
 import Foundation
 import SessionKit
+import UIKit
 
 /// A start the engine gave up on, told to the listener (#5905). When a voice never made a sound or a podcast never
 /// loaded, "Preparing voice…" used to turn back into Play and the title with no word of why. What counts and the words
@@ -22,12 +23,14 @@ extension Gate1AppModel {
     /// The words for the Now pane's title slot and the mini player's percentage slot: "Preparing voice…" while a start is
     /// silent, the give-up line after one ended without sound, nil otherwise (the title or the percentage show).
     var playbackStartSlotText: String? {
-        PlaybackStartGaveUp.slotText(playbackStartForGiveUp, isMedia: isMediaPlaybackSnapshot, anotherVoiceHasTransport: anotherVoiceHasTransport)
+        PlaybackStartGaveUp.slotText(playbackStartForGiveUp, isMedia: isMediaPlaybackSnapshot, anotherVoiceHasTransport: anotherVoiceHasTransport,
+                                     wait: snapshot.audioWait, offline: connectivity.isOffline)
     }
 
     /// The mini player's form of the same slot: the give-up words are shorter there (`PlaybackStartGaveUp.shortLine`).
     var miniPlayerStartSlotText: String? {
-        PlaybackStartGaveUp.slotText(playbackStartForGiveUp, isMedia: isMediaPlaybackSnapshot, short: true, anotherVoiceHasTransport: anotherVoiceHasTransport)
+        PlaybackStartGaveUp.slotText(playbackStartForGiveUp, isMedia: isMediaPlaybackSnapshot, short: true, anotherVoiceHasTransport: anotherVoiceHasTransport,
+                                     wait: snapshot.audioWait, offline: connectivity.isOffline)
     }
 
     /// The last start ended without sound, so the slot shows the give-up line rather than the waiting words.
@@ -47,7 +50,8 @@ extension Gate1AppModel {
         guard PlaybackStartGaveUp.justGaveUp(from: before, to: playbackStartForGiveUp), !friendMarginsTookIt, !anotherVoiceHasTransport else { return }
         let itemId = snapshot.itemId
         reportFailure(
-            PlaybackStartGaveUp.bannerMessage(playbackStartForGiveUp, isMedia: isMediaPlaybackSnapshot), // a start, or the voice's stall pause (#5926)
+            // a start, the voice's stall pause (#5926), or a stop after it started (#7196)
+            PlaybackStartGaveUp.bannerMessage(playbackStartForGiveUp, isMedia: isMediaPlaybackSnapshot, offline: connectivity.isOffline),
             itemId: itemId,
             retry: UserFeedbackEvent.Retry(key: PlaybackStartGaveUp.retryKey, action: { [weak self] in
                 self?.retryGivenUpStart(itemId: itemId)
@@ -55,6 +59,24 @@ extension Gate1AppModel {
         )
         // `reportFailure` wrote the banner's words; bug reports keep the engine's own reason (#1965).
         diagnostics["recentFailure"] = snapshot.lastFailure ?? "playback_start_failed"
+    }
+
+    /// iOS is taking back the background time over a silent start or wait (#7196): end it now.
+    func giveUpSilentPlayback() {
+        guard let engine else { return }
+        snapshot = engine.giveUpSilentPlayback(reason: "background_time_expired")
+    }
+
+    /// One `playback.wait` line for a silence of five seconds or more that has ended (#7196). No title or address.
+    func recordEndedPlaybackWait() {
+        guard let ended = engine?.takeEndedWait() else { return }
+        recordDeveloperDiagnostic("playback.wait", [
+            "audio": ended.source.rawValue,
+            "seconds": String(ended.seconds),
+            "outcome": ended.outcome,
+            "offline": String(connectivity.isOffline),
+            "background": String(UIApplication.shared.applicationState == .background)
+        ])
     }
 
     /// The banner's Retry: the same as tapping Play on that item, and nothing once anything else has happened.

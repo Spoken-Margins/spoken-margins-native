@@ -94,7 +94,8 @@ extension Gate1AppModel {
             return previousStatus.isPlaybackActive &&
                 updated.status == .paused &&
                 previousTargetId == updated.targetId &&
-                updated.currentPlaybackProgressPercent >= ItemFinishedRule.atEndPercent
+                updated.currentPlaybackProgressPercent >= ItemFinishedRule.atEndPercent &&
+                !updated.stoppedByWaitOrFailure
         } catch {
             diagnostics["playbackProgressSyncError"] = SafeErrorText.describe(error)
             return false

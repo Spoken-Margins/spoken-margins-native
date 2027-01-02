@@ -9,6 +9,9 @@ import Foundation
 /// until the listener came back. Every status change is fed here instead, so each of those starts is protected the
 /// same way: background time is held from the first "starting" until the status leaves it.
 ///
+/// A stream's silent start, and audio that goes silent after it started, are covered too (#7196). When iOS takes the
+/// time back from either, `giveUpSilent` ends it before the app is suspended, so nothing sounds by itself later.
+///
 /// It also records what the phone's diagnostics lacked: when the app went to the background and came back, and how
 /// a start that ended in the background went (how long it took and whether it reached "playing").
 @MainActor
@@ -33,6 +36,8 @@ public final class NarrationStartupProtection {
     private let begin: Begin
     private let record: Record
     private let outcomeChanged: @MainActor (Outcome) -> Void
+    private let giveUpSilent: @MainActor () -> Void
+    private var waiting = false
     private let now: () -> Date
     private var release: (@MainActor () -> Void)?
     private var protectionCount = 0
@@ -49,11 +54,13 @@ public final class NarrationStartupProtection {
     /// `outcomeChanged` reports each new outcome, including an expiry, for the app's diagnostics.
     public init(
         begin: @escaping Begin, record: @escaping Record,
-        outcomeChanged: @escaping @MainActor (Outcome) -> Void = { _ in }, now: @escaping () -> Date = Date.init
+        outcomeChanged: @escaping @MainActor (Outcome) -> Void = { _ in },
+        giveUpSilent: @escaping @MainActor () -> Void = {}, now: @escaping () -> Date = Date.init
     ) {
         self.begin = begin
         self.record = record
         self.outcomeChanged = outcomeChanged
+        self.giveUpSilent = giveUpSilent
         self.now = now
     }
 
@@ -68,7 +75,11 @@ public final class NarrationStartupProtection {
     /// Feed every status change. Entering "starting" protects the start when `eligible` says the narration is
     /// rendered on the device, and so does a start that moves to another item while starting (a podcast start
     /// replaced by an article's); any other status releases the protection.
-    public func statusChanged(to newStatus: PlaybackStatus, itemId newItemId: String? = nil, eligible: () -> Bool) {
+    public func statusChanged(
+        to newStatus: PlaybackStatus, itemId newItemId: String? = nil, waiting newWaiting: Bool = false, eligible: () -> Bool
+    ) {
+        let wasWaiting = waiting
+        waiting = newWaiting
         let previous = status
         let previousItemId = itemId
         status = newStatus
@@ -91,6 +102,10 @@ public final class NarrationStartupProtection {
                     "outcome": outcome?.rawValue ?? "none",
                 ])
             }
+        }
+        if newWaiting {
+            if !wasWaiting { protect() }
+            return
         }
         end(as: .completed)
     }
@@ -118,8 +133,13 @@ public final class NarrationStartupProtection {
         let protection = protectionCount
         release = begin("Start native text audio") { [weak self] in
             // A late expiry of an earlier protection must not end the current one.
-            guard let self, self.protectionCount == protection else { return }
-            self.end(as: .expired)
+            guard let self, self.protectionCount == protection, let release = self.release else { return }
+            // Marked expired before the give-up, whose own status change must not read as completed; the time is
+            // given back after it, so the player is silenced while the app still runs.
+            self.release = nil
+            self.outcome = .expired
+            self.giveUpSilent()
+            release()
         }
         outcome = release == nil ? .unavailable : .protected
     }

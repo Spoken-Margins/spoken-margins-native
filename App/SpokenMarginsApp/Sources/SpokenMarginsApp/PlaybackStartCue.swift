@@ -33,6 +33,8 @@ import SessionKitAudio
 @MainActor
 final class PlaybackStartCue: ObservableObject {
     private var watch = PlaybackStartWatch()
+    /// The open watch is a silence after the start (#7196), so its time is not a time to first audio.
+    private var watchingWait = false
     /// The pending chime and waiting-sound checks of the start being watched. Tests await it to know the cue is done.
     private(set) var cueTask: Task<Void, Never>?
     /// Makes, starts and stops the real sounds, making them off the main thread (#5741).
@@ -108,12 +110,19 @@ final class PlaybackStartCue: ObservableObject {
     func observe(_ snapshot: SessionSnapshot) {
         let startsBefore = watch.startCount
         let targetBefore = watch.waitingTargetId
-        let outcomes = watch.observe(itemId: snapshot.itemId, targetId: snapshot.targetId, status: snapshot.status,
-                                     requestedAt: snapshot.playbackRequestedAt, at: now())
+        // Audio silent five seconds after it started gets the same chime and waiting sound as a silent start (#7196).
+        // Its own request time is long past, so the watch times it from now.
+        let waits = snapshot.status == .playing && snapshot.audioWait == .shown
+        let outcomes = watch.observe(itemId: snapshot.itemId, targetId: snapshot.targetId, status: waits ? .starting : snapshot.status,
+                                     requestedAt: waits ? nil : snapshot.playbackRequestedAt, at: now())
+        let resolvedWait = watchingWait
+        watchingWait = waits
         // A start that resolved (audio began, or it was paused, failed or replaced) ends its chime (audit of #580).
         if !outcomes.isEmpty || watch.startCount != startsBefore { stopChime() }
         for outcome in outcomes {
             switch outcome {
+            case .firstAudio(let itemId, let milliseconds) where resolvedWait:
+                record("lastAudioWaitMs", "\(itemId):\(milliseconds)")
             case .firstAudio(let itemId, let milliseconds):
                 record("firstAudioMs:\(itemId)", "\(milliseconds)")
                 record("lastFirstAudioMs", "\(milliseconds)")
