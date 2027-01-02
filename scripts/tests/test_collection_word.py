@@ -26,6 +26,7 @@ FILES = [
     KIT / "SessionKit" / "CollectionNames.swift",
     KIT / "SessionKitFeeds" / "OPMLListSharing.swift",
     KIT / "SessionKitFeeds" / "OPMLListImport.swift",
+    KIT / "SessionKitFeeds" / "ShareCollectionContents.swift",
     APP / "FollowListPickerSheet.swift",
     APP / "FollowListScreen.swift",
     APP / "FollowListsScreen.swift",

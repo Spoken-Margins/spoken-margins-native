@@ -32,6 +32,9 @@ final class ListLinksState: ObservableObject {
     /// The links each unfollow turned its show down in, by the show's feed key, so Undo can take it again there.
     var turnedDownByUnfollow: [String: Set<String>] = [:]
 
+    /// A **Share collection** tap is reading what to send; another tap does nothing meanwhile (#7215).
+    var isReadingShare = false
+
     func setChecking(_ id: String, _ isChecking: Bool) {
         if isChecking { checking.insert(id) } else { checking.remove(id) }
     }
@@ -214,27 +217,34 @@ extension Gate1AppModel {
     }
 }
 
-/// Sharing and importing lists (#4046 PR 5, 8, 13): the files are written off the main thread and handed to the share
-/// sheet; an import's lists, includes and rules are saved after its follows.
-extension Gate1AppModel {
-    /// **Share list**: `<list>.opml`, with its includes and, when the listener switched it on, its rules.
-    func shareFollowList(_ list: FollowList, includeRules: Bool) async {
-        if includeRules, !ListeningRulesState.shared.loaded { await reloadListeningRules() }
-        let subscriptions = feedSubscriptions, links = ListLinksState.shared.links
-        let rules = includeRules ? ListeningRulesState.shared.rules : nil
+    /// **Share collection**, first step (#7215): reads the rules and links from the store (no network) and makes the one
+    /// snapshot that the sheet shows and the file is written from. nil while an earlier tap is still reading.
+    func shareContents(of list: FollowList) async -> ShareCollectionContents? {
+        let state = ListLinksState.shared
+        guard !state.isReadingShare else { return nil }
+        state.isReadingShare = true
+        defer { state.isReadingShare = false }
+        // A failed read keeps what is already loaded.
+        await reloadListeningRules()
+        await reloadListLinks()
+        return ShareCollectionContents(
+            list: list, subscriptions: feedSubscriptions, links: state.links, rules: ListeningRulesState.shared.rules)
+    }
+
+    /// Sends `<list>.opml` through the share sheet: the list's shows, what it includes, and, when switched on, its rules.
+    func shareFollowList(_ contents: ShareCollectionContents, includeRules: Bool) async {
         let url = await Task.detached(priority: .userInitiated) {
-            Self.writeSharedFile(
-                OPMLExporter.exportList(list, subscriptions: subscriptions, links: links, rules: rules),
-                named: OPMLExporter.fileName(for: list.name))
+            Self.writeSharedFile(contents.export(includeRules: includeRules), named: contents.fileName)
         }.value
         presentSharedFile(url)
     }
 
     /// **Export all follows**: `Following.opml`, every followed show with its lists. Private feeds are left out.
     func exportAllFollows() async {
-        let subscriptions = feedSubscriptions, lists = FollowListsState.shared.lists
+        await reloadListLinks()
+        let subscriptions = feedSubscriptions, lists = FollowListsState.shared.lists, links = ListLinksState.shared.links
         let url = await Task.detached(priority: .userInitiated) {
-            Self.writeSharedFile(OPMLExporter.exportAllFollows(subscriptions, lists: lists), named: "Following.opml")
+            Self.writeSharedFile(OPMLExporter.exportAllFollows(subscriptions, lists: lists, links: links), named: "Following.opml")
         }.value
         presentSharedFile(url)
     }

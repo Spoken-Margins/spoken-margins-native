@@ -211,20 +211,26 @@ extension OPMLExporter {
         let members = subscriptions.filter { list.contains(feedKey: key(of: $0), podcastGUID: guid(of: $0, podcastGUIDs)) }
         let listLinks = ListLinkScreens.links(ofList: list.id, in: links)
         let includes = listLinks.map { OPMLExportInclude(title: $0.title, url: $0.url) }
+        // `sm:via` names only a list the file includes.
+        let writtenLinks = listLinks.filter { writesInclude($0.url) }
         var via: [String: String] = [:]
         for subscription in members {
             let member = FollowListEditing.member(for: subscription, podcastGUID: guid(of: subscription, podcastGUIDs))
-            if let title = ListLinkScreens.viaTitle(for: member, listID: list.id, links: links) { via[subscription.id] = title }
+            if let title = ListLinkScreens.viaTitle(for: member, listID: list.id, links: writtenLinks) { via[subscription.id] = title }
         }
         let words = rules.map { ruleWords(for: list, members: members, rules: $0, podcastGUIDs: podcastGUIDs) } ?? [:]
+        var shared = list
+        shared.name = ListLinkNaming.sharedName(of: list, links: links)
         return export(
-            members, title: list.name, createdAt: createdAt, lists: [list], podcastGUIDs: podcastGUIDs,
+            members, title: shared.name, createdAt: createdAt, lists: [shared], podcastGUIDs: podcastGUIDs,
             includes: includes, includedVia: via, ruleWords: words)
     }
 
-    /// How many rules the share switch would carry: rules that are on and scoped to the list or one of its followed shows.
+    /// How many rules the share switch would carry: rules that are on and reach a show the file holds.
     public static func shareableRuleCount(_ list: FollowList, subscriptions: [FeedSubscription], rules: [ListeningRule]) -> Int {
-        let members = subscriptions.filter { list.contains(feedKey: key(of: $0)) }.map { FollowListEditing.member(for: $0) }
+        let members = subscriptions.filter {
+            list.contains(feedKey: key(of: $0)) && ShareableLinkPolicy.shareableLink($0.source.canonicalURL) != nil
+        }.map { FollowListEditing.member(for: $0) }
         return rules.filter { rule in rule.isOn && covered(rule.scope, list: list, members: members) }.count
     }
 
@@ -252,7 +258,7 @@ extension OPMLExporter {
 
     private static func covered(_ scope: ListeningRuleScope, list: FollowList, members: [ListMember]) -> Bool {
         switch scope {
-        case .list(let id): return id == list.id
+        case .list(let id): return id == list.id && !members.isEmpty
         case .show(let scoped): return members.contains { scoped.matches(feedKey: $0.feedKey, podcastGUID: $0.podcastGUID) }
         case .any: return false
         }

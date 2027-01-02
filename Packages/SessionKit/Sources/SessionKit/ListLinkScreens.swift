@@ -38,9 +38,16 @@ public enum ListLinkWords {
 
     public static func viaLine(_ title: String) -> String { "via \(title)" }
 
-    /// The list's title: the file's `<head><title>`, else its file name without `.opml`, else the host.
+    /// The list's title: the file's `<head><title>`, else its file name without `.opml`, else the host. A private address
+    /// gives the host.
     public static func listTitle(documentTitle: String?, url: String) -> String {
         if let title = documentTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty { return title }
+        guard ShareableLinkPolicy.shareableLink(url) != nil else { return URLComponents(string: url)?.host.map(withoutWWW) ?? "Collection" }
+        return lastPartTitle(url: url)
+    }
+
+    /// The address's last part without `.opml`, else the host.
+    static func lastPartTitle(url: String) -> String {
         let components = URLComponents(string: url)
         let last = (components?.path ?? "").split(separator: "/").last.map(String.init)?.removingPercentEncoding ?? ""
         var name = last
@@ -66,7 +73,11 @@ public enum ListLinkWords {
     /// The address's host without a leading `www.`, or the text itself when it has none.
     public static func host(_ url: String) -> String {
         guard let host = URLComponents(string: url)?.host, !host.isEmpty else { return url }
-        return host.lowercased().hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        return withoutWWW(host)
+    }
+
+    private static func withoutWWW(_ host: String) -> String {
+        host.lowercased().hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
     /// The address as the Updates section shows it: host and path, with no scheme, query or trailing slash
@@ -173,6 +184,20 @@ public enum ListLinkWords {
 
     /// The switch above Share when the list has rules (PR 13), off by default.
     public static func includeRulesSwitch(_ count: Int) -> String { "Include this collection’s rules (\(count))" }
+
+    // MARK: What a shared collection leaves out (#7215)
+
+    public static func privateFeedsLeftOut(_ count: Int) -> String {
+        count == 1 ? "1 private feed is left out: its link works like a password."
+            : "\(count) private feeds are left out: their links work like a password."
+    }
+
+    public static func updateLinksLeftOut(_ count: Int) -> String {
+        count == 1 ? "1 update link is left out: it works like a password."
+            : "\(count) update links are left out: they work like passwords."
+    }
+
+    public static let nothingToSend = "Nothing to send"
 }
 
 /// The name a list added by its web address gets (#4046 PR 7a). It never merges into a list of the same name, so the
@@ -196,6 +221,25 @@ public enum ListLinkNaming {
             if !taken(candidate) { return candidate }
             number += 1
         }
+    }
+
+    /// The name a collection is shared under (#7215): its own, or the host when the name was taken from a private update
+    /// address. The listener's collection is not renamed.
+    public static func sharedName(of list: FollowList, links: [ListLink], otherLists: [FollowList] = []) -> String {
+        for link in links where link.listId == list.id && ShareableLinkPolicy.shareableLink(link.url) == nil {
+            guard isName(list.name, givenTo: ListLinkWords.lastPartTitle(url: link.url)) else { continue }
+            return name(forTitle: ListLinkWords.listTitle(documentTitle: nil, url: link.url), existing: otherLists)
+        }
+        return list.name
+    }
+
+    /// Whether `name(forTitle: title)` could have made `candidate`, with or without its " (2)".
+    private static func isName(_ candidate: String, givenTo title: String) -> Bool {
+        var base = FollowListName.cleaned(title.replacingOccurrences(of: ",", with: " ").replacingOccurrences(of: "，", with: " "))
+        if base.isEmpty { base = "Collection" }
+        if FollowListName.sameName(candidate, cut(base, toFit: 0)) { return true }
+        guard let suffix = candidate.range(of: #" \([0-9]+\)$"#, options: .regularExpression) else { return false }
+        return FollowListName.sameName(candidate, cut(base, toFit: candidate[suffix].count) + candidate[suffix])
     }
 
     /// `name` cut so that it and `reserved` more characters fit in `FollowListName.maxLength`, without a trailing space.

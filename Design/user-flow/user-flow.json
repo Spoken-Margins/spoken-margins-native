@@ -4814,12 +4814,12 @@
    "entry": {
     "screen": "FollowListScreen",
     "taps_from_launch": 4,
-    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/FollowListScreen.swift:365"
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/FollowListScreen.swift:370"
    },
    "output": {
     "kind": "leaves_app",
     "what": "<list>.opml via share sheet",
-    "returns_via": "follow-sheet-paste",
+    "returns_via": "opml-import",
     "terminal": null
    },
    "feeds": [],
@@ -4828,13 +4828,13 @@
    ],
    "siblings": [],
    "origin": {
-    "issue": "#4046",
+    "issue": "#4046 / #7215",
     "kind": "product",
     "designed": true,
     "design_ref": "#4046 Design 2026-11-13"
    },
    "status": "merged-unproven",
-   "notes": "Include this list's rules switch when the list has rules on. A friend brings it back through Follow sheet paste / Add a list by link. returns_via was 'add-list-by-link (guess id, Follow sheet paste, other scope)' (not a recorded feature).",
+   "notes": "Goes straight to the share sheet unless the list has rules on (a switch to include them) or something will be left out: then the sheet says how many private feeds or update links are left out and pictures what goes and what stays (#7215). A friend opens the file in the app's import.",
    "role": "step"
   },
   {

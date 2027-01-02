@@ -21,7 +21,7 @@ struct FollowListScreen: View {
     @ObservedObject private var rulesState = ListeningRulesState.shared
     @ObservedObject private var linksState = ListLinksState.shared
     @Environment(\.dismiss) private var dismiss
-    @State private var sharing: FollowList?
+    @State private var sharing: ShareCollectionContents?
     @State private var isAskingIncludeAddress = false
     @State private var includeAddress = ""
     @State private var includeURL: URL?
@@ -155,8 +155,8 @@ struct FollowListScreen: View {
         .trackedSheet(item: $addingShows) { list in
             FollowListAddShowsSheet(model: model, subscriptions: subscriptions, listID: list.id)
         }
-        .trackedSheet(item: $sharing) { list in
-            ShareFollowListSheet(model: model, list: list, subscriptions: subscriptions)
+        .trackedSheet(item: $sharing) { contents in
+            ShareFollowListSheet(model: model, contents: contents, artwork: artwork)
         }
         .alert(ListLinkWords.includeAddressTitle, isPresented: $isAskingIncludeAddress) {
             TextField("https://", text: $includeAddress)
@@ -235,12 +235,15 @@ struct FollowListScreen: View {
         link.role == .own ? ListLinkWords.stopUpdatesQuestion(listName: list.name) : ListLinkWords.stopIncludingQuestion(title: link.title)
     }
 
-    /// Straight to the share sheet when the list has no rules to offer; else the rules switch first.
+    /// Straight to the share sheet when there is nothing to offer or to say; else the collection's sheet first.
     private func share(_ list: FollowList) {
-        if rulesState.loaded, OPMLExporter.shareableRuleCount(list, subscriptions: subscriptions, rules: rulesState.rules) == 0 {
-            Task { await model.shareFollowList(list, includeRules: false) }
-        } else {
-            sharing = list
+        Task {
+            guard let contents = await model.shareContents(of: list) else { return }
+            if contents.goesStraightToShareSheet {
+                await model.shareFollowList(contents, includeRules: false)
+            } else {
+                sharing = contents
+            }
         }
     }
 
@@ -360,61 +363,63 @@ struct FollowListEditTarget: Hashable {
     let id: String
 }
 
-/// **Share list** (#4046 PR 5, 13): when the list has rules that are on, a switch "Include this list’s rules (<n>)",
-/// off by default, comes first; then the share sheet with `<list>.opml`. A list with no such rules goes straight to it.
+/// **Share list** (#4046 PR 5, 13): shown when the collection has rules to offer or something the file will leave out.
+/// With rules that are on, a switch "Include this list’s rules (<n>)", off by default, comes first; then **Share
+/// collection**; then, when a private feed or update link is left out, a picture of what goes and what stays (#7215).
+/// It shows the snapshot taken at the tap, and the file is written from that same snapshot.
 struct ShareFollowListSheet: View {
     let model: Gate1AppModel
-    let list: FollowList
-    let subscriptions: [FeedSubscription]
+    let contents: ShareCollectionContents
+    let artwork: FollowingArtworkCache
 
-    @ObservedObject private var rulesState = ListeningRulesState.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var includesRules = false
     @State private var isSharing = false
 
-    private var ruleCount: Int { OPMLExporter.shareableRuleCount(list, subscriptions: subscriptions, rules: rulesState.rules) }
+    private var detents: Set<PresentationDetent> {
+        guard contents.leavesSomethingOut else { return [.medium] }
+        return dynamicTypeSize.isAccessibilitySize ? [.large] : [.fraction(0.62), .large]
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                if rulesState.loaded {
-                    if ruleCount > 0 {
-                        Section {
-                            Toggle(ListLinkWords.includeRulesSwitch(ruleCount), isOn: $includesRules)
-                                .tint(AppColors.evergreen)
-                                .accessibilityIdentifier("shareList.includeRules")
-                        }
-                    }
+                if contents.ruleCount > 0 {
                     Section {
-                        Button { share() } label: {
-                            Label(ListLinkWords.shareList, systemImage: "square.and.arrow.up")
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        }
-                        .disabled(isSharing)
-                        .accessibilityIdentifier("shareList.share")
-                    } footer: {
-                        Text(ListLinkWords.shareListFooter)
+                        Toggle(ListLinkWords.includeRulesSwitch(contents.ruleCount), isOn: $includesRules)
+                            .tint(AppColors.evergreen)
+                            .accessibilityIdentifier("shareList.includeRules")
                     }
-                } else {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 44)
+                }
+                Section {
+                    Button { share() } label: {
+                        Label(ListLinkWords.shareList, systemImage: "square.and.arrow.up")
+                            .fontWeight(contents.leavesSomethingOut ? .semibold : nil)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
+                    .disabled(isSharing || contents.hasNothingToSend)
+                    .accessibilityHint(contents.sentences.joined(separator: " "))
+                    .accessibilityIdentifier("shareList.share")
+                    // Under the button, so the button stays where it is without it.
+                    if contents.leavesSomethingOut {
+                        ShareLeftOutRow(contents: contents, artwork: artwork)
+                    }
+                } footer: {
+                    Text(ListLinkWords.shareListFooter)
                 }
             }
             .scrollContentBackground(.hidden)
             .background(AppColors.bone)
-            .navigationTitle(list.name)
+            .navigationTitle(contents.list.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.accessibilityIdentifier("shareList.cancel")
                 }
             }
-            .task {
-                await model.reloadListeningRules()
-                // Nothing to choose: straight to the share sheet.
-                if ruleCount == 0 { share() }
-            }
         }
-        .presentationDetents([.medium])
+        .presentationDetents(detents)
         .accessibilityIdentifier("shareList.sheet")
     }
 
@@ -426,7 +431,171 @@ struct ShareFollowListSheet: View {
         dismiss()
         Task {
             try? await Task.sleep(for: .milliseconds(400))
-            await model.shareFollowList(list, includeRules: includeRules)
+            await model.shareFollowList(contents, includeRules: includeRules)
         }
+    }
+}
+
+/// What the file holds and what stays out of it (#7215): the sentence, then a drawing of the file with its shows' pictures
+/// and, outside it, the private ones with a lock. One VoiceOver element that names everything.
+private struct ShareLeftOutRow: View {
+    let contents: ShareCollectionContents
+    let artwork: FollowingArtworkCache
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var isLarge: Bool { dynamicTypeSize.isAccessibilitySize }
+    private var tileSize: CGFloat { isLarge ? 60 : 40 }
+    private var badgeSize: CGFloat { isLarge ? 30 : 20 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(contents.sentences, id: \.self) { sentence in
+                    Text(sentence)
+                        .font(.subheadline)
+                        .foregroundStyle(AppColors.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if isLarge {
+                VStack(alignment: .leading, spacing: 10) {
+                    file
+                    leftOut
+                }
+            } else {
+                HStack(alignment: .top, spacing: 16) {
+                    file
+                    leftOut
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(contents.voiceOverLabel)
+        .accessibilityIdentifier("shareList.leftOut")
+    }
+
+    private var file: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(contents.fileName)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(AppColors.secondaryText)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: isLarge ? nil : 140, alignment: .leading)
+                .padding(.trailing, 12)
+            if contents.hasNothingToSend {
+                Text(ListLinkWords.nothingToSend)
+                    .font(.subheadline)
+                    .foregroundStyle(AppColors.secondaryText)
+                    .frame(minHeight: tileSize)
+            } else {
+                HStack(spacing: -10) {
+                    ForEach(contents.fileTiles) { tile in
+                        tileView(tile)
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(AppColors.bone, lineWidth: 2))
+                    }
+                }
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .padding(10)
+        .frame(minWidth: 104, alignment: .leading)
+        .background(AppColors.bone, in: FoldedPage())
+        .overlay(alignment: .topTrailing) {
+            FoldedCorner().fill(AppColors.border).frame(width: FoldedPage.fold, height: FoldedPage.fold)
+        }
+        .fixedSize(horizontal: !isLarge, vertical: false)
+    }
+
+    private var leftOut: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 10) {
+                ForEach(contents.outsideTiles) { tile in
+                    tileView(tile).overlay(alignment: .bottomTrailing) {
+                        if !tile.isMore { lockBadge }
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(contents.leftOutLines, id: \.self) { line in
+                    Text(line)
+                        .font(.footnote)
+                        .foregroundStyle(AppColors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(.top, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var lockBadge: some View {
+        Image(systemName: "lock.fill")
+            .font(.system(size: badgeSize / 2))
+            .foregroundStyle(AppColors.panel)
+            .frame(width: badgeSize, height: badgeSize)
+            .background(AppColors.text, in: Circle())
+            .overlay(Circle().stroke(AppColors.panel, lineWidth: 2))
+            .offset(x: 6, y: 6)
+            .riseIn()
+    }
+
+    @ViewBuilder
+    private func tileView(_ tile: ShareCollectionContents.Tile) -> some View {
+        switch tile {
+        case .show(let show):
+            ShowArtworkView(url: artwork.artworkURL(for: show.id), title: show.title, size: tileSize, cornerRadius: 8)
+        case .more(let count):
+            square {
+                Text("+\(count)").font(.footnote.weight(.semibold)).foregroundStyle(AppColors.text)
+            }
+        case .updateLink:
+            square {
+                Image(systemName: "link").foregroundStyle(AppColors.evergreen)
+            }
+        }
+    }
+
+    private func square(@ViewBuilder content: () -> some View) -> some View {
+        content()
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .frame(width: tileSize, height: tileSize)
+            .background(AppColors.softGreen, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+/// A page with its top-right corner cut off, for the fold.
+private struct FoldedPage: Shape {
+    static let fold: CGFloat = 14
+
+    func path(in rect: CGRect) -> Path {
+        let radius: CGFloat = 6
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + radius, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - Self.fold, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + Self.fold))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - radius))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX - radius, y: rect.maxY), control: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX + radius, y: rect.maxY))
+        path.addQuadCurve(to: CGPoint(x: rect.minX, y: rect.maxY - radius), control: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + radius))
+        path.addQuadCurve(to: CGPoint(x: rect.minX + radius, y: rect.minY), control: CGPoint(x: rect.minX, y: rect.minY))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// The folded-over corner itself.
+private struct FoldedCorner: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.closeSubpath()
+        return path
     }
 }
