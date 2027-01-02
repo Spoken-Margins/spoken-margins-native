@@ -39,7 +39,7 @@ struct PlaybackMarginsView: View {
             arriving: arrivingNotes, threads: shown, requested: model.quoteLink.requested)
         ScrollViewReader { proxy in
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: large ? 4 : 8) {
+            VStack(alignment: .leading, spacing: large ? 4 : 8) {
                 // Not at accessibility sizes, where it took three lines and pushed the first Margin off the screen, and
                 // not on its side, where the controls column already names the item (#5803, #5775, #5623).
                 if header.showsTitle {
