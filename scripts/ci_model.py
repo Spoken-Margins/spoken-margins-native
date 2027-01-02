@@ -1362,6 +1362,8 @@ class FakeDequeueGitHub:
         if path.startswith('actions/runs?event=merge_group'):
             return {'workflow_runs': [{'head_branch': 'gh-readonly-queue/main/pr-1-base', 'head_sha': r['sha'],
                                        'created_at': f'{r["id"]:06d}'} for r in w.runs if r['event'] == 'merge_group']}
+        if path == 'git/matching-refs/heads/gh-readonly-queue/main':
+            return [{'object': {'sha': r['sha']}} for r in w.runs if r['event'] == 'merge_group']
         if path.startswith('commits/'):
             sha = path.split('/')[1]
             rows = []

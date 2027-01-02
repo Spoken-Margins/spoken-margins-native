@@ -1,9 +1,27 @@
 package com.spokenmargins.nowplaying
 
 import android.graphics.Bitmap
+import kotlinx.coroutines.runBlocking
+import com.spokenmargins.contracts.MarginPlace
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import com.spokenmargins.design.MarginTheme
+import kotlin.math.abs
+import org.junit.Assert.assertTrue
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Rect
@@ -495,6 +513,51 @@ class NowPlayingScreenTest {
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val margins = layouts.single()
         assertEquals("Margins is cut", margins.layoutInput.text.length, margins.getLineEnd(0, visibleEnd = true))
+    }
+
+    /** The button's circle used to cut the corners off its word, so count the word's ink against the same word drawn alone. */
+    @Test @Config(qualifiers = "w411dp-h891dp-xhdpi") @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theJumpButtonsWordsStayWholeAtTheLargestText() {
+        reading()
+        var alone by mutableStateOf<String?>(null)
+        show(fontScale = 2f) {
+            val word = alone
+            if (word == null) NowPlayingScreen(services, navigator, Pane.Now)
+            else Surface(color = MarginTheme.colors.panel, contentColor = MarginTheme.colors.text) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(word, style = MaterialTheme.typography.labelSmall) }
+            }
+        }
+        val drawn = listOf("Back", "Next").associateWith { ink(it) }
+        for ((word, inPlayer) in drawn) {
+            alone = word
+            compose.waitForIdle()
+            val whole = ink(word)
+            assertTrue("$word draws $inPlayer of $whole pixels", whole > 0 && inPlayer >= whole * 0.99)
+        }
+    }
+
+    /** A two-figure count and its chevron are wider than an icon button's 40 dp circle, which squeezed the chevron. */
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aFoldedChaptersCountAndChevronHaveRoomAtTheLargestText() {
+        runBlocking { repeat(12) { services.margins.addWritten(Samples.episode.id, MarginPlace(mediaTimeMs = 700_000L + it), "Note $it") } }
+        show(fontScale = 2f, content = screen(Pane.Timeline))
+        compose.onNodeWithContentDescription("Fold The salt roads").performScrollTo().performClick()
+        compose.waitForIdle()
+        val button = compose.onNodeWithContentDescription("Show The salt roads").fetchSemanticsNode()
+        val hidden = button.config[SemanticsProperties.Text].single().text
+        val count = compose.onNodeWithText(hidden, useUnmergedTree = true).fetchSemanticsNode()
+        val chevron = with(compose.density) { 24.dp.toPx() }
+        assertTrue("$hidden and its chevron need ${count.size.width + chevron} px of ${button.size.width}",
+            hidden.length == 2 && button.size.width >= count.size.width + chevron - 1)
+    }
+
+    /** The pixels the word's letters cover, as far as anything lets them show. */
+    private fun ink(word: String): Int {
+        val map = compose.onNodeWithText(word, useUnmergedTree = true).captureToImage().toPixelMap()
+        val back = map[0, 0]
+        return (0 until map.width).sumOf { x ->
+            (0 until map.height).count { y -> abs(map[x, y].luminance() - back.luminance()) > 0.25f }
+        }
     }
 
     /** A name too long for its one line loses its end without saying so, so ask where the line stops. */

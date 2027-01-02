@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import branch_t3 as B  # noqa: E402
@@ -319,6 +320,32 @@ class YieldToTheMergeQueueTests(unittest.TestCase):
         self.assertEqual(jobs['test']['needs'], 'yield')
         self.assertIn('!cancelled()', jobs['test']['if'])
         self.assertIn('yield', jobs['report']['needs'])
+
+
+class YieldIgnoresDeadRunsTests(unittest.TestCase):
+    """#7179: a destroyed group's run can stay `queued` with a job that never gets a runner."""
+
+    def test_only_a_group_still_in_the_queue_holds_a_branch_run(self):
+        path = B.MERGE_MAC_WORKFLOWS[0]
+        dead = {'id': 1, 'path': path, 'status': 'queued', 'head_sha': 'gone'}
+        live = {'id': 2, 'path': path, 'status': 'queued', 'head_sha': 'live'}
+
+        def gh(_api, url):
+            if 'matching-refs' in url:
+                return json.dumps([{'object': {'sha': 'live'}}])
+            if '/jobs' in url:
+                return json.dumps({'jobs': [{'status': 'queued', 'labels': [B.MAC_LABELS[0]]}]})
+            if 'event=merge_group&status=queued' in url:
+                return json.dumps({'workflow_runs': rows})
+            return json.dumps({'workflow_runs': []})
+
+        for rows, waiting in (([dead], 0), ([dead, live], 1)):
+            seen = []
+            with mock.patch.object(B.T, 'gh', gh), mock.patch.object(B.T, 'repo', lambda: 'o/r'), \
+                    mock.patch.object(B, 'wait_for_the_queue', lambda snapshot, **_: (seen.append(snapshot()), (0, ''))[1]), \
+                    mock.patch.object(B.T, 'write_outputs'), mock.patch.object(B.T, 'write_summary'):
+                B.command_yield(mock.Mock(run_id=9))
+            self.assertEqual(seen[0][0], waiting, rows)
 
 
 class RunSuiteTests(unittest.TestCase):
