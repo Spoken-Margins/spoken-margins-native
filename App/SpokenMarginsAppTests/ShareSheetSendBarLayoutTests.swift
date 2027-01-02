@@ -44,7 +44,8 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
     }
 
     private func frames(mode: ShareSheetBarLayout.Mode, width: CGFloat, size: DynamicTypeSize,
-                        withStatusLines: Bool = false) async throws -> Frames {
+                        withStatusLines: Bool = false, linkIsWorking: Bool? = nil,
+                        scheme: ColorScheme = .light) async throws -> Frames {
         let frames = Frames()
         let content = VStack(spacing: 0) {
             Build23SenderSendBar(
@@ -63,7 +64,13 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
                     Self.longestStatusLines
                 }
             } primary: {
-                Button {} label: { Label("Share link", systemImage: "link") }
+                Button {} label: {
+                    if let linkIsWorking {
+                        ShareLinkButtonLabel(isWorking: linkIsWorking)
+                    } else {
+                        Label("Share link", systemImage: "link")
+                    }
+                }
                     .filledActionButton()
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.shareLink = $0 }
             } secondary: {
@@ -76,6 +83,7 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
             Spacer(minLength: 0)
         }
         .environment(\.dynamicTypeSize, size)
+        .environment(\.colorScheme, scheme)
 
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
@@ -136,6 +144,91 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
     func testTheBarBefore5335BreaksTheUprightBudgetAtTheLargestTextSize() async throws {
         let frames = try await frames(mode: .standard, width: Self.uprightWidth, size: .accessibility5)
         XCTAssertGreaterThan(frames.bar.height, Self.uprightBudget, "the old bar is only \(frames.bar.height) pt high at AX5")
+    }
+
+    /// #6905: the Share link button grew, from about 90 to 120 px high, while it read "Making link…". The real label in
+    /// the real bar has one frame before and during, and Send as a file stays put, in each layout and text size.
+    func testTheShareLinkButtonKeepsItsFrameWhileTheLinkIsMade() async throws {
+        let cases: [(ShareSheetBarLayout.Mode, CGFloat, DynamicTypeSize)] = [
+            (.standard, Self.uprightWidth, .large),
+            (.standard, Self.uprightWidth, .xxxLarge),
+            (.tallAccessibility, Self.uprightWidth, .accessibility5),
+            (.compactHeight, Self.sidewaysWidth, .large),
+            (.compactHeight, Self.sidewaysWidth, .accessibility5),
+        ]
+        for (mode, width, size) in cases {
+            for scheme in [ColorScheme.light, .dark] {
+                let idle = try await frames(mode: mode, width: width, size: size, linkIsWorking: false, scheme: scheme)
+                let working = try await frames(mode: mode, width: width, size: size, linkIsWorking: true, scheme: scheme)
+                let what = "\(mode) at \(size), \(scheme)"
+                XCTAssertEqual(working.shareLink, idle.shareLink, "\(what): Share link changed while making the link")
+                XCTAssertEqual(working.sendFile, idle.sendFile, "\(what): Send as a file moved")
+            }
+        }
+    }
+
+    /// Making room for the spinner must not make the resting button taller than a plain "Share link" one.
+    func testTheRestingShareLinkButtonIsNoTallerThanAPlainOne() async throws {
+        let plain = try await frames(mode: .standard, width: Self.uprightWidth, size: .large)
+        let resting = try await frames(mode: .standard, width: Self.uprightWidth, size: .large, linkIsWorking: false)
+        XCTAssertEqual(resting.shareLink.height, plain.shareLink.height, accuracy: 0.5)
+    }
+
+    /// #6905: while the link is made the button was disabled, so its fill went pale and the spinner could hardly be
+    /// seen. Busy it keeps the full fill; blocked for another reason it still looks blocked.
+    func testTheBusyShareLinkButtonKeepsItsFullColour() async throws {
+        for scheme in [UIUserInterfaceStyle.light, .dark] {
+            let idle = try await fill(isWorking: false, isBlocked: false, style: scheme)
+            let busy = try await fill(isWorking: true, isBlocked: true, style: scheme)
+            let blocked = try await fill(isWorking: false, isBlocked: true, style: scheme)
+            XCTAssertEqual(busy, idle, "style \(scheme.rawValue): the busy button is dimmed")
+            XCTAssertNotEqual(blocked, idle, "style \(scheme.rawValue): a blocked button looks tappable, or the sample misses the fill")
+        }
+    }
+
+    /// The button's fill colour, sampled inside its leading end, clear of the words.
+    private func fill(isWorking: Bool, isBlocked: Bool, style: UIUserInterfaceStyle) async throws -> [UInt8] {
+        var button: CGRect = .zero
+        let content = VStack {
+            ShareLinkButton(isWorking: isWorking, isBlocked: isBlocked) {}
+                .controlSize(.large)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { button = $0 }
+            Spacer(minLength: 0)
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: Self.uprightWidth, height: 200)
+        window.overrideUserInterfaceStyle = style
+        let host = UIHostingController(rootView: content)
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKeyAndVisible()
+        }
+        try await pollUntil(pollEvery: .milliseconds(30)) {
+            window.layoutIfNeeded()
+            return !button.isEmpty
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        let point = CGPoint(x: button.minX + 8, y: button.midY)
+        let pixel = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format).image { context in
+            context.cgContext.translateBy(x: -point.x, y: -point.y)
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let image = try XCTUnwrap(pixel.cgImage)
+        var rgba = [UInt8](repeating: 0, count: 4)
+        let bitmap = try XCTUnwrap(CGContext(
+            data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        bitmap.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return rgba
     }
 
     /// #5411: in a Debug build the "Create recipient test session" bar is pinned under the send bar. At AX5 its label
