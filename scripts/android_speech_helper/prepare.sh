@@ -25,6 +25,8 @@ while [ "$SECONDS" -lt "$end" ]; do
     sleep 8
     adb shell uiautomator dump /sdcard/speech.xml >/dev/null 2>&1 || true
     screen=$(adb exec-out cat /sdcard/speech.xml 2>/dev/null || true)
+    printf %s "$screen" >"$out/speech-screen.xml"
+    adb exec-out screencap -p >"$out/speech-screen.png"
     button=$(python3 "$here/button.py" <<<"$screen")
     if [ -n "$button" ]; then
       adb exec-out screencap -p > "$out/speech-dialog.png"

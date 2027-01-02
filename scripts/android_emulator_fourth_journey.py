@@ -11,11 +11,12 @@ android_emulator_files/slipway-map.spokenmargins is a map-only packet for slipwa
 SessionKitSharing's ListeningMapPacketBuilder (the iPhone's own exporter) on a Linux host, not on an iPhone.
 """
 import argparse
+import json
 import subprocess
 import sys
 import time
 import re
-import wave
+import urllib.request
 from pathlib import Path
 
 from android_emulator_areas_journey import words
@@ -27,10 +28,11 @@ FILES = Path(__file__).resolve().parent / "android_emulator_files"
 SPOKEN = "The ferry leaves the harbor at noon on Friday."
 OTHER = "Purple elephants never borrow the accountant's umbrella."
 SPOTIFY = "https://open.spotify.com/episode/6sjIbj427d3ZTT8aTzIDHH"  # NASA's "Artemis Geology Training"
-YOUTUBE = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+YOUTUBE = "https://youtu.be/21X5lGlDOfg"
 NASA = "https://www.nasa.gov/feeds/podcasts/houston-we-have-a-podcast"
 BUSY = "https://hnrss.org/newest"  # a public feed with new items every minute
-ZOTERO = "https://www.zotero.org/groups/2352922/ipbes_ias"
+ZOTERO = "https://www.zotero.org/groups/2183860/dried_fish_matters"
+APPLE_NASA = "1262594123"  # its episodes run about an hour
 DOWNLOADS = "content://com.android.providers.downloads.documents/root/downloads"
 
 
@@ -176,10 +178,16 @@ class Fourth(Third):
             heard = stop()
         self.compare(heard, "What played after Hear it")
 
-    def from_files(self, name):
-        """Taps a file in the Files app, as another app handing it over does."""
+    def files_app(self):
+        """The Files app, freshly: it keeps a selection from last time otherwise."""
+        for package in ("com.google.android.documentsui", "com.android.documentsui"):
+            shell("am", "force-stop", package, check=False)
         shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", DOWNLOADS, "-t", "vnd.android.document/root")
         time.sleep(4)
+
+    def from_files(self, name):
+        """Taps a file in the Files app, as another app handing it over does."""
+        self.files_app()
         self.pick(name)
         time.sleep(2)
         if self.has("Open with", "Just once", r"Open with .*", seconds=4):
@@ -207,8 +215,7 @@ class Fourth(Third):
         self.clear()
         self.share_text("Harbor notes", words("harbor"))
         self.push(Path("Contracts/fixtures/audio/evidence-length-48k-stereo.mp3"), "emulator-talk.mp3")
-        shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", DOWNLOADS, "-t", "vnd.android.document/root")
-        time.sleep(4)
+        self.files_app()
         node = self.seek("emulator-talk.mp3")
         self.hold(node)
         self.tap("Share")
@@ -261,7 +268,8 @@ class Fourth(Third):
         self.j.say(f"Just followed: {self.screen_words()}")
         time.sleep(240)
         for _ in range(3):
-            shell("input", "swipe", "540", "700", "540", "1800", "400")
+            shell("input", "swipe", "540", "330", "540", "1700", "900")
+            self.shot("counts-pulled")
             if self.has(r"(?s).*\b\d+\+? new\b.*", seconds=45):
                 break
         self.j.wait(r"(?s).*\b\d+\+? new\b.*", seconds=30)
@@ -302,10 +310,10 @@ class Fourth(Third):
         self.shot("papers-followed")
         self.start("Following")
         self.j.say(f"Following: {self.screen_words()}")
-        self.tap(r"(?i).*ipbes.*", seconds=60)
-        self.j.wait("Add", seconds=120)
+        self.tap(r"(?i).*dried fish.*", seconds=60)
+        self.seek("Add")
         self.shot("papers-list")
-        self.tap("Add")
+        self.press("Add")
         self.j.wait("In Library", "Open", seconds=180)
         self.shot("papers-added")
         self.j.say(f"Paper list: {self.screen_words()}")
@@ -341,7 +349,10 @@ class Fourth(Third):
 
     def sleep_minutes(self):
         self.clear()
-        self.add_link("https://hpr.nyc3.cdn.digitaloceanspaces.com/eps/hpr4737/hpr4737.mp3")
+        lookup = f"https://itunes.apple.com/lookup?id={APPLE_NASA}&entity=podcastEpisode&limit=1"
+        with urllib.request.urlopen(lookup, timeout=30) as reply:
+            results = json.load(reply)["results"]
+        self.add_link(next(r["trackViewUrl"] for r in results if r.get("wrapperType") == "podcastEpisode"))
         self.said("Added to Library", seconds=240)
         self.press("Open")
         self.listen("sleep-episode")
@@ -405,6 +416,7 @@ class Fourth(Third):
         own = "My own page about the harbor."
         shell("sh", "-c", f"echo '{own}' > '{VAULT}/Harbor notes.md'")
         self.notes("Harbor notes", "harbor", "ferry", "breakwater")
+        self.write_margin("Harbor notes", "A first thought")  # Export is offered once there is a Margin
         self.export_page("Notes folders")
         self.press("Choose a notes folder")
         time.sleep(3)
