@@ -681,8 +681,8 @@ func (s *Store) endLocked(id string, m metadata, now time.Time) error {
 		held := s.contentBytes(id)
 		m.State = stateGone
 		m.DisabledDay = ""
-		// An ended reply box no longer says which link it came with.
-		m.LinkID = ""
+		// An ended reply box no longer says which link it came with, nor when that link ended.
+		m.LinkID, m.PostsUntil = "", ""
 		if err := s.writeMeta(id, m, dayOf(now)); err != nil {
 			return err
 		}
@@ -747,9 +747,19 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 		if m.State == stateGone {
 			// A takedown interrupted after its tombstone leaves content behind; finish it.
 			skips.Add(s.removeContent(e.Name(), now))
+			// A box ended by an earlier build still says when its link ended.
+			if m.PostsUntil != "" {
+				m.PostsUntil = ""
+				skips.Add(s.writeMeta(e.Name(), m, dayOf(now)))
+			}
 			continue
 		}
 		s.sweepTemps(e.Name(), now)
+		// A reply box made before its link's expiry was rounded still says the instant (#7214).
+		if until := postsUntil(m); m.Kind == kindReply && !until.IsZero() && !until.Equal(until.Truncate(time.Hour)) {
+			m.PostsUntil = until.Truncate(time.Hour).Add(time.Hour).UTC().Format(time.RFC3339)
+			skips.Add(s.writeMeta(e.Name(), m, dayOf(now)))
+		}
 		end, err := s.endable(e.Name(), m, now)
 		if err != nil {
 			skips.Add(err)
