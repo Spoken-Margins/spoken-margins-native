@@ -12,6 +12,11 @@ sealed interface Source {
 }
 
 /**
+ * [standIn] is why another voice than the [chosen] one is reading, or null when the chosen one is.
+ */
+data class VoiceNow(val standIn: String?, val chosen: String? = null)
+
+/**
  * The thing that makes the source's sound. It has no opinions: [PlaybackEngine] alone decides when it plays.
  * All calls and callbacks are on the engine's thread.
  */
@@ -36,6 +41,9 @@ interface SourceTransport {
 
     /** The UTF-16 range being spoken, for narration. */
     val spoken: IntRange?
+
+    /** Whose voice the narration being heard is in. Null while there is none to hear. */
+    val voiceNow: VoiceNow?
 
     fun load(source: Source, positionMs: Long)
 
