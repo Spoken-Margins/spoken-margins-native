@@ -33,12 +33,12 @@ For each club, and only this:
 | SHA-256 of the read proof, SHA-256 of the post proof | To tell a member from a stranger without knowing `K`. | Same |
 | The sealed header | So a joiner can see the club's name after unlocking it. | Same |
 | Each post: a sequence number, its sealed bytes, its size | The box itself. Sequence numbers let a phone ask "everything after 17". | Same |
-| Created day, last-active day, **day precision** | The 90-day idle expiry. File times, post files included, are set to midnight, as install records are (B4 section 2). | Same |
+| Created day, last-active day, **day precision** | The 90-day idle expiry. File times, post files included, are set to midnight. The times a program cannot set (when a file last changed and when it was made) are replaced by the daily sweep, just after midnight UTC, which writes each new file again (`internal/settle`, #7208). So from the day after a write the disk shows the day only; until that sweep it still shows the time. | Same |
 | Reports, if any: club id, post number, category, written reason, reference number | The report path (section 7). The owner reads them with `smserver reports`; they are never about content, which no one reads. | 90 days |
 | In an abuse-material report only: the full invite link, **key included** | The CyberTipline hold (section 7). This is the one place `K` reaches the server, as it is for a held share link (#2235). | One year, restricted store |
 | A "disabled" mark | A takedown or a hold stops serving the club without reading it (as `links` does). | Same |
 
-**Not stored, and not knowable:** how many members a club has, who they are, any name or account, any IP address, any install key, who posted which packet, when in the day a post arrived, what a packet holds, how long a Margin is. The server sees sizes. A size says "a big packet" and nothing more; share packets already shrink at share time (#3218).
+**Not stored, and not knowable:** how many members a club has, who they are, any name or account, any IP address, any install key, who posted which packet, when in the day a post arrived (once the sweep has run, see the table), what a packet holds, how long a Margin is. The server sees sizes. A size says "a big packet" and nothing more; share packets already shrink at share time (#3218).
 
 **Caps, so one club or one visitor cannot fill the box** (a number is a starting point; the host tests pin it):
 

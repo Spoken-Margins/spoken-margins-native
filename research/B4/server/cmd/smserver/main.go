@@ -421,6 +421,11 @@ func serve(args []string) error {
 				sweepLog("clubs: ended %d expired clubs", "clubs: daily sweep")(clubStore.Sweep(time.Now()))
 				sweepLog("clubs: deleted %d held clubs at one year", "clubs: held-club sweep")(clubStore.SweepHeld(time.Now()))
 			}
+			// Uploads pass through the spool folder, so its times follow the last one (#7208).
+			day := time.Now().UTC().Truncate(24 * time.Hour)
+			if err := os.Chtimes(filepath.Join(*stateDir, "spool"), day, day); err != nil && !errors.Is(err, os.ErrNotExist) {
+				log.Print("spool: times not reset")
+			}
 			if reportStore != nil {
 				cfg := reportrules.DefaultConfig()
 				sweepLog("reports: deleted %d records past 90 days", "reports: daily sweep")(reportStore.Sweep(time.Now(), cfg.ReasonWindow, cfg.StrikeWindow))
@@ -437,11 +442,12 @@ func serve(args []string) error {
 			}
 		}
 		purgeOnce()
-		t := time.NewTicker(24 * time.Hour)
-		defer t.Stop()
 		for {
+			// Just after midnight UTC, so a record written one day is settled early the next (#7208).
+			t := time.NewTimer(untilNextPurge(time.Now()))
 			select {
 			case <-ctx.Done():
+				t.Stop()
 				return
 			case <-t.C:
 				purgeOnce()
@@ -820,4 +826,13 @@ func oneLine(text string) string {
 		}
 		return r
 	}, text)
+}
+
+// untilNextPurge is the wait from now to ten minutes past the next midnight UTC.
+func untilNextPurge(now time.Time) time.Duration {
+	next := now.UTC().Truncate(24 * time.Hour).Add(10 * time.Minute)
+	if !next.After(now) {
+		next = next.Add(24 * time.Hour)
+	}
+	return next.Sub(now)
 }
