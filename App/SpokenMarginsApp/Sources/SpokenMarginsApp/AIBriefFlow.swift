@@ -436,12 +436,7 @@ struct AIBriefFlow: View {
                             .multilineTextAlignment(.center)
                         if answers.tile == .tidy {
                             // The only brief that carries the listener's own data says so.
-                            Label(AIBriefJob.tidyPrivacyLine(followCount: model.feedSubscriptions.count), systemImage: "lock")
-                                .font(.footnote)
-                                .foregroundStyle(AppColors.secondaryText)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.top, 6)
-                                .accessibilityIdentifier("aiBrief.tidyPrivacy")
+                            tidyPrivacy(TidyShows(subscriptions: model.feedSubscriptions))
                         }
                     }
                     RoundTripStrip(stage: answers.step == .paste ? (answers.shared ? .shared : .copied) : .ready,
@@ -456,6 +451,23 @@ struct AIBriefFlow: View {
             .frame(maxWidth: .infinity)
         }
         .safeAreaInset(edge: .bottom) { briefButtons }
+    }
+
+    /// What the Tidy brief carries, and which followed shows stay on the phone. One element for VoiceOver.
+    private func tidyPrivacy(_ shows: TidyShows) -> some View {
+        VStack(spacing: 4) {
+            WholeTitleLabel(shows.privacyLine, systemImage: "lock")
+            if let leftOut = shows.leftOutLine {
+                Text(leftOut)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(AppColors.secondaryText)
+        .padding(.top, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("aiBrief.tidyPrivacy")
     }
 
     /// The Crash course's what goes with the brief (#5872): what you've heard over 6 months, and one switch for your
@@ -564,7 +576,7 @@ struct AIBriefFlow: View {
             .padding(.vertical, 6)
             .accessibilityHidden(true)
         case .tidy:
-            let recent = Array(model.feedSubscriptions.sorted { $0.createdAt > $1.createdAt }.prefix(4))
+            let recent = Array(TidyShows(subscriptions: model.feedSubscriptions).listed.prefix(4))
             LazyVGrid(columns: [GridItem(.fixed(55), spacing: 2), GridItem(.fixed(55), spacing: 2)], spacing: 2) {
                 ForEach(recent) { subscription in
                     ShowArtworkView(url: artwork.artworkURL(for: subscription.id), title: FollowingShowRows.displayTitle(of: subscription),
@@ -648,7 +660,7 @@ struct AIBriefFlow: View {
     /// Labs stops paragraph for the Library jobs when that switch is on (#5475).
     private func promptText() -> String {
         let status = model.quickAccess.status()
-        let shows = answers.tile == .tidy ? AIBriefJob.tidyShows(from: model.feedSubscriptions) : []
+        let shows = answers.tile == .tidy ? TidyShows(subscriptions: model.feedSubscriptions).shows : []
         let job = answers.job(quickFolderName: hasQuickFolder ? status.name : nil, shows: shows)
         #if SM_QUOTE_LINKS
         let teachesQuoteLinks = true // the build opens quote links (#6376)

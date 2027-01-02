@@ -201,7 +201,7 @@ extension Gate1AppModel {
     func sendDecisionAnswers() {
         guard let answers = goodParts.answers, let sheet = goodParts.sheet else { return }
         let text = DecisionAnswers.message(
-            title: sheet.title, url: selectedItem.id == sheet.itemId ? selectedItem.originalSourceURL?.absoluteString : nil,
+            title: sheet.title, url: selectedItem.id == sheet.itemId ? selectedItem.sendableSourceURL?.absoluteString : nil,
             by: answers.by, rows: answers.rows)
         ShareFilePresenter.present(items: [text]) {}
     }

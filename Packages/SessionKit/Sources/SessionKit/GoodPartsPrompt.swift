@@ -21,7 +21,7 @@ public enum GoodPartsPrompt {
     public static let askedQuoteWords = 8
 
     public static func make(title: String, source: Source) -> String {
-        let cleanTitle = title.replacingOccurrences(of: "\"", with: "'")
+        let cleanTitle = AIBriefLink.name(title).replacingOccurrences(of: "\"", with: "'")
             .split(whereSeparator: \.isNewline).joined(separator: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let noun: String
@@ -202,8 +202,14 @@ public enum GoodPartsSheetWords {
     /// How the AI gets the item: its public page's link, or the app's text of it as a file for something the listener
     /// brought in (a PDF, a book, a text file, pasted words).
     public static func source(originalSourceURL: URL?, externalReference: String) -> GoodPartsPrompt.Source {
-        if let originalSourceURL { return .link(originalSourceURL.absoluteString) }
+        if let link = AIBriefLink.sendable(originalSourceURL?.absoluteString) { return .link(link) }
         return .attachedText(noun: textNoun(externalReference: externalReference))
+    }
+
+    /// The same, for an item found by its addresses after a reply (the page it came from first).
+    public static func source(itemLinks: [String]) -> GoodPartsPrompt.Source {
+        if let link = AIBriefLink.sendable(itemLinks.first) { return .link(link) }
+        return .attachedText(noun: "text")
     }
 
     /// "PDF", "book" or "text", from the file the item was brought in from.
@@ -250,7 +256,7 @@ public enum GoodPartsSheetWords {
     /// The file name of the app's text of a brought-in item: "<title> (text).txt", safe for a file name. Never the
     /// title alone, which for a .txt item is its own file's name, so saving it would offer to replace that file (#6885).
     public static func textFileName(title: String) -> String {
-        let cleaned = title.trimmingCharacters(in: .whitespacesAndNewlines).map { "/\\:?*\"<>|\n\r\t".contains($0) ? "-" : $0 }
+        let cleaned = AIBriefLink.name(title).trimmingCharacters(in: .whitespacesAndNewlines).map { "/\\:?*\"<>|\n\r\t".contains($0) ? "-" : $0 }
         let trimmed = String(cleaned)
         let base = trimmed.isEmpty ? "Article" : String(trimmed.prefix(80))
         return base + " (text).txt"

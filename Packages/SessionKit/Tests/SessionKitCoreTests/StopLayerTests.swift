@@ -422,6 +422,10 @@ final class StopLayerPlanTests: XCTestCase {
         let one = StopLayerPlan.Candidate(id: "1", title: "Field notes", urls: [])
         let two = StopLayerPlan.Candidate(id: "2", title: "field notes", urls: [])
         XCTAssertEqual(StopLayerPlan.matchItem(entry, in: [one])?.id, "1")
+        // An item titled by its address is named to the AI as its site, and the reply still finds it.
+        let byAddress = StopLayerPlan.Candidate(id: "a", title: "https://example.org/members/essay", urls: [])
+        let said = StopLayerReply.Entry(url: nil, title: "example.org", stops: entry.stops)
+        XCTAssertEqual(StopLayerPlan.matchItem(said, in: [byAddress])?.id, "a")
         XCTAssertNil(StopLayerPlan.matchItem(entry, in: [one, two]))
     }
 
@@ -805,6 +809,18 @@ final class GoodPartsSheetWordsTests: XCTestCase {
         XCTAssertEqual(GoodPartsSheetWords.sourceLine(source: GoodPartsSheetWords.source(originalSourceURL: nil, externalReference: "b.epub")), "Your AI gets this book's text")
         XCTAssertEqual(GoodPartsSheetWords.sourceLine(source: GoodPartsSheetWords.source(originalSourceURL: nil, externalReference: "")), "Your AI gets this text")
         XCTAssertEqual(GoodPartsSheetWords.kindLine(source: .attachedText(noun: "book"), textCharacterCount: 840), "Book · 1 min")
+    }
+
+    func testAPrivateAddressSendsTheTextInstead() {
+        let secret = "https://example.org/members/essay?token=abc123"
+        XCTAssertEqual(GoodPartsSheetWords.source(originalSourceURL: URL(string: secret), externalReference: secret), .attachedText(noun: "text"))
+        XCTAssertEqual(GoodPartsSheetWords.source(itemLinks: [secret, "https://example.org/feed.xml"]), .attachedText(noun: "text"),
+                       "the item's page is first; its feed never stands in for it")
+        XCTAssertEqual(GoodPartsSheetWords.source(itemLinks: ["https://example.org/a"]), .link("https://example.org/a"))
+        XCTAssertEqual(GoodPartsSheetWords.source(itemLinks: []), .attachedText(noun: "text"))
+        XCTAssertFalse(GoodPartsPrompt.make(title: "Essay", source: GoodPartsSheetWords.source(itemLinks: [secret])).contains("abc123"))
+        XCTAssertFalse(GoodPartsPrompt.make(title: secret, source: GoodPartsSheetWords.source(itemLinks: [secret])).contains("abc123"))
+        XCTAssertFalse(GoodPartsSheetWords.textFileName(title: secret).contains("abc123"))
     }
 
     func testTheAskedLineAndTheFileName() {

@@ -192,6 +192,22 @@ final class ResearchAudioPlacementTests: XCTestCase {
         XCTAssertEqual(StopLayerPlan.placement(resolutions[0]), .placed(first.count))
     }
 
+    func testWhatNextKeepsTheTitleAndDropsAPrivateAddress() {
+        let secret = "https://feeds.example.org/quiet/rss?token=abc123"
+        let sources = [
+            ResearchNextRound.Source(title: "Members' episode", url: secret, percentHeard: 50, isFinished: false),
+            ResearchNextRound.Source(title: secret, url: secret, percentHeard: 0, isFinished: false),
+            ResearchNextRound.Source(title: "Open essay", url: "https://example.org/a", percentHeard: 0, isFinished: false),
+        ]
+        let prompt = ResearchNextRound.make(
+            topic: "Chips", by: nil, sources: sources, margins: [.init(sourceTitle: secret, words: "Yes", minutesIn: nil)],
+            skipped: [.init(sourceTitle: secret, note: "n")], notFound: [.init(sourceTitle: secret, quote: "q")], includesMarginWords: true)
+        XCTAssertFalse(prompt.contains("abc123"))
+        XCTAssertTrue(prompt.contains("- Members' episode: 50% heard"))
+        XCTAssertTrue(prompt.contains("- feeds.example.org: not started"))
+        XCTAssertTrue(prompt.contains("- Open essay (https://example.org/a): not started"))
+    }
+
     func testATrailIsBuiltFromTheStoredStopSets() throws {
         let episode = StopLayerPlan.ItemText(id: "ep", title: "Episode", text: text, chapters: [], audio: audio)
         let article = StopLayerPlan.ItemText(id: "art", title: "Article", text: text, chapters: [])

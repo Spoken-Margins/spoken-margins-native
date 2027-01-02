@@ -171,7 +171,8 @@ public enum DecisionAnswers {
 
     /// The text Send answers shares: sentences the assistant can read, then a JSON block it can parse. Every decision of
     /// the set is in it, tied to its own id. No times, places or other listening data.
-    public static func message(title: String, url: String?, by: String, rows: [Row]) -> String {
+    public static func message(title rawTitle: String, url: String?, by: String, rows: [Row]) -> String {
+        let title = AIBriefLink.name(rawTitle)
         var lines = ["Answers to \(by)'s decisions on \u{201C}\(title)\u{201D}, from Spoken Margins."]
         lines.append("")
         for row in rows {

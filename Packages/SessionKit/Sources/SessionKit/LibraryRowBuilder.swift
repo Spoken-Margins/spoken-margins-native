@@ -127,6 +127,7 @@ public enum LibraryRowBuilder {
             )
             row.publishedAt = ItemMetadata.publishedDate(item.publishedAt)
             row.addedAgainAt = item.addedAgainAt
+            row.sourceLinkIsRestricted = AutomaticSourceAccess.restriction(of: item) != nil
             row.usesNewReader = data.structuredDocumentItemIds.contains(item.id)
             row.sharedMargins = data.sharedMarginsByItemId[item.id] ?? .none
             row.friendMarginsArrivedAt = data.friendMarginsArrivedAtByItemId[item.id]

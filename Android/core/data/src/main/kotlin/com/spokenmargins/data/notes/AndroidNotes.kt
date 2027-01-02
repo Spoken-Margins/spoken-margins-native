@@ -256,6 +256,7 @@ class AndroidNotes(
         SwiftCore.call<Id, AIRules>("notes.ai.turnOn", Id(id)).also { StoreChanges.changed() }
     override suspend fun dismissRule(id: String): AIRules = SwiftCore.call("notes.ai.dismiss", Id(id))
     override suspend fun brief(brief: AIBrief): String = SwiftCore.call<AIBrief, Prompt>("notes.ai.brief", brief).text
+    override suspend fun tidyNote(): TidyNote = SwiftCore.call("notes.ai.tidyNote", Empty())
     override suspend fun readReply(text: String): AIReply = SwiftCore.call("notes.ai.reply", Text(text))
 
     // Files

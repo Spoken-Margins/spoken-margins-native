@@ -177,6 +177,9 @@ public struct ItemDetailLoader {
         ).includingTimelineSource(
             try? store.loadStructuredDocument(itemId: id),
             elements: try? store.loadSourceElements(itemId: id))
+        if let link = detail.originalSourceURL?.absoluteString {
+            detail.originalLinkIsRestricted = AutomaticSourceAccess.sendableLink(link, of: item) == nil
+        }
         // Chapter summaries (#2060): only this phone's own map counts, never a friend's.
         let localProposal = ChapterFollowingMap.localProposal(in: committed)
         let localProjection = localProposal.flatMap { local in projection?.proposalId == local.id ? projection : nil }
