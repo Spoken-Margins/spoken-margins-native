@@ -2827,7 +2827,7 @@ private enum StoredMarginRow: Decodable {
         }
     }
 
-    /// The Margins, in the order read, each with its origin when it has one. Nothing is attached when no origin was read,
+    /// The Margins, oldest made first, each with its origin when it has one. Nothing is attached when no origin was read,
     /// which is every Library until the Move feature ships.
     static func margins(in rows: [StoredMarginRow]) -> [Interjection] {
         var margins: [Interjection] = []
@@ -2839,6 +2839,9 @@ private enum StoredMarginRow: Decodable {
             case .origin(let origin): origins["\(origin.sessionId)::\(origin.marginId)"] = origin
             }
         }
+        // Not the order read: `updated_at` moves with every rewrite (a line-up and its Undo, a star, a transcript), and
+        // readers show, export and summarize Margins in this order (#7175). Same order as `InMemoryRepository`.
+        margins.sort { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
         guard !origins.isEmpty else { return margins }
         return margins.map { margin in
             guard let origin = origins["\(margin.sessionId)::\(margin.id)"] else { return margin }

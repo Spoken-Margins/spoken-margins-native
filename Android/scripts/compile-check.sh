@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Does the Android app still compile? The per-pull-request check in hosted-portable.yml.
-#   compile-check.sh swift    the Swift core for this computer (no NDK); run it in swift:$SM_SWIFT_VERSION-noble
+# Does the Android app still compile, and does its Swift core still behave? The per-pull-request check in
+# hosted-portable.yml.
+#   compile-check.sh swift    the Swift core for this computer (no NDK) and its tests; run it in
+#                             swift:$SM_SWIFT_VERSION-noble
 #   compile-check.sh kotlin   the app and its unit tests (no Swift, no NDK, no emulator, no Git LFS)
-# It links nothing for a phone and runs no test: android-emulator.yml does that, by hand.
+# It links nothing for a phone and runs no Kotlin test: android-emulator.yml does that, by hand.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TOOLS_ZIP=commandlinetools-linux-13114758_latest.zip
@@ -25,6 +27,8 @@ case "${1:-}" in
     export JAVA_HOME=/usr/lib/jvm/default-java
     # Outside the checkout: the container runs as root.
     swift build --package-path "$ROOT/Android/bridge" --product smcore --scratch-path /tmp/android-core
+    # #7049: after the build, so a red step says which of the two broke.
+    swift test --package-path "$ROOT/Android/bridge" --scratch-path /tmp/android-core
     ;;
   kotlin)
     export JAVA_HOME="${JAVA_HOME_21_X64:-}"

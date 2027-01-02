@@ -137,6 +137,8 @@ public final class MainThreadHangProbe: @unchecked Sendable {
         /// was set on the tick the stall reached the threshold or the one before it, when the stall ended before the
         /// read came back, or when the probe has no `stackSampler`. A stall that is named later may carry both.
         public let stack: [String]
+        /// What the thread was doing on each tick of the stall, counted (#5741). Empty when the probe has no `profileSampler`.
+        public let profile: HangProfile
 
         public struct Sample: Sendable, Equatable {
             public let label: String
@@ -148,11 +150,12 @@ public final class MainThreadHangProbe: @unchecked Sendable {
             }
         }
 
-        public init(durationMs: Int, operation: String, samples: [Sample] = [], stack: [String] = []) {
+        public init(durationMs: Int, operation: String, samples: [Sample] = [], stack: [String] = [], profile: HangProfile = HangProfile()) {
             self.durationMs = durationMs
             self.operation = operation
             self.samples = samples
             self.stack = stack
+            self.profile = profile
         }
 
         /// `label=count` pairs joined by `;`, for the hang's Diagnostics record. Empty when `samples` is.
@@ -185,9 +188,11 @@ public final class MainThreadHangProbe: @unchecked Sendable {
     private let onHang: @Sendable (Hang) -> Void
     private let onStuck: (@Sendable (Stuck) -> Void)?
     private let stackSampler: (@Sendable () -> [String])?
+    private let profileSampler: (@Sendable () -> [String])?
     // Above the work it watches for, so a busy phone does not hold the probe back with it.
     private let probeQueue = DispatchQueue(label: "spoken-margins.hang-probe", qos: .userInitiated)
     private let stuckQueue = DispatchQueue(label: "spoken-margins.hang-probe.stuck", qos: .userInitiated)
+    private let profileQueue = DispatchQueue(label: "spoken-margins.hang-probe.profile", qos: .userInitiated)
     private let stackQueue = DispatchQueue(label: "spoken-margins.hang-probe.stack", qos: .userInitiated)
 
     private let lock = NSLock()
@@ -207,6 +212,9 @@ public final class MainThreadHangProbe: @unchecked Sendable {
     /// before it and may read at once: in the background (1 s ticks) it is already past the threshold.
     private var previousSampleUnnamed: Bool?
     private var stalledStack: [String] = []
+    private var stalledProfile = HangProfile()
+    /// One profile read at a time: a read that outlasts a tick is not piled on.
+    private var profileReadRunning = false
 
     /// - Parameters:
     ///   - thresholdMs: the lateness that counts as a hang.
@@ -219,6 +227,9 @@ public final class MainThreadHangProbe: @unchecked Sendable {
     ///   - stackSampler: reads the watched thread's frames, on the probe's queue, once per stall that has waited
     ///     `thresholdMs` with no code label set on two ticks running, or on the stall's first tick (#5741, #6670).
     ///     The frames go in the hang's `stack`.
+    ///   - profileSampler: reads the watched thread's frames on each tick of a stall from half of
+    ///     `thresholdMs` on, labelled or not, on a queue of the
+    ///     probe's own. One stack shows one instant, and a stall made of many parts named a different one each time (#5741).
     public init(
         thresholdMs: Int = 250,
         watched: DispatchQueue = .main,
@@ -226,6 +237,7 @@ public final class MainThreadHangProbe: @unchecked Sendable {
         stuckReportsAfterMs: [Int] = [5_000, 15_000],
         onStuck: (@Sendable (Stuck) -> Void)? = nil,
         stackSampler: (@Sendable () -> [String])? = nil,
+        profileSampler: (@Sendable () -> [String])? = nil,
         onHang: @escaping @Sendable (Hang) -> Void
     ) {
         self.thresholdMs = thresholdMs
@@ -234,6 +246,7 @@ public final class MainThreadHangProbe: @unchecked Sendable {
         self.stuckReportsAfterMs = stuckReportsAfterMs.sorted()
         self.onStuck = onStuck
         self.stackSampler = stackSampler
+        self.profileSampler = profileSampler
         self.onHang = onHang
     }
 
@@ -259,6 +272,7 @@ public final class MainThreadHangProbe: @unchecked Sendable {
         stackTaken = false
         previousSampleUnnamed = nil
         stalledStack = []
+        stalledProfile = HangProfile()
         lastTick = nil
         lastAnsweredSent = nil
         stuckReportsSent = 0
@@ -282,6 +296,7 @@ public final class MainThreadHangProbe: @unchecked Sendable {
         stackTaken = false
         previousSampleUnnamed = nil
         stalledStack = []
+        stalledProfile = HangProfile()
         lastTick = nil
         lastAnsweredSent = nil
         stuckReportsSent = 0
@@ -320,6 +335,7 @@ public final class MainThreadHangProbe: @unchecked Sendable {
             stackTaken = false
             previousSampleUnnamed = nil
             stalledStack = []
+            stalledProfile = HangProfile()
             lastAnsweredSent = nil
             stuckReportsSent = 0
         }
@@ -348,6 +364,11 @@ public final class MainThreadHangProbe: @unchecked Sendable {
                 && unnamed && (previousSampleUnnamed ?? true)
             previousSampleUnnamed = unnamed
             if takeStack { stackTaken = true }
+            // From half the threshold on: a hang still gets a read before it counts as one, and the short busy stretches of
+            // ordinary use are never read.
+            let takeProfile = profileSampler != nil && !profileReadRunning && waitedMs * 2 >= thresholdMs
+                && stalledProfile.samples < HangProfile.maxSamples
+            if takeProfile { profileReadRunning = true }
             let stallEpoch = epoch
             lock.unlock()
             // On its own queue: reading the stack and writing the file can take longer than the probe's frozen-process
@@ -362,6 +383,17 @@ public final class MainThreadHangProbe: @unchecked Sendable {
                     guard let self else { return }
                     self.lock.lock()
                     if stallEpoch == self.epoch, self.pendingSince == sent { self.stalledStack = frames }
+                    self.lock.unlock()
+                }
+            }
+            if takeProfile, let profileSampler {
+                profileQueue.async { [weak self] in
+                    let frames = profileSampler()
+                    guard let self else { return }
+                    self.lock.lock()
+                    self.profileReadRunning = false
+                    // A read that came back after the stall ended says nothing about this one or the next.
+                    if stallEpoch == self.epoch, self.pendingSince == sent { self.stalledProfile.note(frames) }
                     self.lock.unlock()
                 }
             }
@@ -387,6 +419,7 @@ public final class MainThreadHangProbe: @unchecked Sendable {
             stackTaken = false
             previousSampleUnnamed = nil
             stalledStack = []
+            stalledProfile = HangProfile()
             lastAnsweredSent = nil
             lock.unlock()
             return
@@ -396,15 +429,17 @@ public final class MainThreadHangProbe: @unchecked Sendable {
         let samples = stalledSamples.reported
         stalledSamples = StallSamples()
         let stack = stalledStack
+        let profile = stalledProfile
         stackTaken = false
         previousSampleUnnamed = nil
         stalledStack = []
+        stalledProfile = HangProfile()
         let estimate = estimateMs(now: now, sent: sent, previousSent: lastAnsweredSent)
         lastAnsweredSent = sent
         lock.unlock()
         guard estimate >= Double(thresholdMs) else { return }
         if operation.isEmpty { operation = labels.currentOrPhase }
-        onHang(Hang(durationMs: Int(estimate.rounded()), operation: operation, samples: samples, stack: stack))
+        onHang(Hang(durationMs: Int(estimate.rounded()), operation: operation, samples: samples, stack: stack, profile: profile))
     }
 }
 

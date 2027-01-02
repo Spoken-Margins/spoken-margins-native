@@ -5,7 +5,7 @@ An app test that waits for real work (a packet export, a render, a download, a p
 `for _ in 0..<100 where ... { try await Task.sleep(for: .milliseconds(20)) }` has a two-second deadline written as a
 loop count. On a loaded runner (load average above 300 in #4130's lane run) the work is slow, the loop runs out, and
 the test fails though the code is fine. Such a wait uses `pollUntil` (App/SpokenMarginsAppTests/PollUntil.swift), which
-takes a deadline in seconds, or a `while ContinuousClock.now < deadline` loop.
+takes a deadline in seconds, or a `while SuspendingClock.now < deadline` loop.
 
   scripts/app_test_poll_loops.py              list the loops (counts, then the first few); exit 1 if there are any
   scripts/app_test_poll_loops.py --write F    also write every loop, with what it waits for, to the JSON file F
@@ -133,7 +133,7 @@ def main(argv=None):
         print(f'  {loop["file"]}:{loop["line"]}  {loop["count"]} ticks'
               f'{" = " + str(loop["deadline_s"]) + " s" if loop["deadline_s"] else ""}  waits for: {loop["waits_for"]}')
     if bad:
-        print('Wait with pollUntil { ... } (App/SpokenMarginsAppTests/PollUntil.swift) or a ContinuousClock deadline, '
+        print('Wait with pollUntil { ... } (App/SpokenMarginsAppTests/PollUntil.swift) or a SuspendingClock deadline, '
               'not a tick count (#4131).')
     return 1 if bad else 0
 

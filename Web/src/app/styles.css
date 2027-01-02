@@ -1199,33 +1199,60 @@ button:disabled {
 .tick {
   position: absolute;
   bottom: 0;
-  width: 44px;
   /* Still a 44 px target: it reaches up over the space above the track, never down over the scrubber. */
   height: 44px;
-  transform: translateX(-50%);
   border-radius: 6px;
 }
 
-.tick::before {
-  content: '';
+/* A Margin's own mark. The marks and counts are drawn over the targets and take no taps. */
+.tick-mark,
+.tick-count {
   position: absolute;
-  left: 50%;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.tick-mark {
   bottom: 0;
   width: 4px;
   height: 24px;
-  margin-left: -2px;
   border-radius: 2px;
   background: var(--orange-mark);
 }
 
-/* A post shared by Margins at nearly the same moment is drawn double, so it reads as more than one. */
-.tick-shared::before {
-  width: 9px;
-  margin-left: -4.5px;
-  background: linear-gradient(to right, var(--orange-mark) 0 3px, transparent 3px 6px, var(--orange-mark) 6px);
+/* Margins too close for a target each share one: their marks are shorter, under the number of them (#4094). */
+.tick-mark-grouped {
+  width: 2px;
+  height: 11px;
 }
 
-/* The Margin playing now: a filled dot at the top of its post, inside the post's own box, so nothing moves (#6682). */
+.tick-span {
+  position: absolute;
+  bottom: 9px;
+  height: 2px;
+  background: var(--orange-mark);
+  pointer-events: none;
+}
+
+.tick-count {
+  top: 0;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border: 1px solid var(--orange-mark);
+  border-radius: 9px;
+  background: var(--orange-soft);
+  color: var(--orange-ink);
+  /* Grows a little with the listener's text size; the row and the groups' spacing do not, so it stops at 14 px. */
+  font-size: min(0.75rem, 14px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* The Margin playing now: a filled dot at the top of its mark, inside the row, so nothing moves (#6682). */
 .tick-playing::after {
   content: '';
   position: absolute;
@@ -1239,16 +1266,28 @@ button:disabled {
   box-shadow: 0 0 0 4px rgb(184 110 0 / 0.25);
 }
 
+/* Under a count there is no room for the dot: the number fills, and the mark playing stands out dark. */
+.tick-count-playing {
+  background: var(--orange-ink);
+  border-color: var(--orange-ink);
+  color: var(--page);
+}
+
+.tick-mark-grouped.tick-playing {
+  z-index: 1;
+  width: 4px;
+  height: 14px;
+  background: var(--ink);
+}
+
+.tick-mark-grouped.tick-playing::after {
+  content: none;
+}
+
 @media (prefers-color-scheme: dark) {
   .tick-playing::after {
     box-shadow: 0 0 0 4px rgb(240 184 82 / 0.4);
   }
-}
-
-.tick:hover::before,
-.tick:focus-visible::before {
-  width: 6px;
-  margin-left: -3px;
 }
 
 .scrubber {
@@ -1839,11 +1878,14 @@ button:disabled {
   justify-items: center;
   gap: 8px;
   padding: 0 var(--gutter);
+  /* minmax(0, …): a long file name wraps inside the note instead of widening it past the screen (#7160). */
+  grid-template-columns: minmax(0, 1fr);
   pointer-events: none;
 }
 
 .toasts > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 8px;
 }
@@ -1859,6 +1901,14 @@ button:disabled {
   color: var(--page);
   box-shadow: var(--shadow);
   font-weight: 550;
+  /* On a narrow screen very large text stops growing here, so the whole note and its ✕ stay on screen (#7160).
+     6vw is above 16px from a 267px-wide screen, so the default text size is never touched. */
+  font-size: min(1rem, 6vw);
+}
+
+.toast > span:not(.toast-mark) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .toast-mark {
@@ -2025,6 +2075,12 @@ body:has(.now-playing) .toasts {
   padding-left: 64px;
 }
 
+/* A very long note at very large text scrolls its words rather than reach down over Write and Record (#7160). */
+body:has(.now-playing) .toast > span:not(.toast-mark) {
+  max-height: 45dvh;
+  overflow-y: auto;
+}
+
 @media (min-width: 900px) {
   body:has(.now-playing) .toasts {
     top: calc(12px + env(safe-area-inset-top));
@@ -2072,7 +2128,8 @@ body:has(.now-playing) .toasts {
 
   .switch::after,
   .switch:checked,
-  .tick::before,
+  .tick-mark,
+  .tick-span,
   .progress > span,
   .mini-progress > span,
   .rec-dot {
@@ -2082,6 +2139,10 @@ body:has(.now-playing) .toasts {
 
   .switch:checked::after {
     background: Canvas;
+  }
+
+  .tick-count-playing {
+    border: 3px solid CanvasText;
   }
 
   .scrubber {
@@ -2496,17 +2557,17 @@ body:has(.now-playing) .toasts {
   max-width: 560px;
   width: 100%;
   margin: 0 auto;
-  flex-wrap: nowrap;
 }
 
+/* Side by side while each has 5.5em; on a small phone at very large text they stack, whole words each (#7160). */
 .np-dock-actions .button-margin {
-  flex: 1 1 0;
+  flex: 1 1 5.5em;
   min-width: 0;
   min-height: 48px;
   padding: 4px 6px;
   font-size: 0.9375rem;
-  /* One line at the default text size (#6682); a large text size wraps inside the button rather than overlap. */
-  overflow-wrap: anywhere;
+  /* One line at the default text size (#6682). Only a word wider than the whole button may break. */
+  overflow-wrap: break-word;
 }
 
 .np-on-margins .np-dock {
@@ -2627,6 +2688,17 @@ body:has(.now-playing) .toasts {
   color: #fff;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
   transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+/* On a small phone at very large text the pill's words stop growing, and may take a second line inside the lane, so
+   its countdown stays readable whatever the font (#7160). At the default text size they fit on one line. */
+.mc-pill {
+  font-size: min(1rem, 7.8vw);
+}
+
+.mc-pill > .mc-next {
+  white-space: normal;
+  line-height: 1.15;
 }
 
 /* Dark pills on a dark dock (dark scheme, the Margins tab): a ring so they stand clear of it. */

@@ -32,8 +32,8 @@ final class AudioLoopbackPlaybackTests: XCTestCase {
                                                   limits: .init(maxStall: 2.0, minSound: 4.0, maxWER: 0.25))
         try await window.waitUntilRecording()
         try client.play(targetId: "passage", from: 0)
-        let deadline = ContinuousClock.now + .seconds(24)
-        while !client.isPlaybackComplete(targetId: "passage"), ContinuousClock.now < deadline {
+        let deadline = SuspendingClock.now + .seconds(24)
+        while !client.isPlaybackComplete(targetId: "passage"), SuspendingClock.now < deadline {
             try await Task.sleep(for: .milliseconds(100))
         }
         XCTAssertTrue(client.isPlaybackComplete(targetId: "passage"), "the iOS voice finished the passage inside the window")

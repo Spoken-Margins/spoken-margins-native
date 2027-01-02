@@ -180,9 +180,9 @@ final class DownloadedVoiceEngineTests: XCTestCase {
         _ = try client.prepareSpeechText("The next item. The phone is cool now, so the chosen voice reads it.")
         try client.play(targetId: "next-item")
         XCTAssertEqual(progress.restores, 1, "the next item releases Kitten")
-        let releaseDeadline = ContinuousClock.now + .seconds(30)
+        let releaseDeadline = SuspendingClock.now + .seconds(30)
         var rendersAfter = await chosen.renderCount
-        while rendersAfter == 0, ContinuousClock.now < releaseDeadline {
+        while rendersAfter == 0, SuspendingClock.now < releaseDeadline {
             try await Task.sleep(for: .milliseconds(100))
             rendersAfter = await chosen.renderCount
         }

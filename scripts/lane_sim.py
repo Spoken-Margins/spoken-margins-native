@@ -697,6 +697,11 @@ def release(udid: str, wait: float = RELEASE_WAIT, keep: bool = False) -> None:
         pid = None
     deadline = time.monotonic() + wait
     while pid and time.monotonic() < deadline:
+        # A watcher this process started is its child: once it exits it stays a zombie, which os.kill(pid, 0) still
+        # finds, until it is waited for. Without this every T3 run waited out RELEASE_WAIT at each release (#6176).
+        with contextlib.suppress(ChildProcessError):
+            if os.waitpid(pid, os.WNOHANG)[0] == pid:
+                break
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
@@ -713,6 +718,22 @@ def record_event(udid: str, text: str) -> None:
             log.write(f'{datetime.datetime.now().isoformat(timespec="seconds")} {udid} {text}\n')
     except OSError:
         pass
+
+
+def never_booted(udid: str) -> bool:
+    """Whether this device is known to have never booted, so the boot it is about to get is its first (#184).
+
+    True only when simctl lists it with no last-used time and the boot log holds no boot of it. When either
+    can't be read the answer is False: the device keeps the stricter rule.
+    """
+    try:
+        listing = json.loads(simctl_output(['list', 'devices', '--json']))
+        log = state_dir() / 'boot-events.log'
+        booted_before = log.exists() and f' {udid} boot started ' in log.read_text(errors='replace')
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    device = next((d for group in listing.get('devices', {}).values() for d in group if d.get('udid') == udid), None)
+    return bool(device) and not booted_before and not device.get('lastUsedAt') and not device.get('lastBootedAt')
 
 
 def wait_until_ready(udid: str, is_ready, monitor, find_crash, timeout: float, clock=time.monotonic,

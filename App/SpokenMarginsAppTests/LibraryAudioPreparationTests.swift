@@ -131,8 +131,8 @@ final class LibraryAudioPreparationTests: XCTestCase {
     }
 
     private func waitFor(_ renderer: HeldRenderer, toStart count: Int, within limit: Duration) async throws {
-        let deadline = ContinuousClock.now + limit
-        while await renderer.started < count, ContinuousClock.now < deadline {
+        let deadline = SuspendingClock.now + limit
+        while await renderer.started < count, SuspendingClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
     }

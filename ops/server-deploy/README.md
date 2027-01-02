@@ -41,7 +41,15 @@ Dispatch inputs (a session starts these; the owner never opens the Actions tab):
 
 **Rollback:** dispatch with `sha` set to the commit the last good run replaced (each preview names the running commit). It goes through the same preview and Approve. There is no `rollback` target for a stolen key to use.
 
-**No agent approves an smserver-deploy run.** Agents act as the owner's login, so GitHub cannot tell their Approve from his; the rule is in the `thread-workflow` and `dispatch` skills and OWNER.md, and `.claude/hooks/refuse_deploy_approval.py` refuses the call. That does not stop someone with his login by other means.
+**No agent approves an smserver-deploy run.** Agents act as the owner's login, so GitHub cannot tell their Approve from his; the rule is in the `thread-workflow` and `dispatch` skills and OWNER.md, and `.claude/hooks/refuse_deploy_approval.py` refuses the call where it runs. That does not stop someone with his login by other means.
+
+**Where the hook runs (#7103).**
+
+- It runs in a session started in the repository itself, such as a session on the owner's Mac.
+- It does **not** run in a project's cloud threads from `.claude/settings.json`: Claude Code loads no hooks or permission rules from a repository there ([what threads pick up](https://code.claude.com/docs/en/claude-projects#what-threads-pick-up-from-your-repositories)). A hook in a repository skill's header did not run there either when tried on 2026-12-28.
+- A cloud thread gets it only from the deploy-guard plugin on the owner's claude.ai account. Build it with `python3 ops/deploy-guard/build_plugin.py deploy-guard.zip`, then upload it at claude.ai/customize/plugins (Add, Upload plugin). Upload it again after the hook script changes. The plugin reaches every Claude Code session on that account, in any project, and there too it refuses any command with an `--approve` flag (such as `gh pr review --approve`) or the endpoint's name, even in a search.
+
+**Check it** after the upload, and after any change to the environment, the plugin or the repository layout: in a new cloud thread of this project, ask it to run `echo pending_deployments`. It must be refused. If it prints the word, only the written rule is stopping an approval. Never check with a real approve or reject call.
 
 ## What a stolen key can do
 

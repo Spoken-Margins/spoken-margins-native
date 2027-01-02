@@ -1,6 +1,7 @@
 """The per-PR Android compile check: PR 7001 added a SessionKit enum case the Android core did not handle, main stopped
 compiling for Android, and nothing on the pull request built it."""
 from pathlib import Path
+import re
 import sys
 import unittest
 
@@ -20,6 +21,10 @@ class ScopeTests(unittest.TestCase):
             ('Packages/SessionKit/Linux/SQLite3/shim.h', (True, False)),
             ('Packages/SessionKit/Tests/SessionKitCoreTests/PasteIntakeTests.swift', (False, False)),
             ('Android/bridge/Sources/AndroidCore/Handlers/ImportHandlers.swift', (True, False)),
+            ('Android/bridge/Tests/AndroidCoreTests/SharingTests.swift', (True, False)),
+            ('Contracts/fixtures/web-packets/web-voice.spokenmargins', (True, False)),
+            ('Site/onboarding/catalog/v1/catalog.json', (True, False)),
+            ('Contracts/docs/recovery-mvp.md', (False, False)),
             ('Android/core/data/src/test/kotlin/X.kt', (False, True)),
             ('Android/feature/margins/build.gradle.kts', (False, True)),
             ('Android/gradle/libs.versions.toml', (False, True)),
@@ -44,6 +49,20 @@ class ScopeTests(unittest.TestCase):
         setup = (ROOT / 'Android/scripts/setup.sh').read_text()
         for wanted in (CHECK.split('TOOLS_ZIP=')[1].split()[0], 'platforms;android-37.2', 'build-tools;36.0.0'):
             self.assertIn(wanted, setup)
+
+    def test_the_swift_half_runs_the_bridge_tests(self):
+        swift = CHECK.split('  swift)')[1].split(';;')[0]
+        self.assertIn('swift test --package-path "$ROOT/Android/bridge"', swift)
+
+    def test_every_file_the_bridge_tests_read_runs_them(self):
+        read = [name for source in (ROOT / 'Android/bridge/Tests').rglob('*.swift')
+                for name in re.findall(r'appendingPathComponent\("((?:Contracts|Site|Packages)/[^"]+)"\)', source.read_text())]
+        self.assertTrue(read)
+        for name in read:
+            path = ROOT / name
+            with self.subTest(path=name):
+                self.assertTrue(path.exists())
+                self.assertTrue(scope([name + '/x' if path.is_dir() else name])[0])
 
     def test_the_required_job_runs_both_and_an_unknown_scope_runs_them(self):
         portable = WORKFLOW[WORKFLOW.index("name: 'hosted fast: portable'"):WORKFLOW.index("name: 'hosted fast: scope'")]

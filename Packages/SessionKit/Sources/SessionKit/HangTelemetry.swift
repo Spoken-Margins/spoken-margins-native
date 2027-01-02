@@ -46,15 +46,16 @@ public final class HangTelemetry {
     /// Starts the probe. `record` writes an event to Diagnostics; `context` gives the screen and playback status.
     /// `onStuck` hears of a stall that has not ended yet, on the probe's own queue (#5611): it must not wait on the main
     /// thread, which is the one stuck. `stackSampler` reads the main thread's frames for a hang no code label names
-    /// (#5741), on the probe's queue too.
+    /// (#5741), on the probe's queue too. `profileSampler` reads them on every tick of a stall, for its `profile` field.
     public func start(
         record: @escaping @MainActor (_ kind: String, _ fields: [String: String]) -> Void,
         context: @escaping @MainActor () -> [String: String],
         onStuck: (@Sendable (MainThreadHangProbe.Stuck) -> Void)? = nil,
-        stackSampler: (@Sendable () -> [String])? = nil
+        stackSampler: (@Sendable () -> [String])? = nil,
+        profileSampler: (@Sendable () -> [String])? = nil
     ) {
         guard probe == nil else { return }
-        let newProbe = MainThreadHangProbe(onStuck: onStuck, stackSampler: stackSampler) { [weak self] hang in
+        let newProbe = MainThreadHangProbe(onStuck: onStuck, stackSampler: stackSampler, profileSampler: profileSampler) { [weak self] hang in
             // The probe watches the main queue, so this runs on the main thread, after the hang is over.
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -96,6 +97,7 @@ public final class HangTelemetry {
             fields["stack"] = HangStackField.field(hang.stack)
             fields["stackCount"] = String(hang.stack.count)
         }
+        if hang.profile.samples > 0 { fields["profile"] = hang.profile.field } // where the time went, not one instant (#5741)
         fields.merge(lastTapFields()) { current, _ in current }
         record("main.hang", fields)
     }

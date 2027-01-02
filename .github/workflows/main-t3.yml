@@ -301,7 +301,7 @@ jobs:
     permissions:
       contents: read
       statuses: write
-    env:
+    env: &release-launch-env
       PART: ${{ matrix.part }}
       GH_REPO: ${{ github.repository }}
       SHA: ${{ needs.decide.outputs.sha }}
@@ -310,7 +310,7 @@ jobs:
       SM_LANE_GITHUB_HOSTED: '1'
       SM_PLAN_TIMEOUT_SECONDS: '3600'
       SM_SPM_DIR: ${{ github.workspace }}/.build/spm
-    steps:
+    steps: &release-launch-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.decide.outputs.sha }}
@@ -426,11 +426,66 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # #7089: did GitHub drop a release-launch part without ever giving it a Mac? The join job then posted `error` and the
+  # commit waited up to 3 hours for the next tick, so it could not go into a build (488ec3b0e, a1bfd3828, febac5571,
+  # a097e9ceb, 12-27 to 12-28). Only a drop: a part that ran a step (a launch failure, its time limit) is left alone, and
+  # `!cancelled()` is false when the run itself was cancelled or replaced. scripts/release_launch.py never fails here and
+  # names no part when it can't tell, which is the old outcome.
+  release-launch-unplaced:
+    name: 'release-launch: did both Macs come?'
+    needs: [decide, release-launch]
+    if: >-
+      !cancelled() && needs.decide.outputs.launch == 'true' &&
+      (needs.release-launch.result == 'abandoned' || needs.release-launch.result == 'cancelled' ||
+      needs.release-launch.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read  # this run's jobs
+      checks: read   # their annotations
+    outputs:
+      parts: ${{ steps.read.outputs.parts }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ vars.SM_TRUNK || 'main' }}
+          persist-credentials: false
+      - name: Which parts got no Mac
+        id: read
+        run: python3 scripts/release_launch.py unplaced --run-id "$GITHUB_RUN_ID"
+
+  # #7089: the second and last ask, only for the parts that got no Mac: `release-launch`, step for step (YAML aliases).
+  # A part that already ran is not run again; the join below reads whichever job of each part left a result.
+  # Cost and catch: one more hosted Mac job per dropped part, using the minutes the first never did; one Linux job of
+  # seconds per failed or dropped check. It catches the commits above, which got no result. Waste signal: the second
+  # ask is dropped as often as not.
+  release-launch-again:
+    name: 'release-launch second ask (${{ matrix.part }}): the Release app opened on an iPhone-sized stack'
+    needs: [decide, release-launch-unplaced]
+    if: >-
+      !cancelled() && needs.release-launch-unplaced.outputs.parts != '' &&
+      needs.release-launch-unplaced.outputs.parts != '[]'
+    runs-on: xcode-27
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.release-launch-unplaced.outputs.parts) }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      statuses: write
+    env: *release-launch-env
+    steps: *release-launch-steps
+
   # #6176: the one `release-launch` status from both parts. Always, once the parts were meant to run: a part cancelled,
   # timed out or dead before its result posts `error`, so the gate never reads a stale pending or a half as the whole.
   release-launch-status:
     name: 'release-launch: join the two parts into one status'
-    needs: [decide, release-launch]
+    needs: [decide, release-launch, release-launch-again]
     if: ${{ always() && needs.decide.outputs.launch == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -467,16 +522,22 @@ jobs:
   # One retry only: the retry run carries `retry_of`, and this job never runs in it. And never a cancelled tick: GitHub
   # keeps one pending run per concurrency group and a new one cancels it, so `main_t3.py retry` dispatches nothing when
   # a main-t3 run is already waiting (it decides on head, and the one-`error` rule retries the commit there).
+  # #7042: a suite job no hosted Mac ever took ends `cancelled` in the API and `abandoned` in `needs` (seen in
+  # hosted-portable run 52643899202, #7074), not `failure`, having run nothing. So either
+  # result starts this job too (`always()`, so it does not depend on how GitHub reads `cancelled()` then), and
+  # main_t3.py dispatches only when the job's annotation says it was not acquired: a person's cancel and a replaced run
+  # say otherwise. rerun-cancelled.yml (#6822) does this for PR checks only.
   # Cost and catch (PR body): one extra hosted Mac run per fault.
   retry:
     name: 'retry: one more run after a runner fault'
     needs: [decide, t3]
-    if: ${{ !cancelled() && !inputs.retry_of && needs.decide.outputs.run == 'true' && needs.t3.result == 'failure' && (needs.t3.outputs.state == 'error' || (needs.t3.outputs.state == '' && needs.t3.outputs.started != 'true')) }}
+    if: ${{ always() && !inputs.retry_of && needs.decide.outputs.run == 'true' && (needs.t3.result == 'abandoned' || needs.t3.result == 'cancelled' || (!cancelled() && needs.t3.result == 'failure' && (needs.t3.outputs.state == 'error' || (needs.t3.outputs.state == '' && needs.t3.outputs.started != 'true')))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       actions: write  # list main-t3's waiting runs and dispatch one; a workflow_dispatch from GITHUB_TOKEN starts a run
+      checks: read    # the cancelled suite job's annotation (#7042)
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -484,13 +545,14 @@ jobs:
       # The faulted commit itself, not main's head at retry time: the retry re-tests what the fault left unproven.
       SHA: ${{ needs.decide.outputs.sha }}
       FORCE: ${{ inputs.force && '--force' || '' }}
+      T3_RESULT: ${{ needs.t3.result }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ vars.SM_TRUNK || 'main' }}
           persist-credentials: false
       - name: Dispatch one retry unless a run is already waiting
-        run: python3 scripts/main_t3.py retry --sha "$SHA" --run-id "$GITHUB_RUN_ID" --ref "$TRUNK" $FORCE
+        run: python3 scripts/main_t3.py retry --sha "$SHA" --run-id "$GITHUB_RUN_ID" --ref "$TRUNK" --t3-result "$T3_RESULT" $FORCE
 
   # A red main-t3 names the merges since the last green; this job narrows them to one (#4574, plan on #2048). It runs
   # only after `state == failure` (never `error`, never a skipped run), once per red commit, and only the failing test

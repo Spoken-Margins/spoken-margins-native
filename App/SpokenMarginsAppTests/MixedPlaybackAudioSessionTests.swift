@@ -44,8 +44,8 @@ final class MixedPlaybackAudioSessionTests: XCTestCase {
         try client.setLowersBackgroundAudio(true)
         try client.play(targetId: "sample", fromMediaTimeMs: 2_800)
         XCTAssertTrue(AVAudioSession.sharedInstance().categoryOptions.contains(.duckOthers))
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             if client.isPlaybackComplete(targetId: "sample") { break }
             try await Task.sleep(for: .milliseconds(100))
         }
@@ -141,8 +141,8 @@ final class MixedPlaybackAudioSessionTests: XCTestCase {
         _ = try client.prepareSpeechText("Short.")
         try client.play(targetId: "short", from: 0)
         XCTAssertTrue(session.categoryOptions.contains(.duckOthers), "precondition: the short article lowers other audio")
-        let deadline = ContinuousClock.now + .seconds(20)
-        while !client.isPlaybackComplete(targetId: "short"), ContinuousClock.now < deadline {
+        let deadline = SuspendingClock.now + .seconds(20)
+        while !client.isPlaybackComplete(targetId: "short"), SuspendingClock.now < deadline {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertTrue(client.isPlaybackComplete(targetId: "short"), "the iOS voice read the short article to its end")

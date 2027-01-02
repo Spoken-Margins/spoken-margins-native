@@ -1,0 +1,4 @@
+{
+  "name": "spoken-margins-deploy-guard",
+  "description": "Refuses a shell command that approves or rejects a gated deploy (#5403, #7103)."
+}

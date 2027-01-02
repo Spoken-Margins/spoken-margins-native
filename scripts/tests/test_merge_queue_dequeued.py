@@ -281,6 +281,78 @@ class NotifyTests(unittest.TestCase):
         self.assertIn('cancelled on its last try too', body)
         self.assertNotIn(mq.RETRY_MARKER, body)
 
+    LOST = [{'annotation_level': 'failure',
+             'message': 'The job was not acquired by Runner of type hosted even after multiple attempts'}]
+
+    def no_runner(self, notes=None, comments=(), extra=()):
+        """A group whose Mac check was cancelled, with these annotations on it."""
+        github = self.github(check_conclusion='cancelled', comments=comments)
+        checks = github.gets[f'commits/{LIVE}/check-runs']['check_runs']
+        checks[1].update(id=9, status='completed')
+        checks += extra
+        github.gets['check-runs/9/annotations'] = self.LOST if notes is None else notes
+        return github
+
+    def earlier_drops(self, count, head=OTHER, login=mq.BOT):
+        return [{'body': f'{mq.MARKER.format(head=str(n) * 40)}\n{mq.NO_RUNNER_MARKER.format(head=head)}',
+                 'user': {'login': login}} for n in range(count)]
+
+    def test_a_group_github_gave_no_machine_goes_back_in_however_often_it_was_cancelled(self):
+        # #7033 and #7067 on 2026-12-27: the second drop got `needs-fix` and lost `automerge`, with nothing to fix.
+        spent = {'body': mq.MARKER.format(head=DEAD) + '\n' + mq.RETRY_MARKER, 'user': {'login': mq.BOT}}
+        for comments in ([], [spent], [spent, *self.earlier_drops(mq.NO_RUNNER_LIMIT - 2)]):
+            with self.subTest(earlier=len(comments)):
+                github = self.no_runner(comments=comments)
+                self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told: retry')
+                self.assertEqual((github.requeued, github.deletes), (1, []))
+                self.assertEqual([path for path, _ in github.posts], ['issues/7/comments'])
+                body = github.posts[0][1]['body']
+                self.assertIn('Nothing needs fixing in the PR', body)
+                self.assertIn(mq.NO_RUNNER_MARKER.format(head=OTHER), body)
+                self.assertNotIn(mq.RETRY_MARKER, body)  # the retry for a job that hangs is still unspent
+
+    def test_after_the_limit_the_pr_rests_without_needs_fix(self):
+        github = self.no_runner(comments=self.earlier_drops(mq.NO_RUNNER_LIMIT - 1))
+        self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told')
+        self.assertEqual((github.requeued, github.deletes), (0, ['issues/7/labels/automerge']))
+        self.assertEqual([path for path, _ in github.posts], ['issues/7/comments'])
+        self.assertIn('no push is needed', github.posts[0][1]['body'])
+
+    def test_only_this_commits_own_drops_in_the_workflows_own_comments_count(self):
+        for comments in (self.earlier_drops(9, head=DEAD), self.earlier_drops(9, login='someone')):
+            github = self.no_runner(comments=comments)
+            self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told: retry')
+
+    def test_a_cancel_that_was_not_a_drop_keeps_the_one_retry(self):
+        spent = {'body': mq.MARKER.format(head=DEAD) + '\n' + mq.RETRY_MARKER, 'user': {'login': mq.BOT}}
+        limit = [{'annotation_level': 'failure', 'message': 'The job has exceeded the maximum execution time of 1h15m0s'}]
+        hung = {'id': 8, 'name': 'hosted fast: guards', 'status': 'completed', 'conclusion': 'cancelled',
+                'completed_at': '2026-11-19T10:01:00Z'}
+        for name, github in (('time limit', self.no_runner(limit, [spent])), ('no annotation', self.no_runner([], [spent])),
+                             ('another job hung', self.no_runner(comments=[spent], extra=[hung]))):
+            with self.subTest(name):
+                self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told')
+                self.assertIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
+        github = self.no_runner(comments=[spent])
+        github.gets['check-runs/9/annotations'] = mq.ReadFailed('down')
+        self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told')
+
+    def test_a_drop_beside_a_real_failure_or_a_removal_by_hand_is_judged_as_before(self):
+        failed = {'id': 8, 'name': 'hosted fast: portable', 'status': 'completed', 'conclusion': 'failure',
+                  'completed_at': '2026-11-19T10:01:00Z'}
+        github = self.no_runner(extra=[failed])
+        self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told')
+        self.assertIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
+        github = self.no_runner()
+        mq.notify(github, event(reason='MANUAL'), out=io.StringIO())
+        self.assertEqual((github.requeued, github.deletes), (0, ['issues/7/labels/automerge']))
+
+    def test_an_unarmed_pr_github_gave_no_machine_is_told_to_tap_merge_again(self):
+        github = self.no_runner()
+        self.assertEqual(mq.notify(github, event(armed=False), out=io.StringIO()), 'told: retry')
+        self.assertEqual((github.requeued, github.deletes), (0, []))
+        self.assertIn('tap Merge again', github.posts[0][1]['body'])
+
     def test_a_real_failure_beside_a_cancel_is_still_a_failure(self):
         github = self.github()
         github.gets[f'commits/{LIVE}/check-runs']['check_runs'].append(
@@ -748,7 +820,7 @@ class StepTableTests(unittest.TestCase):
         'Python tools and Node packages': PLAN, 'Portable fast plan': PLAN, 'Pipeline harness': TEST,
         'SessionKitCoreTests on Linux': PLAN, 'Keep the Linux test list': TEST, 'Keep the step logs': TEST,
         'Record what was tested, for the lane runner': TEST, 'Report time': TEST,
-        'The Android core compiles': PLAN, 'The Android app compiles': PLAN,
+        'The Android core compiles and its tests pass': PLAN, 'The Android app compiles': PLAN,
         'Do the Mac checks have anything to test?': TEST, 'Python tools': PLAN,
         'SessionKit build and SessionKitCoreTests': PLAN, 'List LFS objects': PLAN, 'Fetch LFS files': PLAN,
         'Unpack the compilation cache': SETUP, 'Build the app for the simulator (build-for-testing, no tests)': PLAN,
@@ -763,6 +835,7 @@ class StepTableTests(unittest.TestCase):
         'Install Playwright browsers': PLAN, 'Speech model cache': SETUP, 'Playwright suite': TEST,
         'List tests that passed on retry': TEST, 'Keep the Playwright report': TEST, 'Check the merge rules': TEST,
         'Both halves passed': GATE, 'Read the merge-group Mac job': GATE,
+        'Read why the Mac job ended': TEST,  # it never fails: no_runner.py says `false` when it can't tell (#7074)
     }
 
     def steps(self):

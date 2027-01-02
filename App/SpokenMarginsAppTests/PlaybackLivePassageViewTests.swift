@@ -218,8 +218,8 @@ final class PlaybackLivePassageViewTests: XCTestCase {
         defer { mounted.close() }
         try await waitForAppearance(mounted)
         // Wait on the condition, with a deadline that is only a ceiling.
-        let deadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < deadline, Set(NowClipCardCounter.floatIds) != ["t1", "f1"] {
+        let deadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < deadline, Set(NowClipCardCounter.floatIds) != ["t1", "f1"] {
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTAssertEqual(Set(NowClipCardCounter.floatIds), ["t1", "f1"], "both pictures are drawn in the scene")
@@ -244,8 +244,8 @@ final class PlaybackLivePassageViewTests: XCTestCase {
         let article = try mount(articleModel, inScrollView: true, controller: articleController)
         defer { article.close() }
         try await waitForAppearance(article)
-        let articleDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < articleDeadline, (articleController.state?.shownItems.count ?? 0) == 0 {
+        let articleDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < articleDeadline, (articleController.state?.shownItems.count ?? 0) == 0 {
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTAssertFalse((articleController.state?.shownItems ?? []).isEmpty, "the article's sentences are in the scene")
@@ -380,8 +380,8 @@ final class PlaybackLivePassageViewTests: XCTestCase {
     }
 
     private func waitForAppearance(_ mounted: MountedPassage) async throws {
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             if mounted.appeared.value { return }
             try await Task.sleep(for: .milliseconds(20))
         }
@@ -389,8 +389,8 @@ final class PlaybackLivePassageViewTests: XCTestCase {
     }
 
     private func waitForHeight(_ mounted: MountedPassage, matching predicate: (CGFloat) -> Bool) async throws -> CGFloat {
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             let height = mounted.height
             if predicate(height) { return height }
             try await Task.sleep(for: .milliseconds(20))
@@ -403,8 +403,8 @@ final class PlaybackLivePassageViewTests: XCTestCase {
 
     /// Waits for `condition`, with a deadline that is only a ceiling.
     private func poll(_ condition: @MainActor () -> Bool) async {
-        let deadline = ContinuousClock.now + .seconds(15)
-        while ContinuousClock.now < deadline, !condition() { try? await Task.sleep(for: .milliseconds(20)) }
+        let deadline = SuspendingClock.now + .seconds(15)
+        while SuspendingClock.now < deadline, !condition() { try? await Task.sleep(for: .milliseconds(20)) }
     }
 
     @MainActor

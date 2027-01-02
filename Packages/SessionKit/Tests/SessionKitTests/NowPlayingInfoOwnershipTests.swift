@@ -11,7 +11,11 @@ final class NowPlayingInfoOwnershipTests: XCTestCase {
             self.info = info
             setCount += 1
         }
-        var hasNowPlayingInfo: Bool { info != nil }
+        private(set) var readCount = 0
+        var hasNowPlayingInfo: Bool {
+            readCount += 1
+            return info != nil
+        }
         var title: String? { info?["title"] as? String }
     }
 
@@ -212,6 +216,29 @@ final class NowPlayingInfoOwnershipTests: XCTestCase {
         XCTAssertEqual(ledger.recentEvents().map(\.kind), [.write, .clearIgnored, .note], "ticks are counted, not listed")
         XCTAssertTrue(summary.contains("clear_ignored compact_controls held=media_player end"), summary)
         XCTAssertTrue(summary.contains("note held=media_player lifecycle_refresh card=present"), summary)
+    }
+
+    /// #5741: the summary is rebuilt on every snapshot change, and reading the system card back waited up to 437 ms on
+    /// the main thread while Play was starting. It says the same from memory, through every way the card changes.
+    func testTheSummaryNeverReadsTheSystemCard() {
+        let (ledger, sink) = make()
+        XCTAssertTrue(ledger.summary().hasPrefix("holder=none card=absent"), ledger.summary())
+        ledger.write(["title": "A"], as: .mediaPlayer, itemId: "a")
+        XCTAssertTrue(ledger.summary().hasPrefix("holder=media_player card=present"), ledger.summary())
+        ledger.clear(as: .compactControls)
+        XCTAssertTrue(ledger.summary().hasPrefix("holder=media_player card=present"), "a refused clear leaves the card up")
+        ledger.clear(as: .mediaPlayer)
+        XCTAssertTrue(ledger.summary().hasPrefix("holder=none card=absent"), ledger.summary())
+        ledger.writeIfUnheld(["title": "B"], as: .compactControls, itemId: "b")
+        ledger.setArtwork(Picture(), forItem: "b")
+        XCTAssertTrue(ledger.summary().hasPrefix("holder=compact_controls card=present"), ledger.summary())
+        XCTAssertEqual(sink.readCount, 0)
+
+        // The marker still reads the surface, so a card that something else took down shows in Diagnostics.
+        sink.setNowPlayingInfo(nil)
+        ledger.note("lifecycle_refresh")
+        XCTAssertEqual(sink.readCount, 1)
+        XCTAssertEqual(ledger.recentEvents().last?.detail, "lifecycle_refresh card=absent")
     }
 
     func testTheHistoryKeepsTheLatestTransitions() {

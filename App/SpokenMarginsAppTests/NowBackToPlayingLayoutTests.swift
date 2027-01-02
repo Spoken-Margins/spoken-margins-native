@@ -235,8 +235,8 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
     private func waitForScrollToSettle(_ scrollView: UIScrollView) async throws {
         var last = scrollView.contentOffset.y
         var steady = 0
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline, steady < 5 {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline, steady < 5 {
             try await Task.sleep(for: .milliseconds(30))
             let now = scrollView.contentOffset.y
             steady = abs(now - last) < 0.5 ? steady + 1 : 0
@@ -248,8 +248,8 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
     private func pollUntil(_ description: String, steadyPolls: Int = 1, detail: () -> String = { "" },
                            _ condition: () -> Bool) async throws {
         var steady = 0
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             steady = condition() ? steady + 1 : 0
             if steady >= steadyPolls { return }
             try await Task.sleep(for: .milliseconds(20))

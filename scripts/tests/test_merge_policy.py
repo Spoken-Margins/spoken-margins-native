@@ -790,10 +790,11 @@ class WorkflowTests(unittest.TestCase):
             self.assertNotIn('concurrency', job, name)
 
     def test_the_rules_come_from_main_with_a_read_only_token(self):
-        # `statuses: write` only for the job's own commit status (#5162); never `contents: write`, `pull-requests: write`
+        # `statuses: write` only for the job's own commit status (#5162), `actions: write` only to start a check; never `contents: write`, `pull-requests: write`
         # or `checks: write` (the job writes no check run: one made through the Checks API raced into the label bridge's
         # check suite and the merge queue did not count it).
-        self.assertEqual(self.workflow['permissions'], {'contents': 'read', 'pull-requests': 'read', 'statuses': 'write'})
+        self.assertEqual(self.workflow['permissions'], {'contents': 'read', 'pull-requests': 'read', 'statuses': 'write',
+                                                        'actions': 'write'})  # `actions`: --start (#4867)
         job = self.workflow['jobs']['policy']
         checkout = job['steps'][0]
         self.assertTrue(checkout['uses'].startswith('actions/checkout@'))
@@ -839,11 +840,14 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('--pr 7 --head ' + 'a' * 40, args[0])
         self.assertIn('--report-sha ' + 'a' * 40, args[0])
         self.assertIn('--details-url https://example.test/run/1', args[0])
+        self.assertIn('--start', args[0].split())  # #4867: a required check that never ran is started
         _, args, _ = self.run_step('merge_group', writes_statuses=True)
+        self.assertNotIn('--start', args[0].split())
         self.assertIn('--group-head ' + 'b' * 40, args[0])
         self.assertIn('--report-sha ' + 'b' * 40, args[0])  # the queue's status goes on the merge group's head
         code, args, gh = self.run_step('workflow_dispatch', writes_statuses=True)
         self.assertNotIn('--report-sha', args[0])
+        self.assertIn('--start', args[0].split())
         self.assertEqual(gh, [])
 
     def test_with_the_new_script_a_failing_verdict_fails_the_step(self):

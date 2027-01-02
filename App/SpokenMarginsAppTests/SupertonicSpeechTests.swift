@@ -47,8 +47,8 @@ final class SupertonicSpeechTests: XCTestCase {
     }
 
     private func waitUntil(_ condition: () async -> Bool) async {
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             if await condition() { return }
             try? await Task.sleep(for: .milliseconds(20))
         }
@@ -564,8 +564,8 @@ final class SupertonicSpeechTests: XCTestCase {
         try client.play(targetId: "pressure-kitten")
 
         await fulfillment(of: [started], timeout: 60)
-        let deadline = ContinuousClock.now + .seconds(120)
-        while log.completedChunks < log.totalChunks, ContinuousClock.now < deadline {
+        let deadline = SuspendingClock.now + .seconds(120)
+        while log.completedChunks < log.totalChunks, SuspendingClock.now < deadline {
             try await Task.sleep(for: .milliseconds(200))
         }
         let supertonicRenders = await supertonic.renderCount
@@ -628,8 +628,8 @@ final class SupertonicSpeechTests: XCTestCase {
         try client.play(targetId: "kitten-hold")
 
         await fulfillment(of: [started], timeout: 60)
-        let deadline = ContinuousClock.now + .seconds(120)
-        while log.totalChunks == 0 || log.completedChunks < log.totalChunks, ContinuousClock.now < deadline {
+        let deadline = SuspendingClock.now + .seconds(120)
+        while log.totalChunks == 0 || log.completedChunks < log.totalChunks, SuspendingClock.now < deadline {
             try await Task.sleep(for: .milliseconds(200))
         }
         XCTAssertEqual(log.completedChunks, log.totalChunks)
@@ -648,9 +648,9 @@ final class SupertonicSpeechTests: XCTestCase {
         _ = try client.prepareSpeechText("The next item. The phone is cool now, so the chosen voice reads it.")
         try client.play(targetId: "kitten-next")
         XCTAssertEqual(log.restores, 1, "the next item releases the bundled voice")
-        let releaseDeadline = ContinuousClock.now + .seconds(30)
+        let releaseDeadline = SuspendingClock.now + .seconds(30)
         var rendersAfterPlay = await supertonic.renderCount
-        while rendersAfterPlay == 0, ContinuousClock.now < releaseDeadline {
+        while rendersAfterPlay == 0, SuspendingClock.now < releaseDeadline {
             try await Task.sleep(for: .milliseconds(100))
             rendersAfterPlay = await supertonic.renderCount
         }
@@ -704,10 +704,10 @@ final class SupertonicSpeechTests: XCTestCase {
             .joined(separator: " ")
         _ = try client.prepareSpeechText(text)
         try client.play(targetId: "render-ahead")
-        let deadline = ContinuousClock.now + .seconds(playsAudio ? 30 : 3)
+        let deadline = SuspendingClock.now + .seconds(playsAudio ? 30 : 3)
         var lastCount = -1
         var steadySince = ContinuousClock.now
-        while ContinuousClock.now < deadline {
+        while SuspendingClock.now < deadline {
             try await Task.sleep(for: .milliseconds(50))
             if log.totalChunks > 0, log.completedChunks == log.totalChunks { break }
             let count = await renderer.renderCount
@@ -822,8 +822,8 @@ final class SupertonicSpeechTests: XCTestCase {
         _ engine: SessionEngine, status: PlaybackStatus, _ message: String,
         file: StaticString = #filePath, line: UInt = #line
     ) async throws {
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             if try engine.syncPlaybackProgress().status == status { return }
             try await Task.sleep(for: .milliseconds(20))
         }
@@ -1315,8 +1315,8 @@ final class SupertonicSpeechTests: XCTestCase {
         _ renderer: CountingAudioSupertonicRenderer,
         minimum: Int
     ) async -> Int {
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             let count = await renderer.renderCount
             if count >= minimum { return count }
             try? await Task.sleep(for: .milliseconds(20))
@@ -1328,8 +1328,8 @@ final class SupertonicSpeechTests: XCTestCase {
         _ renderer: CountingAudioSupertonicRenderer,
         minimum: Int
     ) async -> Int {
-        let pollDeadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < pollDeadline {
+        let pollDeadline = SuspendingClock.now + .seconds(30)
+        while SuspendingClock.now < pollDeadline {
             let count = await renderer.discardCount
             if count >= minimum { return count }
             try? await Task.sleep(for: .milliseconds(20))
@@ -2372,9 +2372,9 @@ private final class HeldLoadingModelRenderer: SupertonicRendering, @unchecked Se
     func finishLoading() { openGate.finish() }
 
     func waitForLoadingChecks(_ count: Int, timeout: Duration = .seconds(10)) async throws {
-        let deadline = ContinuousClock.now.advanced(by: timeout)
+        let deadline = SuspendingClock.now.advanced(by: timeout)
         while lock.withLock({ checks }) < count {
-            guard ContinuousClock.now < deadline else { throw NoLoadingChecks() }
+            guard SuspendingClock.now < deadline else { throw NoLoadingChecks() }
             try await Task.sleep(for: .milliseconds(10))
         }
     }

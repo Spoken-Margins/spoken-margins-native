@@ -1,6 +1,7 @@
 """A job GitHub never gave a hosted runner has no result; a job that ran and failed is a failure (#6822)."""
 from __future__ import annotations
 
+import contextlib
 import io
 import sys
 import unittest
@@ -29,6 +30,41 @@ def check(cid, name, conclusion, run=7):
 
 def read(table):
     return lambda cid: table[cid]
+
+
+class DidAMacCome(unittest.TestCase):
+    """`--run --job`, which hosted-portable.yml asks before a merge group asks for a Mac again (#7074)."""
+
+    JOB = 'hosted Mac: merge group (app build, then guards)'
+
+    def ask(self, job=None, notes=LOST, error=None):
+        jobs = [{'id': 1, 'name': 'hosted fast: portable', 'conclusion': 'success', 'runner_name': 'x'}]
+        if job is not None:
+            jobs.append({'id': 2, 'name': self.JOB, 'conclusion': 'cancelled', 'runner_name': '', **job})
+
+        def answer(path):
+            if error:
+                raise error
+            return notes if path.startswith('check-runs/2/') else {'jobs': jobs}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(no_runner.main(['--run', '9', '--job', self.JOB], read=answer, sleep=lambda _: None), 0)
+        return out.getvalue()
+
+    def test_only_a_job_no_runner_took_is_asked_for_again(self):
+        self.assertEqual(self.ask({}), 'again=true\n')
+        for name, args in {'hit its time limit on a Mac': dict(job={'runner_name': 'GitHub Actions 7'}, notes=CANCELLED),
+                           'cancelled before a Mac came': dict(job={}, notes=CANCELLED),
+                           'no annotation': dict(job={}, notes=[]), 'failed': dict(job={'conclusion': 'failure'}, notes=RED),
+                           'no such job': dict(), 'unreadable': dict(job={}, error=OSError('HTTP 500'))}.items():
+            with self.subTest(name):
+                self.assertEqual(self.ask(**args), 'again=false\n')
+
+    def test_a_merge_groups_two_mac_checks_are_gates_only_when_asked_as_a_group(self):
+        checks = [check(1, self.JOB, 'cancelled'), check(2, 'hosted fast: Mac rest', 'failure')]
+        table = read({1: LOST, 2: RED})
+        self.assertEqual(no_runner.never_started(checks, table, no_runner.GROUP_GATES), {1, 2})
+        self.assertEqual(no_runner.never_started(checks, table), {1})
 
 
 class NeverStarted(unittest.TestCase):
@@ -89,8 +125,9 @@ class NeverStarted(unittest.TestCase):
 class GitHub:
     """The run of #6731's shape: one half with no runner under a red gate, on an unarmed PR."""
 
-    def __init__(self, attempt=1, half=LOST, busy_reads=0):
+    def __init__(self, attempt=1, half=LOST, busy_reads=0, dead=False, refs=None):
         self.attempt, self.half, self.busy_reads = attempt, half, busy_reads
+        self.dead, self.refs = dead, [{'object': {'sha': 'live'}}] if refs is None else refs
         self.reruns, self.waits = [], 0
 
     def get(self, path):
@@ -107,9 +144,14 @@ class GitHub:
             return self.half
         if path.startswith('actions/runs?event=merge_group&status=in_progress'):
             busy = self.waits < self.busy_reads
-            return {'workflow_runs': [{'path': '.github/workflows/hosted-portable.yml'}] if busy else []}
+            run = {'path': '.github/workflows/hosted-portable.yml', 'head_sha': 'live'}
+            return {'workflow_runs': [run] if busy else []}
         if path.startswith('actions/runs?event=merge_group&status=queued'):
-            return {'workflow_runs': []}
+            # A destroyed group's run that GitHub still lists as queued (#7179).
+            run = {'path': '.github/workflows/hosted-web.yml', 'head_sha': 'gone', 'created_at': '2026-12-07T19:13:10Z'}
+            return {'workflow_runs': [run] if self.dead else []}
+        if path == 'git/matching-refs/heads/gh-readonly-queue/main':
+            return self.refs
         raise AssertionError(path)
 
     def rerun(self, run_id, failed_only=False):
@@ -137,6 +179,18 @@ class Rerun(unittest.TestCase):
         github = GitHub(busy_reads=10 ** 6)
         self.assertEqual(self.run_it(github), [])
         self.assertEqual(github.waits, rc.RUNNER_POLLS)
+
+    def test_a_dead_run_of_a_destroyed_group_is_not_a_busy_queue(self):
+        github = GitHub(dead=True)
+        self.assertEqual(self.run_it(github), [(7, True)])
+        self.assertEqual(github.waits, 0)
+        # The live group beside it still holds the retry back.
+        github = GitHub(dead=True, busy_reads=2)
+        self.assertEqual(self.run_it(github), [(7, True)])
+        self.assertEqual(github.waits, 2)
+
+    def test_queue_branches_that_cannot_be_read_say_busy(self):
+        self.assertEqual(self.run_it(GitHub(dead=True, refs={'message': 'no'})), [])
 
     def test_a_real_cancel_keeps_the_old_rules(self):
         self.assertEqual(self.run_it(GitHub(half=CANCELLED)), [])   # unarmed: nothing is re-run

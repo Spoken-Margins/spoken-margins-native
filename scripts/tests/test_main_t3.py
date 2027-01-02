@@ -639,8 +639,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn('push', self.load('main-t3.yml'))
         self.assertEqual(data['concurrency'], {'group': 'main-t3', 'cancel-in-progress': False})
         # The bisect job (#4574) runs in the same run, so the group holds every probe too; no job has a group of its own.
-        self.assertEqual(sorted(data['jobs']), ['bisect', 'decide', 'release-launch', 'release-launch-status', 'retry',
-                                                't3'])  # release-launch: #6028; its two parts' joined status: #6176
+        self.assertEqual(sorted(data['jobs']), ['bisect', 'decide', 'release-launch', 'release-launch-again',
+                                                'release-launch-status', 'release-launch-unplaced', 'retry', 't3'])  # release-launch: #6028; its two parts' joined status: #6176
         self.assertEqual(data['jobs']['release-launch']['if'], "needs.decide.outputs.launch == 'true'")
         self.assertIn('launch', data['jobs']['decide']['outputs'])
         self.assertIn('launch_only', self.load('main-t3.yml')['workflow_dispatch']['inputs'])  # #6028
@@ -689,27 +689,39 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(jobs['t3']['outputs']['started'], '${{ steps.run.outputs.started }}')
         retry = jobs['retry']
         self.assertEqual(retry['needs'], ['decide', 't3'])
-        self.assertEqual(retry['if'], "${{ !cancelled() && !inputs.retry_of && needs.decide.outputs.run == 'true' && "
-                         "needs.t3.result == 'failure' && (needs.t3.outputs.state == 'error' || "
-                         "(needs.t3.outputs.state == '' && needs.t3.outputs.started != 'true')) }}")
+        # `abandoned` (what `needs` calls a job no hosted Mac took, #7074) and `cancelled` too (#7042). The script then reads why, so a person's cancel does nothing.
+        self.assertEqual(retry['if'], "${{ always() && !inputs.retry_of && needs.decide.outputs.run == 'true' && "
+                         "(needs.t3.result == 'abandoned' || needs.t3.result == 'cancelled' || (!cancelled() && needs.t3.result == 'failure' && "
+                         "(needs.t3.outputs.state == 'error' || "
+                         "(needs.t3.outputs.state == '' && needs.t3.outputs.started != 'true')))) }}")
         self.assertEqual(retry['runs-on'], 'ubuntu-latest')
-        self.assertEqual(retry['permissions'], {'contents': 'read', 'actions': 'write'})  # no status or issue write
+        self.assertEqual(retry['permissions'], {'contents': 'read', 'actions': 'write', 'checks': 'read'})  # no status or issue write
+        self.assertEqual(retry['env']['T3_RESULT'], '${{ needs.t3.result }}')
         self.assertEqual(retry['env']['SHA'], '${{ needs.decide.outputs.sha }}')  # the faulted commit, not a newer head
         self.assertIn('scripts/main_t3.py retry --sha "$SHA" --run-id "$GITHUB_RUN_ID"', retry['steps'][-1]['run'])
+        self.assertIn('--t3-result "$T3_RESULT"', retry['steps'][-1]['run'])
 
-    def retry(self, runs, force=False):
+    def retry(self, runs, force=False, result='failure', annotations=()):
         import argparse
         from unittest import mock
         dispatched, summary = [], []
 
         def fake_gh(*args, **kw):
+            if args[0] == 'api' and args[1] == 'repos/o/r/actions/runs/9/jobs?per_page=100':
+                return json.dumps({'jobs': [{'id': 1, 'name': 'decide: has main moved since its last main-t3?'},
+                                            {'id': 2, 'name': 'main-t3: the whole app suite on main'}]})
+            if args[0] == 'api' and '/check-runs/' in args[1]:
+                self.assertEqual(args[1], 'repos/o/r/check-runs/2/annotations?per_page=100')  # the suite job's own
+                if annotations is None:
+                    raise RuntimeError('HTTP 502')
+                return json.dumps([{'annotation_level': 'failure', 'message': m} for m in annotations])
             if args[0] == 'api':
                 return listing(runs, args[1])
             dispatched.append(args)
             return ''
         with mock.patch.object(M, 'gh', fake_gh), mock.patch.object(M, 'repo', lambda: 'o/r'), \
                 mock.patch.object(M, 'write_summary', summary.append):
-            M.command_retry(argparse.Namespace(sha='a' * 40, run_id='9', force=force, ref='main'))
+            M.command_retry(argparse.Namespace(sha='a' * 40, run_id='9', force=force, ref='main', t3_result=result))
         return dispatched, ' '.join(summary)
 
     def test_the_retry_dispatches_the_faulted_commit_marked_as_the_retry(self):
@@ -718,6 +730,25 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(dispatched, [('workflow', 'run', 'main-t3.yml', '-R', 'o/r', '--ref', 'main', '-f', 'sha=' + 'a' * 40,
                                        '-f', 'force=false', '-f', 'retry_of=9')])
         self.assertIn('dispatched one retry of run 9', summary)
+
+    def test_a_suite_job_no_hosted_mac_took_is_retried(self):
+        """#7042: run 52039719403 (12-27): the job ended `cancelled` with no step run, and main got no result."""
+        for result in ('abandoned', 'cancelled'):
+            dispatched, summary = self.retry([], result=result, annotations=[
+                'The job was not acquired by Runner of type hosted even after multiple attempts'])
+            self.assertEqual([d[:3] for d in dispatched], [('workflow', 'run', 'main-t3.yml')], result)
+            self.assertIn('retry_of=9', dispatched[0])
+
+    def test_a_cancelled_suite_job_is_not_retried(self):
+        """The annotations GitHub wrote on 12-26 for a person's cancel and a newer run; then nothing readable."""
+        for annotations in (['The run was canceled by @uncomposed.'],
+                            ['Canceling since a higher priority waiting request for main-t3 exists'],
+                            ['The job was not acquired by Runner of type hosted', 'The operation was canceled.'],
+                            [], None):
+            for result in ('abandoned', 'cancelled'):
+                dispatched, summary = self.retry([], result=result, annotations=annotations)
+                self.assertEqual(dispatched, [], (result, annotations))
+                self.assertIn('no retry', summary)
 
     def test_the_retry_never_cancels_a_waiting_run(self):
         """Audit on 640e3d6: GitHub keeps one pending run per concurrency group and a new one cancels it, so a retry
