@@ -171,6 +171,15 @@ public enum ListLinkWords {
     public static let shareListFooter = "Sends a file any podcast app can open. To keep friends up to date, put the file at a web address you control, such as GitHub or your own site, and send them the link. After you change the collection, share it again and replace the file."
     public static let exportAllFooter = "For you or another podcast app. Private feeds are left out: their links work like a password."
 
+    /// The footer under Export all follows, saying how many shows the file will leave out (#7193).
+    public static func exportAllFooter(leftOut: Int) -> String {
+        switch leftOut {
+        case ..<1: return exportAllFooter
+        case 1: return "For you or another podcast app. 1 private feed is left out: its link works like a password."
+        default: return "For you or another podcast app. \(leftOut) private feeds are left out: their links work like a password."
+        }
+    }
+
     /// The switch above Share when the list has rules (PR 13), off by default.
     public static func includeRulesSwitch(_ count: Int) -> String { "Include this collection’s rules (\(count))" }
 }

@@ -224,6 +224,7 @@ internal fun OpmlPage(following: FollowingRepository, work: FollowingWork, close
     var outcome by remember { mutableStateOf<OpmlImportResult?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var exporting by rememberSaveable { mutableStateOf<String?>(null) }
+    var leftOut by rememberSaveable { mutableStateOf(0) }
 
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) work.run {
@@ -238,7 +239,7 @@ internal fun OpmlPage(following: FollowingRepository, work: FollowingWork, close
         val from = exporting
         if (uri != null && from != null) work.run {
             withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)!!.use { File(from).inputStream().use { input -> input.copyTo(it) } } }
-            work.say(Undoable("Saved what you follow."))
+            work.say(Undoable(savedFollowing(leftOut)))
         }
     }
     LaunchedEffect(path) {
@@ -261,7 +262,9 @@ internal fun OpmlPage(following: FollowingRepository, work: FollowingWork, close
                     Button({ open.launch(arrayOf("*/*")) }) { Text("Choose a file") }
                     OutlinedButton({
                         work.run {
-                            exporting = following.exportOpml()
+                            val export = following.exportOpml()
+                            leftOut = export.withheldPrivate
+                            exporting = export.path
                             save.launch("Following.opml")
                         }
                     }) { Text("Export what you follow") }
@@ -310,4 +313,11 @@ internal fun OpmlPage(following: FollowingRepository, work: FollowingWork, close
             }
         }
     }
+}
+
+/** What the listener reads once Following.opml is saved, with how many shows it leaves out (#7193). */
+internal fun savedFollowing(leftOut: Int): String = when {
+    leftOut < 1 -> "Saved what you follow."
+    leftOut == 1 -> "Saved what you follow. 1 private feed was left out: its link works like a password."
+    else -> "Saved what you follow. $leftOut private feeds were left out: their links work like a password."
 }

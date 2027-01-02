@@ -284,6 +284,20 @@ final class OPMLImportPlannerListTests: XCTestCase {
         XCTAssertEqual(parsed.feeds.map(\.categories), [["Commute", "News"], ["News"], []])
     }
 
+    /// #7193: NASA's public Megaphone feed was read as a private one and dropped without a word.
+    func testExportAllFollowsKeepsNASAAndSaysHowManyPrivateFeedsItLeftOut() throws {
+        let nasa = "https://feeds.megaphone.fm/nationalaeronauticsandspaceadministration1776343825"
+        let subs = [Self.subscription("s1", "Houston", nasa),
+                    Self.subscription("s2", "Paid", "https://www.patreon.com/rss/show?auth=abc")]
+        let export = OPMLExporter.exportAllFollows(subs, lists: [])
+        XCTAssertEqual(try OPMLParser.parse(export.data).feeds.map(\.feedURL), [nasa])
+        XCTAssertEqual(export.withheldPrivateCount, 1)
+        XCTAssertEqual(OPMLExporter.withheldCount(subs), export.withheldPrivateCount)
+        XCTAssertEqual(ListLinkWords.exportAllFooter(leftOut: 0), ListLinkWords.exportAllFooter)
+        XCTAssertTrue(ListLinkWords.exportAllFooter(leftOut: 1).contains("1 private feed is left out"))
+        XCTAssertTrue(ListLinkWords.exportAllFooter(leftOut: 2).contains("2 private feeds are left out"))
+    }
+
     func testAListSharedAndOpenedComesBackAsTheSameList() throws {
         let subs = [Self.subscription("s1", "Daily", "https://a.example/daily"), Self.subscription("s2", "Radiolab", "https://a.example/radiolab")]
         let list = FollowList(id: "l", name: "Commute", members: subs.map { ListMember(feedKey: FeedURLKey.make($0.source.canonicalURL) ?? "") })

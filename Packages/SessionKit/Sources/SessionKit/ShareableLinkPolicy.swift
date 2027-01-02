@@ -289,10 +289,13 @@ public enum ShareableLinkPolicy {
     /// - a GitHub gist's id, `gist.githubusercontent.com/<user>/<32 hex>/raw/[<commit>/]<file>`. A secret gist is one
     ///   whose owner chose to let anyone holding the link read it, as with the file services above;
     /// - a Medium story, which ends the title's words with a 12-hex id (`…/@sam/how-we-made-it-1a2b3c4d5e6f`). Its friend
-    ///   link's key is a query value (`?sk=`), judged as usual.
+    ///   link's key is a query value (`?sk=`), judged as usual;
+    /// - a Megaphone feed, `feeds.megaphone.fm/<network or show name><10 digits>`, all capitals or all small letters
+    ///   (NASA's is `nationalaeronauticsandspaceadministration1776343825`, #7193).
     private static func isPublicIdentifier(_ segments: [String], at index: Int, host: String) -> Bool {
         let segment = segments[index]
         if isHexNamedMediaFile(segments, at: index, host: host) { return true }
+        if host == "feeds.megaphone.fm" { return segments.count == 1 && isMegaphoneFeedName(segment) }
         if host == "medium.com" || host.hasSuffix(".medium.com") {
             guard index == segments.count - 1, let dash = segment.lastIndex(of: "-") else { return false }
             let identifier = segment[segment.index(after: dash)...]
@@ -323,6 +326,15 @@ public enum ShareableLinkPolicy {
         default:
             return false
         }
+    }
+
+    /// Letters of one case, then ten digits. A token mixes digits in among its letters, or mixes their case.
+    private static func isMegaphoneFeedName(_ value: String) -> Bool {
+        let bytes = Array(value.utf8)
+        guard bytes.count > 10, bytes.suffix(10).allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }) else { return false }
+        let name = bytes.dropLast(10)
+        return name.allSatisfy({ (UInt8(ascii: "a")...UInt8(ascii: "z")).contains($0) })
+            || name.allSatisfy({ (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains($0) })
     }
 
     /// The last segment, an audio, video or transcript file named by its hash (`<32 hex>.mp3` on a CDN), as homemade

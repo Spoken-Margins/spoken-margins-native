@@ -67,7 +67,7 @@ class SwiftFollowingRepositoryTest {
         assertEquals(listOf("Tide Table" to "https://example.com/tide.xml"), preview.toFollow.map { it.title to it.url })
         assertEquals(listOf("Sea"), preview.listNames)
         assertEquals(emptyList<Any>(), repository.sources.first())
-        val exported = File(repository.exportOpml())
+        val exported = File(repository.exportOpml().path)
         assertEquals(true, exported.readText().contains("<opml"))
     }
 

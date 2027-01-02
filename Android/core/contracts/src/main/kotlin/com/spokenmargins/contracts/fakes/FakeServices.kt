@@ -155,7 +155,7 @@ class FakeFollowing : FollowingRepository {
         alreadyFollowed = 1)
     override suspend fun importOpml(path: String, chosen: List<OpmlShow>, progress: (Int, Int) -> Unit) = OpmlImportResult(chosen.size)
     override suspend fun importOpml(path: String) = 0
-    override suspend fun exportOpml() = "/fake/following.opml"
+    override suspend fun exportOpml() = OpmlExport("/fake/following.opml")
     override suspend fun paperList(sourceId: String) = PaperList(sourceId, "Acoustics reading", papers = listOf(
         Paper("p1", "Attention in noisy rooms", "J. Okafor and others", "Journal of Hearing, 2026", pageURL = "https://example.com/p1", hasAbstract = true),
         Paper("p2", "Echoes of the harbour", "M. Ellison", "2025", itemId = Samples.paper.id)))

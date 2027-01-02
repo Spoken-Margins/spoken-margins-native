@@ -37,6 +37,12 @@ class FollowingScreenTest {
 
     private fun tab() = compose.setContent { FollowingScreen(services, navigator) }
 
+    @Test fun theSavedMessageSaysHowManyPrivateFeedsWereLeftOut() {
+        assertEquals("Saved what you follow.", savedFollowing(0))
+        assertEquals("Saved what you follow. 1 private feed was left out: its link works like a password.", savedFollowing(1))
+        assertEquals("Saved what you follow. 2 private feeds were left out: their links work like a password.", savedFollowing(2))
+    }
+
     @Test fun playAddsTheNewestEpisodeAndOpensNowPlaying() {
         following.sources.value = following.sources.value.map { it.copy(playEpisodeId = "episode-1") }
         tab()

@@ -1,4 +1,5 @@
 import SessionKit
+import SessionKitFeeds
 import SwiftUI
 
 /// The Lists screen, pushed from Following's toolbar (#4046 PR 3): every list with how many shows it holds, **New list**,
@@ -108,7 +109,7 @@ struct FollowListsScreen: View {
                     .accessibilityIdentifier("followLists.exportAll")
                 }
             } footer: {
-                if !subscriptions.isEmpty { Text(ListLinkWords.exportAllFooter) }
+                if !subscriptions.isEmpty { Text(ListLinkWords.exportAllFooter(leftOut: OPMLExporter.withheldCount(subscriptions))) }
             }
             // Rules apply to any show, not only to shows in a list, so the row is here with no lists too.
             Section {

@@ -518,6 +518,15 @@ public struct OPMLExportInclude: Equatable, Sendable {
 }
 
 public enum OPMLExporter {
+    /// How many of `subscriptions` an export leaves out as private.
+    public static func withheldCount(_ subscriptions: [FeedSubscription]) -> Int {
+        subscriptions.filter { !isExportable($0) }.count
+    }
+
+    private static func isExportable(_ subscription: FeedSubscription) -> Bool {
+        ShareableLinkPolicy.shareableLink(subscription.source.canonicalURL) != nil
+    }
+
     /// - Parameters:
     ///   - lists: the follow lists. A show is written with a `category` for each list it is in (`/<name>`, comma-separated),
     ///     so any reader that knows `category` keeps the grouping and any that doesn't still imports every feed.
@@ -551,7 +560,7 @@ public enum OPMLExporter {
         let chipOrdered = FollowListName.chipOrder(lists)
         for subscription in subscriptions.sorted(by: { ($0.source.title ?? "").localizedCaseInsensitiveCompare($1.source.title ?? "") == .orderedAscending }) {
             let url = subscription.source.canonicalURL
-            guard ShareableLinkPolicy.shareableLink(url) != nil else { withheld += 1; continue }
+            guard isExportable(subscription) else { withheld += 1; continue }
             let name = escape(subscription.source.title ?? subscription.source.host)
             var attributes = #"type="rss" text="\#(name)" title="\#(name)" xmlUrl="\#(escape(url))""#
             let key = FeedURLKey.make(url)
