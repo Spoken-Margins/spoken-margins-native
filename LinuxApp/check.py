@@ -51,14 +51,14 @@ def stage(args):
     """Runs one build step. On failure, prints the first errors and returns False."""
     done = subprocess.run([sys.executable, str(HERE / args[0]), *args[1:]], capture_output=True, text=True)
     if done.returncode == 0: return True
-    logs = re.findall(r"^FAIL (\S+) .*?, (\S+\.log)\)$|^link FAILED, (\S+)$", done.stdout, re.M)
+    logs = re.findall(r"^FAIL \S+ .*?, (\S+\.log)\)$|^link FAILED, (\S+\.log)", done.stdout, re.M)
     shown = []
-    for _, log, link_log in logs:
-        path = pathlib.Path(log or link_log)
-        text = path.read_text(errors="replace")
+    logs = [log or link_log for log, link_log in logs]
+    for log in logs:
+        text = pathlib.Path(log).read_text(errors="replace")
         shown += [line for line in text.splitlines() if "error:" in line or "undefined reference" in line] or text.splitlines()[-10:]
     for line in list(dict.fromkeys(shown))[:15] or (done.stdout + done.stderr).splitlines()[-15:]: print(line)
-    if logs: print("Full logs:", *[log or link_log for _, log, link_log in logs])
+    if logs: print("Full logs:", *logs)
     return False
 
 def main(argv):
@@ -68,7 +68,8 @@ def main(argv):
     import build, run
     at = git("rev-parse", "--short=9", "HEAD") + ("+changes" if git("status", "--porcelain", "--untracked-files=no") else "")
     if os.environ.get("SM_BREAK"): print("SM_BREAK is set: one line is broken on purpose.")
-    print(trial.notice(trial.read(), datetime.date.today()), flush=True)
+    on_trial = trial.read()
+    if on_trial: print(trial.notice(on_trial, datetime.date.today()), flush=True)
     every = run.discover()
     left_out = {}
     for source in (build.APP / "SpokenMarginsAppTests").rglob("*.swift"):
@@ -76,6 +77,7 @@ def main(argv):
             left_out[source.stem] = len(re.findall(r"^\s+(?:@\w+ )*func test\w*\(\)", source.read_text(), re.M))
     unknown = [c for c in argv if c not in every and c not in left_out]
     if unknown: print("Linux app check could not run: no such test class:", *unknown); return 2
+    if argv and not any(c in every for c in argv): print("Linux app check could not run: not compiled on Linux:", *argv); return 2
     for args in [*STAGES, ["run.py", "--link", "--only", os.devnull]]:
         print(f"building: {args[-1] if args[0] == 'build.py' else 'link'}", flush=True)
         if not stage(args): print(compile_failed(at, "link" if args[0] == "run.py" else args[1])); return 1

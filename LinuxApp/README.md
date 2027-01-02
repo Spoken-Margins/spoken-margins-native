@@ -16,9 +16,11 @@ It builds what changed, runs the tests, repeats a failed one once, and ends with
 
 - **passed**: the test's own checks held, and it reached no stand-in that can't answer as Apple's code would.
 - **needs-apple**: the test reached one (`AppleOnly.touch`), such as a player, a window or a drawn image. It is never a pass.
-- **failed**: a new break. A crash or a hang counts as one.
+- **failed**: a new break. So is a crash or a hang, unless the test had already reached a stand-in. Then it counts as needs-apple, so a trap or deadlock after that point goes unseen.
 - **known Linux-only**: listed in `known.json` with its reason. A listed test that starts passing is named, so take it off.
 - **not compiled**: tests that draw a screen or read a PDF (`TESTS_LEFT_OUT` in `build.py`).
+
+It also misses some compile errors: the check for data races across isolation (`sending … risks causing data races`) is switched off (`build.py`), because this compiler is older than Xcode's and refuses code a Mac accepts. A clean run can still fail to build on a Mac.
 
 A pass here can't show that a screen looks right, that sound plays, or that Apple's framework does what the stand-in says.
 

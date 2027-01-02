@@ -17,6 +17,7 @@ def load(name, path):
 
 
 check = load('linux_app_check', ROOT / 'LinuxApp/check.py')
+import run  # noqa: E402
 import trial  # noqa: E402
 import sm_sweep  # noqa: E402
 
@@ -65,12 +66,24 @@ class Judge(unittest.TestCase):
         self.assertIn('does not replace a Mac run', line)
 
 
+class CrashAtExit(unittest.TestCase):
+    def test_only_a_crash_inside_openssl_is_linux_and_not_the_app(self):
+        tls = 'x\nThread 2 crashed:\n\n 0 0x1 <unknown> in libcrypto.so.3\n\nThread 3:\n 0 main\n'
+        app = 'x\nThread 2 crashed:\n\n 0 0x1 Model.save() in SpokenMarginsApp\n\nThread 3:\n 0 0x1 <unknown> in libcrypto.so.3\n'
+        self.assertTrue(run.in_linux_tls(tls))
+        self.assertFalse(run.in_linux_tls(app))
+        self.assertFalse(run.in_linux_tls('died with no backtrace'))
+
+
 class Trial(unittest.TestCase):
     TRIAL = {'issue': 7291, 'ends': '2027-01-16', 'extended': False}
 
     def test_the_notice_changes_on_the_end_date(self):
         self.assertIn('On trial until', trial.notice(self.TRIAL, datetime.date(2027, 1, 15)))
         self.assertIn('THE TRIAL ENDED', trial.notice(self.TRIAL, datetime.date(2027, 1, 16)))
+
+    def test_a_deleted_trial_file_is_no_trial_not_a_crash(self):
+        self.assertIsNone(trial.read(ROOT / 'LinuxApp/no-such.json'))
 
     def test_the_log_is_read_from_first_lines_only(self):
         found = trial.entries(['**Linux app trial** · real catch · abc · branch claude/a · 4 min\nmore',

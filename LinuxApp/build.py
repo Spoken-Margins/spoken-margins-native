@@ -64,8 +64,12 @@ def report(result):
     return ok
 
 def build_deps():
-    if not (DEPS / "debug/Modules/OpenCombine.swiftmodule").exists():
+    # Built again when the pins change, and after a build that didn't finish.
+    pins = hashlib.sha256(b"".join((HERE / "Deps" / n).read_bytes() for n in ("Package.swift", "Package.resolved"))).hexdigest()
+    stamp = DEPS / "built-from"
+    if not stamp.exists() or stamp.read_text() != pins:
         subprocess.run(["swift", "build", "--package-path", str(HERE / "Deps"), "--scratch-path", str(DEPS)], check=True)
+        stamp.write_text(pins)
 
 def build_standins(only=None):
     ok = report(swiftc("Darwin", (STAND / "Darwin").glob("*.swift"), modules=DARWIN)) if not only else True

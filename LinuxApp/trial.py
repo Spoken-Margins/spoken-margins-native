@@ -12,7 +12,8 @@ BRANCH = re.compile(r"· branch (\S+)")
 CLEAN = re.compile(r"^Linux app check: clean\b", re.M)
 
 def read(path=HERE / "trial.json"):
-    return json.loads(path.read_text())
+    """None once the trial is over and the tool is kept, which deletes trial.json."""
+    return json.loads(path.read_text()) if path.exists() else None
 
 def notice(trial, today):
     """The line check.py prints before its result."""
@@ -55,6 +56,7 @@ def tally():
     from comment_trust import author_login, trusted_author
     trusted = lambda i: trusted_author(i.get("author_association"), author_login(i))
     trial = read()
+    if not trial: print("There is no trial: LinuxApp/trial.json is gone."); return
     logged = entries(c["body"] for c in api(f"repos/{REPO}/issues/{trial['issue']}/comments") if trusted(c))
     found = api("search/issues", q=f'repo:{REPO} is:pr "Linux app check" in:body')
     clean = [api_one(f"repos/{REPO}/pulls/{p['number']}")["head"]["ref"] for p in found if trusted(p) and CLEAN.search(p.get("body") or "")]

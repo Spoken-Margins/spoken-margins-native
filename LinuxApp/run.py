@@ -74,6 +74,12 @@ def newest(module):
     table = json.loads((OBJS / module / "map.json").read_text())
     return [v["object"] for k, v in table.items() if k]
 
+def in_linux_tls(log):
+    """Whether the thread that crashed was inside OpenSSL. A request a test left running can die there while Linux tears
+    the program down, which says nothing about the app."""
+    start = re.search(r"^Thread \d+ crashed:", log, re.M)
+    return bool(start) and "in libcrypto.so" in log[start.end():].split("\nThread ")[0]
+
 def run_class(name, tests, limit):
     results, left = {}, [f"{name}.{t}" for t, _ in tests]
     while left:
@@ -100,6 +106,9 @@ def run_class(name, tests, limit):
         if current:
             tail = [x for x in log.read_text(errors="replace").splitlines() if "Fatal error" in x or "Assertion" in x or "rash" in x]
             results[current] = {"result": "needs-apple" if touched else ended, "why": ended + " " + (tail or [""])[0][:400], "needs": ", ".join(sorted(touched)), "seconds": 0}
+        elif p.returncode < 0 and ended != "hung" and all(t in results for t in left) and not in_linux_tls(log.read_text(errors="replace")):
+            # A trap after the last test: every result is in, and the program still died.
+            results[f"{name}.(after the last test)"] = {"result": "crashed", "why": f"died with signal {-p.returncode}, see {log}", "needs": "", "seconds": 0}
         shutil.rmtree(home, ignore_errors=True)
         rest = [t for t in left if t not in results]
         if len(rest) == len(left):
