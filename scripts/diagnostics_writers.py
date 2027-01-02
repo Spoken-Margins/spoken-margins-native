@@ -144,7 +144,7 @@ def split(code, start, end, separator):
 
 
 def values(text, code, start, end):
-    """The values in code[start:end] that are not plain source text, as written."""
+    """The values in code[start:end] that are not plain source text, as (dictionary key or '', the value as written)."""
     while start < end and code[start].isspace():
         start += 1
     while end > start and code[end - 1].isspace():
@@ -155,7 +155,9 @@ def values(text, code, start, end):
         found = []
         for a, b in split(code, start + 1, end - 1, ','):
             pair = split(code, a, b, ':')
-            found += values(text, code, pair[-1][0] if len(pair) > 1 else a, b)
+            inner = values(text, code, pair[-1][0] if len(pair) > 1 else a, b)
+            key = ' '.join(text[a:pair[0][1]].split()) if len(pair) > 1 else ''
+            found += [(f'[{key}]' + under, value) for under, value in inner]
         return found
     if code[start] == '"':
         # One whole literal is only its interpolations; a literal joined to or choosing something else is a value.
@@ -168,7 +170,7 @@ def values(text, code, start, end):
             i += 1
         if re.fullmatch(r'"_*"|"""[_\s]*"""', ''.join(bare)):
             return interpolations(text, code, start, end)
-    return [' '.join(text[start:end].split())]
+    return [('', ' '.join(text[start:end].split()))]
 
 
 def interpolations(text, code, start, end):
@@ -202,35 +204,42 @@ def safe_by_form(expression):
 
 
 def writes(text, name=''):
-    """(line, expression) for every value a writer in this file writes."""
+    """(line, where it is written, value) for every value a writer in this file writes. "Where" is the key or call,
+    so a reason given for a value under one key doesn't cover the same words written under another."""
     code = mask(text)
+    written = lambda a, b: ' '.join(text[a:b].split())
     spans = []
     calls = list(CALL.finditer(code))
     if name in FORWARDERS:
         calls += re.finditer(rf'(?<![\w.])(?:{FORWARDERS[name]})\??\(', code)
     for match in calls:
-        if re.search(r'\bfunc\s+$', code[:match.start()]) or code[:match.start()].endswith('func '):
+        if code[:match.start()].endswith('func '):
             continue
         open_paren = match.end() - 1
-        for a, b in split(code, open_paren + 1, close_of(code, open_paren), ','):
+        arguments = split(code, open_paren + 1, close_of(code, open_paren), ',')
+        target = match[0].rstrip('(?')
+        first = written(*arguments[0])
+        if len(arguments) > 1 and first.startswith('"'):
+            target += f'({first})'
+        for a, b in arguments:
             label = re.match(r'\s*\w+\s*:', code[a:b])
-            spans.append((a + (label.end() if label else 0), b))
+            spans.append((target, a + (label.end() if label else 0), b))
     for match in SUBSCRIPT.finditer(code):
         close = close_of(code, match.end() - 1)
         assign = re.compile(r'\s*\+?=(?!=)').match(code, close + 1)
         if assign:
-            spans.append((assign.end(), statement_end(code, assign.end())))
+            spans.append((f'[{written(match.end(), close)}]', assign.end(), statement_end(code, assign.end())))
     for match in WHOLE.finditer(code):
         if re.search(r'\b(?:var|let)\s+$', code[:match.start()]):
             continue
         if match[0].endswith('('):
             open_paren = match.end() - 1
-            spans.append(split(code, open_paren + 1, close_of(code, open_paren), ',')[0])
+            spans.append(('merge', *split(code, open_paren + 1, close_of(code, open_paren), ',')[0]))
         else:
-            spans.append((match.end(), statement_end(code, match.end())))
+            spans.append(('diagnostics', match.end(), statement_end(code, match.end())))
     found = []
-    for a, b in spans:
-        found += [(text.count('\n', 0, a) + 1, v) for v in values(text, code, a, b)]
+    for target, a, b in spans:
+        found += [(text.count('\n', 0, a) + 1, target + under, v) for under, v in values(text, code, a, b)]
     for match in BUILDER.finditer(code):
         params_end = close_of(code, match.end() - 1) if match[0].endswith('(') else match.end()
         brace = code.find('{', params_end)
@@ -238,17 +247,29 @@ def writes(text, name=''):
         if brace < 0 or not re.search(returns, code[params_end:brace]):
             continue
         end = close_of(code, brace)
+        builder = match[0].split()[1].rstrip('(')
         # Every dictionary value and interpolation in the body.
-        found += [(text.count('\n', 0, brace) + 1, v) for v in interpolations(text, code, brace, end)]
-        for entry in re.compile(r'(?:\["_*"\]\s*=|(?<=[\[,\n])\s*"_*"\s*:)').finditer(code, brace, end):
-            stop = statement_end(code, entry.end())
-            stop = split(code, entry.end(), stop, ',')[0][1]
-            found += [(text.count('\n', 0, entry.end()) + 1, v) for v in values(text, code, entry.end(), stop)]
+        entries, inside = [], []
+        for entry in re.compile(r'(?:(\["_*"\])\s*=|(?<=[\[,\n])\s*("_*")\s*:)').finditer(code, brace, end):
+            group = 1 if entry[1] else 2
+            key = written(*entry.span(group)).strip('[]')
+            stop = split(code, entry.end(), statement_end(code, entry.end()), ',')[0][1]
+            inside.append((entry.end(), stop))
+            entries += [(text.count('\n', 0, entry.end()) + 1, f'{builder}[{key}]' + under, v)
+                        for under, v in values(text, code, entry.end(), stop)]
+        # Interpolations elsewhere in the body; those inside an entry are already counted under its key.
+        i = text.find('\\(', brace, end)
+        while i >= 0:
+            close = close_of(code, i + 1)
+            if not any(a <= i < b for a, b in inside):
+                entries += [(text.count('\n', 0, i) + 1, builder + under, v) for under, v in values(text, code, i + 2, close)]
+            i = text.find('\\(', close, end)
+        found += entries
     return found
 
 
 def unreviewed_candidates(root=ROOT):
-    """{(relative path, expression): first line} for every value that is not safe by form."""
+    """{(relative path, where, value): the lines it is written on} for every value that is not safe by form."""
     found = {}
     for source in SOURCES:
         for path in sorted((root / source).rglob('*.swift')):
@@ -256,12 +277,12 @@ def unreviewed_candidates(root=ROOT):
             # ListeningSignalCollector writes the listening-signals log, which is a separate export (#5870).
             if 'Tests' in relative or relative.endswith('/ListeningSignalCollector.swift'):
                 continue
-            for line, expression in writes(path.read_text(), path.name):
-                if not safe_by_form(expression):
-                    found.setdefault((relative, expression), line)
+            for line, where, value in writes(path.read_text(), path.name):
+                if not safe_by_form(value):
+                    found.setdefault((relative, where, value), []).append(line)
     return found
 
 
 if __name__ == '__main__':
-    for (path, expression), line in sorted(unreviewed_candidates().items()):
-        print(f'{path.split("Sources/")[-1]}:{line}\t{expression}')
+    for (path, where, value), lines in sorted(unreviewed_candidates().items()):
+        print(f'{path.split("Sources/")[-1]}:{lines[0]}\t{where}\t{value}\t{len(lines)}')
