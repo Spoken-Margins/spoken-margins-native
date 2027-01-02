@@ -42,7 +42,7 @@ func TestHandleIsKeyedPerProcessAndKindSeparated(t *testing.T) {
 		t.Fatal("the key outlived the process: a handle could be recomputed from a disk copy")
 	}
 	// Nothing about a reporter is on disk, not even a key.
-	s.Note(h, t0, 7*day)
+	s.Note(h, t0, 7*day, 9)
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
 		data, _ := os.ReadFile(filepath.Join(dir, e.Name()))
@@ -58,12 +58,12 @@ func TestHandleIsKeyedPerProcessAndKindSeparated(t *testing.T) {
 func TestNoteReturnsOnlyThisHandlesReportsInsideTheWindow(t *testing.T) {
 	s, _ := open(t)
 	me, you := s.Handle("net", "a"), s.Handle("net", "b")
-	if got := s.Note(me, t0.Add(-8*day), 7*day); len(got) != 0 {
+	if got := s.Note(me, t0.Add(-8*day), 7*day, 9); len(got) != 0 {
 		t.Fatalf("first: %v", got)
 	}
-	s.Note(me, t0.Add(-7*day), 7*day) // 8 days after the first would drop it; this one is the edge
-	s.Note(you, t0.Add(-day), 7*day)
-	got := s.Note(me, t0, 7*day)
+	s.Note(me, t0.Add(-7*day), 7*day, 9) // 8 days after the first would drop it; this one is the edge
+	s.Note(you, t0.Add(-day), 7*day, 9)
+	got := s.Note(me, t0, 7*day, 9)
 	if len(got) != 1 || !got[0].Equal(t0.Add(-7*day)) {
 		t.Fatalf("the edge counts, 8 days does not, and others never do: %v", got)
 	}
@@ -79,7 +79,7 @@ func TestNoteIsAtomicUnderConcurrentReports(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if len(s.Note(h, t0, 7*day)) == 0 {
+			if len(s.Note(h, t0, 7*day, 9)) == 0 {
 				mu.Lock()
 				empty++
 				mu.Unlock()
@@ -122,7 +122,7 @@ func TestSweepDeletesRecordsAfterNinetyDaysAndForgetsWindows(t *testing.T) {
 		s.Add(Record{Ref: string(rune('A' + i)), LinkID: "l", Category: reportrules.Other, At: t0.Add(-age)})
 	}
 	h := s.Handle("net", "a")
-	s.Note(h, t0.Add(-8*day), 7*day)
+	s.Note(h, t0.Add(-8*day), 7*day, 9)
 	n, err := s.Sweep(t0, 7*day, 90*day)
 	if err != nil || n != 1 {
 		t.Fatalf("deleted %d %v", n, err)
@@ -130,7 +130,7 @@ func TestSweepDeletesRecordsAfterNinetyDaysAndForgetsWindows(t *testing.T) {
 	if recs, _ := s.load(); len(recs) != 2 {
 		t.Fatalf("%+v", recs)
 	}
-	if got := s.Note(h, t0, 8*day+time.Hour); len(got) != 0 {
+	if got := s.Note(h, t0, 8*day+time.Hour, 9); len(got) != 0 {
 		t.Fatalf("a window older than 7 days survived the sweep: %v", got)
 	}
 	if n, err := s.Sweep(t0, 7*day, 90*day); err != nil || n != 0 {
@@ -263,5 +263,19 @@ func TestUnreadableRecordsRefuseToOpen(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, recordsFile), []byte("{"), 0o600)
 	if _, err := Open(dir); err == nil {
 		t.Fatal("opened over a damaged record file")
+	}
+}
+
+func TestNoteHoldsOnlyTheNewestTimes(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.Handle("net", "203.0.113.7")
+	for i := range 20 {
+		s.Note(h, t0.Add(time.Duration(i)*time.Minute), 7*day, 2)
+	}
+	if got := s.recent[h]; len(got) != 2 || !got[1].Equal(t0.Add(19*time.Minute)) {
+		t.Fatalf("held %v, want the newest 2", got)
 	}
 }

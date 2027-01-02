@@ -183,7 +183,9 @@ extension Gate1AppModel {
     /// is known here with no file read; the labels name which step a stall is in.
     /// `playsBack` is hear it land's answer: its card and the Margin's own voice say it was saved, so a success banner
     /// would only cover the card (#6812). It is held back, and said if the playback doesn't start. A warning always shows.
-    func reportMarginSaved(_ verdict: MarginCaptureSupervisor.SaveVerdict, playsBack: Bool = false) {
+    /// `expectsResume`: the Save was to play the item on. If the player refused, that is said after the save's own news,
+    /// so neither warning covers the other (#7200).
+    func reportMarginSaved(_ verdict: MarginCaptureSupervisor.SaveVerdict, playsBack: Bool = false, expectsResume: Bool = false) {
         let labels = hangTelemetry.labels
         let integrity = labels.scoped("marginSave.integrity") { () -> FinalizedRecordingIntegrity? in
             let integrity = engine?.finalizedRecordingIntegrity()
@@ -204,8 +206,10 @@ extension Gate1AppModel {
         labels.scoped("marginSave.haptic") { AppHaptics.play(haptic) }
         labels.scoped("marginSave.cue") { startOutcomeCue(cue) }
         labels.scoped("marginSave.status") {
-            HearItLandState.shared.savedNewsIsHeld = playsBack && !isWarning
-            if isWarning { reportWarning(message, savesMargin: true) }
+            let paused = expectsResume && isLeftPaused
+            HearItLandState.shared.savedNewsIsHeld = playsBack && !isWarning && !paused
+            if paused { reportWarning("\(isWarning ? message : "Margin saved.") \(Self.tapPlayNews)", savesMargin: true) }
+            else if isWarning { reportWarning(message, savesMargin: true) }
             else if playsBack {
                 reportSuccess(message) // the status line and Diagnostics, no banner
                 withdrawTranscriptionFailureCoveredBySave()
@@ -472,7 +476,7 @@ extension Gate1AppModel {
             refreshSelectedItemInBackground()
             labels.scoped("marginSave.onboarding") { recordSavedInterjectionForOnboarding() }
             labels.scoped("marginSave.transcription") { transcribeAndRecordSavedSpokenMargin(endedByPhrase: endedByPhrase, hearItLandWillRun: willPlayBack) }
-            labels.scoped("marginSave.report") { reportMarginSaved(verdict, playsBack: willPlayBack) }
+            labels.scoped("marginSave.report") { reportMarginSaved(verdict, playsBack: willPlayBack, expectsResume: held == nil && keptPlace == nil) }
             recordLandmarkClipsForNewestMargin() // #6017
         }
         if !snapshot.isRecording {
@@ -490,6 +494,22 @@ extension Gate1AppModel {
         changeOnboardingProgress { $0.firstInterjectionSaved() }
     }
 
+    private static let tapPlayNews = "Playback is paused; tap Play to continue."
+
+    /// A recording or written Margin was closed expecting the item to play on, and it is paused instead: the player
+    /// refused, as it can from the Lock Screen (#2183). The engine ends the capture either way (#7200).
+    private var isLeftPaused: Bool { !snapshot.isRecording && snapshot.status == .paused && snapshot.phase != .finished }
+
+    func warnIfCancelLeftPaused() {
+        if isLeftPaused { reportWarning("Cancelled Margin. \(Self.tapPlayNews)") }
+    }
+
+    /// The report for a recording closed from the Lock Screen, a Live Activity or a widget.
+    func reportCompactCaptureClose(_ command: CompactControlCommand, verdict: MarginCaptureSupervisor.SaveVerdict) {
+        if command == .finishInterjection { reportMarginSaved(verdict, expectsResume: true) }
+        if command == .cancelInterjection { warnIfCancelLeftPaused() }
+    }
+
     func cancelInterjection() { cancelInterjection(feeling: .ended) }
 
     /// `feeling` is the one tap the cancel makes: a plain cancel ends softly, a discarded empty recording warns.
@@ -504,11 +524,13 @@ extension Gate1AppModel {
             return
         }
         recordFinalCaptureDiagnostics("cancelled")
+        let resumes = held == nil && !catchUpPlaceIsWaiting
         run { engine in
-            snapshot = try engine.cancelInterjection(resumesSource: held == nil && !catchUpPlaceIsWaiting)
+            snapshot = try engine.cancelInterjection(resumesSource: resumes)
             refreshSelectedItemInBackground()
             AppHaptics.play(feeling)
             reportSuccess("Cancelled Margin.")
+            if resumes { warnIfCancelLeftPaused() } // #7200
         }
         if !snapshot.isRecording {
             clearRecordingPresentation()
@@ -696,8 +718,10 @@ extension Gate1AppModel {
         guard let draft = writtenMarginDraft, let engine else { return }
         do {
             handItemReturnToHeldVoice(engine) // #6777, as for Save
+            let handedResume = engine.writtenCaptureWasHandedAResume
             snapshot = try engine.cancelWrittenInterjection(captureId: draft.capture.id)
             marginCapture.closeDraft()
+            if (draft.priorWasPlaying || handedResume) && marginCapture.voiceHeldForWriting == nil { warnIfCancelLeftPaused() } // #7200
             settleCardHeldByCapture(answering: draft.reply?.link) // #6350
             playOnVoiceHeldForWriting() // #6777
             clearWrittenMarginJournal(captureId: draft.capture.id)

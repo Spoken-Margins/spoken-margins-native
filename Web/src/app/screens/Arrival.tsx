@@ -49,6 +49,9 @@ type State =
   | { status: 'failed'; message: string; reason: ShareLinkFailure }
   | { status: 'ready'; read: PacketRead; facts: ArrivalFacts; expires?: string; lookup?: VoiceLookup; offersOpened: boolean };
 
+/** How long an opened packet waits for the link's preview before the page shows, so the notice is usually there from the start. */
+const INTRO_WAIT_MS = 300;
+
 /** Words for a link that wouldn't open. A cut-off link and an unopenable key read the same: the friend re-copies it. */
 function failureWords(error: unknown): string {
   if (error instanceof ShareLinkError) {
@@ -93,6 +96,7 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
   const [busy, setBusy] = useState(false);
   const started = useRef(false);
   const playRef = useRef<HTMLButtonElement>(null);
+  const noticeRoom = useRef(false);
   const dataRef = useRef(data);
   dataRef.current = data;
   // The link's reply part (#4675), fetched beside the packet and never waited on: the Share section reads it once it settles.
@@ -140,6 +144,12 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
           : await settleAppleEpisode(packet, (pageUrl) =>
               services.sources.findAppleEpisodeAudio(pageUrl, { relayAllowed: data.settings.relayAllowed, title: packet.episode.title }),
             );
+        // The notice under "From Ana" waits for the preview (#4784). The two were asked for together, so a moment's wait
+        // usually has the page's first look right; a later answer finds the notice's room already kept (#7203).
+        if (offersOpened && introFetch.current) {
+          const settled = introFetch.current.catch(() => false).then(setIntro);
+          await Promise.race([settled, new Promise((done) => setTimeout(done, INTRO_WAIT_MS))]);
+        }
         setState({
           status: 'ready',
           read,
@@ -360,7 +370,17 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
     setToldNot(true);
     void data.setSetting('openedReceipts', false);
   };
-  const notice = tapped ? null : toldNot ? (
+  // Its room is kept from the page's first look until the friend leaves, so neither its arrival nor its going moves a
+  // button (#7203). An introduction link known from the start keeps none.
+  noticeRoom.current ||=
+    link.kind === 'link' && intro !== true &&
+    mayOffer({ offered: state.offersOpened, receiptsOn: data.settings.openedReceipts, signalled: data.settings.openedSignalled, id: link.link.id, probe: inSenderCheck(), intro: false });
+  const noticeKept = noticeRoom.current ? (
+    <p className="arrival-opened arrival-opened-room" aria-hidden="true">
+      <i data-words={openedNotice(who)} /> <i className="arrival-dont-tell" data-words={dontTellLabel(who)} />
+    </p>
+  ) : null;
+  const notice = tapped ? noticeKept : toldNot ? (
     <p className="arrival-opened" data-testid="arrival-opened" role="status">
       {toldNotNotice(who)}
     </p>
@@ -371,7 +391,7 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
         {dontTellLabel(who)}
       </button>
     </p>
-  ) : null;
+  ) : noticeKept;
   // The card's marks for an introduction link are its own business (the Margins stored by a Hear are marked by `store`).
   const cardReplyNow = (): Promise<ReplyFetchOutcome> | undefined => {
     if (!cardReply.current && replyFetch.current) {

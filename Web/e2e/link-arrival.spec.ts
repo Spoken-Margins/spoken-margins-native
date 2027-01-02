@@ -1188,7 +1188,7 @@ test('the answer offer’s mic pauses the episode where it is, with no jump back
 // time, so a copy of a different length may put a Margin off its words. The player says so, with the size of the
 // length difference. The specs serve 180 s of audio: `vectorvoice01` names that length (no note), `vectorvoice33` names
 // 213 s, 33 s more (about 15% of the longer copy: "about 35 seconds", not "may not line up").
-const NOTE_SHORTER = 'Your copy is about 35 seconds shorter than Web fixture\u2019s, so Margins may be that far off.';
+const NOTE_SHORTER = 'Margins may be off by about 35 seconds';
 
 test('a copy 33 seconds shorter than the sender\u2019s says so on the countdown and under the Margin, in its last place (#4614)', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
@@ -1209,7 +1209,7 @@ test('a copy 33 seconds shorter than the sender\u2019s says so on the countdown 
   const arrived = playing.getByTestId('arrived-margin');
   await expect(arrived).toContainText('Web fixture wrote this', { timeout: 30_000 });
   await expect(line).toHaveAttribute('data-kind', 'playing');
-  await expect(arrived).not.toContainText('shorter');
+  await expect(arrived).not.toContainText('may be off');
   await expect(line).toHaveText(NOTE_SHORTER, { timeout: 30_000 });
   await context.close();
 });
@@ -1225,9 +1225,24 @@ test('a copy of the sender\u2019s own length shows no note on the countdown or u
   await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
   // Wait for the audio to report its length, so "no note" is not just "no length yet".
   await expect.poll(() => page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.duration)).toBeGreaterThan(100);
-  await expect(playing.getByTestId('now-status')).not.toContainText('Your copy');
+  await expect(playing.getByTestId('now-status')).not.toContainText('Margins may');
   await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 28; });
   await expect(playing.getByTestId('arrived-margin')).toContainText('Web fixture wrote this', { timeout: 30_000 });
-  await expect(playing.getByTestId('now-status')).not.toContainText('Your copy');
+  await expect(playing.getByTestId('now-status')).not.toContainText('Margins may');
+  await context.close();
+});
+
+test('the whole length note fits the one line under Play on a small phone (#4614)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 375, height: 667 }, serviceWorkers: 'block' });
+  const page = await friendPage(context);
+  await page.goto(`${STUB}/l/vectorvoice33#${KEY}`);
+  await page.getByTestId('arrival').getByRole('button', { name: 'Start from the beginning' }).click();
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await nowTab(page);
+  const line = playing.getByTestId('now-status');
+  await expect(line).toHaveText(NOTE_SHORTER);
+  // Cut off, the words end in "…" and are wider than their box.
+  const hidden = await line.locator('.now-status-words').evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(hidden).toBeLessThanOrEqual(0);
   await context.close();
 });

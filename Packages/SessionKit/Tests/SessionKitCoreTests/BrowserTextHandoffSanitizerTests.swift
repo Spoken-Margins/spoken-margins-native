@@ -92,6 +92,68 @@ final class BrowserTextHandoffSanitizerTests: XCTestCase {
         }
     }
 
+    /// #7228: a scanned report's stray "<l0" took an apostrophe for an opening quote and walked quote to quote for
+    /// pages. Each opener here is followed by prose holding quotes and a ">", then by one real tag.
+    func testAStrayLessThanBeforeALetterNeverTakesTheProseAfterIt() {
+        let openers = [
+            "<l0mmaiiti of ?fjrr iHajcs'tg.", "a <b it isn't long.", "the <MAJESTY'S Government,",
+            "x <y said \"no\" and went.", "a <b was here.\n\nThen more.", "the <p of the parish's wells.",
+            "an <img of the King's arms.", "a <video of the town's pump.", "a <figure in the board's table.",
+            "a <h2 that wasn't.", "a <script the clerk's copy.", "a <source it couldn't name.",
+            "a <div 5' 6\" tall.", "<l0, the \"first\" of 'many'", "a <b x=y's rule."
+        ]
+        for opener in openers {
+            for format in [BrowserTextContentFormat.markdown, .plainText] {
+                let middle = "The parish's wells were fouled, so a > b, and the board's \"report\" said so."
+                let text = "Start. \(opener)\n\nMiddle words stay here.\n\n\(middle)\n\n<span class=\"a\">Bold</span> End words."
+                let sanitized = BrowserTextHandoffSanitizer.sanitized(readablePage(text, format: format)).text
+                let label = "\(format) \(opener)"
+                XCTAssertTrue(sanitized.contains(opener), label)
+                XCTAssertTrue(sanitized.contains("Middle words stay here."), label)
+                XCTAssertTrue(sanitized.contains(middle), label)
+                XCTAssertTrue(sanitized.contains("Bold End words."), label)
+                XCTAssertFalse(sanitized.contains("<span"), label)
+            }
+        }
+    }
+
+    /// Words with no punctuation at all: the blank line ends the match before a later Markdown quote's ">".
+    func testAStrayLessThanNeverCrossesABlankLine() {
+        let prose = "a <b it is all plain words\n\nand more words here\n\n> Quoted"
+        let sanitized = BrowserTextHandoffSanitizer.sanitized(readablePage("\(prose)\n\n<i>End</i>")).text
+        XCTAssertEqual(sanitized, "\(prose)\n\n End")
+    }
+
+    /// Real tags whose values hold quotes, ">" and "<", or that are written loosely, still go.
+    func testRealTagsWithEveryKindOfAttributeStillGo() {
+        let tags = [
+            "<a href=\"x?a=1>0\" title='the <board>'>", "<a title=\"Majesty's <Government>\">", "<a title='say \"no\"'>",
+            "<details open>", "<td nowrap colspan=2>", "<a href=x/y/>", "<a href = \"x\">", "<a href=\"x\"title=\"y\">",
+            "<br/>", "<br />", "<input disabled/>", "<div data-a=\"1\"\n\n     data-b=\"2\">", "<p [hidden] (click)=\"go()\">",
+            "<svg:path xlink:href=\"#a\" />", "<img src=\"data:image/png;base64,\(String(repeating: "Aa+/", count: 50_000))\">",
+            "<!DOCTYPE html>"
+        ]
+        for tag in tags {
+            for format in [BrowserTextContentFormat.markdown, .plainText] {
+                let text = "Before.\n\(tag)\nAfter."
+                let sanitized = BrowserTextHandoffSanitizer.sanitized(readablePage(text, format: format)).text
+                let label = "\(format) \(tag.prefix(60))"
+                XCTAssertTrue(sanitized.hasPrefix("Before."), label)
+                XCTAssertTrue(sanitized.hasSuffix("After."), label)
+                XCTAssertFalse(sanitized.contains("<"), label)
+                XCTAssertLessThan(sanitized.count, 30, label)
+            }
+        }
+    }
+
+    /// A long run of bare words after a stray "<" that never closes is given up on at once, not retried every way.
+    func testALongUnclosedRunIsLeftAloneQuickly() {
+        let text = "a <b " + String(repeating: "word=value more words ", count: 5_000) + "isn't closed. <i>x</i>"
+        let sanitized = BrowserTextHandoffSanitizer.sanitized(readablePage(text)).text
+        XCTAssertTrue(sanitized.hasPrefix("a <b word=value"))
+        XCTAssertTrue(sanitized.hasSuffix("isn't closed. x"))
+    }
+
     func testMarkupIsStillCleanedAsBefore() {
         let text = """
         <h2 class="t">Section</h2><p>One <b>bold</b> word.</p>

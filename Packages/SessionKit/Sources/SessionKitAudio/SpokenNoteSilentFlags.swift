@@ -34,6 +34,12 @@ public enum SpokenNoteSilentFlags {
     #if canImport(AVFoundation)
     /// Reads the file once, streaming, so a two-hour take holds only its window levels (360,000 Doubles) in memory.
     public static func read(url: URL) throws -> Result {
+        let read = try levels(url: url)
+        return Result(flags: flags(levelsDB: read.levelsDB), durationMs: read.durationMs)
+    }
+
+    /// The loudness of each `windowMs` window, and the file's length. Also a recording's picture (#7152).
+    public static func levels(url: URL) throws -> (levelsDB: [Double], durationMs: Int) {
         let file = try AVAudioFile(forReading: url)
         let format = file.processingFormat
         let sampleRate = format.sampleRate
@@ -67,7 +73,7 @@ public enum SpokenNoteSilentFlags {
         }
         if frames > 0 { levels.append(10 * log10(max(1e-12, square / Double(frames)))) }
         let durationMs = Int((Double(file.length) / sampleRate * 1_000).rounded())
-        return Result(flags: flags(levelsDB: levels), durationMs: durationMs)
+        return (levels, durationMs)
     }
     #endif
 }

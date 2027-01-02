@@ -427,12 +427,12 @@ public final class SessionEngine {
             throw SessionKitError.invalidCommandForState("pause")
         }
         interruptionResumePoint.forget()
-        session = try syncCurrentPositionFromAudio(session)
+        session = (try? syncCurrentPositionFromAudio(session)) ?? session // a store that fails never holds the sound
         currentSession = session
-        try persistSession(session)
-        try audio.pause()
-        forgetStallPause() // the listener's own pause or stop is theirs, not the voice's (#5926)
-        publish(status: .paused, phase: session.phase)
+        try silenceThenSave(session) {
+            try audio.pause()
+            forgetStallPause() // the listener's own pause or stop is theirs, not the voice's (#5926)
+        }
         return snapshot
     }
 
@@ -446,15 +446,14 @@ public final class SessionEngine {
         guard var session = currentSession else {
             throw SessionKitError.invalidCommandForState("reconcileSystemInitiatedPause")
         }
-        session = try syncCurrentPositionFromAudio(session)
+        session = (try? syncCurrentPositionFromAudio(session)) ?? session
         currentSession = session
-        try persistSession(session)
         interruptionResumePoint.paused(
             sessionId: session.id,
             mediaTimeMs: Self.isTimeBased(session) ? session.position.mediaTimeMs : nil,
             at: now()
         )
-        publish(status: .paused, phase: session.phase)
+        try silenceThenSave(session) {} // the client has already silenced itself
         return snapshot
     }
 
@@ -779,12 +778,12 @@ public final class SessionEngine {
         guard var session = currentSession else {
             throw SessionKitError.invalidCommandForState("stopPlayback")
         }
-        session = try syncCurrentPositionFromAudio(session)
+        session = (try? syncCurrentPositionFromAudio(session)) ?? session // a store that fails never holds the sound
         currentSession = session
-        try persistSession(session)
-        try audio.stop()
-        forgetStallPause()
-        publish(status: .paused, phase: session.phase)
+        try silenceThenSave(session) {
+            try audio.stop()
+            forgetStallPause()
+        }
         return snapshot
     }
 
@@ -1180,14 +1179,14 @@ public final class SessionEngine {
             turnSession.position = Position(charOffset: max(0, min(charOffset, text.count)))
             turnSession.position.chapterId = turn.chapters?.last(where: { $0.startChar <= turnSession.position.charOffset })?.id
             currentSession = turnSession
-            try persistSession(turnSession)
-            protectPlaybackPosition(for: turnSession)
             if wasPlaying, turnSession.position.charOffset < text.count {
+                try persistSession(turnSession)
+                protectPlaybackPosition(for: turnSession)
                 try playCurrentTarget(turnSession, seeking: true)
                 publishPlaybackContinuation(for: turnSession)
             } else {
-                try audio.pause()
-                publish(status: .paused, phase: turnSession.phase)
+                protectPlaybackPosition(for: turnSession)
+                try silenceThenSave(turnSession) { try audio.pause() }
             }
             return snapshot
         }
@@ -1237,12 +1236,14 @@ public final class SessionEngine {
         session.phase = .itemPlayback
         session.status = "in_progress"
         currentSession = session
+        if session.position.charOffset >= text.count {
+            protectPlaybackPosition(for: session)
+            try silenceThenSave(session) { try audio.stop() }
+            return snapshot
+        }
         try persistSession(session)
         protectPlaybackPosition(for: session)
-        if session.position.charOffset >= text.count {
-            try audio.stop()
-            publish(status: .paused, phase: .itemPlayback)
-        } else if snapshot.status.isPlaybackActive {
+        if snapshot.status.isPlaybackActive {
             try playCurrentTarget(session, seeking: true)
             publishPlaybackContinuation(for: session)
         } else {
@@ -1778,10 +1779,8 @@ public final class SessionEngine {
             // play queue never started the next item (#5358) and the session never counted as finished.
             let finished = markPlaybackComplete(session, item: item)
             currentSession = finished
-            try persistSession(finished)
             protectPlaybackPosition(for: finished)
-            try audio.stop()
-            publish(status: .paused, phase: .finished)
+            try silenceThenSave(finished) { try audio.stop() }
             return snapshot
         }
         session.completionPercent = percent(for: session.position.charOffset, text: text)
@@ -1855,16 +1854,19 @@ public final class SessionEngine {
         updated.position.charOffset = max(0, min(updated.position.charOffset, text.count))
         updated.position.chapterId = turn.chapters?.last(where: { $0.startChar <= updated.position.charOffset })?.id
         currentSession = updated
+        if updated.position.charOffset >= text.count {
+            protectPlaybackPosition(for: updated)
+            try silenceThenSave(updated) { try audio.stop() }
+            return snapshot
+        }
         try persistSession(updated)
         protectPlaybackPosition(for: updated)
-        if snapshot.status.isPlaybackActive, updated.position.charOffset < text.count {
+        if snapshot.status.isPlaybackActive {
             try playCurrentTarget(updated, seeking: true)
             publishPlaybackContinuation(for: updated)
             return snapshot
-        } else if updated.position.charOffset >= text.count {
-            try audio.stop()
         }
-        publish(status: updated.position.charOffset >= text.count ? .paused : snapshot.status, phase: updated.phase)
+        publish(status: snapshot.status, phase: updated.phase)
         return snapshot
     }
 
@@ -2097,11 +2099,19 @@ public final class SessionEngine {
         recordingTargetId = nil
         recordingReplyTo = nil
         captureResume.captureAbandoned()
+        playbackRequestedAt = now(); defer { playbackRequestedAt = nil } // the resume's first audio counts from here (#357)
+        handBackSource(session, resumes: resumes)
+    }
+
+    /// The one way out of a recording or a written capture that gives the item back (#7200). The capture is over by
+    /// now (the recorder stopped, the Margin stored or dropped), so this never throws: a player that refuses, as when
+    /// iOS won't turn the audio session on in the background (#2183), leaves the item paused for a tap on Play rather
+    /// than leaving the app in a recording that has no recorder.
+    private func handBackSource(_ session: Session, resumes: Bool) {
         guard resumes else {
             publish(status: .paused, phase: session.phase)
             return
         }
-        playbackRequestedAt = now(); defer { playbackRequestedAt = nil } // the resume's first audio counts from here (#357)
         if externallyStreamedTurnId == session.currentTargetId {
             publish(status: .starting, phase: session.phase)
             return
@@ -2110,7 +2120,8 @@ public final class SessionEngine {
             try playCurrentTarget(session)
             publishPlaybackStart(for: session, phase: session.phase)
         } catch {
-            // The player wouldn't restart either; say so rather than claim it plays.
+            // It may have started before failing; leave it quiet and say so rather than claim it plays.
+            try? pauseSourceForCapture(session)
             publish(status: .paused, phase: session.phase)
         }
     }
@@ -2469,13 +2480,12 @@ public final class SessionEngine {
             // A written Margin rejoins like a spoken one (#776), but a source that was
             // already paused stays exactly where the listener left it.
             let resumed = resumesSource ? try rejoiningAfterSavedMargin(session) : session
-            try restoreWrittenInterjectionTransport(wasPlaying: resumesSource, session: resumed)
+            restoreWrittenInterjectionTransport(wasPlaying: resumesSource, session: resumed)
         } catch {
             // The note is already durable. Do not report this as a save failure
             // or retain a retryable draft: doing either would allow a second
             // submit to create a duplicate. Leave transport safely paused.
-            try? pauseSourceForCapture(session)
-            publish(status: .paused, phase: session.phase)
+            restoreWrittenInterjectionTransport(wasPlaying: false, session: session)
         }
         return snapshot
     }
@@ -2578,7 +2588,7 @@ public final class SessionEngine {
               session.itemId == capture.itemId else {
             throw SessionKitError.invalidCommandForState("cancelWrittenInterjection")
         }
-        try restoreWrittenInterjectionTransport(
+        restoreWrittenInterjectionTransport(
             wasPlaying: !writtenCaptureClosesPaused && (capture.wasPlaying || resumeWhenWrittenCaptureCloses), session: session)
         pendingWrittenInterjection = nil
         resumeWhenWrittenCaptureCloses = false
@@ -2608,18 +2618,9 @@ public final class SessionEngine {
         return restored
     }
 
-    private func restoreWrittenInterjectionTransport(wasPlaying: Bool, session: Session) throws {
-        if wasPlaying {
-            if externallyStreamedTurnId == session.currentTargetId {
-                publish(status: .starting, phase: session.phase)
-            } else {
-                try playCurrentTarget(session)
-                publishPlaybackStart(for: session, phase: session.phase)
-            }
-        } else {
-            try pauseSourceForCapture(session)
-            publish(status: .paused, phase: session.phase)
-        }
+    private func restoreWrittenInterjectionTransport(wasPlaying: Bool, session: Session) {
+        if !wasPlaying { try? pauseSourceForCapture(session) }
+        handBackSource(session, resumes: wasPlaying)
     }
 
     private struct InterjectionAnchorPlaybackPlan {
@@ -2863,8 +2864,7 @@ public final class SessionEngine {
             session = applyMediaRollback(session, package: package)
             currentSession = session
             try persistSession(session)
-            try playCurrentTarget(session)
-            publishPlaybackStart(for: session, phase: session.phase)
+            handBackSource(session, resumes: true)
             return snapshot
         }
         let item = try? repository.loadItem(id: session.itemId)
@@ -2993,14 +2993,7 @@ public final class SessionEngine {
         }
         currentSession = session
         try persistSession(session)
-        if !resumesSource {
-            publish(status: .paused, phase: session.phase)
-        } else if externallyStreamedTurnId == session.currentTargetId {
-            publish(status: .starting, phase: session.phase)
-        } else {
-            try playCurrentTarget(session)
-            publishPlaybackStart(for: session, phase: session.phase)
-        }
+        handBackSource(session, resumes: resumesSource)
         storedMarginFinish = nil
         return snapshot
     }
@@ -3036,14 +3029,7 @@ public final class SessionEngine {
         }
         currentSession = session
         try persistSession(session)
-        if !resumesSource {
-            publish(status: .paused, phase: session.phase)
-        } else if externallyStreamedTurnId == session.currentTargetId {
-            publish(status: .starting, phase: session.phase)
-        } else {
-            try playCurrentTarget(session)
-            publishPlaybackStart(for: session, phase: session.phase)
-        }
+        handBackSource(session, resumes: resumesSource)
         return snapshot
     }
 
@@ -6494,12 +6480,12 @@ public final class SessionEngine {
         if reachedEnd {
             updated = markPlaybackComplete(updated, item: item(for: updated))
             currentSession = updated
-            try persistSession(updated)
-            if let duration {
-                try audio.seek(toMediaTimeMs: duration)
+            try silenceThenSave(updated) {
+                try audio.pause()
+                if let duration {
+                    try audio.seek(toMediaTimeMs: duration)
+                }
             }
-            try audio.pause()
-            publish(status: .paused, phase: updated.phase)
             return snapshot
         }
         currentSession = updated
@@ -7454,6 +7440,41 @@ public final class SessionEngine {
         positionDiagnosticHandler?(fields)
     }
 
+    /// A save that failed after the audio was silenced (#7198), until a later save lands. The command itself worked,
+    /// so it does not throw: every caller takes its snapshot, and the app reports this beside it.
+    private var silencedSaveFailure: Error?
+
+    public func takeSilencedSaveFailure() -> Error? {
+        defer { silencedSaveFailure = nil }
+        return silencedSaveFailure
+    }
+
+    /// For a command that silences the audio (#7198): the sound stops first and the place is saved second, so a slow or
+    /// failed save neither delays nor cancels it. The place is held before the player is touched: a player call that
+    /// throws still saves it (and is thrown on, without showing paused), and a failed save is left for `saveHeldPlace`.
+    private func silenceThenSave(_ session: Session, source: String = #function, _ silence: () throws -> Void) throws {
+        unsavedProgressSessionId = session.id
+        do {
+            try silence()
+        } catch {
+            try? persistSession(session, source: source)
+            throw error
+        }
+        do {
+            try persistSession(session, source: source)
+        } catch {
+            silencedSaveFailure = error
+        }
+        publish(status: .paused, phase: session.phase)
+    }
+
+    /// Saves a place that is only in memory (a failed save after Pause, or a coalesced progress tick). Touches no
+    /// store when there is none.
+    public func saveHeldPlace() throws {
+        guard let session = currentSession, unsavedProgressSessionId == session.id else { return }
+        try persistSession(session)
+    }
+
     private func persistSession(_ session: Session, source: String = #function) throws {
         // A streamed reply's cursor write still queued must land first, or it would land over this newer one.
         streamedTurnCursor.flush()
@@ -7464,6 +7485,7 @@ public final class SessionEngine {
         lastSavedMediaTimeMs[stamped.id] = stamped.position.mediaTimeMs
         lastProgressWriteAt[stamped.id] = timestamp
         if unsavedProgressSessionId == stamped.id { unsavedProgressSessionId = nil }
+        silencedSaveFailure = nil
         if stamped.completionPercent >= ItemFinishedRule.listenedPercent,
            completionPercentIsMeasured(stamped),
            // The end of a partial render (the week's opening, #6498) is not the item heard, and reloading the stored

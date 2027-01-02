@@ -62,13 +62,16 @@ export function AnswerOfferRow({
   onSpeak,
   onType,
   onLeave,
+  onClose,
 }: {
   who: string;
-  /** Said after the title, in the lane on the Margins tab: " · 2:05". */
+  /** Said after the title: " · 2:05" in the lane on the Margins tab, which Margin it answers on the listen-here card. */
   suffix?: string;
   onSpeak: () => void;
   onType: () => void;
   onLeave: () => void;
+  /** Puts the row away before its 8 seconds, where it floats over the page (#7203). */
+  onClose?: () => void;
 }) {
   const words = answerWords(who);
   const ref = useRef<HTMLDivElement>(null);
@@ -140,6 +143,11 @@ export function AnswerOfferRow({
           <button type="button" className="answer-speak" aria-label={words.speakLabel} onClick={onSpeak}>
             <MicIcon />
           </button>
+          {onClose && (
+            <button type="button" className="icon-button" aria-label={`Close ${words.title}`} onClick={onClose}>
+              <CloseIcon />
+            </button>
+          )}
         </span>
       </div>
       {!reduced && <span className="answer-drain" style={{ width: `${fraction * 100}%` }} aria-hidden="true" />}
@@ -175,7 +183,7 @@ const WAVE_EVERY_MS = 80;
 
 /**
  * The voice answer's level wave (#5802): coral bars, 30 pt tall, the newest at the right, from the recording's own level
- * (packet/level-meter.ts). Under Reduce Motion it is one still bar. It is decoration: the clock and the words say it records.
+ * (packet/level-meter.ts), flat until the microphone has started. Under Reduce Motion it is one still bar. It is decoration: the clock and the words say it records.
  */
 export function LevelWave({ level }: { level: (() => number) | undefined }) {
   const reduced = prefersReducedMotion();
@@ -195,6 +203,15 @@ export function LevelWave({ level }: { level: (() => number) | undefined }) {
   );
 }
 
+/** "0:12 so far", beside the recording's words. Its room is kept while the microphone starts, so it pushes nothing (#7203). */
+export function RecordingClock({ seconds }: { seconds: number | undefined }) {
+  return (
+    <span className="recording-clock" style={{ visibility: seconds === undefined ? 'hidden' : undefined }} aria-hidden="true">
+      {formatClock(seconds ?? 0)} so far
+    </span>
+  );
+}
+
 /** The Sent line's two sentences: "Sent to Maya." and what happens next. */
 export function sentParts(who: string, audience: boolean): { first: string; rest: string } {
   const line = sentLine(who.startsWith('your friend') ? undefined : who, audience);
@@ -206,7 +223,7 @@ export function sentParts(who: string, audience: boolean): { first: string; rest
  * After a sent answer: the same card reads "Sent to Maya" for 4 s, in a polite live region. In Now Playing's lane
  * (`lane`, #6682) only the first sentence shows, as "✓ Sent to Maya"; the second is on the status line.
  */
-export function SentCard({ who, audience = false, lane = false }: { who: string; audience?: boolean; lane?: boolean }) {
+export function SentCard({ who, audience = false, lane = false, onClose }: { who: string; audience?: boolean; lane?: boolean; /** Puts it away sooner, where it floats over the page (#7203). */ onClose?: () => void }) {
   const { first, rest } = sentParts(who, audience);
   if (lane) {
     return (
@@ -229,6 +246,11 @@ export function SentCard({ who, audience = false, lane = false }: { who: string;
           <strong>{first}</strong> {rest}
         </span>
       </p>
+      {onClose && (
+        <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
+          <CloseIcon />
+        </button>
+      )}
     </section>
   );
 }

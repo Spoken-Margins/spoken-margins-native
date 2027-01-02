@@ -454,6 +454,7 @@ extension Gate1AppModel {
                         }
                     }
                     MarginEndPhraseSaving.finish(endPhraseCut, wordsSaved: wordsSaved)
+                    if wordsSaved, let savedTranscript { offerPauseComparison(after: interjection, words: savedTranscript) } // #7152
                     retryingInterjectionTranscriptionIds.remove(Self.marginIdentity(interjection))
                     scheduleSourceWindowContextIfNeeded(for: interjection)
                 }
