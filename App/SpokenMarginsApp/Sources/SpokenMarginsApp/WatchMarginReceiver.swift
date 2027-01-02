@@ -35,9 +35,9 @@ final class WatchMarginReceiver: NSObject {
     var removeMarks: ([String]) -> Void = { LiveSessionMarkQueue.remove($0) }
     /// True while a pass that has yet to read the Marks is queued, so the 500 ms poll doesn't queue more behind it.
     private var markPassQueued = false
-    /// Resumes taken from their queue and not yet applied: the next filing of Marks applies them first, whichever pass
+    /// Live-session Resume taps taken from their queue and not yet applied: the next filing of Marks applies them first, whichever pass
     /// it is, so a pass already under way can't file a Mark ahead of the Resume tapped before it.
-    private var pendingResumes: [(sessionId: String, at: Date)] = []
+    private var heldSessionTaps: [(sessionId: String, at: Date)] = []
     /// Waiting Resumes tapped on the Lock Screen card (#2883), removed as they are read.
     var drainResumes: () -> [(sessionId: String, at: Date)] = { LiveSessionResumeQueue.drain() }
     /// What was last sent to the Watch as the session state, kept for the launch check and tests.
@@ -148,8 +148,8 @@ final class WatchMarginReceiver: NSObject {
 
     /// Files Lock Screen Marks now, if any are waiting. Cheap when none are.
     func fileWaitingMarks() {
-        pendingResumes += drainResumes()
-        guard !markPassQueued, !pendingResumes.isEmpty || !waitingMarks().isEmpty else { return }
+        heldSessionTaps += drainResumes()
+        guard !markPassQueued, !heldSessionTaps.isEmpty || !waitingMarks().isEmpty else { return }
         markPassQueued = true
         let previous = lastPass
         let pass = Task { [weak self] in
@@ -168,8 +168,8 @@ final class WatchMarginReceiver: NSObject {
             remove: removeMarks,
             // A Resume tapped before a Mark opens the session the Mark belongs in.
             applyResumes: {
-                let resumes = self.pendingResumes + self.drainResumes()
-                self.pendingResumes = []
+                let resumes = self.heldSessionTaps + self.drainResumes()
+                self.heldSessionTaps = []
                 return await self.apply(resumes)
             },
             playerRuns: { PlayerRunController.runs() },
