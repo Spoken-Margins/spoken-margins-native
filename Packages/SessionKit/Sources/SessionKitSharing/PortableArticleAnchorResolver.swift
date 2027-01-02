@@ -49,11 +49,15 @@ public enum PortableArticleAnchorResolver {
 
     /// For callers that place many anchors in one text: they share one `CompactLetterIndex`, which is built only when
     /// an anchor falls through to the separator-free search.
+    ///
+    /// `quoteStandsAlone` is for a stop's quote, which has no sender's words to check: an assistant copied it as the
+    /// passage's name, and `StopLayerReply` has its own length floor. A friend's Margin never sets it (#7234).
     static func resolve(
         anchor: PortableAnchorEvidence,
         in sourceText: String,
         expectedExactEditionSHA256: String?,
-        compactIndex: CompactLetterIndex
+        compactIndex: CompactLetterIndex,
+        quoteStandsAlone: Bool = false
     ) -> ImportedAnchorResolution {
         if let expectedExactEditionSHA256,
            expectedExactEditionSHA256 == exactEditionSHA256(sourceText),
@@ -77,7 +81,8 @@ public enum PortableArticleAnchorResolver {
         }
         // A hit is not proof by itself (#7234): a Margin added late in a sentence quotes only its last words, which
         // other sentences hold too. A hit places the Margin only when `isCorroborated`.
-        let corroboration = SenderCorroboration(anchor: anchor, quote: exact, text: sourceText)
+        let corroboration = SenderCorroboration(
+            anchor: anchor, quote: exact, text: sourceText, quoteStandsAlone: quoteStandsAlone)
         // A short quote's hit inside a word ("the" in "other") is the sender's only where their words before it say
         // so, as when the quote itself starts inside a word. A long quote cut mid-word is still that passage.
         let exactMatches = allRanges(of: exact, in: sourceText).filter {
@@ -126,8 +131,7 @@ public enum PortableArticleAnchorResolver {
     /// itself, or the sender's words before it are the words before the hit. A packet with no words before the quote
     /// has only the length to go on, except at the very start of both texts.
     private struct SenderCorroboration {
-        /// The floor a stop's quote already has (`StopLayerReply.minQuoteCharacters`), so AI stops, which send no
-        /// words before the quote, place as they did.
+        /// The floor the app already asks of a quote that has no words around it (`StopLayerReply`).
         private static let longQuoteCharacters = StopLayerReply.minQuoteCharacters
         /// Letters and digits right before the quote that have to agree, three or four words.
         private static let agreeingLetters = 16
@@ -142,9 +146,9 @@ public enum PortableArticleAnchorResolver {
         private let prefixIsEnough: Bool
         private let senderStart: Int?
 
-        init(anchor: PortableAnchorEvidence, quote: String, text: String) {
+        init(anchor: PortableAnchorEvidence, quote: String, text: String, quoteStandsAlone: Bool) {
             self.text = text
-            isLong = quote.count >= Self.longQuoteCharacters
+            isLong = quoteStandsAlone || quote.count >= Self.longQuoteCharacters
             prefix = CompactLetterIndex.letters(in: String((anchor.prefix ?? "").suffix(Self.windowCharacters))).map(\.letter)
             prefixIsEnough = prefix.count >= Self.minimumAgreeingLetters
                 || (anchor.prefix ?? "").split(whereSeparator: \.isWhitespace).count > 1

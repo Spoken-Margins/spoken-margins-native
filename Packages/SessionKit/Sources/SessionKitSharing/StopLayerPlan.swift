@@ -307,7 +307,9 @@ public enum StopLayerPlan {
     }
 
     static func resolve(_ quote: String, in text: String) -> ImportedAnchorResolution {
-        PortableArticleAnchorResolver.resolve(anchor: evidence(quote: quote, chapterTitle: nil), in: text, expectedExactEditionSHA256: nil)
+        PortableArticleAnchorResolver.resolve(
+            anchor: evidence(quote: quote, chapterTitle: nil), in: text, expectedExactEditionSHA256: nil,
+            compactIndex: CompactLetterIndex(text), quoteStandsAlone: true)
     }
 
     public static func placement(_ resolution: ImportedAnchorResolution) -> Placement {
