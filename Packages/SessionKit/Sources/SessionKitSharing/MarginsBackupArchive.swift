@@ -138,15 +138,22 @@ public enum MarginsBackupImportOutcome: Equatable, Sendable {
     /// Opened by itself after the others: the listener picks its source or sees a Listening Map in the usual sheet, or
     /// an audiobook's Margins are placed on their own audio again.
     case needsReview
+    /// The listener chose not to add its unnamed Margins.
+    case leftOut
     /// Couldn't be imported: `title` is the episode, `reason` is what went wrong in the listener's words.
     case failed(title: String, reason: String)
+}
+
+/// What the listener says about the Margins in a backup that name no sender (#7233).
+public enum MarginsBackupOwner: Sendable {
+    case mine, friends, leaveOut
 }
 
 public enum MarginsBackupImportSummary {
     /// One line for the whole backup: what was added, what was already there, what is shown next, and each failure by name.
     public static func text(for outcomes: [MarginsBackupImportOutcome]) -> String {
         var addedItems: [String] = [], seenItems: [String] = []
-        var addedMargins = 0, needsReview = 0
+        var addedMargins = 0, needsReview = 0, leftOut = 0
         var failures: [(title: String, reason: String)] = []
         for outcome in outcomes {
             switch outcome {
@@ -157,6 +164,7 @@ public enum MarginsBackupImportSummary {
             case .alreadyIn(let itemId):
                 if !seenItems.contains(itemId) { seenItems.append(itemId) }
             case .needsReview: needsReview += 1
+            case .leftOut: leftOut += 1
             case .failed(let title, let reason): failures.append((title, reason))
             }
         }
@@ -175,6 +183,8 @@ public enum MarginsBackupImportSummary {
         for failure in failures {
             parts.append("“\(failure.title)” couldn’t be added. \(failure.reason)")
         }
+        // The listener's own answer, so it is said and is no failure.
+        if leftOut > 0 { parts.append("Margins with no name were left out.") }
         if parts.isEmpty { return "Nothing in this backup could be added." }
         return parts.joined(separator: " ")
     }

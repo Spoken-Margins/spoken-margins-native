@@ -49,8 +49,14 @@ extension Gate1AppModel {
         case .success(let backup):
             var outcomes: [MarginsBackupImportOutcome] = []
             var forReview: [URL] = []
+            var owner: MarginsBackupOwner? // asked once for the whole backup, and only if a packet names nobody
             for packet in backup.packets {
-                let outcome = await packageImport.stageFromBackup(from: packet.url, name: packet.name)
+                let outcome = await packageImport.stageFromBackup(from: packet.url, name: packet.name) { [marginsBackupAsk] in
+                    if let owner { return owner }
+                    let answer = await marginsBackupAsk.ask()
+                    owner = answer
+                    return answer
+                }
                 if case .needsReview = outcome { forReview.append(packet.url) }
                 outcomes.append(outcome)
             }
@@ -65,7 +71,7 @@ extension Gate1AppModel {
                 let summary = MarginsBackupImportSummary.text(for: outcomes)
                 let addedOrPending = outcomes.contains {
                     switch $0 {
-                    case .added, .alreadyIn, .needsReview: true
+                    case .added, .alreadyIn, .needsReview, .leftOut: true
                     case .failed: false
                     }
                 }

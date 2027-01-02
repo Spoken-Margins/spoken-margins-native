@@ -26,6 +26,7 @@ ALLOWED = {
     'Packages/SessionKit/Sources/SessionKit/LiveSessionItemLineUp.swift': 'moves a saved session item\'s Margins (anchor and percent only), each read and saved inside the one line-up transaction (#6301)',
     'Packages/SessionKit/Sources/SessionKit/LiveSessionMarginPlacer.swift': 'saves a Margin right after it creates it, before any capture can finish',
     'Packages/SessionKit/Sources/SessionKitSharing/SharingFoundation.swift': 'imports new Margins; recordExport runs in one transaction',
+    'Packages/SessionKit/Sources/SessionKitSharing/OwnMarginBackupRestore.swift': 'writes each restored Margin once, new, in the restore transaction (#7233)',
     'Packages/SessionKit/Sources/SessionKitPersistence/SQLiteSessionStore.swift': 'the store itself',
     'Packages/SessionKit/Sources/SessionKitPersistence/InterjectionUpdate.swift': 'the helper',
 }
