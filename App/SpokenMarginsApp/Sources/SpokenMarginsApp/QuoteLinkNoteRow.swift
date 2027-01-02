@@ -9,6 +9,8 @@ import SwiftUI
 struct QuoteLinkNoteRow: View {
     let note: QuoteLinkNotes.Note
     var countdown: String? = nil
+    /// Now's rows keep room for the widest countdown, as Margin rows do (#7114). The Margins tab passes none.
+    var reservedCountdown: String? = nil
     let identifier: String
     var goTo: (() -> Void)? = nil
 
@@ -47,10 +49,24 @@ struct QuoteLinkNoteRow: View {
     }
 
     /// One `Text`, so it wraps between words at the largest sizes. The diamond is evergreen; the words say what it is.
+    @ViewBuilder
     private var header: some View {
+        if let reservedCountdown {
+            ZStack(alignment: .topLeading) {
+                line(Text(verbatim: reservedCountdown).fontWeight(.semibold).monospacedDigit()).hidden()
+                line(countdown.map {
+                    Text(verbatim: " · \($0)").fontWeight(.semibold).monospacedDigit().foregroundStyle(AppColors.listeningAccent)
+                })
+            }
+        } else {
+            line(countdown.map { Text(verbatim: " · \($0)") })
+        }
+    }
+
+    private func line(_ suffix: Text?) -> some View {
         let diamond = Text(Image(systemName: "diamond")).foregroundStyle(AppColors.listeningEvergreen)
-        let words = countdown.map { "\(note.eyebrow) · \($0)" } ?? note.eyebrow
-        return Text("\(diamond) \(Text(verbatim: words))")
+        let words = Text(verbatim: note.eyebrow)
+        return (suffix.map { Text("\(diamond) \(words)\($0)") } ?? Text("\(diamond) \(words)"))
             .font(.footnote)
             .foregroundStyle(AppColors.watchSecondary)
             .fixedSize(horizontal: false, vertical: true)

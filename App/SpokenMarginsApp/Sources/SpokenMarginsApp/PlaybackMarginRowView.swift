@@ -11,6 +11,8 @@ struct PlaybackMarginRowView: View {
     let title: String
     let detail: String
     var countdown: String? = nil
+    /// Now's rows pass the widest countdown they could show: the first line keeps that room, counting or not (#7114).
+    var reservedCountdown: String? = nil
     let isShared: Bool
     let identifier: String
     var canPlay = true
@@ -23,6 +25,8 @@ struct PlaybackMarginRowView: View {
     var sourceNoun: SourceNoun = .episode
     /// A live session's photo beside the words (#2708); its Margin's row also reads "with a photo".
     var thumbnail: AnyView? = nil
+    /// Keeps room for three lines of words that are not written out yet, so their arrival moves no row below (#7114).
+    var reservesWords = false
     /// The sharing star (#4173). Only the listener's own rows pass it; a friend's row and a live session's row pass nil
     /// and show Play alone on the controls line.
     var star: Star? = nil
@@ -69,7 +73,7 @@ struct PlaybackMarginRowView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Image(systemName: isShared ? "person.2" : "quote.bubble")
                             .font(.caption.weight(.semibold))
-                        Text(detail)
+                        CountdownHeader(words: detail, countdown: countdown, reserved: reservedCountdown)
                             .font(.caption)
                     }
                     .foregroundStyle(AppColors.watchSecondary)
@@ -77,17 +81,10 @@ struct PlaybackMarginRowView: View {
                     Text(title)
                         .font(.system(.body, design: .serif))
                         .foregroundStyle(.white)
-                        .lineLimit(3)
+                        .lineLimit(3, reservesSpace: reservesWords)
                         // Always its own height, up to three lines: when the place line re-wraps once the controls are
                         // measured, the list must grow the row, not squeeze the words to one line (Test Desk, AX5, #5622).
                         .fixedSize(horizontal: false, vertical: true)
-                    if let countdown {
-                        Text(countdown)
-                            .font(.caption.monospacedDigit().weight(.semibold))
-                            .foregroundStyle(AppColors.listeningAccent)
-                            .numericTextTransition()
-                            .accessibilityIdentifier("\(identifier).countdown")
-                    }
                 }
             }
             .multilineTextAlignment(.leading)
@@ -110,6 +107,30 @@ struct PlaybackMarginRowView: View {
         .accessibilityHint(goesTo ? SilentMarginWords.hint(noun: sourceNoun)
             : playHint ?? (canPlay ? "Plays the source lead-in and this Margin" : "Open details to review this Margin’s audio and position"))
         .accessibilityIdentifier("\(identifier).play")
+    }
+}
+
+/// A Margin row's first line: its words, then the countdown to it (#7114). One `Text` made of two parts, so it wraps
+/// between words. With `reserved`, a hidden copy holding the widest countdown keeps the line as tall as it can get.
+struct CountdownHeader: View {
+    let words: String
+    let countdown: String?
+    let reserved: String?
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if let reserved {
+                line(Text(verbatim: reserved)).hidden().accessibilityHidden(true)
+            }
+            line(countdown.map { Text(verbatim: " · \($0)") })
+                .numericTextTransition()
+        }
+    }
+
+    private func line(_ suffix: Text?) -> some View {
+        let styled = suffix?.fontWeight(.semibold).monospacedDigit().foregroundStyle(AppColors.listeningAccent)
+        return (styled.map { Text("\(Text(verbatim: words))\($0)") } ?? Text(verbatim: words))
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

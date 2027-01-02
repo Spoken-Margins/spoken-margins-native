@@ -88,6 +88,7 @@ extension Gate1AppModel {
 
     func deleteMark(_ mark: Interjection) {
         if markCenter.strip?.id == mark.id { markCenter.strip = nil }
+        markCenter.deleted.insert(MarginIdentity.make(sessionId: mark.sessionId, interjectionId: mark.id))
         changeMark { snapshot = try $0.deleteInterjection(interjectionId: mark.id, sessionId: mark.sessionId) }
     }
 

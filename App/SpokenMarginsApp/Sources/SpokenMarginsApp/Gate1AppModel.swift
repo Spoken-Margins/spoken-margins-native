@@ -303,6 +303,7 @@ final class Gate1AppModel: ObservableObject {
     /// ask, so a count it never saw change can't tell it (#4934, #5680 audit).
     var playbackOpening = PlaybackOpeningPane()
     @Published var silentMarginLanding: SilentMarginLanding? // a friend's silent Margin the listener went to; the pinned card shows it (#4934)
+    var listenerMoveCount = 0 // how often the listener moved the source; Nearby Margins chooses its list again (#7114)
     @Published var catchUp: ActiveCatchUp? // a catch-up run on a finished item and its caught-up card (#4785, `Gate1AppModel+CatchUp.swift`)
     @Published var draftChanges: ActiveDraftChanges? // a "Hear what changed" run and its Now card (#6006, `Gate1AppModel+DraftChanges.swift`)
     @Published private(set) var marginMomentVoiceIsPaused = false
@@ -1567,6 +1568,7 @@ final class Gate1AppModel: ObservableObject {
             snapshot = engine.snapshot
         }
         activeItemId = id
+        listenerMoveCount &+= 1 // a finished episode played again starts over: Nearby Margins is chosen afresh (#7114)
         start()
     }
 

@@ -709,9 +709,9 @@ extension Gate1AppModel {
     func seekMarginMomentSource(toPosition position: Int) {
         marginCapture.forgetSharedReply() // every conductor jump ends the reply window (#5238)
         if marginMomentClock.isNarratedText {
-            seekText(toCharOffset: marginMomentClock.textOffset(forPosition: position))
+            seekText(toCharOffset: marginMomentClock.textOffset(forPosition: position), byListener: false)
         } else {
-            seekMedia(toMediaTimeMs: position)
+            seekMedia(toMediaTimeMs: position, byListener: false)
         }
     }
 

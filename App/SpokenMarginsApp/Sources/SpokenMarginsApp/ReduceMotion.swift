@@ -90,3 +90,10 @@ extension View {
         modifier(NumericTextTransition())
     }
 }
+
+extension AnyTransition {
+    /// A row joining the end of a held list (#7114): it fades in and nothing slides. It goes without a fade.
+    static var rowJoining: AnyTransition {
+        .asymmetric(insertion: .opacity.animation(.easeIn(duration: 0.2)), removal: .identity)
+    }
+}

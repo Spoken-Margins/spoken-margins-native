@@ -203,7 +203,7 @@ extension Gate1AppModel {
             // Nothing jumps once the listener is listening (Default taken 5).
             let stillCued = snapshot.itemId == itemId && !snapshot.status.isPlaybackActive
             if stillCued, !recordingNavigationIsLocked {
-                seekMedia(toMediaTimeMs: startMs)
+                seekMedia(toMediaTimeMs: startMs, byListener: false)
                 quoteLink.settle(itemId: itemId, .found(startMs: startMs))
             } else {
                 quoteLink.settle(itemId: itemId, .aboutHere(atMs: card.estimateMs))
