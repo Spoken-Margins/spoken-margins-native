@@ -175,12 +175,14 @@ func OpenStore(dir string) (*Store, error) {
 }
 
 // roomLocked reports whether n more content bytes fit under the cap.
-func (s *Store) roomLocked(n int64) bool {
-	limit := s.MaxTotalBytes
-	if limit <= 0 {
-		limit = DefaultMaxTotalBytes
+func (s *Store) roomLocked(n int64) bool { return s.stored+s.reserved+n <= s.Cap() }
+
+// Cap is the most content all links together may hold.
+func (s *Store) Cap() int64 {
+	if s.MaxTotalBytes <= 0 {
+		return DefaultMaxTotalBytes
 	}
-	return s.stored+s.reserved+n <= limit
+	return s.MaxTotalBytes
 }
 
 // HasRoom reports whether a link of about n bytes would fit now, so the server can answer before it reads

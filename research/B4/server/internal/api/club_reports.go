@@ -41,7 +41,11 @@ const (
 
 func (s *Server) reportClub(w http.ResponseWriter, r *http.Request) {
 	clubHeaders(w)
-	if _, ok := s.boxOn(w, r.PathValue("id")); !ok {
+	if !fromOwnPage(w, r) {
+		return
+	}
+	box, ok := s.boxOn(w, r)
+	if !ok {
 		return
 	}
 	if s.Reports == nil {
@@ -84,7 +88,11 @@ func (s *Server) reportClub(w http.ResponseWriter, r *http.Request) {
 	now := s.Now()
 	cfg := s.reportConfig()
 	handle := s.Reports.Handle("net", s.clientNetOf(r))
-	prior := s.Reports.Note(handle, now, cfg.ReasonWindow)
+	// Counted only for a category and a box that exist.
+	var prior []time.Time
+	if _, err := reportrules.ParseCategory(categories[0]); err == nil && box.Exists {
+		prior = s.Reports.Note(handle, now, cfg.ReasonWindow, cfg.ReasonFromNth)
+	}
 	d := cfg.Intake(reportrules.Submission{Category: categories[0], Reason: reason, Channel: reportrules.ChannelForm}, prior, now)
 	if d.Err != nil {
 		fail(w, http.StatusBadRequest, "bad_category")
@@ -215,7 +223,10 @@ func (s *Server) holdReportedClub(w http.ResponseWriter, r *http.Request, id str
 // reportClubReason adds the written reason to a report already filed.
 func (s *Server) reportClubReason(w http.ResponseWriter, r *http.Request) {
 	clubHeaders(w)
-	if _, ok := s.boxOn(w, r.PathValue("id")); !ok {
+	if !fromOwnPage(w, r) {
+		return
+	}
+	if _, ok := s.boxOn(w, r); !ok {
 		return
 	}
 	if s.Reports == nil {

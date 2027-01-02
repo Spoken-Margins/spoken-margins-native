@@ -54,6 +54,9 @@ const (
 	DefaultMaxPosts            = 200
 	DefaultMaxClubBytes  int64 = 200 << 20
 	DefaultMaxTotalBytes int64 = 5 << 30
+	// DefaultMaxReplyTotalBytes is the reply boxes' own pool, so clubs and answers to share links can't
+	// crowd each other out.
+	DefaultMaxReplyTotalBytes int64 = 2 << 30
 
 	// FirstPostDays is how long a club may stay empty. IdleDays is how long a club that has had a post
 	// may go with no post and no read.
@@ -91,6 +94,8 @@ type Limits struct {
 	MaxPosts      int
 	MaxClubBytes  int64
 	MaxTotalBytes int64
+	// MaxReplyTotalBytes caps every reply box together (reply.go).
+	MaxReplyTotalBytes int64
 }
 
 func (l Limits) posts() int {
@@ -110,6 +115,12 @@ func (l Limits) total() int64 {
 		return DefaultMaxTotalBytes
 	}
 	return l.MaxTotalBytes
+}
+func (l Limits) replyTotal() int64 {
+	if l.MaxReplyTotalBytes <= 0 {
+		return DefaultMaxReplyTotalBytes
+	}
+	return l.MaxReplyTotalBytes
 }
 
 // Kind is which proof a request carries.
@@ -158,9 +169,9 @@ type Store struct {
 	// share-link defaults.
 	HoldLimits links.HoldLimits
 	mu         sync.Mutex
-	// total is the bytes held in every live club. It is counted when the store opens and kept as
-	// posts arrive and clubs end, so a cap needs no walk.
-	total int64
+	// total is the bytes held in every live club, and replyTotal in every live reply box. They are counted
+	// when the store opens and kept as posts arrive and clubs end, so a cap needs no walk.
+	total, replyTotal int64
 }
 
 // OpenStore opens (and makes) the clubs folder and counts what it already holds.
@@ -516,43 +527,50 @@ func (s *Store) Check(id string, kind Kind, proof string, now time.Time) error {
 
 // Post adds one sealed packet to the club and returns its number. Numbers start at 1 and have no gaps.
 func (s *Store) Post(id, postProof string, packet []byte, now time.Time) (int, error) {
+	seq, _, err := s.Add(id, postProof, packet, now)
+	return seq, err
+}
+
+// Add is Post that also says whether the packet was stored: false when it repeats a post already held.
+func (s *Store) Add(id, postProof string, packet []byte, now time.Time) (seq int, added bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	m, err := s.access(id, Post, postProof, now)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if len(packet) == 0 {
-		return 0, ErrUnsealed
+		return 0, false, ErrUnsealed
 	}
 	maxPosts, maxBytes, maxPost := s.caps(m)
 	if len(packet) > maxPost {
-		return 0, ErrTooLarge
+		return 0, false, ErrTooLarge
 	}
 	if !links.Sealed(packet, links.PartPacket) {
-		return 0, ErrUnsealed
+		return 0, false, ErrUnsealed
 	}
 	infos, held, count := s.posts(id)
 	// A retry of a post the box already took (#6538): the page kept the sealed bytes after a send whose answer was
 	// lost, so the same bytes mean the same post. Its number answers again, before any cap, and nothing is stored.
 	if seq, ok := s.samePost(id, infos, packet); ok {
 		s.touch(id, m, now) // as a post does; a failed day mark only means the club may expire a day early
-		return seq, nil
+		return seq, false, nil
 	}
 	size := int64(len(packet))
 	if count >= maxPosts || held+s.disabledBytes(id)+size > maxBytes {
-		return 0, ErrClubFull
+		return 0, false, ErrClubFull
 	}
-	if s.total+size > s.Limits.total() {
-		return 0, ErrFull
+	pooled, limit := s.pool(m)
+	if *pooled+size > limit {
+		return 0, false, ErrFull
 	}
-	seq := 1
+	seq = 1
 	if count > 0 {
 		seq = infos[count-1].Seq + 1
 	}
 	f, err := os.CreateTemp(s.path(id), ".post-")
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	defer os.Remove(f.Name())
 	_, err = f.Write(packet)
@@ -560,25 +578,25 @@ func (s *Store) Post(id, postProof string, packet []byte, now time.Time) (int, e
 		err = closeErr
 	}
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if err := os.Chmod(f.Name(), 0o600); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	today := dayOf(now)
 	dest := s.path(id, "posts", strconv.Itoa(seq))
 	setTimes(today, f.Name())
 	if err := os.Rename(f.Name(), dest); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	setTimes(today, s.path(id, "posts"), s.path(id))
-	s.total += size
+	*pooled += size
 	if err := s.touch(id, m, now); err != nil {
 		// The post is in. A failed day mark only means the club may expire a day early; the next
 		// read or post marks it.
-		return seq, nil
+		return seq, true, nil
 	}
-	return seq, nil
+	return seq, true, nil
 }
 
 // List is the posts after number `after`, in order. It counts as a read.
@@ -668,10 +686,8 @@ func (s *Store) endLocked(id string, m metadata, now time.Time) error {
 		if err := s.writeMeta(id, m, dayOf(now)); err != nil {
 			return err
 		}
-		s.total -= held
-		if s.total < 0 {
-			s.total = 0
-		}
+		pool, _ := s.pool(m)
+		*pool = max(*pool-held, 0)
 	}
 	return s.removeContent(id, now)
 }
@@ -760,16 +776,16 @@ func (s *Store) recount() {
 	if err != nil {
 		return
 	}
-	var total int64
+	s.total, s.replyTotal = 0, 0
 	for _, e := range entries {
 		if !ValidID(e.Name()) {
 			continue
 		}
 		if m, err := s.readMeta(e.Name()); err == nil && m.State != stateGone {
-			total += s.contentBytes(e.Name())
+			pool, _ := s.pool(m)
+			*pool += s.contentBytes(e.Name())
 		}
 	}
-	s.total = total
 }
 
 // sweepTemps removes post and meta temp files older than an hour, left by a crash mid-write.
@@ -788,9 +804,28 @@ func (s *Store) sweepTemps(id string, now time.Time) {
 	}
 }
 
+// pool is the count and the cap a box's bytes go against: the clubs', or the reply boxes' own.
+func (s *Store) pool(m metadata) (held *int64, limit int64) {
+	if m.Kind == kindReply {
+		return &s.replyTotal, s.Limits.replyTotal()
+	}
+	return &s.total, s.Limits.total()
+}
+
 // Total is the bytes held in live clubs, for the owner's read.
 func (s *Store) Total() int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.total
 }
+
+// ReplyTotal is the bytes held in live reply boxes.
+func (s *Store) ReplyTotal() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.replyTotal
+}
+
+// Cap and ReplyCap are the most clubs, and reply boxes, may hold together.
+func (s *Store) Cap() int64      { return s.Limits.total() }
+func (s *Store) ReplyCap() int64 { return s.Limits.replyTotal() }
