@@ -83,6 +83,65 @@ final class PDFStructuredTextExtractorTests: XCTestCase {
         }
     }
 
+    // MARK: Picture-only figures (#4587)
+
+    /// One page: a paragraph, a gray block with no words in it (when `picture`), its caption under it, a paragraph.
+    private func pageWithAPictureAndItsCaption(picture: Bool) throws -> Data {
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792))
+        let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 11)]
+        return renderer.pdfData { context in
+            context.beginPage()
+            ("We measured how adults remember a story after one night of sleep." as NSString)
+                .draw(at: CGPoint(x: 72, y: 90), withAttributes: attributes)
+            if picture {
+                UIColor.gray.setFill()
+                context.fill(CGRect(x: 120, y: 150, width: 360, height: 220))
+            }
+            ("Figure 1. A photograph of the sample." as NSString)
+                .draw(at: CGPoint(x: 72, y: 390), withAttributes: attributes)
+            ("The effect held in every group that we asked about the story." as NSString)
+                // Set close under the caption: a figure-sized gap there too would make the box ambiguous, and give none.
+                .draw(at: CGPoint(x: 72, y: 410), withAttributes: attributes)
+        }
+    }
+
+    func testAPictureWithNoWordsGetsAClipFromItsCaptionAndTheTextIsUnchanged() throws {
+        let imported = try NativePDFDocumentExtractor.extractStructured(from: pageWithAPictureAndItsCaption(picture: true))
+
+        let float = try XCTUnwrap(imported.document.floats.first)
+        XCTAssertEqual(imported.document.floats.count, 1)
+        XCTAssertEqual(float.label, "Figure 1")
+        XCTAssertNil(float.textSegmentId)
+        // The block spans y 150...370 from the top of a 792 pt page: 0.533...0.811 from the bottom. The box holds
+        // it, and stops short of the line above (baseline near 0.875) and of the caption (near 0.50).
+        XCTAssertLessThanOrEqual(float.bounds.y, 422.0 / 792)
+        XCTAssertGreaterThanOrEqual(float.bounds.y, 0.49)
+        XCTAssertGreaterThanOrEqual(float.bounds.y + float.bounds.height, 642.0 / 792)
+        XCTAssertLessThanOrEqual(float.bounds.y + float.bounds.height, 0.875)
+        XCTAssertNotNil(imported.clips[float.id])
+        XCTAssertFalse(imported.document.segments.contains { $0.role == .caption || $0.role == .figureText })
+        let text = imported.document.text
+        let order = ["We measured", "Figure 1. A photograph", "The effect held"].compactMap { text.range(of: $0)?.lowerBound }
+        XCTAssertEqual(order.count, 3)
+        XCTAssertEqual(order, order.sorted())
+    }
+
+    func testAnEmptyGapAboveACaptionGivesNoPicture() throws {
+        let imported = try NativePDFDocumentExtractor.extractStructured(from: pageWithAPictureAndItsCaption(picture: false))
+
+        XCTAssertEqual(imported.document.floats.map(\.label), ["Figure 1"], "the box is found from the text alone")
+        XCTAssertEqual(imported.clips, [:], "and nothing is saved for bare paper")
+    }
+
+    func testEveryLineReadFromAPageCarriesItsPlace() throws {
+        let data = try pageWithAPictureAndItsCaption(picture: true)
+        let lines = try PDFStructuredTextExtractor.structuredLines(from: try XCTUnwrap(PDFDocument(data: data)))
+
+        XCTAssertFalse(lines.isEmpty)
+        // A title taken from the file's metadata is printed nowhere, so it alone may have none.
+        XCTAssertEqual(lines.filter { $0.bounds == nil && $0.role != .title }.map(\.text), [])
+    }
+
     // MARK: Extraction v2 (C1 M3)
 
     func testV2ReadsTheAppendixAfterAnAuthorYearReferenceList() {

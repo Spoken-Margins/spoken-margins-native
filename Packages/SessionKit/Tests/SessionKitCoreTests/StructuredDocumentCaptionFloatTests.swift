@@ -265,6 +265,20 @@ final class StructuredDocumentCaptionFloatTests: XCTestCase {
         XCTAssertEqual(document.floats.map(\.id), ["float-p2-c1"], "page 1 is skipped, page 2 has its figure")
     }
 
+    func testALineThatIsOnlyAWebAddressStillBoundsTheFigure() {
+        // Cleaning takes the address out of the text, but it is still printed there: the clip must stop under it.
+        let address = line("https://github.com/example/repository.", rect(0.10, 0.74, 0.80, 0.018))
+        let lines = paragraph("Above", top: 0.95, lines: 8) + [address] + caption("3", top: 0.46)
+            + paragraph("Below", top: 0.392, lines: 6)
+        let float = build(lines).floats.first
+        assertBounds(float?.bounds, 0.10, 0.46 + inset, 0.80, 0.74 - inset - (0.46 + inset))
+    }
+
+    func testAnAddressThePageCannotPlaceLeavesThePageWithoutClips() {
+        let lines = standardPage(page: 0, number: "3") + [line("https://github.com/example/repository.", nil)]
+        XCTAssertEqual(build(lines).floats, [])
+    }
+
     // MARK: The cap
 
     /// A page whose figure has printed text: one text float, the first of the document.
