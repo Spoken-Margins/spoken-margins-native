@@ -123,8 +123,9 @@ public struct LandmarkStreamPlacer: Sendable {
     ///
     /// The budget is shared in two passes:
     /// 1. Each Margin, first to last, gets the narrow window and, on a miss, the middle one. The widest follows at once
-    ///    only for a Margin right after a placed one, with room left for the narrow search of every Margin not searched
-    ///    yet; or for the latest of `missesBeforeWidest` misses in a row.
+    ///    for a Margin right after a placed one, with room left for the narrow search of every Margin not searched yet;
+    ///    and for one with none placed before it, or the latest of `missesBeforeWidest` misses in a row, with that room
+    ///    counted up to half the budget.
     /// 2. What is left goes to the windows held back, every narrower one before any wider one.
     public func place(
         _ requests: [LandmarkPlacementRequest],
@@ -199,13 +200,14 @@ public struct LandmarkStreamPlacer: Sendable {
                 if let reason = await search(range, ordered[index], layout, &report, onPlaced: onPlaced) { return stop(reason) }
                 read = true
             }
-            if report.outcomes[id] == nil, index > 0, report.progress.found[ordered[index - 1].marginId] != nil,
+            // The widest window, at once: after a placed Margin (an advert probably came between them), or while no
+            // earlier one is placed (the listener's shift is not known yet).
+            let afterPlaced = index > 0 && report.progress.found[ordered[index - 1].marginId] != nil
+            let shiftUnknown = !ordered[..<index].contains { report.progress.found[$0.marginId] != nil }
+            if report.outcomes[id] == nil, afterPlaced || shiftUnknown,
                let range = unsearched(index, widest, ordered, layout, report.progress) {
-                let laterNarrow = ordered.indices.filter { later in
-                    later > index && report.outcomes[ordered[later].marginId] == nil
-                        && report.progress.searched[ordered[later].marginId] == nil
-                }.reduce(0) { $0 + (self.range($1, 0, ordered, layout, report.progress)?.count ?? 0) }
-                if report.bytesFetched + range.count + laterNarrow <= byteBudget {
+                let narrow = laterNarrow(index, ordered, layout, report)
+                if report.bytesFetched + range.count + (afterPlaced ? narrow : min(narrow, byteBudget / 2)) <= byteBudget {
                     if let reason = await search(range, ordered[index], layout, &report, onPlaced: onPlaced) { return stop(reason) }
                     read = true
                 }
@@ -218,7 +220,7 @@ public struct LandmarkStreamPlacer: Sendable {
             if read { missesInARow += 1 }
             if read, !triedWidest, missesInARow >= Self.missesBeforeWidest,
                let range = unsearched(index, widest, ordered, layout, report.progress),
-               report.bytesFetched + range.count <= byteBudget {
+               report.bytesFetched + range.count + min(laterNarrow(index, ordered, layout, report), byteBudget / 2) <= byteBudget {
                 triedWidest = true
                 if let reason = await search(range, ordered[index], layout, &report, onPlaced: onPlaced) { return stop(reason) }
             }
@@ -267,14 +269,27 @@ public struct LandmarkStreamPlacer: Sendable {
         return to - from > layout.header.length * 4 ? from..<to : nil
     }
 
-    /// `range`, unless the Margin was already searched across all of it.
+    /// The bytes the narrow window of every later Margin not searched yet would take.
+    private func laterNarrow(
+        _ index: Int, _ ordered: [LandmarkPlacementRequest], _ layout: MP3StreamLayout, _ report: LandmarkPlacementReport
+    ) -> Int {
+        ordered.indices.filter { later in
+            later > index && report.outcomes[ordered[later].marginId] == nil
+                && report.progress.searched[ordered[later].marginId] == nil
+        }.reduce(0) { $0 + (range($1, 0, ordered, layout, report.progress)?.count ?? 0) }
+    }
+
+    /// `range`, unless the Margin was already searched across all of it. The guard seconds at each end don't count: a
+    /// shift that moved by less would read the same bytes again.
     private func unsearched(
         _ index: Int, _ level: Int, _ ordered: [LandmarkPlacementRequest], _ layout: MP3StreamLayout,
         _ progress: LandmarkPlacementProgress
     ) -> Range<Int>? {
         guard let range = range(index, level, ordered, layout, progress) else { return nil }
         let done = progress.searched[ordered[index].marginId] ?? []
-        return done.contains { $0.lowerBound <= range.lowerBound && range.upperBound <= $0.upperBound } ? nil : range
+        let guardBytes = layout.byte(atSeconds: Self.guardSeconds) - layout.byte(atSeconds: 0)
+        return done.contains { $0.lowerBound <= range.lowerBound + guardBytes && range.upperBound - guardBytes <= $0.upperBound }
+            ? nil : range
     }
 
     /// Reads one range and looks for one Margin in it. Returns why the whole scan must stop, or nil to go on.

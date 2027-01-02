@@ -186,6 +186,23 @@ final class LandmarkStreamPlacerTests: XCTestCase {
         XCTAssertEqual(report.progress.placements.count, times.count)
     }
 
+    /// A pre-roll wider than the middle window: the first Margin still learns it, and every Margin places.
+    func testAWidePreRollIsLearnedByTheFirstMarginAndAllPlace() async {
+        let file = fakeMP3([(2, 0, frames(60)), (2, 0, frames(60)), (1, 0, episodeFrames)])
+        let times = (0..<12).map { 200 + $0 * 30 }
+        let report = await placer(file).place(times.map { request("m\($0)", at: $0) })
+        XCTAssertEqual(report.progress.placements.count, times.count)
+    }
+
+    func testAShiftOfOneFrameDoesNotReadAWindowAgain() async {
+        let file = fakeMP3([(2, 0, 1), (1, 0, episodeFrames)])
+        let absent = Array(sources[3]![0..<64_000])
+        let report = await placer(file, budget: 9_000_000).place(
+            [request("x", at: 300, before: absent), request("m", at: 400)])
+        XCTAssertEqual(report.progress.placements.keys.sorted(), ["m"])
+        XCTAssertLessThan(report.bytesFetched, 7_000_000)
+    }
+
     func testAShiftWiderThanTheMiddleWindowIsStillLearnedWithManyMargins() async {
         let file = fakeMP3([(2, 0, frames(120)), (2, 0, frames(80)), (1, 0, episodeFrames)])
         let report = await placer(file).place([30, 80, 130, 180, 230, 280, 330, 380, 430, 480].map { request("m\($0)", at: $0) })

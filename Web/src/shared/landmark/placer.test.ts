@@ -262,3 +262,35 @@ test('a Margin placed by a cancelled scan while this one ran is still handed ove
   assert.equal(report.outcomes.get('b')!.kind, 'placed');
   assert.deepEqual(seen.sort(), ['a', 'b']);
 });
+
+// A pre-roll wider than the middle window: the first Margin still learns it, and every Margin places.
+test('a wide pre-roll is learned by the first Margin and all place', async () => {
+  const file = fakeMP3([
+    { source: AD_A, firstFrame: 0, frames: frames(60) },
+    { source: AD_A, firstFrame: 0, frames: frames(60) },
+    { source: EPISODE, firstFrame: 0, frames: episodeFrames },
+  ]);
+  const times = Array.from({ length: 12 }, (_, i) => 200 + i * 30);
+  const report = await placeMargins(times.map((s) => request(`m${s}`, s)), {
+    totalBytes: file.length,
+    fetch: rangeFetch(file),
+    decode: fakeDecode(sources),
+  });
+  assert.equal([...report.outcomes.values()].filter((o) => o.kind === 'placed').length, times.length);
+});
+
+test('a shift of one frame does not read a window again', async () => {
+  const file = fakeMP3([
+    { source: AD_A, firstFrame: 0, frames: 1 },
+    { source: EPISODE, firstFrame: 0, frames: episodeFrames },
+  ]);
+  const ad = makeClip(sources.get(AD_B)!.subarray(0, 8 * 8000), 292_000)!;
+  const report = await placeMargins([{ ...request('x', 300), hashes: decodeHashes(ad.hashes)! }, request('m', 400)], {
+    totalBytes: file.length,
+    fetch: rangeFetch(file),
+    decode: fakeDecode(sources),
+    byteBudget: 9_000_000,
+  });
+  assert.equal(report.outcomes.get('m')!.kind, 'placed');
+  assert.ok(report.bytesFetched < 7_000_000, `${report.bytesFetched}`);
+});

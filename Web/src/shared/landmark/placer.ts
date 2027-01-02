@@ -69,9 +69,10 @@ const MISSES_BEFORE_WIDEST = 3;
 
 /**
  * The Margins are placed first to last, and the budget is shared in two passes:
- * 1. Each Margin gets the narrow window and, on a miss, the middle one. The widest follows at once only for a Margin
- *    right after a placed one, with room left for the narrow search of every Margin not searched yet; or for the latest
- *    of MISSES_BEFORE_WIDEST misses in a row.
+ * 1. Each Margin gets the narrow window and, on a miss, the middle one. The widest follows at once for a Margin right
+ *    after a placed one, with room left for the narrow search of every Margin not searched yet; and for one with none
+ *    placed before it, or the latest of MISSES_BEFORE_WIDEST misses in a row, with that room counted up to half the
+ *    budget.
  * 2. What is left goes to the windows held back, every narrower one before any wider one.
  */
 export async function placeMargins(
@@ -178,12 +179,27 @@ export async function placeMargins(
     const to = Math.min(totalBytes, byteAtSeconds(layout, expected + Math.max(clipSeconds, afterEnd) + window + GUARD_SECONDS));
     return to - from > layout.header.length * 4 ? [from, to] : null;
   };
-  /** `range`, unless the Margin was already searched across all of it. */
+  /**
+   * `range`, unless the Margin was already searched across all of it. The guard seconds at each end don't count: a shift
+   * that moved by less would read the same bytes again.
+   */
   const unsearched = (index: number, level: number): [number, number] | null => {
     const wanted = range(index, level);
     if (!wanted) return null;
     const done = progress.searched.get(ordered[index].marginId) ?? [];
-    return done.some(([from, to]) => from <= wanted[0] && wanted[1] <= to) ? null : wanted;
+    const guard = byteAtSeconds(layout, GUARD_SECONDS) - byteAtSeconds(layout, 0);
+    return done.some(([from, to]) => from <= wanted[0] + guard && wanted[1] - guard <= to) ? null : wanted;
+  };
+  /** The bytes the narrow window of every later Margin not searched yet would take. */
+  const laterNarrow = (index: number): number => {
+    let total = 0;
+    for (let later = index + 1; later < ordered.length; later++) {
+      const laterId = ordered[later].marginId;
+      if (report.outcomes.has(laterId) || progress.searched.has(laterId)) continue;
+      const narrow = range(later, 0);
+      if (narrow) total += narrow[1] - narrow[0];
+    }
+    return total;
   };
   /** Reads one range and looks for one Margin in it. Returns why the whole scan must stop, or null to go on. */
   const search = async ([from, to]: [number, number], request: PlacementRequest): Promise<string | null> => {
@@ -251,17 +267,15 @@ export async function placeMargins(
       if (reason) return stop(reason);
       wasRead = true;
     }
-    if (!report.outcomes.has(id) && index > 0 && progress.found.has(ordered[index - 1].marginId)) {
+    // The widest window, at once: after a placed Margin (an advert probably came between them), or while no earlier
+    // one is placed (the listener's shift is not known yet).
+    const afterPlaced = index > 0 && progress.found.has(ordered[index - 1].marginId);
+    const shiftUnknown = !ordered.slice(0, index).some((earlier) => progress.found.has(earlier.marginId));
+    if (!report.outcomes.has(id) && (afterPlaced || shiftUnknown)) {
       const wanted = unsearched(index, widest);
       if (wanted) {
-        let laterNarrow = 0;
-        for (let later = index + 1; later < ordered.length; later++) {
-          const laterId = ordered[later].marginId;
-          if (report.outcomes.has(laterId) || progress.searched.has(laterId)) continue;
-          const narrow = range(later, 0);
-          if (narrow) laterNarrow += length(narrow);
-        }
-        if (report.bytesFetched + length(wanted) + laterNarrow <= byteBudget) {
+        const narrow = laterNarrow(index);
+        if (report.bytesFetched + length(wanted) + (afterPlaced ? narrow : Math.min(narrow, byteBudget / 2)) <= byteBudget) {
           const reason = await search(wanted, ordered[index]);
           if (reason) return stop(reason);
           wasRead = true;
@@ -276,7 +290,7 @@ export async function placeMargins(
     if (!wasRead) continue;
     missesInARow += 1;
     const wanted = !triedWidest && missesInARow >= MISSES_BEFORE_WIDEST ? unsearched(index, widest) : null;
-    if (wanted && report.bytesFetched + length(wanted) <= byteBudget) {
+    if (wanted && report.bytesFetched + length(wanted) + Math.min(laterNarrow(index), byteBudget / 2) <= byteBudget) {
       triedWidest = true;
       const reason = await search(wanted, ordered[index]);
       if (reason) return stop(reason);
