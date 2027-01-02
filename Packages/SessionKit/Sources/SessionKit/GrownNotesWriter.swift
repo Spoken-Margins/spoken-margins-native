@@ -29,11 +29,23 @@ public actor GrownNotesWriter {
         var closed: Bool
         /// The tags line written for each Margin, by Margin id (#6062): what is taken back when the picks file is gone.
         var tags: [String: String]?
+        // By `GrownMargin.key` (#7232). The fields above stay by bare id: an older build reads them, and with keys in
+        // them it would match nothing and write second copies. It drops these when it saves, and `upgrade` reads the
+        // notes again.
+        var heldKeys: [String]?
+        var placeholderKeys: [String]?
+        var marginKey: String?
+        var tagsByKey: [String: String]?
+        /// Bare ids an upgraded record held whose note no longer says whose they were, until its item is next read.
+        var unplacedHolds: [String]?
+        var unplacedPlaceholders: [String]?
+
+        var keys: [String] { (heldKeys ?? []) + (placeholderKeys ?? []) }
 
         var planRecord: GrownNotesPlan.Record {
             GrownNotesPlan.Record(
-                noteID: noteID, part: part, moreIndex: moreIndex, marginID: marginID, closed: closed, holds: holds,
-                placeholders: placeholders
+                noteID: noteID, part: part, moreIndex: moreIndex, marginID: marginKey, closed: closed, holds: heldKeys ?? [],
+                placeholders: placeholderKeys ?? []
             )
         }
     }
@@ -55,8 +67,10 @@ public actor GrownNotesWriter {
         /// The whole notes folder is missing; nothing was written.
         public var folderMissing = false
         public var failures: [String] = []
-        /// Which file holds each Margin written this pass, so Open lands on the right note.
+        /// Which file holds each Margin written this pass, by `GrownMargin.key`, so Open lands on the right note.
         public var fileByMargin: [String: String] = [:]
+        /// A Margin may not be in any note after this pass: the next one reads every session again.
+        public var needsFullPass = false
 
         public init() {}
     }
@@ -109,6 +123,7 @@ public actor GrownNotesWriter {
     /// One Margin a note of this folder holds, and the note's file.
     public struct Held: Equatable, Sendable {
         public var itemID: String
+        /// `GrownMargin.key`.
         public var marginID: String
         public var fileName: String
         /// Its words are in the note, not only its "Hear this Margin" line.
@@ -125,15 +140,16 @@ public actor GrownNotesWriter {
     /// Every Margin this folder's notes hold (#6062): what another folder of the same vault may point at instead of
     /// writing the words again. In a note the listener has changed, only the Margins whose link is still in it.
     public func held(destinationID: String, notesFolder: URL, access: URL) throws -> [Held] {
-        let records = try load().destinations[destinationID]?.values.filter(\.written) ?? []
         let granted = AutomaticMarginWriter.beginAccess(to: access)
         defer { if granted { AutomaticMarginWriter.endAccess(to: access) } }
-        return records.sorted { $0.noteID < $1.noteID }.flatMap { record -> [Held] in
+        var records = try load().destinations[destinationID] ?? [:]
+        Self.upgrade(&records, notesFolder: notesFolder)
+        return records.values.filter(\.written).sorted { $0.noteID < $1.noteID }.flatMap { record -> [Held] in
             let file = notesFolder.appendingPathComponent(record.fileName)
             guard let text = try? String(contentsOf: file, encoding: .utf8) else { return [] }
             let digest = ListeningEdition.digest(text)
-            let still: Set<String>? = digest == record.intended || digest == record.previous ? nil : Set(Self.marginIDs(in: text))
-            return (record.holds.map { ($0, true) } + record.placeholders.map { ($0, false) })
+            let still: Set<String>? = digest == record.intended || digest == record.previous ? nil : Set(Self.marginKeys(in: text).map(\.key))
+            return ((record.heldKeys ?? []).map { ($0, true) } + (record.placeholderKeys ?? []).map { ($0, false) })
                 .filter { still?.contains($0.0) ?? true }
                 .map { Held(itemID: record.itemID, marginID: $0.0, fileName: record.fileName, holdsWords: $0.1) }
         }
@@ -141,23 +157,100 @@ public actor GrownNotesWriter {
 
     /// The tags line this folder last wrote for each of these Margins, by session-scoped id. It comes from the record, not
     /// from the note's text, so a `#word` the listener typed is never mistaken for one. Open notes are asked first.
-    public func tagLines(of margins: [GrownMargin], destinationID: String) throws -> [String: String] {
+    public func tagLines(of margins: [GrownMargin], destinationID: String, notesFolder: URL, access: URL) throws -> [String: String] {
         guard !margins.isEmpty else { return [:] }
-        let records = try load().destinations[destinationID]?.values.filter(\.written) ?? []
-        let ordered = records.sorted { ($0.closed ? 1 : 0, $0.noteID) < ($1.closed ? 1 : 0, $1.noteID) }
+        let granted = AutomaticMarginWriter.beginAccess(to: access)
+        defer { if granted { AutomaticMarginWriter.endAccess(to: access) } }
+        var records = try load().destinations[destinationID] ?? [:]
+        Self.upgrade(&records, notesFolder: notesFolder)
+        let ordered = records.values.filter(\.written)
+            .sorted { ($0.closed ? 1 : 0, $0.noteID) < ($1.closed ? 1 : 0, $1.noteID) }
         var found: [String: String] = [:]
         for margin in margins {
-            guard let line = ordered.lazy.compactMap({ $0.tags?[margin.id] }).first else { continue }
-            found[Interjection.sessionScopedId(sessionId: margin.sessionId, id: margin.id)] = line
+            guard let line = ordered.lazy.compactMap({ $0.tagsByKey?[margin.key] }).first else { continue }
+            found[margin.key] = line
         }
         return found
     }
 
-    /// The file that holds `marginID` in this folder, for "Open in Obsidian" and "Show in Files".
-    public func fileName(holding marginID: String, destinationID: String) throws -> String? {
-        let records = try load().destinations[destinationID]?.values ?? [:].values
-        return records.filter { !$0.closed && ($0.holds + $0.placeholders).contains(marginID) }.first?.fileName
-            ?? records.first { ($0.holds + $0.placeholders).contains(marginID) }?.fileName
+    /// The file that holds the Margin (`GrownMargin.key`) in this folder, for "Open in Obsidian" and "Show in Files".
+    public func fileName(holding marginKey: String, destinationID: String) throws -> String? {
+        let records = try load().destinations[destinationID]?.values.sorted { $0.noteID < $1.noteID } ?? []
+        return records.first { !$0.closed && $0.keys.contains(marginKey) }?.fileName
+            ?? records.first { $0.keys.contains(marginKey) }?.fileName
+    }
+
+    /// Records from a build before #7232 (or saved again by one) named Margins by bare id, which repeats across sessions,
+    /// so their `holds` can name another item's Margin. What a note really holds is read from its own links, which carry
+    /// the session. A note that is gone or no longer says is left for `place`. One iCloud hasn't downloaded waits.
+    static func upgrade(_ records: inout [String: Record], notesFolder: URL) {
+        for var record in records.values where record.heldKeys == nil {
+            let file = notesFolder.appendingPathComponent(record.fileName)
+            let text = try? String(contentsOf: file, encoding: .utf8)
+            if text == nil, SpokenNoteFolderWriter.isTaken(file) {
+                AutomaticMarginWriter.requestDownload(of: file)
+                continue
+            }
+            let links = text.map(marginKeys(in:)) ?? []
+            func keys(_ bare: [String]) -> [String] { links.filter { bare.contains($0.id) }.map(\.key) }
+            // Counted, not just looked up: two listens' `ij-001` in one note are two entries and two links.
+            func unplaced(_ bare: [String]) -> [String] {
+                var linked = Dictionary(links.map { ($0.id, 1) }, uniquingKeysWith: +)
+                return bare.filter { id in
+                    guard let left = linked[id], left > 0 else { return true }
+                    linked[id] = left - 1
+                    return false
+                }
+            }
+            record.heldKeys = keys(record.holds)
+            record.placeholderKeys = keys(record.placeholders)
+            record.unplacedHolds = unplaced(record.holds)
+            record.unplacedPlaceholders = unplaced(record.placeholders)
+            if record.part == .margin {
+                let own = links.first { $0.id == record.marginID } ?? links.first
+                record.marginKey = own?.key
+            }
+            let bareTags = record.tags ?? [:]
+            var tags: [String: String] = [:]
+            for key in record.keys {
+                let same = links.filter { link in record.keys.contains(link.key) && link.key == key }
+                if let id = same.first?.id, record.keys.filter({ other in links.contains { $0.key == other && $0.id == id } }).count == 1 {
+                    tags[key] = bareTags[id]
+                }
+            }
+            record.tagsByKey = tags
+            records[record.noteID] = record
+        }
+    }
+
+    /// Whether a record is this item's. A Margin note taken over from a lost record (rule 10) names no item, so its
+    /// file name, which starts with the item's title, says whose it may be.
+    static func isOf(_ item: GrownItem, _ record: Record) -> Bool {
+        record.itemID == item.id
+            || (record.itemID.isEmpty && record.fileName.hasPrefix(VaultNoteNames.cut(GrownNote.itemStem(title: item.title))))
+    }
+
+    /// An upgraded record's Margins that its note couldn't name: each goes to this item's oldest listen with that id that
+    /// no note holds, which is the one written first. So a note the listener deleted or moved stays gone.
+    static func place(_ item: GrownItem, in records: inout [String: Record]) {
+        var claimed = Set(records.values.flatMap(\.keys))
+        for var record in records.values.sorted(by: { $0.noteID < $1.noteID })
+        where isOf(item, record) && (record.unplacedHolds != nil || record.unplacedPlaceholders != nil) {
+            func take(_ bare: [String]) -> [String] {
+                bare.compactMap { id in
+                    let margin = item.margins.filter { $0.id == id && !claimed.contains($0.key) }
+                        .min { ($0.recordedAt, $0.key) < ($1.recordedAt, $1.key) }
+                    if let margin { claimed.insert(margin.key) }
+                    return margin?.key
+                }
+            }
+            record.heldKeys = (record.heldKeys ?? []) + take(record.unplacedHolds ?? [])
+            record.placeholderKeys = (record.placeholderKeys ?? []) + take(record.unplacedPlaceholders ?? [])
+            if record.part == .margin, record.marginKey == nil { record.marginKey = record.keys.first }
+            record.unplacedHolds = nil
+            record.unplacedPlaceholders = nil
+            records[record.noteID] = record
+        }
     }
 
     /// One pass for one folder. `access` is the folder the listener picked (for its security scope); the notes are
@@ -185,10 +278,17 @@ public actor GrownNotesWriter {
             }
         }
 
+        Self.upgrade(&records, notesFolder: notesFolder)
         for item in items {
-            let marginIDs = Set(item.margins.map(\.id))
+            // A note of this item that iCloud has still to download can't say what it holds, so nothing is written yet.
+            if records.values.contains(where: { $0.heldKeys == nil && Self.isOf(item, $0) }) {
+                report.waitingForDownload += 1
+                continue
+            }
+            Self.place(item, in: &records)
+            let marginKeys = Set(item.margins.map(\.key))
             func itemRecords() -> [Record] {
-                records.values.filter { $0.itemID == item.id || !marginIDs.isDisjoint(with: $0.holds + $0.placeholders) }
+                records.values.filter { $0.itemID == item.id || !marginKeys.isDisjoint(with: $0.keys) }
                     .sorted { $0.noteID < $1.noteID }
             }
             // Edited, moved or deleted since the app wrote it: it is the listener's now.
@@ -283,8 +383,10 @@ public actor GrownNotesWriter {
             stem = GrownNote.moreStem(title: item.title, n: n)
         case .margin:
             guard let margin = note.margins.first else { return .done }
+            // The note's own id, so one written before #7232 keeps the id in its properties.
             markdown = GrownNote.marginNote(
-                item: item, margin: margin, linksNotes: destination.linksNotes, includesContext: destination.includesContext
+                item: item, margin: margin, linksNotes: destination.linksNotes, includesContext: destination.includesContext,
+                noteID: note.noteID.hasSuffix(":later") ? String(note.noteID.dropLast(":later".count)) : note.noteID
             )
             let named = GrownNote.marginStem(title: item.title, margin: margin)
             stem = named.stem
@@ -303,7 +405,7 @@ public actor GrownNotesWriter {
             let plain = folder.appendingPathComponent(stem + ".md")
             if SpokenNoteFolderWriter.isTaken(plain), let text = try? String(contentsOf: plain, encoding: .utf8),
                ListeningEdition.digest(text) != digest {
-                if Self.ownerID(in: text) == note.noteID {
+                if Self.isOwn(text, note: note) {
                     records[note.noteID] = Self.adoptedRecord(note, item: item, stem: stem, text: text)
                     return .adopted
                 }
@@ -315,19 +417,27 @@ public actor GrownNotesWriter {
             }
             let name = try freeName(stem: stem, noteID: note.noteID, digest: digest, folder: folder, records: records, keeping: nil)
             record = Record(
-                noteID: note.noteID, itemID: item.id, part: note.part, moreIndex: note.moreIndex, marginID: note.marginID,
+                noteID: note.noteID, itemID: item.id, part: note.part, moreIndex: note.moreIndex,
+                marginID: note.part == .margin ? note.margins.first?.id : nil,
                 fileName: name, nameFromWords: fromWords, intended: digest, previous: nil, written: false, holds: [], placeholders: [],
-                closed: false
+                closed: false, heldKeys: [], placeholderKeys: [], marginKey: note.marginID
             )
         }
         guard var entry = record else { return .done }
         let file = folder.appendingPathComponent(entry.fileName)
         // A note holds a Margin's words only when they are in it: not while it says where the Margin was filed instead.
-        let holds = note.margins.filter { $0.usableWords != nil && $0.filedIn.isEmpty }.map(\.id)
-        let placeholders = note.margins.filter { $0.usableWords == nil || !$0.filedIn.isEmpty }.map(\.id)
+        let holding = note.margins.filter { $0.usableWords != nil && $0.filedIn.isEmpty }
+        let waiting = note.margins.filter { $0.usableWords == nil || !$0.filedIn.isEmpty }
+        let holds = holding.map(\.key)
+        let placeholders = waiting.map(\.key)
+        let before = entry.keys
 
         var tags: [String: String] = [:]
-        for margin in note.margins where margin.filedIn.isEmpty { tags[margin.id] = margin.tagsLine }
+        var bareTags: [String: String] = [:]
+        for margin in note.margins where margin.filedIn.isEmpty {
+            tags[margin.key] = margin.tagsLine
+            bareTags[margin.id] = margin.tagsLine
+        }
         let written = tags.isEmpty ? nil : tags
         var writeError: Error?
         var skipped = false
@@ -336,8 +446,8 @@ public actor GrownNotesWriter {
                 let current = AutomaticMarginWriter.textDigest(at: coordinated)
                 let exists = SpokenNoteFolderWriter.isTaken(coordinated)
                 if current == digest {
-                    if entry.written, entry.intended == digest, entry.holds == holds, entry.placeholders == placeholders,
-                       entry.tags == written {
+                    if entry.written, entry.intended == digest, entry.heldKeys == holds, entry.placeholderKeys == placeholders,
+                       entry.tagsByKey == written, entry.itemID == item.id {
                         return // Already current: nothing to write or record.
                     }
                     entry.previous = entry.written ? entry.intended : current
@@ -350,8 +460,15 @@ public actor GrownNotesWriter {
                     skipped = true
                     return
                 } else if !entry.written, exists {
-                    // A file appeared under the free name since it was chosen: never written over. The next pass picks
-                    // another name.
+                    // A file appeared under the free name since it was chosen: never written over. The record is dropped
+                    // so the next pass picks another name. One iCloud hasn't downloaded is waited for.
+                    if current == nil {
+                        AutomaticMarginWriter.requestDownload(of: coordinated)
+                        report.waitingForDownload += 1
+                    } else {
+                        records[entry.noteID] = nil
+                        report.needsFullPass = true
+                    }
                     skipped = true
                     return
                 } else {
@@ -365,34 +482,55 @@ public actor GrownNotesWriter {
                     try Data(markdown.utf8).write(to: coordinated, options: .atomic)
                     entry.written = true
                 }
-                entry.holds = holds
-                entry.placeholders = placeholders
-                entry.tags = written
+                entry.itemID = item.id
+                entry.holds = holding.map(\.id)
+                entry.placeholders = waiting.map(\.id)
+                entry.tags = bareTags.isEmpty ? nil : bareTags
+                entry.heldKeys = holds
+                entry.placeholderKeys = placeholders
+                entry.tagsByKey = written
                 // Saved with the pass's journal at its end; only the write itself saves before (above).
                 records[entry.noteID] = entry
             } catch { writeError = error }
         }
         if let error = coordinationError ?? writeError { throw error }
         if skipped {
-            if records[entry.noteID]?.closed == true { report.closedThisPass += 1 }
+            if records[entry.noteID]?.closed == true {
+                report.closedThisPass += 1
+                report.needsFullPass = true
+            }
             return .done
         }
         if let renamingFrom {
             AutomaticMarginWriter.deleteIfUnchanged(folder.appendingPathComponent(renamingFrom.name), digest: renamingFrom.digest)
         }
         report.saved += 1
-        for id in holds + placeholders { report.fileByMargin[id] = entry.fileName }
+        // A Margin of another item left this note (a note older builds shared): that item must be read again.
+        let mine = Set(item.margins.map(\.key))
+        if before.contains(where: { !mine.contains($0) && !entry.keys.contains($0) }) { report.needsFullPass = true }
+        for key in holds + placeholders { report.fileByMargin[key] = entry.fileName }
         return .done
     }
 
     /// The app's own note from a lost record (a folder removed and added again, a reinstall): it can't be told from one
     /// the listener edited, so it is closed, holding the Margins it names. No copy (rule 10).
     static func adoptedRecord(_ note: GrownNotesPlan.Note, item: GrownItem, stem: String, text: String) -> Record {
-        Record(
-            noteID: note.noteID, itemID: item.id, part: note.part, moreIndex: note.moreIndex, marginID: note.marginID,
+        let links = marginKeys(in: text)
+        return Record(
+            noteID: note.noteID, itemID: item.id, part: note.part, moreIndex: note.moreIndex,
+            marginID: note.part == .margin ? note.margins.first?.id : nil,
             fileName: stem + ".md", nameFromWords: true, intended: ListeningEdition.digest(text), previous: nil,
-            written: true, holds: marginIDs(in: text), placeholders: [], closed: true
+            written: true, holds: links.map(\.id), placeholders: [], closed: true,
+            heldKeys: links.map(\.key), placeholderKeys: [], marginKey: note.marginID
         )
+    }
+
+    /// The app's own file for this planned note: by its id, or, written before #7232 under the bare id, by its link.
+    static func isOwn(_ text: String, note: GrownNotesPlan.Note) -> Bool {
+        let owner = ownerID(in: text)
+        if owner == note.noteID { return true }
+        guard note.part == .margin, let margin = note.margins.first, owner == GrownNote.marginNoteID(margin.id) else { return false }
+        return marginKeys(in: text).contains { $0.key == margin.key }
     }
 
     private func adopt(_ note: GrownNotesPlan.Note, item: GrownItem, folder: URL, records: inout [String: Record]) -> Bool {
@@ -408,7 +546,7 @@ public actor GrownNotesWriter {
     static func listing(item: GrownItem, records: [String: Record], folder: URL) -> [GrownNote.ListEntry] {
         item.margins.compactMap { margin in
             let own = records.values
-                .filter { $0.part == .margin && $0.marginID == margin.id && $0.written }
+                .filter { $0.part == .margin && $0.marginKey == margin.key && $0.written }
                 .filter { SpokenNoteFolderWriter.isTaken(folder.appendingPathComponent($0.fileName)) }
                 .sorted { ($0.closed ? 1 : 0, $1.noteID) < ($1.closed ? 1 : 0, $0.noteID) }
                 .first
@@ -485,6 +623,8 @@ public actor GrownNotesWriter {
             if destination.linksNotes {
                 records[record.noteID]?.holds = []
                 records[record.noteID]?.placeholders = []
+                records[record.noteID]?.heldKeys = []
+                records[record.noteID]?.placeholderKeys = []
             } else {
                 AutomaticMarginWriter.deleteIfUnchanged(file, digest: record.intended)
                 if AutomaticMarginWriter.textDigest(at: file) == nil { records[record.noteID] = nil }
@@ -501,18 +641,28 @@ public actor GrownNotesWriter {
         var records = journal.destinations[destinationID] ?? [:]
         let granted = AutomaticMarginWriter.beginAccess(to: access)
         defer { if granted { AutomaticMarginWriter.endAccess(to: access) } }
+        Self.upgrade(&records, notesFolder: notesFolder)
         let known = Set(records.values.map { VaultNoteNames.fileKey($0.fileName) })
         let names = (try? FileManager.default.contentsOfDirectory(atPath: notesFolder.path)) ?? []
         for name in names where name.hasSuffix(".md") && !name.hasPrefix(".") && !known.contains(VaultNoteNames.fileKey(name)) {
             guard let text = try? String(contentsOf: notesFolder.appendingPathComponent(name), encoding: .utf8),
-                  let noteID = Self.ownerID(in: text), records[noteID] == nil else { continue }
-            let held = Self.marginIDs(in: text)
+                  let owner = Self.ownerID(in: text) else { continue }
+            let links = Self.marginKeys(in: text)
+            var noteID = owner
+            // Two Margin notes written under one bare id (before #7232) are both taken, the second by its Margin's key.
+            if records[noteID] != nil, owner.hasPrefix("grown:margin:"), let link = links.first,
+               records[noteID]?.keys.contains(link.key) == false {
+                noteID = GrownNote.marginNoteID(link.key)
+            }
+            guard records[noteID] == nil else { continue }
             let itemID = noteID.hasPrefix("grown:item:") ? String(noteID.dropFirst("grown:item:".count).split(separator: ":").first ?? "") : ""
             let part: GrownNotesPlan.Part = noteID.contains(":more:") ? .more : (noteID.hasPrefix("grown:item:") ? .item : .margin)
             let moreIndex = noteID.contains(":more:") ? Int(noteID.split(separator: ":").last ?? "") : nil
             records[noteID] = Record(
-                noteID: noteID, itemID: itemID, part: part, moreIndex: moreIndex, marginID: nil, fileName: name, nameFromWords: true,
-                intended: ListeningEdition.digest(text), previous: nil, written: true, holds: held, placeholders: [], closed: true
+                noteID: noteID, itemID: itemID, part: part, moreIndex: moreIndex, marginID: part == .margin ? links.first?.id : nil,
+                fileName: name, nameFromWords: true, intended: ListeningEdition.digest(text), previous: nil, written: true,
+                holds: links.map(\.id), placeholders: [], closed: true, heldKeys: links.map(\.key), placeholderKeys: [],
+                marginKey: part == .margin ? links.first?.key : nil
             )
         }
         journal.destinations[destinationID] = records
@@ -529,16 +679,17 @@ public actor GrownNotesWriter {
         return nil
     }
 
-    /// Every Margin id named by a `spokenmargins://margin?…&margin=<id>` link in the text, in order, once each.
-    static func marginIDs(in text: String) -> [String] {
-        var found: [String] = []
+    /// Every Margin named by a `spokenmargins://margin?…&margin=<id>` link in the text, in order, once each.
+    static func marginKeys(in text: String) -> [(id: String, key: String)] {
+        var found: [(id: String, key: String)] = []
         var rest = Substring(text)
         while let range = rest.range(of: "spokenmargins://margin?") {
             let tail = rest[range.upperBound...]
             let end = tail.firstIndex { $0 == ")" || $0 == " " || $0 == "\n" || $0 == ">" } ?? tail.endIndex
             if let url = URL(string: "spokenmargins://margin?" + tail[..<end]), let link = MarginDeepLink(url: url),
-               !found.contains(link.marginId) {
-                found.append(link.marginId)
+               case let key = Interjection.sessionScopedId(sessionId: link.sessionId, id: link.marginId),
+               !found.contains(where: { $0.key == key }) {
+                found.append((link.marginId, key))
             }
             rest = tail[end...]
         }

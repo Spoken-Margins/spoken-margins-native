@@ -104,7 +104,7 @@ struct GrowNotesFlow: View {
                     written: written,
                     marginOutput: marginOutput,
                     itemID: paperItemID ?? margin?.itemId,
-                    marginID: margin?.id,
+                    marginID: margin?.sessionScopedId,
                     done: done
                 )
                 .navigationBarBackButtonHidden(true)
@@ -156,7 +156,7 @@ struct GrowNotesFlow: View {
     private func followPaper() async {
         guard !fromSettings, let margin else { return }
         for _ in 0..<90 {
-            if let found = await marginOutput.grownPreview(itemID: margin.itemId, marginID: margin.id) {
+            if let found = await marginOutput.grownPreview(itemID: margin.itemId, marginKey: margin.sessionScopedId) {
                 paper = GrownNote.preview(item: found.item, margin: found.margin)
                 paperItemID = found.item.id
                 if found.margin.usableWords != nil { return }
@@ -167,7 +167,7 @@ struct GrowNotesFlow: View {
     }
 
     private func currentMargin(_ margin: Interjection) -> Interjection {
-        model.marginRows.first { $0.interjection.id == margin.id }?.interjection ?? margin
+        model.marginRows.first { $0.interjection.sessionScopedId == margin.sessionScopedId }?.interjection ?? margin
     }
 
     private func picked(_ url: URL, chosenVault: String?) async {
@@ -207,7 +207,7 @@ struct GrowNotesFlow: View {
             if pick.created { marginOutput.startGrownDelivery(pick.destinationID) }
             withMotion(.easeOut(duration: 0.3)) { phase = .written(Written(pick: pick, onItsWay: true)) }
         }
-        let result = await marginOutput.writeFirstGrownNote(pick, itemID: margin.itemId, marginID: margin.id)
+        let result = await marginOutput.writeFirstGrownNote(pick, itemID: margin.itemId, marginKey: margin.sessionScopedId)
         spinner.cancel()
         watchdog.cancel()
         busyRoute = nil
@@ -230,8 +230,8 @@ struct GrowNotesFlow: View {
             let pick = MarginOutputCoordinator.GrownPick(
                 destinationID: landed.id, created: false, name: landed.name, notesFolderName: NotesPlace.folderName, alreadyWriting: true
             )
-            _ = await marginOutput.writeFirstGrownNote(pick, itemID: margin.itemId, marginID: margin.id)
-            let target = await marginOutput.finishGrown(landed.id, shape: nil, firstWrite: false, itemID: margin.itemId, marginID: margin.id)
+            _ = await marginOutput.writeFirstGrownNote(pick, itemID: margin.itemId, marginKey: margin.sessionScopedId)
+            let target = await marginOutput.finishGrown(landed.id, shape: nil, firstWrite: false, itemID: margin.itemId, marginKey: margin.sessionScopedId)
             GrowNotesOpener.open(target, with: openURL, fallback: { _ in })
             done()
         }
@@ -603,6 +603,7 @@ struct GrowNotesWrittenScreen: View {
     let written: GrowNotesFlow.Written
     @ObservedObject var marginOutput: MarginOutputCoordinator
     let itemID: String?
+    /// `Interjection.sessionScopedId`: the notes name a Margin by nothing less (#7232).
     let marginID: String?
     let done: () -> Void
 
@@ -831,7 +832,7 @@ struct GrowNotesWrittenScreen: View {
             marginOutput.keepGrown(id, shape: chosen)
             guard opening, let marginID else { done(); return }
             Task {
-                let target = await marginOutput.grownOpenTarget(id, marginID: marginID)
+                let target = await marginOutput.grownOpenTarget(id, marginKey: marginID)
                 GrowNotesOpener.open(target, with: openURL) { file in
                     if let file { quickLook = file } else { done() }
                 }
@@ -840,7 +841,7 @@ struct GrowNotesWrittenScreen: View {
         }
         Task {
             let target = await marginOutput.finishGrown(id, shape: chosen, firstWrite: firstWrite, sendEarlier: send,
-                                                       itemID: item, marginID: opening ? marginID : nil)
+                                                       itemID: item, marginKey: opening ? marginID : nil)
             guard opening else { return }
             GrowNotesOpener.open(target, with: openURL) { file in
                 if let file { quickLook = file } else { done() }
