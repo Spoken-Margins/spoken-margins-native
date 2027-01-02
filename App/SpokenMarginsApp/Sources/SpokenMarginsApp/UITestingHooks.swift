@@ -54,6 +54,16 @@ enum UITestingHooks {
         return min(value, 30)
     }
 
+    /// `-SMStallStreamURL http://127.0.0.1:8765/episode.wav` adds one episode streamed from this Mac
+    /// (`scripts/stall_stream_server.py`), which a link can't add because the app opens only https (#7196). Only a
+    /// loopback address is taken, and no https rule changes.
+    static var stallStreamURL: String? {
+        let arguments = CommandLine.arguments
+        guard let index = arguments.lastIndex(of: "-SMStallStreamURL"), arguments.indices.contains(index + 1),
+              let url = URL(string: arguments[index + 1]), url.scheme == "http", url.host == "127.0.0.1" else { return nil }
+        return url.absoluteString
+    }
+
     /// The launch swaps the microphone and speech recognition for stand-ins.
     static var usesStandInAudioServices: Bool {
         UITestingLaunchSeed.usesStandInAudioServices(
@@ -251,6 +261,7 @@ enum UITestingHooks {
     }()
     #else
     static var isActive: Bool { false }
+    static var stallStreamURL: String? { nil }
     static let spotCheckWordsFixture: SpotCheckWordsFixture? = nil
     static var keepsFirstRun: Bool { false }
     static var suppressesFirstRun: Bool { false }

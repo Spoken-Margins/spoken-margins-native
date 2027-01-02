@@ -20,7 +20,8 @@ SOURCES = [
 MIN_SOURCE_FILES = 300
 # `ui-test-share-link` is the host J10 hands its share link over on (#1842). `-SMFailPauseAnalysis` fails the Share
 # Margins long-pause check (#5462). `-SMSeedBlockedShareLink` makes an offline link with a feed-blocked play check (#6109).
-HOOK = re.compile(r'--ui-testing|SPOKEN_MARGINS_UI_TEST|ui-test-share-link|-SMFailPauseAnalysis|-SMSeedBlockedShareLink')
+# `-SMStallStreamURL` adds the Test Desk's stalling episode (#7196).
+HOOK = re.compile(r'--ui-testing|SPOKEN_MARGINS_UI_TEST|ui-test-share-link|-SMFailPauseAnalysis|-SMSeedBlockedShareLink|-SMStallStreamURL')
 
 
 def hook_lines_outside_debug(text: str) -> list[int]:

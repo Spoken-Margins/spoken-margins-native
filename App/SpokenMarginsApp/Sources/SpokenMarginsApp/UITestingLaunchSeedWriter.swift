@@ -133,6 +133,16 @@ enum UITestingLaunchSeedWriter {
         try store.saveItem(show.libraryItem)
     }
 
+    /// The Test Desk's stalling episode (#7196): one item streamed from `scripts/stall_stream_server.py`. The same row
+    /// each launch, and nothing without the Debug-only argument.
+    static func seedStallStreamIfRequested(into store: SQLiteSessionStore) throws {
+        guard let url = UITestingHooks.stallStreamURL else { return }
+        try store.saveItem(Item(
+            id: "ui-test-stall-stream", title: "Stall test episode", mediaType: TargetType.transcriptBackedMedia.rawValue,
+            text: nil, externalReference: url, status: "ready", externalReferenceType: "url",
+            media: ItemMedia(sourceType: .remoteStream, url: url, durationMs: 3_600_000)))
+    }
+
     /// A reply relaunch of the screen tour (#3237): records on the listener's Margin that it went out in the packet Sam's
     /// reply fixture answers, so the reply links to it as it would after a real send. Does nothing without the switch.
     static func markListenerMarginSharedIfRequested(into store: SQLiteSessionStore) throws {

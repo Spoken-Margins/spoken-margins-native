@@ -5,7 +5,9 @@ A simulator shares the Mac's network, which can't be cut for it alone. This serv
 no faster than a little over real time so the player holds only seconds of it, and sends nothing while the stall
 file exists.
 
-    python3 scripts/stall_stream_server.py                   # add http://127.0.0.1:8765/episode.wav in the app
+    python3 scripts/stall_stream_server.py
+    xcrun simctl launch <udid> com.spokenmargins.native -SMStallStreamURL http://127.0.0.1:8765/episode.wav
+                                                             # Debug builds only: adds "Stall test episode"
     touch /tmp/sm-stall                                      # stall: connections stay open, no bytes
     rm /tmp/sm-stall                                         # the stream carries on
     Ctrl-C                                                   # the server goes away: a hard failure
