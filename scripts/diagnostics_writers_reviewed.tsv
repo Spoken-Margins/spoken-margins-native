@@ -514,6 +514,8 @@ App/SpokenMarginsApp/Sources/SpokenMarginsApp/SpokenMarginsApp.swift	recordDevel
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/SpokenMarginsPackageImportCoordinator.swift	recordDiagnostic("lastBackupPacketImport")	committed.layerId	1	imported-layer-<uuid>, SharingFoundation.swift:674
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/SpokenMarginsPackageImportCoordinator.swift	recordDiagnostic("lastBackupPacketImport")	committed.newMarginCount	1	Int
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/SpokenMarginsPackageImportCoordinator.swift	recordDiagnostic("lastBackupPacketImport")	digest	1	SHA-256 content digest, InterjectionPackageArchive.swift:637
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/SpokenMarginsPackageImportCoordinator.swift	recordDiagnostic("lastBackupPacketImport")	restored.added	1	Int count, OwnMarginBackupRestore.Restored
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/SpokenMarginsPackageImportCoordinator.swift	recordDiagnostic("lastBackupPacketImport")	restored.kept	1	Int count, OwnMarginBackupRestore.Restored
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/SpokenMarginsPackageImportCoordinator.swift	recordDiagnostic("lastBackupPacketPlacement")	committed.layerId	1	imported-layer-<uuid>, SharingFoundation.swift:674
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/SpokenMarginsPackageImportCoordinator.swift	recordDiagnostic("lastClubImport")	committed.layerId	1	imported-layer-<uuid>, SharingFoundation.swift:674
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/SpokenMarginsPackageImportCoordinator.swift	recordDiagnostic("lastClubImport")	committed.newMarginCount	1	Int

@@ -495,7 +495,9 @@ final class SpokenMarginsPackageImportCoordinator {
     /// audio a restore places) comes back `.needsReview`, and the caller stages it after the summary. Opening the backup
     /// is the listener's action, so an episode or article is fetched as a tapped packet's would be. The caller owns
     /// `sourceURL` and removes it afterwards.
-    func stageFromBackup(from sourceURL: URL, name: String) async -> MarginsBackupImportOutcome {
+    func stageFromBackup(
+        from sourceURL: URL, name: String, owner: @MainActor () async -> MarginsBackupOwner
+    ) async -> MarginsBackupImportOutcome {
         // A review the listener is importing commits too; `commit` takes one writer at a time (#2509).
         while isImporting {
             try? await Task.sleep(for: .milliseconds(200))
@@ -520,6 +522,18 @@ final class SpokenMarginsPackageImportCoordinator {
         let title = contents.manifest.item.title.isEmpty ? name : contents.manifest.item.title
         do {
             guard let digest = contents.manifest.contentDigest else { throw SpokenMarginsPackageArchiveError.invalidDigest }
+            // Before the duplicate check: a packet an earlier build added as a friend's still becomes the listener's (#7233).
+            if OwnMarginBackupRestore.mayBeOwn(contents) {
+                switch await owner() {
+                case .leaveOut:
+                    await removeFolderIfNothingNamesIt(root)
+                    return .leftOut
+                case .mine:
+                    let outcome = try await restoreOwn(contents, title: title, store: store, support: support)
+                    await removeFolderIfNothingNamesIt(root)
+                    return outcome
+                }
+            }
             let duplicate = try await lookUpDuplicate(digest: digest, store: store)
             if case .alreadyImported(let existingItemId) = duplicate.check {
                 await removeFolderIfNothingNamesIt(root)
@@ -573,6 +587,46 @@ final class SpokenMarginsPackageImportCoordinator {
             environment.recordDiagnostic("lastBackupPacketImport", "failed:\(SafeErrorText.describe(error))")
             return .failed(title: title, reason: SharedMarginsImportMessage.userFacing(error))
         }
+    }
+
+    /// One backup packet the listener says is theirs: their own Margins on the Library item it is about
+    /// (`OwnMarginBackupRestore`). The item is found or fetched as for any packet. One that can't be is reported, never
+    /// staged for the usual sheet, which would add these Margins as a friend's.
+    private func restoreOwn(
+        _ contents: VerifiedSpokenMarginsPackage, title: String, store: SQLiteSessionStore, support: URL
+    ) async throws -> MarginsBackupImportOutcome {
+        let matchingItemId = try await lookUpSourceMatch(for: contents, store: store).itemId
+        let transport = contents.manifest.itemTransport.kind
+        let itemId: String
+        switch PackageImportPolicy.itemSource(
+            matchingItemId: matchingItemId, transportKind: transport, itemType: contents.manifest.item.itemType
+        ) {
+        case .existing(let matchingId): itemId = matchingId
+        case _ where matchingItemId == nil && transport == .recipientSupplied:
+            return .failed(title: title, reason: "Add it to your Library, then open the backup again.")
+        case .embeddedText: itemId = try await installEmbeddedItem(from: contents, store: store)
+        case .acquirePodcast: itemId = try await environment.acquirePodcast(contents.manifest.item)
+        case .acquireArticle: itemId = try await environment.acquireArticle(contents.manifest.item)
+        }
+        // The question, or the fetch, took a while: a review the listener is importing commits alone (#2509).
+        while isImporting { try await Task.sleep(for: .milliseconds(200)) }
+        let item = try await StoreReader(store).read { try $0.loadItem(id: itemId) }
+        if item.mediaType == "audiobook" { _ = try await verifyLocalAudioForImport(item, contents: contents) }
+        let audiobookDigest = environment.localAudiobookDigest(item)
+        let restored = try await StoreReader(store).read { store in
+            try OwnMarginBackupRestore.restore(
+                contents, itemId: itemId,
+                localItem: SharedPacketItemMatcher.localIdentity(for: item, ownedAudiobookDigest: audiobookDigest),
+                repository: store, supportDirectory: support)
+        }
+        try? await environment.refreshImportedLibrary(store)
+        if environment.selectedItemID() == itemId { environment.refreshSelectedItemQuietly() }
+        if item.media?.sourceType == .remoteStream, let rawURL = item.media?.url, let remoteURL = URL(string: rawURL) {
+            environment.registerRemoteDownload(itemId, remoteURL)
+        }
+        environment.recordDiagnostic("lastBackupPacketImport", "own:\(restored.added):\(restored.kept)")
+        return restored.added > 0
+            ? .added(itemId: itemId, newMarginCount: restored.added) : .alreadyIn(itemId: itemId)
     }
 
     /// The model's restore-audio task: places an already-imported listening package on the listener's audio.

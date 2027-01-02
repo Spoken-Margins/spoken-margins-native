@@ -49,8 +49,14 @@ extension Gate1AppModel {
         case .success(let backup):
             var outcomes: [MarginsBackupImportOutcome] = []
             var forReview: [URL] = []
+            var owner: MarginsBackupOwner? // asked once for the whole backup, and only if a packet names nobody
             for packet in backup.packets {
-                let outcome = await packageImport.stageFromBackup(from: packet.url, name: packet.name)
+                let outcome = await packageImport.stageFromBackup(from: packet.url, name: packet.name) {
+                    if let owner { return owner }
+                    let answer = await MarginsBackupOwnerAsk.ask()
+                    owner = answer
+                    return answer
+                }
                 if case .needsReview = outcome { forReview.append(packet.url) }
                 outcomes.append(outcome)
             }
@@ -60,12 +66,14 @@ extension Gate1AppModel {
             for url in forReview {
                 _ = await stageSpokenMarginsPackage(from: url, announcesRejection: false) // a restore of an audiobook's audio included
             }
+            // An open Margins tab reads its own rows, which the Library refresh leaves alone (#3263).
+            if outcomes.contains(where: { if case .added = $0 { true } else { false } }) { refreshMarginRowsInBackground() }
             hangTelemetry.labels.scoped("marginsBackup.summary") {
                 diagnostics["lastMarginsBackup"] = "packets:\(backup.packets.count)"
                 let summary = MarginsBackupImportSummary.text(for: outcomes)
                 let addedOrPending = outcomes.contains {
                     switch $0 {
-                    case .added, .alreadyIn, .needsReview: true
+                    case .added, .alreadyIn, .needsReview, .leftOut: true
                     case .failed: false
                     }
                 }
