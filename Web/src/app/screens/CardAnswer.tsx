@@ -4,7 +4,6 @@
 // its words. A failed send keeps the answer here, with Try again and the file instead. The run paused for it, and goes on
 // after Send or Cancel (the card's own job). The answer is built in logic/card-answer.ts and sent by answer-send.ts.
 import { useEffect, useRef, useState } from 'react';
-import { formatClock } from '../../shared/clock.ts';
 import type { Margin } from '../../shared/model.ts';
 import { answerAsFile, answerFileLabel, answerFitsBox, sendAnswer } from '../answer-send.ts';
 import { useData } from '../data.tsx';
@@ -14,7 +13,8 @@ import { plainError } from '../logic/messages.ts';
 import { REPLY_SEND_WORDS } from '../logic/reply-send.ts';
 import type { PacketRead, VoiceRecording } from '../ports.ts';
 import { services } from '../services.ts';
-import { LevelWave } from './AnswerOffer.tsx';
+import { KeepsRoom } from '../KeepsRoom.tsx';
+import { LevelWave, RecordingClock } from './AnswerOffer.tsx';
 import { AnswerFailure, AnswerNameField, WhoHears, useSendAnswer, type SendTo } from './AnswerSend.tsx';
 
 // The card reads these too, through the same hand-over (ArrivalListen.tsx, CardAnswering).
@@ -287,14 +287,10 @@ function CardRecord({ parent, sendTo, onClose, onWriteInstead, onSendTap }: Card
     <div className="composer composer-recording composer-answer card-answer" data-testid="card-answer" role="group" aria-label={words.panelTitle}>
       <p ref={heading} tabIndex={-1} className="recording-line" role="status">
         <span className="rec-dot" aria-hidden="true" />
-        {recording ? words.panelTitle : 'Starting the microphone…'}
-        {recording && (
-          <span className="recording-clock" aria-hidden="true">
-            {formatClock(elapsed)} so far
-          </span>
-        )}
+        <KeepsRoom words={['Starting the microphone…', words.panelTitle]}>{recording ? words.panelTitle : 'Starting the microphone…'}</KeepsRoom>
+        <RecordingClock seconds={recording ? elapsed : undefined} />
       </p>
-      {recording && <LevelWave level={recording.level} />}
+      <LevelWave level={recording?.level} />
       {!data.settings.senderName && <AnswerNameField who={who} value={typedName ?? ''} onChange={setTypedName} />}
       <WhoHears sendTo={sendTo} />
       <div className="composer-actions">

@@ -12,6 +12,7 @@ import { isFollowed } from '../logic/follow-state.ts';
 import { followsAShow, libraryEpisodes, stillMovedOut } from '../logic/library-membership.ts';
 import { libraryRows, libraryRowMatches, marginAuthors, type LibraryRow } from '../logic/library.ts';
 import { personIds, showLine } from '../logic/person-show.ts';
+import { KeepsRoom } from '../KeepsRoom.tsx';
 import { usePlayer } from '../player.tsx';
 import { useUi } from '../ui.tsx';
 import { libraryMatchLine, lookToFollowLabel, noMatchLine, SEARCH_LABELS } from '../logic/search-words.ts';
@@ -195,7 +196,7 @@ export function Library({
                   <span className="row-kicker">{showLine(row.show, row.episode, persons)}</span>
                   <span className="row-title">{row.episode.title}</span>
                   <span className="row-meta">
-                    {current ? <span className="tag tag-status">{player.playing ? 'Playing' : 'Paused'}</span> : <StateTag row={row} />}
+                    {current ? <span className="tag tag-status"><KeepsRoom words={['Playing', 'Paused']}>{player.playing ? 'Playing' : 'Paused'}</KeepsRoom></span> : <StateTag row={row} />}
                     {[shortDate(row.episode.publishedAt), minutes(row.episode.durationSeconds)].filter(Boolean).join(', ')}
                   </span>
                   {row.state === 'started' && row.progress !== undefined && (

@@ -23,7 +23,7 @@ import { isStarred } from '../logic/star.ts';
 import { answerLeft, canRunApp, offerAfter, type OfferMoment, type ShareEnd } from '../logic/app-invite.ts';
 import { answerWords, linkSender, markAnswered, shouldOffer } from '../logic/answer-prompt.ts';
 import { answerAsFile, answerFileLabel, answerFitsBox, sendAnswer, type AnswerSent, type ReadyBox } from '../answer-send.ts';
-import { AnsweredCard, AppOffer, LaneAnswer, LevelWave, Pitch, SentCard, sentParts } from './AnswerOffer.tsx';
+import { AnsweredCard, AppOffer, LaneAnswer, LevelWave, Pitch, RecordingClock, SentCard, sentParts } from './AnswerOffer.tsx';
 import { ArrivedStatus, GuardedSwap, NowStatus, playingFacts } from './NowLane.tsx';
 import { keepsLane, laneItem } from '../logic/now-status.ts';
 import { AnswerFailure, AnswerNameField, WhoHears, useSendAnswer, type SendTo } from './AnswerSend.tsx';
@@ -39,6 +39,7 @@ import {
   type FileFallback,
 } from '../logic/reply-send.ts';
 import { forgetReplyBox, useReplyBox } from '../reply-boxes.ts';
+import { KeepsRoom } from '../KeepsRoom.tsx';
 import { usePlayer } from '../player.tsx';
 import type { RecordedVoice, VoiceRecording } from '../ports.ts';
 import { services } from '../services.ts';
@@ -636,7 +637,6 @@ export function NowPlaying({
         {answered && <AnsweredCard key={answered.id} margin={answered} who={marginSenderName(answered, flow.sender)} />}
 
         <LinkNotesSection episodeId={episode.id} />
-        <QuoteOpenInApp episodeId={episode.id} />
 
         <section className="np-margins" aria-labelledby="np-margins-title">
           <h3 id="np-margins-title">Margins in this episode</h3>
@@ -661,6 +661,7 @@ export function NowPlaying({
             </>
           )}
         </section>
+        <QuoteOpenInApp episodeId={episode.id} />
         {/* "A good part next" (#6490): a friend's episode heard to its end, none of their Margins unheard (those come first,
             as the second listen offers them) and nothing asked of them any more (#5802). Not while a Margin sounds: one
             that ends the episode counts as heard when it starts, and its answer offer follows it. Last on the page, so
@@ -1662,7 +1663,9 @@ function RecordMargin({
 
   if (recorded) {
     // On a link whose box takes it, the saved Margin can go to the sender from here too (#5802).
-    const canSendSaved = sendTo !== undefined && saving === 'saved' && saved.current !== undefined && sendTo.fits(saved.current);
+    // Its button is there, off, while the Margin is still being saved: arriving later it would move Undo and Done (#7203).
+    const sendsSaved = sendTo !== undefined && saving !== 'not-saved' && sendTo.fits(saved.current ?? withReplyChoice({ id: '', episodeId, atSeconds: at, createdAt: '' }, reply));
+    const canSendSaved = sendsSaved && saving === 'saved' && saved.current !== undefined;
     // Stop has saved the Margin (#3038). The iPhone app shares a voice Margin only with words, so the box starts with
     // placeholder words (#3025), shown muted; a transcript (transcription on) or the listener's own words replace
     // them, and each change goes on the saved Margin. Undo takes the Margin away again.
@@ -1675,6 +1678,20 @@ function RecordMargin({
           else void done();
         }}
       >
+        {/* First, because the panel grows upward: what it says by itself pushes nothing under it (#7203). */}
+        <TranscriptionNote
+          transcription={transcription}
+          prefilled={prefilled}
+          {...(suggestion !== undefined && { suggestion })}
+          onUseSuggestion={() => {
+            if (suggestion) {
+              setWords(suggestion);
+              void storeWords(suggestion);
+            }
+            setSuggestion(undefined);
+            setPrefilled(true);
+          }}
+        />
         <ReplyRow choice={reply} onToggle={onToggleReply} />
         <p className="saved-line" role="status" data-testid="voice-saved">
           {saving === 'saved' && (
@@ -1722,30 +1739,25 @@ function RecordMargin({
             if (wordsTimer.current !== undefined) void storeWords(wordsRef.current);
           }}
         />
-        <TranscriptionNote
-          transcription={transcription}
-          prefilled={prefilled}
-          {...(suggestion !== undefined && { suggestion })}
-          onUseSuggestion={() => {
-            if (suggestion) {
-              setWords(suggestion);
-              void storeWords(suggestion);
-            }
-            setSuggestion(undefined);
-            setPrefilled(true);
-          }}
-        />
         {canSendSaved && <AnswerFailure failure={sender.failure} who={sendTo.who} audience={sendTo.audience} />}
         <div className="composer-actions">
           <button type="button" className="button" disabled={saving === 'saving' || sender.sending} onClick={() => void undo()}>
             {saving === 'not-saved' ? 'Discard' : 'Undo'}
           </button>
-          <button type="submit" className={canSendSaved ? 'button' : 'button button-primary'} disabled={saving === 'saving' || sender.sending}>
+          <button type="submit" className={sendsSaved ? 'button' : 'button button-primary'} disabled={saving === 'saving' || sender.sending}>
             {saving === 'not-saved' ? 'Save Margin' : 'Done'}
           </button>
-          {canSendSaved && sender.failure !== 'ended' && (
-            <button type="button" className="button button-primary" disabled={sender.sending} onClick={() => void sendSaved()}>
-              {sender.sending ? REPLY_SEND_WORDS.sending : sender.failure ? REPLY_SEND_WORDS.tryAgain : answerWords(sendTo.who).send}
+          {sendsSaved && (
+            <button
+              type="button"
+              className="button button-primary"
+              style={{ visibility: sender.failure === 'ended' ? 'hidden' : undefined }}
+              disabled={!canSendSaved || sender.sending}
+              onClick={() => void sendSaved()}
+            >
+              <KeepsRoom words={[REPLY_SEND_WORDS.sending, REPLY_SEND_WORDS.tryAgain, answerWords(sendTo.who).send]}>
+                {sender.sending ? REPLY_SEND_WORDS.sending : sender.failure ? REPLY_SEND_WORDS.tryAgain : answerWords(sendTo.who).send}
+              </KeepsRoom>
             </button>
           )}
         </div>
@@ -1753,6 +1765,7 @@ function RecordMargin({
     );
   }
 
+  const recordingTitle = oneTap ? answerWords(sendTo.who).panelTitle : 'Recording';
   return (
     <div className="composer composer-recording">
       {/* Announced once when recording starts; the running clock is not a live region, so a screen
@@ -1760,15 +1773,11 @@ function RecordMargin({
       <ReplyRow choice={reply} onToggle={onToggleReply} />
       <p className="recording-line" role="status">
         <span className="rec-dot" aria-hidden="true" />
-        {recording ? (oneTap ? answerWords(sendTo.who).panelTitle : 'Recording') : 'Starting the microphone…'}
-        {recording && (
-          <span className="recording-clock" aria-hidden="true">
-            {formatClock(elapsed)} so far
-          </span>
-        )}
+        <KeepsRoom words={['Starting the microphone…', recordingTitle]}>{recording ? recordingTitle : 'Starting the microphone…'}</KeepsRoom>
+        <RecordingClock seconds={recording ? elapsed : undefined} />
       </p>
       {/* An answer shows the microphone's level as it records (#5802); own Margins keep today's panel. */}
-      {answering && recording && <LevelWave level={recording.level} />}
+      {answering && <LevelWave level={recording?.level} />}
       {oneTap ? (
         <>
           {!data.settings.senderName && <AnswerNameField who={sendTo.who} value={typedName ?? ''} onChange={setTypedName} />}
