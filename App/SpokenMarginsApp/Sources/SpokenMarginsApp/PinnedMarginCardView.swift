@@ -358,11 +358,11 @@ struct PinnedMarginCardBody: View {
         !card.buttonArrangements(atAccessibility3OrLarger: dynamicTypeSize >= .accessibility3).isEmpty
     }
 
-    /// Where the type is capped, the buttons alone would leave no whole line of the headline in the card's room (a long
+    /// The buttons alone would leave no whole line of the headline in the card's room (a long
     /// name's stacked buttons under the tallest pill on an iPhone SE): the card then scrolls whole, headline first, instead
     /// of cutting that line (#6771).
     private var buttonsLeaveNoLine: Bool {
-        guard capsType, drawsButtons, buttonsHeight > 0 else { return false }
+        guard drawsButtons, buttonsHeight > 0 else { return false }
         return lineHeight(.headline) + spacing + buttonsHeight > contentCap + 0.5
     }
 
@@ -382,23 +382,21 @@ struct PinnedMarginCardBody: View {
             // On its side at accessibility sizes the room goes to the buttons, then the headline, then the count and
             // detail, which scroll under a headline that stays put; the words are clipped to their own frame, so they
             // never draw behind a button (#5490 Design ruling, 2026-12-22).
-            // Where the type is capped, the words that scroll come to rest on whole lines, with a chevron while more lies
-            // below (#6771, #6798).
+            // The words that scroll come to rest on whole lines, with a chevron while more lies below (#6771, #6798), at
+            // every size: at the default one a button cut the countdown's second line in half (#7112, desk on 831a5e4d).
             ViewThatFits(in: .vertical) {
                 words
                     .frame(minHeight: keptWords.key == keptWordsKey ? keptWords.height : nil, alignment: .top)
-                if capsType, headlineStaysPut {
+                if headlineStaysPut {
                     VStack(alignment: .leading, spacing: spacing) {
                         headlineRow.fixedSize(horizontal: false, vertical: true).layoutPriority(1)
-                        LinkNoteScroll(line: lineHeight(.footnote)) { lowerWords }
+                        LinkNoteScroll(line: lineHeight(detailStyle)) { lowerWords }
                             .id(card.stage.kind)
                     }
-                } else if capsType {
-                    LinkNoteScroll(line: lineHeight(.headline)) { words }
-                        .id(card.stage.kind)
                 } else {
-                    ScrollView { words }
-                        .scrollBounceBehavior(.basedOnSize)
+                    LinkNoteScroll(line: lineHeight(.headline), under: .init(
+                        height: headlineHeight, gap: spacing, line: lineHeight(detailStyle))) { words }
+                        .id(card.stage.kind)
                 }
             }
             buttons
@@ -440,8 +438,10 @@ struct PinnedMarginCardBody: View {
     private var headlineStaysPut: Bool {
         guard headlineHeight > 0 else { return true }
         let buttonsRoom = drawsButtons && buttonsHeight > 0 ? buttonsHeight + spacing : 0
-        return headlineHeight + spacing + lineHeight(.footnote) + buttonsRoom <= contentCap + 0.5
+        return headlineHeight + spacing + lineHeight(detailStyle) + buttonsRoom <= contentCap + 0.5
     }
+
+    private var detailStyle: UIFont.TextStyle { isQuestion ? .title3 : .footnote }
 
     /// One line's height in the card's own type, capped where the card caps it.
     private func lineHeight(_ style: UIFont.TextStyle) -> CGFloat {
@@ -955,11 +955,13 @@ private struct LinkNoteLargeText: View {
 /// a small chevron on the card's bottom edge while more lies below.
 struct LinkNoteScroll<Words: View>: View {
     let line: CGFloat
+    /// Set where the words start with a headline in larger type, whose lines are `line` tall.
+    var under: LinesUnderHeadline?
     @ViewBuilder let words: () -> Words
     @State private var moreBelow = true // only drawn when the words overflow
 
     var body: some View {
-        WholeLinesHeight(line: line) {
+        WholeLinesHeight(line: line, under: under) {
             ScrollView { words() }
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollTargetBehavior(WholeLineScrollTarget(line: line))
@@ -984,16 +986,30 @@ struct LinkNoteScroll<Words: View>: View {
     }
 }
 
+/// A headline's own height and the smaller lines under it, for a scroll that holds both.
+struct LinesUnderHeadline {
+    let height: CGFloat
+    let gap: CGFloat
+    let line: CGFloat
+}
+
 /// Gives its scroll view a whole number of lines of the room offered (`ScrollLines.height`), with up to 8 pt of what is
 /// left over under the last line, so the chevron clears the letters that hang below it.
 private struct WholeLinesHeight: Layout {
     let line: CGFloat
+    let under: LinesUnderHeadline?
+
+    private func wholeLines(in room: CGFloat) -> CGFloat {
+        guard let under else { return CGFloat(ScrollLines.height(room: Double(room), line: Double(line))) }
+        return CGFloat(ScrollLines.height(
+            room: Double(room), head: Double(under.height), headLine: Double(line), gap: Double(under.gap), line: Double(under.line)))
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let content = subviews.first else { return .zero }
         let natural = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
         guard let room = proposal.height, room.isFinite, natural.height > room else { return natural }
-        let lines = CGFloat(ScrollLines.height(room: Double(room), line: Double(line)))
+        let lines = wholeLines(in: room)
         return CGSize(width: natural.width, height: lines + min(8, max(0, room - lines)))
     }
 
@@ -1001,7 +1017,7 @@ private struct WholeLinesHeight: Layout {
         guard let content = subviews.first else { return }
         let natural = content.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
         let height = natural.height <= bounds.height
-            ? bounds.height : CGFloat(ScrollLines.height(room: Double(bounds.height), line: Double(line)))
+            ? bounds.height : wholeLines(in: bounds.height)
         content.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: height))
     }
 }

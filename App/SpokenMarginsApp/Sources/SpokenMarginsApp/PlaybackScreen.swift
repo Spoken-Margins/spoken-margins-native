@@ -507,7 +507,7 @@ struct PlaybackScreen: View {
                 // could only sit under the card or Next Margin. It is laid out away at the two moments the title already
                 // changes (#3220).
                 if !nowHeaderGivesWayToCard {
-                    playbackHeader
+                    playbackHeader.coveredWhenCut(above: cardEdgeOverPage, in: Self.paneStackSpace)
                 }
                 // On its side the auto-play row comes before the Transcript card (#6800), card or none: under a card it is
                 // the one page row kept clear of Next Margin (#5490 Design ruling, sixth amendment), and a fixed order means
@@ -515,7 +515,7 @@ struct PlaybackScreen: View {
                 // Upright and on an iPad the Transcript card leads.
                 if nowLayout == .audio && activeSplit == nil { podcastTranscriptCard }
                 capturePermissionRecovery
-                importedCommentaryControl
+                importedCommentaryControl.coveredWhenCut(above: cardEdgeOverPage, in: Self.paneStackSpace)
                 if nowLayout == .audio && activeSplit != nil { podcastTranscriptCard }
                 switch nowLayout {
                 case .audio:
@@ -597,6 +597,13 @@ struct PlaybackScreen: View {
         guard showsCardRoom else { return 0 }
         let room = pageShowsUnderCard ? openCardRoom : foldedCardRoom
         return roomAboveTallPill.map { min(room, max(CGFloat($0), 0)) } ?? room
+    }
+
+    /// Where the card in the slot ends, its soft edge included, while it is taller than the item's room and so drawn over the
+    /// page; nil otherwise. A title or switch it cuts through is covered whole (`CoveredWhenCut`).
+    private var cardEdgeOverPage: CGFloat? {
+        guard showsCardRoom, slotCardHeight > pinnedTopHeight + 0.5 else { return nil }
+        return pinnedSlotTop + slotCardHeight - CGFloat(NowCardRoom.gapAbovePill) + 6
     }
 
     private func cardRoomItemShown() {

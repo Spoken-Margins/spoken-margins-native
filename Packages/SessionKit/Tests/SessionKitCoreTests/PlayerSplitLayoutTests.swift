@@ -348,6 +348,18 @@ final class PlayerSplitLayoutTests: XCTestCase {
         XCTAssertNil(room(200, pill: 500, large: true))
     }
 
+    /// #7112: a headline over smaller lines. No room ends inside a line of either size.
+    func testAScrollUnderAHeadlineEndsOnAWholeLineOfEitherSize() {
+        func height(_ room: Double) -> Double { ScrollLines.height(room: room, head: 40, headLine: 20, gap: 8, line: 15) }
+        XCTAssertEqual(height(30), 20) // one headline line
+        XCTAssertEqual(height(40), 40)
+        XCTAssertEqual(height(62), 40) // the gap and 14 of a 15 pt line: none of it
+        XCTAssertEqual(height(63), 63)
+        XCTAssertEqual(height(77), 63)
+        XCTAssertEqual(height(78), 78)
+        XCTAssertEqual(ScrollLines.height(room: 50, head: 0, headLine: 20, gap: 8, line: 15), 40, "not measured yet")
+    }
+
     /// #6917: a scroll of lines is a whole number of them, never less than one, and rests on a line.
     func testScrollLinesAreWhole() {
         XCTAssertEqual(ScrollLines.height(room: 190, line: 52.5), 157.5)

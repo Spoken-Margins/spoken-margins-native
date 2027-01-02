@@ -133,6 +133,54 @@ final class NowCardRoomLayoutTests: XCTestCase {
         }
     }
 
+    /// Test Desk on 831a5e4d, iPhone 17 at the default size: "Margin from Ada is here" cut the item's title in half. Where a
+    /// card taller than the room ends on the title, none of it is drawn; it keeps its place and VoiceOver still reads it.
+    func testACardOverTheTitleLeavesNoHalfOfIt() async throws {
+        var cuts = 0
+        for (name, words) in [("Ada", "So true. I kept coming back to this part, and then to the one after it, all week."),
+                              ("Benjamin Oyelaran-Whitfield", "So true."),
+                              ("Benjamin Oyelaran-Whitfield", "So true. I kept coming back to this part, and then to the one after it, all week.")] {
+            let model = try makePodcast(withFriend: true, name: name, words: words)
+            let place = "\(name), \(words.count) letters"
+            let mounted = try mount(model, size: CGSize(width: 393, height: 852), textSize: .large)
+            defer { mounted.close() }
+            try await showNow(mounted, place)
+            let countdown = headline(mounted)
+            model.pendingImportedCommentary = model.importedCommentaryPrompts(includeAnnounced: true).first
+            let after = try await steady(mounted, place) { _ in self.headline(mounted) != nil && self.headline(mounted) != countdown }
+            let card = PlayerSplitRoomProbe.cardDrawn
+            let title = try XCTUnwrap(after["playback.title"], "\(place): the title left the page")
+            guard title.minY < card.maxY, title.maxY > card.maxY + 12 else { continue }
+            cuts += 1
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.preferredRange = .standard
+            let image = try XCTUnwrap(UIGraphicsImageRenderer(bounds: mounted.window.bounds, format: format).image { _ in
+                _ = mounted.window.drawHierarchy(in: mounted.window.bounds, afterScreenUpdates: true)
+            }.cgImage)
+            // Under the card's soft edge to the title's end: one colour all through.
+            let band = CGRect(x: title.minX, y: card.maxY + 10, width: title.width, height: title.maxY - card.maxY - 10)
+            XCTAssertLessThan(try Self.spread(of: image, in: band), 12, "\(place): part of the title at \(title) shows under the card at \(card)")
+        }
+        XCTAssertGreaterThan(cuts, 0, "no card ended on the title, so this proves nothing")
+    }
+
+    /// The widest difference in any colour channel between two points of `rect`.
+    private static func spread(of image: CGImage, in rect: CGRect) throws -> Int {
+        let part = try XCTUnwrap(image.cropping(to: rect.integral))
+        var data = [UInt8](repeating: 0, count: part.width * part.height * 4)
+        data.withUnsafeMutableBytes { buffer in
+            CGContext(data: buffer.baseAddress, width: part.width, height: part.height, bitsPerComponent: 8,
+                      bytesPerRow: part.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+                .draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
+        }
+        return (0..<3).map { channel in
+            let values = stride(from: channel, to: data.count, by: 4).map { Int(data[$0]) }
+            return (values.max() ?? 0) - (values.min() ?? 0)
+        }.max() ?? 0
+    }
+
     // MARK: - Now, with no friend's Margins
 
     func testACardOnAnItemWithoutAFriendsMarginsFloatsAndMovesNothing() async throws {
@@ -267,7 +315,7 @@ final class NowCardRoomLayoutTests: XCTestCase {
     // MARK: - Fixtures
 
     /// A paused podcast at 20:00 of an hour, with two of Ben's spoken Margins ahead or none.
-    private func makePodcast(withFriend: Bool) throws -> Gate1AppModel {
+    private func makePodcast(withFriend: Bool, name: String = "Ben", words: String = "So true.") throws -> Gate1AppModel {
         let database = FileManager.default.temporaryDirectory.appendingPathComponent("card-room-\(UUID().uuidString).sqlite")
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: database)
         var item = ItemDetailState(id: "card-room-podcast", title: "An episode", text: "")
@@ -284,12 +332,12 @@ final class NowCardRoomLayoutTests: XCTestCase {
         guard withFriend else { return model }
         let layer = ImportedCommentaryLayer(
             id: "card-room-layer", itemId: item.id, packageDigest: "digest-\(UUID().uuidString)", packageId: "package",
-            itemIdentity: SharedItemIdentity(itemType: .podcast, title: "An episode"), displayLabel: "Ben (synthetic test)",
+            itemIdentity: SharedItemIdentity(itemType: .podcast, title: "An episode"), displayLabel: "\(name) (synthetic test)",
             importedAt: Date(), sourceResolutionStatus: .resolved, isEnabled: true, isMuted: false, revealMode: .companion)
         let records = [1_300_000, 1_900_000].enumerated().map { index, ms in
             ImportedCommentaryInterjection(
                 id: "card-room-\(index)", layerId: layer.id, packageScopedId: "card-room-\(index)", createdAt: Date(),
-                anchorEvidence: PortableAnchorEvidence(anchorType: .media), approvedTranscript: "So true.",
+                anchorEvidence: PortableAnchorEvidence(anchorType: .media), approvedTranscript: words,
                 audioPath: "card-room-\(index).m4a", audioDurationMs: 2_000,
                 resolution: ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: ms, confidence: 1))
         }

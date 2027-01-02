@@ -546,6 +546,57 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
         }
     }
 
+    /// Test Desk on 831a5e4d, iPhone SE at the default size: a button cut through the countdown's second line. In a room a
+    /// few points too short for the words, the ones that don't fit are a whole line away, and a scroll says so.
+    func testAtTheDefaultSizeNoButtonCutsALineOfTheWords() async throws {
+        let card = PinnedMarginCard(
+            subject: .friend("Ada"), stage: .comingUp(msRemaining: 42_000), position: "1 of 4", voiceTime: nil, noun: .episode,
+            nextPress: .seekToLeadIn(mediaTimeMs: 60_000), run: .review, canStartEarlier: true)
+        let size = DynamicTypeSize.large, width: CGFloat = 375, gap: CGFloat = 8
+        let uncapped = try mountCard(card, size: size, width: width, cap: nil, onItsSide: false)
+        _ = try await uncapped.waitForNode("the uncapped detail") { $0.identifier == "marginCard.detail" }
+        let whole = uncapped.nodes()
+        uncapped.close()
+        let head = try XCTUnwrap(whole.first { Self.isHeadline($0) }).frame
+        let bottom = try XCTUnwrap(Self.buttons(of: card, size: size, in: whole).map(\.frame.maxY).max())
+        let line = UIFont.preferredFont(
+            forTextStyle: .footnote, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).lineHeight
+        for short in [4, 9, 15] as [CGFloat] {
+            let mounted = try mountCard(card, size: size, width: width, cap: bottom - head.minY - short, onItsSide: false)
+            defer { mounted.close() }
+            let scroll = try await mounted.waitForNode("\(short) pt short: the scroll") { $0.identifier == "marginCard.noteScroll" }.frame
+            let nodes = mounted.nodes()
+            let buttonsTop = try XCTUnwrap(Self.buttons(of: card, size: size, in: nodes).map(\.frame.minY).min())
+            XCTAssertLessThanOrEqual(scroll.maxY, buttonsTop + 0.5, "\(short) pt short: the words run under a button")
+            // The scroll holds the detail alone, under a headline that stays put, or both. Past the headline it ends on a whole
+            // detail line, or before the first, with up to 8 pt of clear room under it.
+            let holdsHeadline = scroll.minY < head.maxY - 1
+            let detail = scroll.height - (holdsHeadline ? head.height + gap : 0)
+            let over = detail.truncatingRemainder(dividingBy: line)
+            XCTAssertTrue(detail <= 0.5 || over <= 8.5 || over >= line - 0.5,
+                          "\(short) pt short: \(detail) pt of \(line) pt detail lines show, in a scroll at \(scroll)")
+        }
+    }
+
+    /// #7247, Test Desk on 831a5e4d: at the largest size on an iPhone SE "Want your Margins as text too?" showed only the tops
+    /// of its first line above Yes. In the player's room the question is whole and both answers are on the card.
+    func testTheSpeechQuestionIsWholeInAShortRoomAtTheLargestSize() async throws {
+        for (width, cap) in [(375, 138), (402, 190)] as [(CGFloat, CGFloat)] {
+            let card = SpeechAskCard(controller: .shared, gutter: 0).cardOverPage(cornerRadius: 12)
+                .environment(\.pinnedCardCap, cap)
+                .environmentObject(Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient()))
+            let mounted = try mount(card, size: .accessibility5, width: width)
+            defer { mounted.close() }
+            let question = try await mounted.waitForNode("the question, \(Int(width)) pt wide") { $0.label == "Want your Margins as text too?" }.frame
+            for id in ["speechAsk.yes", "speechAsk.notNow"] {
+                let button = try XCTUnwrap(mounted.nodes().first { $0.identifier == id }, "\(Int(width)) pt: no \(id)").frame
+                XCTAssertLessThanOrEqual(question.maxY, button.minY + 0.5, "\(Int(width)) pt: the question at \(question) runs under \(id) at \(button)")
+                XCTAssertAtLeastPoints(button.height, Self.minimumTap, "\(Int(width)) pt: \(id) is short")
+                XCTAssertTrue(button.minX >= 0 && button.maxX <= width, "\(Int(width)) pt: \(id) at \(button) runs off the screen")
+            }
+        }
+    }
+
     /// #7112: while the player opens, its pane is narrow for a moment. The card kept the height its words had then, so it
     /// was drawn with a gap above its button, and the Now page hid because the room measured from the card was too tall.
     /// Widened, the card is as tall as one that was never narrow.
