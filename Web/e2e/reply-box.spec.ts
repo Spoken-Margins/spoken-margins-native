@@ -29,7 +29,8 @@ const FILE_BUTTON = 'Save as a file instead';
 
 // The stub keeps each box's posts and its remaining error answers, so every test starts from fresh boxes: one test's
 // posts, or the retry box's one 429, never change what the next one meets (#7266).
-test.beforeEach(async ({ request }) => {
+test.beforeEach(async ({ request }, info) => {
+  test.skip(info.project.name !== 'phone', 'These journeys open their own contexts.');
   expect((await request.post(`${STUB}/__stub/reset`)).status()).toBe(204);
 });
 
