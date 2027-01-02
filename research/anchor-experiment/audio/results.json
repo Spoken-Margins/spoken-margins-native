@@ -1,0 +1,5426 @@
+{
+ "landmark-test-copies_light.heavy-one_1": {
+  "app landmarks | heavy": {
+   "n": 290,
+   "episodes": 27,
+   "right": [
+    89.31,
+    80.56,
+    96.15
+   ],
+   "none": [
+    10.69,
+    3.85,
+    19.44
+   ],
+   "error_seconds_p50_p95": [
+    0.016,
+    0.045
+   ]
+  },
+  "app landmarks | heavy, moment cut out": {
+   "n": 142,
+   "episodes": 27,
+   "none": [
+    100.0,
+    100.0,
+    100.0
+   ]
+  },
+  "app landmarks | light": {
+   "n": 324,
+   "episodes": 27,
+   "right": [
+    98.46,
+    96.3,
+    100.0
+   ],
+   "none": [
+    1.54,
+    0.0,
+    3.7
+   ],
+   "error_seconds_p50_p95": [
+    0.011,
+    0.042
+   ]
+  }
+ },
+ "landmark-test-copies_light.heavy.wrong": {
+  "app landmarks | heavy": {
+   "n": 290,
+   "episodes": 27,
+   "right": [
+    50.69,
+    43.97,
+    57.34
+   ],
+   "none": [
+    49.31,
+    42.66,
+    56.03
+   ],
+   "error_seconds_p50_p95": [
+    0.025,
+    0.044
+   ]
+  },
+  "app landmarks | heavy, moment cut out": {
+   "n": 142,
+   "episodes": 27,
+   "none": [
+    100.0,
+    100.0,
+    100.0
+   ]
+  },
+  "app landmarks | light": {
+   "n": 324,
+   "episodes": 27,
+   "right": [
+    99.38,
+    98.46,
+    100.0
+   ],
+   "none": [
+    0.62,
+    0.0,
+    1.54
+   ],
+   "error_seconds_p50_p95": [
+    0.016,
+    0.045
+   ]
+  },
+  "app landmarks | wrong": {
+   "n": 324,
+   "episodes": 27,
+   "none": [
+    99.69,
+    99.07,
+    100.0
+   ],
+   "false": [
+    0.31,
+    0.0,
+    0.93
+   ]
+  }
+ },
+ "search-test-guess_ai": {
+  "app search | 12 | heavy": {
+   "n": 198,
+   "episodes": 27,
+   "right": [
+    86.36,
+    81.16,
+    91.01
+   ],
+   "near": [
+    0.51,
+    0.0,
+    1.53
+   ],
+   "none": [
+    12.12,
+    7.69,
+    17.17
+   ],
+   "wrong": [
+    1.01,
+    0.0,
+    2.56
+   ],
+   "error_seconds_p50_p95": [
+    0.209,
+    0.731
+   ],
+   "heard_seconds_mean_p50_p95": [
+    496.4,
+    420.0,
+    1200.0
+   ]
+  },
+  "app search | 12 | heavy, moment cut out": {
+   "n": 126,
+   "episodes": 27,
+   "none": [
+    93.65,
+    89.68,
+    96.97
+   ],
+   "false": [
+    6.35,
+    3.03,
+    10.32
+   ],
+   "heard_seconds_mean_p50_p95": [
+    988.6,
+    1096.03,
+    1200.0
+   ]
+  },
+  "app search | 12 | host": {
+   "n": 168,
+   "episodes": 21,
+   "right": [
+    92.86,
+    87.5,
+    97.62
+   ],
+   "near": [
+    0.6,
+    0.0,
+    1.79
+   ],
+   "ambiguous": [
+    0.6,
+    0.0,
+    1.79
+   ],
+   "none": [
+    5.95,
+    2.38,
+    10.71
+   ],
+   "error_seconds_p50_p95": [
+    0.192,
+    0.69
+   ],
+   "heard_seconds_mean_p50_p95": [
+    425.2,
+    330.0,
+    900.0
+   ]
+  },
+  "app search | 12 | light": {
+   "n": 216,
+   "episodes": 27,
+   "right": [
+    93.06,
+    87.96,
+    96.77
+   ],
+   "near": [
+    0.46,
+    0.0,
+    1.39
+   ],
+   "ambiguous": [
+    0.46,
+    0.0,
+    1.39
+   ],
+   "none": [
+    6.02,
+    2.78,
+    10.19
+   ],
+   "error_seconds_p50_p95": [
+    0.2,
+    0.619
+   ],
+   "heard_seconds_mean_p50_p95": [
+    460.1,
+    390.0,
+    1106.431
+   ]
+  },
+  "app search | 12 | wrong": {
+   "n": 216,
+   "episodes": 27,
+   "none": [
+    99.07,
+    97.69,
+    100.0
+   ],
+   "false": [
+    0.93,
+    0.0,
+    2.31
+   ],
+   "heard_seconds_mean_p50_p95": [
+    970.7,
+    1037.392,
+    1200.0
+   ]
+  },
+  "app search | 20 | heavy": {
+   "n": 198,
+   "episodes": 27,
+   "right": [
+    90.4,
+    87.32,
+    93.43
+   ],
+   "near": [
+    0.51,
+    0.0,
+    1.53
+   ],
+   "none": [
+    9.09,
+    5.94,
+    12.5
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.688
+   ],
+   "heard_seconds_mean_p50_p95": [
+    481.1,
+    390.0,
+    1200.0
+   ]
+  },
+  "app search | 20 | heavy, moment cut out": {
+   "n": 126,
+   "episodes": 27,
+   "none": [
+    94.44,
+    90.77,
+    97.64
+   ],
+   "false": [
+    5.56,
+    2.36,
+    9.23
+   ],
+   "heard_seconds_mean_p50_p95": [
+    990.0,
+    1096.03,
+    1200.0
+   ]
+  },
+  "app search | 20 | host": {
+   "n": 168,
+   "episodes": 21,
+   "right": [
+    96.43,
+    92.86,
+    99.4
+   ],
+   "near": [
+    1.19,
+    0.0,
+    2.98
+   ],
+   "ambiguous": [
+    0.6,
+    0.0,
+    1.79
+   ],
+   "none": [
+    1.79,
+    0.0,
+    4.76
+   ],
+   "error_seconds_p50_p95": [
+    0.189,
+    0.792
+   ],
+   "heard_seconds_mean_p50_p95": [
+    389.5,
+    330.0,
+    900.0
+   ]
+  },
+  "app search | 20 | light": {
+   "n": 216,
+   "episodes": 27,
+   "right": [
+    96.3,
+    93.06,
+    99.07
+   ],
+   "near": [
+    0.93,
+    0.0,
+    2.31
+   ],
+   "ambiguous": [
+    0.46,
+    0.0,
+    1.39
+   ],
+   "none": [
+    2.31,
+    0.0,
+    5.09
+   ],
+   "error_seconds_p50_p95": [
+    0.2,
+    0.665
+   ],
+   "heard_seconds_mean_p50_p95": [
+    426.6,
+    330.0,
+    1050.0
+   ]
+  },
+  "app search | 20 | wrong": {
+   "n": 216,
+   "episodes": 27,
+   "none": [
+    99.54,
+    98.61,
+    100.0
+   ],
+   "false": [
+    0.46,
+    0.0,
+    1.39
+   ],
+   "heard_seconds_mean_p50_p95": [
+    972.1,
+    1037.392,
+    1200.0
+   ]
+  },
+  "app search | 8 | heavy": {
+   "n": 198,
+   "episodes": 27,
+   "right": [
+    84.85,
+    81.19,
+    88.36
+   ],
+   "near": [
+    0.51,
+    0.0,
+    1.53
+   ],
+   "none": [
+    14.65,
+    10.99,
+    18.5
+   ],
+   "error_seconds_p50_p95": [
+    0.217,
+    0.659
+   ],
+   "heard_seconds_mean_p50_p95": [
+    516.8,
+    420.0,
+    1200.0
+   ]
+  },
+  "app search | 8 | heavy, moment cut out": {
+   "n": 126,
+   "episodes": 27,
+   "none": [
+    94.44,
+    90.48,
+    97.66
+   ],
+   "false": [
+    5.56,
+    2.34,
+    9.52
+   ],
+   "heard_seconds_mean_p50_p95": [
+    989.4,
+    1096.03,
+    1200.0
+   ]
+  },
+  "app search | 8 | host": {
+   "n": 168,
+   "episodes": 21,
+   "right": [
+    89.29,
+    85.71,
+    92.86
+   ],
+   "near": [
+    0.6,
+    0.0,
+    1.79
+   ],
+   "ambiguous": [
+    0.6,
+    0.0,
+    1.79
+   ],
+   "none": [
+    9.52,
+    5.95,
+    13.1
+   ],
+   "error_seconds_p50_p95": [
+    0.195,
+    0.696
+   ],
+   "heard_seconds_mean_p50_p95": [
+    444.5,
+    330.0,
+    1018.359
+   ]
+  },
+  "app search | 8 | light": {
+   "n": 216,
+   "episodes": 27,
+   "right": [
+    89.81,
+    86.57,
+    93.06
+   ],
+   "near": [
+    0.46,
+    0.0,
+    1.39
+   ],
+   "none": [
+    9.26,
+    6.02,
+    12.5
+   ],
+   "wrong": [
+    0.46,
+    0.0,
+    1.39
+   ],
+   "error_seconds_p50_p95": [
+    0.202,
+    0.637
+   ],
+   "heard_seconds_mean_p50_p95": [
+    480.4,
+    390.0,
+    1126.615
+   ]
+  },
+  "app search | 8 | wrong": {
+   "n": 216,
+   "episodes": 27,
+   "none": [
+    99.07,
+    97.69,
+    100.0
+   ],
+   "false": [
+    0.93,
+    0.0,
+    2.31
+   ],
+   "heard_seconds_mean_p50_p95": [
+    970.7,
+    1037.392,
+    1200.0
+   ]
+  }
+ },
+ "search-test-guess_sender": {
+  "app search | 12 | heavy": {
+   "n": 198,
+   "episodes": 27,
+   "right": [
+    92.93,
+    88.44,
+    96.5
+   ],
+   "near": [
+    0.51,
+    0.0,
+    1.53
+   ],
+   "none": [
+    6.06,
+    2.56,
+    10.31
+   ],
+   "wrong": [
+    0.51,
+    0.0,
+    1.58
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.677
+   ],
+   "heard_seconds_mean_p50_p95": [
+    272.2,
+    180.0,
+    895.239
+   ]
+  },
+  "app search | 12 | heavy, moment cut out": {
+   "n": 126,
+   "episodes": 27,
+   "none": [
+    94.44,
+    90.55,
+    97.67
+   ],
+   "false": [
+    5.56,
+    2.33,
+    9.45
+   ],
+   "heard_seconds_mean_p50_p95": [
+    1011.3,
+    1200.0,
+    1200.0
+   ]
+  },
+  "app search | 12 | host": {
+   "n": 168,
+   "episodes": 21,
+   "right": [
+    93.45,
+    88.69,
+    97.62
+   ],
+   "near": [
+    0.6,
+    0.0,
+    1.79
+   ],
+   "none": [
+    5.95,
+    2.38,
+    10.71
+   ],
+   "error_seconds_p50_p95": [
+    0.193,
+    0.63
+   ],
+   "heard_seconds_mean_p50_p95": [
+    91.6,
+    30.0,
+    671.618
+   ]
+  },
+  "app search | 12 | light": {
+   "n": 216,
+   "episodes": 27,
+   "right": [
+    93.52,
+    88.89,
+    97.22
+   ],
+   "near": [
+    0.46,
+    0.0,
+    1.39
+   ],
+   "ambiguous": [
+    0.46,
+    0.0,
+    1.39
+   ],
+   "none": [
+    5.56,
+    2.31,
+    9.27
+   ],
+   "error_seconds_p50_p95": [
+    0.2,
+    0.618
+   ],
+   "heard_seconds_mean_p50_p95": [
+    191.8,
+    150.0,
+    676.448
+   ]
+  },
+  "app search | 12 | wrong": {
+   "n": 216,
+   "episodes": 27,
+   "none": [
+    99.07,
+    97.69,
+    100.0
+   ],
+   "false": [
+    0.93,
+    0.0,
+    2.31
+   ],
+   "heard_seconds_mean_p50_p95": [
+    971.0,
+    1036.853,
+    1200.0
+   ]
+  },
+  "app search | 20 | heavy": {
+   "n": 198,
+   "episodes": 27,
+   "right": [
+    96.46,
+    93.63,
+    98.97
+   ],
+   "near": [
+    0.51,
+    0.0,
+    1.53
+   ],
+   "none": [
+    3.03,
+    0.98,
+    5.7
+   ],
+   "error_seconds_p50_p95": [
+    0.205,
+    0.664
+   ],
+   "heard_seconds_mean_p50_p95": [
+    251.6,
+    180.0,
+    630.0
+   ]
+  },
+  "app search | 20 | heavy, moment cut out": {
+   "n": 126,
+   "episodes": 27,
+   "none": [
+    95.24,
+    91.85,
+    98.39
+   ],
+   "false": [
+    4.76,
+    1.61,
+    8.15
+   ],
+   "heard_seconds_mean_p50_p95": [
+    1014.1,
+    1200.0,
+    1200.0
+   ]
+  },
+  "app search | 20 | host": {
+   "n": 168,
+   "episodes": 21,
+   "right": [
+    97.02,
+    94.05,
+    99.4
+   ],
+   "near": [
+    0.6,
+    0.0,
+    1.79
+   ],
+   "ambiguous": [
+    0.6,
+    0.0,
+    1.79
+   ],
+   "none": [
+    1.79,
+    0.0,
+    4.76
+   ],
+   "error_seconds_p50_p95": [
+    0.189,
+    0.676
+   ],
+   "heard_seconds_mean_p50_p95": [
+    54.9,
+    30.0,
+    60.0
+   ]
+  },
+  "app search | 20 | light": {
+   "n": 216,
+   "episodes": 27,
+   "right": [
+    97.22,
+    94.44,
+    99.07
+   ],
+   "near": [
+    0.46,
+    0.0,
+    1.39
+   ],
+   "ambiguous": [
+    0.46,
+    0.0,
+    1.39
+   ],
+   "none": [
+    1.85,
+    0.0,
+    4.17
+   ],
+   "error_seconds_p50_p95": [
+    0.2,
+    0.63
+   ],
+   "heard_seconds_mean_p50_p95": [
+    158.8,
+    150.0,
+    330.0
+   ]
+  },
+  "app search | 20 | wrong": {
+   "n": 216,
+   "episodes": 27,
+   "none": [
+    99.54,
+    98.61,
+    100.0
+   ],
+   "false": [
+    0.46,
+    0.0,
+    1.39
+   ],
+   "heard_seconds_mean_p50_p95": [
+    972.6,
+    1036.853,
+    1200.0
+   ]
+  },
+  "app search | 8 | heavy": {
+   "n": 198,
+   "episodes": 27,
+   "right": [
+    90.91,
+    87.63,
+    94.0
+   ],
+   "near": [
+    0.51,
+    0.0,
+    1.53
+   ],
+   "none": [
+    8.59,
+    5.5,
+    11.92
+   ],
+   "error_seconds_p50_p95": [
+    0.212,
+    0.616
+   ],
+   "heard_seconds_mean_p50_p95": [
+    298.2,
+    210.0,
+    1139.064
+   ]
+  },
+  "app search | 8 | heavy, moment cut out": {
+   "n": 126,
+   "episodes": 27,
+   "none": [
+    95.24,
+    91.47,
+    98.4
+   ],
+   "false": [
+    4.76,
+    1.6,
+    8.53
+   ],
+   "heard_seconds_mean_p50_p95": [
+    1017.3,
+    1200.0,
+    1200.0
+   ]
+  },
+  "app search | 8 | host": {
+   "n": 168,
+   "episodes": 21,
+   "right": [
+    89.29,
+    85.71,
+    92.86
+   ],
+   "near": [
+    0.6,
+    0.0,
+    1.79
+   ],
+   "ambiguous": [
+    0.6,
+    0.0,
+    1.79
+   ],
+   "none": [
+    9.52,
+    5.95,
+    13.1
+   ],
+   "error_seconds_p50_p95": [
+    0.195,
+    0.653
+   ],
+   "heard_seconds_mean_p50_p95": [
+    125.6,
+    30.0,
+    1056.105
+   ]
+  },
+  "app search | 8 | light": {
+   "n": 216,
+   "episodes": 27,
+   "right": [
+    90.28,
+    87.5,
+    93.06
+   ],
+   "near": [
+    0.46,
+    0.0,
+    1.39
+   ],
+   "none": [
+    8.8,
+    6.02,
+    12.04
+   ],
+   "wrong": [
+    0.46,
+    0.0,
+    1.39
+   ],
+   "error_seconds_p50_p95": [
+    0.204,
+    0.633
+   ],
+   "heard_seconds_mean_p50_p95": [
+    221.1,
+    150.0,
+    1172.27
+   ]
+  },
+  "app search | 8 | wrong": {
+   "n": 216,
+   "episodes": 27,
+   "none": [
+    99.07,
+    97.69,
+    100.0
+   ],
+   "false": [
+    0.93,
+    0.0,
+    2.31
+   ],
+   "heard_seconds_mean_p50_p95": [
+    971.0,
+    1036.853,
+    1200.0
+   ]
+  }
+ },
+ "sparse-test-audio_real-copies_host-n_4-ways_alone": {
+  "hear the spot, one Margin | host": {
+   "n": 84,
+   "episodes": 21,
+   "right": [
+    95.24,
+    90.48,
+    98.81
+   ],
+   "none": [
+    4.76,
+    1.19,
+    9.52
+   ],
+   "error_seconds_p50_p95": [
+    0.013,
+    0.244
+   ],
+   "heard_seconds_mean_p50_p95": [
+    23.9,
+    15.0,
+    42.75
+   ]
+  },
+  "speech_to_text_cpu_seconds": 272
+ },
+ "sparse-test-audio_real-copies_light.heavy-n_4-ways_alone": {
+  "hear the spot, one Margin | heavy": {
+   "n": 100,
+   "episodes": 27,
+   "right": [
+    94.0,
+    88.54,
+    98.06
+   ],
+   "none": [
+    6.0,
+    1.94,
+    11.46
+   ],
+   "error_seconds_p50_p95": [
+    0.027,
+    0.433
+   ],
+   "heard_seconds_mean_p50_p95": [
+    46.6,
+    30.0,
+    122.25
+   ]
+  },
+  "hear the spot, one Margin | heavy, moment cut out": {
+   "n": 116,
+   "episodes": 27,
+   "none": [
+    100.0,
+    100.0,
+    100.0
+   ],
+   "heard_seconds_mean_p50_p95": [
+    169.1,
+    180.0,
+    180.0
+   ]
+  },
+  "hear the spot, one Margin | light": {
+   "n": 108,
+   "episodes": 27,
+   "right": [
+    96.3,
+    92.59,
+    99.07
+   ],
+   "none": [
+    3.7,
+    0.93,
+    7.41
+   ],
+   "error_seconds_p50_p95": [
+    0.027,
+    0.281
+   ],
+   "heard_seconds_mean_p50_p95": [
+    37.8,
+    30.0,
+    120.0
+   ]
+  },
+  "speech_to_text_cpu_seconds": 6292
+ },
+ "sparse-test-audio_real-copies_light.heavy-n_6-ways_infer": {
+  "infer between, all Margins | heavy": {
+   "n": 149,
+   "episodes": 27,
+   "right": [
+    84.56,
+    76.16,
+    92.0
+   ],
+   "none": [
+    12.75,
+    6.49,
+    20.13
+   ],
+   "wrong": [
+    2.68,
+    0.0,
+    7.33
+   ],
+   "error_seconds_p50_p95": [
+    0.415,
+    1.34
+   ],
+   "heard_seconds_mean_p50_p95": [
+    36.4,
+    15.0,
+    120.0
+   ]
+  },
+  "infer between, all Margins | heavy, moment cut out": {
+   "n": 121,
+   "episodes": 27,
+   "none": [
+    91.74,
+    80.8,
+    100.0
+   ],
+   "false": [
+    8.26,
+    0.0,
+    19.2
+   ],
+   "heard_seconds_mean_p50_p95": [
+    16.7,
+    0.0,
+    75.0
+   ]
+  },
+  "infer between, all Margins | light": {
+   "n": 162,
+   "episodes": 27,
+   "right": [
+    77.78,
+    67.9,
+    86.42
+   ],
+   "near": [
+    0.62,
+    0.0,
+    1.85
+   ],
+   "none": [
+    20.99,
+    11.73,
+    30.86
+   ],
+   "wrong": [
+    0.62,
+    0.0,
+    1.85
+   ],
+   "error_seconds_p50_p95": [
+    0.396,
+    1.118
+   ],
+   "heard_seconds_mean_p50_p95": [
+    27.3,
+    15.0,
+    90.0
+   ]
+  },
+  "speech_to_text_cpu_seconds": 2208
+ },
+ "sparse-test-audio_real-copies_wrong-n_2-ways_alone": {
+  "hear the spot, one Margin | wrong": {
+   "n": 54,
+   "episodes": 27,
+   "none": [
+    98.15,
+    94.44,
+    100.0
+   ],
+   "false": [
+    1.85,
+    0.0,
+    5.56
+   ],
+   "heard_seconds_mean_p50_p95": [
+    123.9,
+    150.0,
+    160.5
+   ]
+  },
+  "speech_to_text_cpu_seconds": 817
+ },
+ "sparse-test-copies_light.heavy-text_whole-times_none-ways_alone": {
+  "hear the spot, one Margin | heavy": {
+   "n": 290,
+   "episodes": 27,
+   "right": [
+    75.52,
+    62.75,
+    87.59
+   ],
+   "near": [
+    0.34,
+    0.0,
+    1.07
+   ],
+   "none": [
+    24.14,
+    12.08,
+    37.11
+   ],
+   "error_seconds_p50_p95": [
+    0.205,
+    0.617
+   ],
+   "heard_seconds_mean_p50_p95": [
+    77.2,
+    45.0,
+    180.0
+   ]
+  },
+  "hear the spot, one Margin | heavy, moment cut out": {
+   "n": 142,
+   "episodes": 27,
+   "none": [
+    100.0,
+    100.0,
+    100.0
+   ],
+   "heard_seconds_mean_p50_p95": [
+    170.2,
+    180.0,
+    180.0
+   ]
+  },
+  "hear the spot, one Margin | light": {
+   "n": 324,
+   "episodes": 27,
+   "right": [
+    78.09,
+    64.51,
+    90.12
+   ],
+   "near": [
+    0.62,
+    0.0,
+    1.54
+   ],
+   "none": [
+    21.3,
+    9.25,
+    34.88
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.702
+   ],
+   "heard_seconds_mean_p50_p95": [
+    69.3,
+    30.0,
+    180.0
+   ]
+  }
+ },
+ "sparse-test-times_given": {
+  "hear the spot, all Margins | heavy": {
+   "n": 290,
+   "episodes": 27,
+   "right": [
+    96.9,
+    94.41,
+    98.95
+   ],
+   "near": [
+    0.34,
+    0.0,
+    1.07
+   ],
+   "none": [
+    2.76,
+    1.02,
+    4.88
+   ],
+   "error_seconds_p50_p95": [
+    0.21,
+    0.674
+   ],
+   "heard_seconds_mean_p50_p95": [
+    28.5,
+    15.0,
+    90.0
+   ]
+  },
+  "hear the spot, all Margins | heavy, moment cut out": {
+   "n": 142,
+   "episodes": 27,
+   "none": [
+    100.0,
+    100.0,
+    100.0
+   ],
+   "heard_seconds_mean_p50_p95": [
+    155.9,
+    165.0,
+    180.0
+   ]
+  },
+  "hear the spot, all Margins | host": {
+   "n": 252,
+   "episodes": 21,
+   "right": [
+    96.83,
+    94.44,
+    98.81
+   ],
+   "near": [
+    0.4,
+    0.0,
+    1.19
+   ],
+   "none": [
+    2.78,
+    0.79,
+    4.76
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.678
+   ],
+   "heard_seconds_mean_p50_p95": [
+    18.6,
+    15.0,
+    30.0
+   ]
+  },
+  "hear the spot, all Margins | light": {
+   "n": 324,
+   "episodes": 27,
+   "right": [
+    97.22,
+    95.06,
+    99.07
+   ],
+   "near": [
+    0.31,
+    0.0,
+    0.93
+   ],
+   "none": [
+    2.47,
+    0.93,
+    4.32
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.642
+   ],
+   "heard_seconds_mean_p50_p95": [
+    24.1,
+    15.0,
+    60.0
+   ]
+  },
+  "hear the spot, all Margins | wrong": {
+   "n": 324,
+   "episodes": 27,
+   "none": [
+    99.38,
+    98.46,
+    100.0
+   ],
+   "false": [
+    0.62,
+    0.0,
+    1.54
+   ],
+   "heard_seconds_mean_p50_p95": [
+    142.5,
+    150.0,
+    180.0
+   ]
+  },
+  "hear the spot, one Margin | heavy": {
+   "n": 290,
+   "episodes": 27,
+   "right": [
+    95.17,
+    92.39,
+    97.64
+   ],
+   "near": [
+    0.34,
+    0.0,
+    1.07
+   ],
+   "none": [
+    4.48,
+    2.08,
+    7.02
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.628
+   ],
+   "heard_seconds_mean_p50_p95": [
+    47.1,
+    30.0,
+    135.0
+   ]
+  },
+  "hear the spot, one Margin | heavy, moment cut out": {
+   "n": 142,
+   "episodes": 27,
+   "none": [
+    100.0,
+    100.0,
+    100.0
+   ],
+   "heard_seconds_mean_p50_p95": [
+    168.3,
+    180.0,
+    180.0
+   ]
+  },
+  "hear the spot, one Margin | host": {
+   "n": 252,
+   "episodes": 21,
+   "right": [
+    96.83,
+    94.44,
+    98.81
+   ],
+   "near": [
+    0.4,
+    0.0,
+    1.19
+   ],
+   "none": [
+    2.78,
+    0.79,
+    4.76
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.646
+   ],
+   "heard_seconds_mean_p50_p95": [
+    21.6,
+    15.0,
+    30.0
+   ]
+  },
+  "hear the spot, one Margin | light": {
+   "n": 324,
+   "episodes": 27,
+   "right": [
+    97.22,
+    95.06,
+    99.07
+   ],
+   "near": [
+    0.31,
+    0.0,
+    0.93
+   ],
+   "none": [
+    2.47,
+    0.93,
+    4.32
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.642
+   ],
+   "heard_seconds_mean_p50_p95": [
+    36.5,
+    30.0,
+    90.0
+   ]
+  },
+  "hear the spot, one Margin | wrong": {
+   "n": 324,
+   "episodes": 27,
+   "none": [
+    99.38,
+    98.46,
+    100.0
+   ],
+   "false": [
+    0.62,
+    0.0,
+    1.54
+   ],
+   "heard_seconds_mean_p50_p95": [
+    133.2,
+    150.0,
+    180.0
+   ]
+  },
+  "infer between, all Margins | heavy": {
+   "n": 290,
+   "episodes": 27,
+   "right": [
+    86.55,
+    80.78,
+    91.38
+   ],
+   "near": [
+    0.34,
+    0.0,
+    1.06
+   ],
+   "none": [
+    12.41,
+    7.88,
+    17.9
+   ],
+   "wrong": [
+    0.69,
+    0.0,
+    2.11
+   ],
+   "error_seconds_p50_p95": [
+    0.497,
+    1.281
+   ],
+   "heard_seconds_mean_p50_p95": [
+    24.8,
+    15.0,
+    90.0
+   ]
+  },
+  "infer between, all Margins | heavy, moment cut out": {
+   "n": 142,
+   "episodes": 27,
+   "none": [
+    96.48,
+    89.84,
+    100.0
+   ],
+   "false": [
+    3.52,
+    0.0,
+    10.16
+   ],
+   "heard_seconds_mean_p50_p95": [
+    12.6,
+    0.0,
+    60.0
+   ]
+  },
+  "infer between, all Margins | host": {
+   "n": 252,
+   "episodes": 21,
+   "right": [
+    96.43,
+    94.44,
+    98.41
+   ],
+   "near": [
+    0.79,
+    0.0,
+    1.98
+   ],
+   "none": [
+    2.78,
+    0.79,
+    4.77
+   ],
+   "error_seconds_p50_p95": [
+    0.41,
+    1.462
+   ],
+   "heard_seconds_mean_p50_p95": [
+    6.7,
+    0.0,
+    45.0
+   ]
+  },
+  "infer between, all Margins | light": {
+   "n": 324,
+   "episodes": 27,
+   "right": [
+    83.02,
+    75.0,
+    89.51
+   ],
+   "near": [
+    0.93,
+    0.0,
+    2.16
+   ],
+   "none": [
+    15.43,
+    8.95,
+    23.16
+   ],
+   "wrong": [
+    0.62,
+    0.0,
+    1.85
+   ],
+   "error_seconds_p50_p95": [
+    0.386,
+    1.433
+   ],
+   "heard_seconds_mean_p50_p95": [
+    16.4,
+    0.0,
+    75.0
+   ]
+  },
+  "infer between, all Margins | wrong": {
+   "n": 324,
+   "episodes": 27,
+   "none": [
+    99.69,
+    99.07,
+    100.0
+   ],
+   "false": [
+    0.31,
+    0.0,
+    0.93
+   ],
+   "heard_seconds_mean_p50_p95": [
+    12.4,
+    0.0,
+    135.0
+   ]
+  }
+ },
+ "sparse-test-times_none": {
+  "hear the spot, all Margins | heavy": {
+   "n": 290,
+   "episodes": 27,
+   "right": [
+    94.48,
+    91.86,
+    96.97
+   ],
+   "near": [
+    0.34,
+    0.0,
+    1.07
+   ],
+   "none": [
+    5.17,
+    2.79,
+    7.69
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.626
+   ],
+   "heard_seconds_mean_p50_p95": [
+    35.7,
+    30.0,
+    128.25
+   ]
+  },
+  "hear the spot, all Margins | heavy, moment cut out": {
+   "n": 142,
+   "episodes": 27,
+   "none": [
+    100.0,
+    100.0,
+    100.0
+   ],
+   "heard_seconds_mean_p50_p95": [
+    153.3,
+    150.0,
+    180.0
+   ]
+  },
+  "hear the spot, all Margins | host": {
+   "n": 252,
+   "episodes": 21,
+   "right": [
+    93.65,
+    90.08,
+    96.83
+   ],
+   "near": [
+    0.4,
+    0.0,
+    1.19
+   ],
+   "none": [
+    5.95,
+    3.17,
+    8.73
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.688
+   ],
+   "heard_seconds_mean_p50_p95": [
+    27.6,
+    15.0,
+    111.75
+   ]
+  },
+  "hear the spot, all Margins | light": {
+   "n": 324,
+   "episodes": 27,
+   "right": [
+    95.06,
+    92.59,
+    97.22
+   ],
+   "near": [
+    0.31,
+    0.0,
+    0.93
+   ],
+   "none": [
+    4.63,
+    2.78,
+    6.48
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.632
+   ],
+   "heard_seconds_mean_p50_p95": [
+    36.2,
+    30.0,
+    132.75
+   ]
+  },
+  "hear the spot, all Margins | wrong": {
+   "n": 324,
+   "episodes": 27,
+   "none": [
+    99.69,
+    99.07,
+    100.0
+   ],
+   "false": [
+    0.31,
+    0.0,
+    0.93
+   ],
+   "heard_seconds_mean_p50_p95": [
+    156.5,
+    150.0,
+    180.0
+   ]
+  },
+  "hear the spot, one Margin | heavy": {
+   "n": 290,
+   "episodes": 27,
+   "right": [
+    93.45,
+    90.07,
+    96.54
+   ],
+   "near": [
+    0.34,
+    0.0,
+    1.07
+   ],
+   "none": [
+    6.21,
+    3.39,
+    9.34
+   ],
+   "error_seconds_p50_p95": [
+    0.205,
+    0.605
+   ],
+   "heard_seconds_mean_p50_p95": [
+    53.7,
+    45.0,
+    150.0
+   ]
+  },
+  "hear the spot, one Margin | heavy, moment cut out": {
+   "n": 142,
+   "episodes": 27,
+   "none": [
+    100.0,
+    100.0,
+    100.0
+   ],
+   "heard_seconds_mean_p50_p95": [
+    165.5,
+    180.0,
+    180.0
+   ]
+  },
+  "hear the spot, one Margin | host": {
+   "n": 252,
+   "episodes": 21,
+   "right": [
+    94.84,
+    92.06,
+    97.22
+   ],
+   "near": [
+    0.4,
+    0.0,
+    1.19
+   ],
+   "none": [
+    4.76,
+    2.78,
+    7.14
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.695
+   ],
+   "heard_seconds_mean_p50_p95": [
+    32.0,
+    30.0,
+    60.0
+   ]
+  },
+  "hear the spot, one Margin | light": {
+   "n": 324,
+   "episodes": 27,
+   "right": [
+    93.83,
+    91.67,
+    95.68
+   ],
+   "near": [
+    0.62,
+    0.0,
+    1.54
+   ],
+   "none": [
+    5.56,
+    3.7,
+    7.41
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.635
+   ],
+   "heard_seconds_mean_p50_p95": [
+    46.5,
+    30.0,
+    135.0
+   ]
+  },
+  "hear the spot, one Margin | wrong": {
+   "n": 324,
+   "episodes": 27,
+   "none": [
+    99.69,
+    99.07,
+    100.0
+   ],
+   "false": [
+    0.31,
+    0.0,
+    0.93
+   ],
+   "heard_seconds_mean_p50_p95": [
+    151.1,
+    150.0,
+    180.0
+   ]
+  },
+  "infer between, all Margins | heavy": {
+   "n": 290,
+   "episodes": 27,
+   "right": [
+    40.34,
+    32.65,
+    48.1
+   ],
+   "near": [
+    2.07,
+    0.34,
+    4.61
+   ],
+   "none": [
+    56.55,
+    48.65,
+    64.57
+   ],
+   "wrong": [
+    1.03,
+    0.0,
+    2.81
+   ],
+   "error_seconds_p50_p95": [
+    0.632,
+    2.552
+   ],
+   "heard_seconds_mean_p50_p95": [
+    58.4,
+    60.0,
+    135.0
+   ]
+  },
+  "infer between, all Margins | heavy, moment cut out": {
+   "n": 142,
+   "episodes": 27,
+   "none": [
+    95.77,
+    86.86,
+    100.0
+   ],
+   "false": [
+    4.23,
+    0.0,
+    13.14
+   ],
+   "heard_seconds_mean_p50_p95": [
+    13.1,
+    0.0,
+    60.0
+   ]
+  },
+  "infer between, all Margins | host": {
+   "n": 252,
+   "episodes": 21,
+   "right": [
+    60.71,
+    54.76,
+    67.06
+   ],
+   "near": [
+    5.95,
+    3.56,
+    9.13
+   ],
+   "none": [
+    31.75,
+    25.79,
+    38.1
+   ],
+   "wrong": [
+    1.59,
+    0.4,
+    3.17
+   ],
+   "error_seconds_p50_p95": [
+    0.651,
+    3.733
+   ],
+   "heard_seconds_mean_p50_p95": [
+    46.7,
+    45.0,
+    120.0
+   ]
+  },
+  "infer between, all Margins | light": {
+   "n": 324,
+   "episodes": 27,
+   "right": [
+    39.81,
+    33.33,
+    46.3
+   ],
+   "near": [
+    1.85,
+    0.0,
+    4.63
+   ],
+   "none": [
+    57.41,
+    50.0,
+    64.51
+   ],
+   "wrong": [
+    0.93,
+    0.0,
+    2.47
+   ],
+   "error_seconds_p50_p95": [
+    0.453,
+    2.407
+   ],
+   "heard_seconds_mean_p50_p95": [
+    58.1,
+    60.0,
+    120.0
+   ]
+  },
+  "infer between, all Margins | wrong": {
+   "n": 324,
+   "episodes": 27,
+   "none": [
+    100.0,
+    100.0,
+    100.0
+   ],
+   "heard_seconds_mean_p50_p95": [
+    12.5,
+    0.0,
+    135.0
+   ]
+  }
+ },
+ "spot-test": {
+  "app spot check | heavy": {
+   "n": 290,
+   "episodes": 27,
+   "right": [
+    56.21,
+    48.46,
+    63.38
+   ],
+   "near": [
+    13.45,
+    9.44,
+    18.24
+   ],
+   "wrong": [
+    30.34,
+    23.87,
+    37.68
+   ],
+   "error_seconds_p50_p95": [
+    1.465,
+    55.585
+   ],
+   "heard_seconds_mean_p50_p95": [
+    696.7,
+    660.0,
+    1230.0
+   ]
+  },
+  "app spot check | heavy, moment cut out": {
+   "n": 142,
+   "episodes": 27,
+   "false": [
+    100.0,
+    100.0,
+    100.0
+   ],
+   "heard_seconds_mean_p50_p95": [
+    635.7,
+    585.0,
+    1225.5
+   ]
+  },
+  "app spot check | host": {
+   "n": 252,
+   "episodes": 21,
+   "right": [
+    52.38,
+    44.83,
+    60.32
+   ],
+   "near": [
+    32.94,
+    26.59,
+    39.29
+   ],
+   "wrong": [
+    14.68,
+    10.71,
+    19.05
+   ],
+   "error_seconds_p50_p95": [
+    1.856,
+    8.413
+   ],
+   "heard_seconds_mean_p50_p95": [
+    318.6,
+    270.0,
+    480.0
+   ]
+  },
+  "app spot check | light": {
+   "n": 324,
+   "episodes": 27,
+   "right": [
+    61.42,
+    55.86,
+    66.67
+   ],
+   "near": [
+    19.75,
+    15.12,
+    24.69
+   ],
+   "none": [
+    0.62,
+    0.0,
+    1.54
+   ],
+   "wrong": [
+    18.21,
+    14.2,
+    22.84
+   ],
+   "error_seconds_p50_p95": [
+    1.294,
+    17.019
+   ],
+   "heard_seconds_mean_p50_p95": [
+    492.2,
+    510.0,
+    840.0
+   ]
+  },
+  "app spot check | wrong": {
+   "n": 324,
+   "episodes": 27,
+   "none": [
+    100.0,
+    100.0,
+    100.0
+   ],
+   "heard_seconds_mean_p50_p95": [
+    316.7,
+    300.0,
+    510.0
+   ]
+  }
+ },
+ "time-test": {
+  "sender time | heavy": {
+   "n": 290,
+   "episodes": 27,
+   "right": [
+    1.72,
+    0.0,
+    5.26
+   ],
+   "near": [
+    4.14,
+    0.0,
+    8.99
+   ],
+   "wrong": [
+    94.14,
+    86.94,
+    100.0
+   ],
+   "error_seconds_p50_p95": [
+    95.966,
+    316.876
+   ]
+  },
+  "sender time | heavy, moment cut out": {
+   "n": 142,
+   "episodes": 27,
+   "false": [
+    100.0,
+    100.0,
+    100.0
+   ]
+  },
+  "sender time | host": {
+   "n": 252,
+   "episodes": 21,
+   "right": [
+    76.19,
+    57.14,
+    90.48
+   ],
+   "wrong": [
+    23.81,
+    9.52,
+    42.86
+   ],
+   "error_seconds_p50_p95": [
+    0.013,
+    12.605
+   ]
+  },
+  "sender time | light": {
+   "n": 324,
+   "episodes": 27,
+   "right": [
+    11.73,
+    4.94,
+    19.14
+   ],
+   "near": [
+    0.62,
+    0.0,
+    1.85
+   ],
+   "wrong": [
+    87.65,
+    80.56,
+    94.44
+   ],
+   "error_seconds_p50_p95": [
+    72.605,
+    165.014
+   ]
+  },
+  "sender time | wrong": {
+   "n": 324,
+   "episodes": 27,
+   "false": [
+    100.0,
+    100.0,
+    100.0
+   ]
+  }
+ },
+ "words-test-app_0-n_60": {
+  "exact | 10 | heavy": {
+   "n": 1477,
+   "episodes": 27,
+   "right": [
+    53.96,
+    49.9,
+    58.0
+   ],
+   "near": [
+    0.07,
+    0.0,
+    0.2
+   ],
+   "ambiguous": [
+    0.61,
+    0.2,
+    1.1
+   ],
+   "none": [
+    45.29,
+    41.48,
+    49.12
+   ],
+   "wrong": [
+    0.07,
+    0.0,
+    0.2
+   ],
+   "error_seconds_p50_p95": [
+    0.203,
+    0.581
+   ]
+  },
+  "exact | 10 | heavy, moment cut out": {
+   "n": 246,
+   "episodes": 27,
+   "none": [
+    99.59,
+    98.71,
+    100.0
+   ],
+   "false": [
+    0.41,
+    0.0,
+    1.29
+   ]
+  },
+  "exact | 10 | host": {
+   "n": 1260,
+   "episodes": 21,
+   "right": [
+    52.3,
+    48.41,
+    55.95
+   ],
+   "near": [
+    0.08,
+    0.0,
+    0.24
+   ],
+   "ambiguous": [
+    0.4,
+    0.08,
+    0.79
+   ],
+   "none": [
+    47.22,
+    43.49,
+    51.11
+   ],
+   "error_seconds_p50_p95": [
+    0.204,
+    0.635
+   ]
+  },
+  "exact | 10 | light": {
+   "n": 1620,
+   "episodes": 27,
+   "right": [
+    54.63,
+    50.93,
+    58.4
+   ],
+   "near": [
+    0.06,
+    0.0,
+    0.19
+   ],
+   "ambiguous": [
+    0.31,
+    0.06,
+    0.62
+   ],
+   "none": [
+    45.0,
+    41.23,
+    48.7
+   ],
+   "error_seconds_p50_p95": [
+    0.2,
+    0.585
+   ]
+  },
+  "exact | 10 | wrong": {
+   "n": 1620,
+   "episodes": 27,
+   "ambiguous": [
+    0.06,
+    0.0,
+    0.19
+   ],
+   "none": [
+    99.63,
+    99.14,
+    100.0
+   ],
+   "false": [
+    0.31,
+    0.0,
+    0.8
+   ]
+  },
+  "exact | 12 | heavy": {
+   "n": 1477,
+   "episodes": 27,
+   "right": [
+    48.68,
+    44.42,
+    52.63
+   ],
+   "near": [
+    0.07,
+    0.0,
+    0.2
+   ],
+   "ambiguous": [
+    0.61,
+    0.2,
+    1.1
+   ],
+   "none": [
+    50.64,
+    46.75,
+    54.76
+   ],
+   "error_seconds_p50_p95": [
+    0.202,
+    0.565
+   ]
+  },
+  "exact | 12 | heavy, moment cut out": {
+   "n": 246,
+   "episodes": 27,
+   "none": [
+    99.59,
+    98.71,
+    100.0
+   ],
+   "false": [
+    0.41,
+    0.0,
+    1.29
+   ]
+  },
+  "exact | 12 | host": {
+   "n": 1260,
+   "episodes": 21,
+   "right": [
+    47.3,
+    42.93,
+    51.51
+   ],
+   "near": [
+    0.08,
+    0.0,
+    0.24
+   ],
+   "ambiguous": [
+    0.32,
+    0.0,
+    0.71
+   ],
+   "none": [
+    52.3,
+    48.02,
+    56.83
+   ],
+   "error_seconds_p50_p95": [
+    0.204,
+    0.629
+   ]
+  },
+  "exact | 12 | light": {
+   "n": 1620,
+   "episodes": 27,
+   "right": [
+    49.32,
+    45.25,
+    53.4
+   ],
+   "near": [
+    0.06,
+    0.0,
+    0.19
+   ],
+   "ambiguous": [
+    0.25,
+    0.0,
+    0.56
+   ],
+   "none": [
+    50.37,
+    46.36,
+    54.38
+   ],
+   "error_seconds_p50_p95": [
+    0.2,
+    0.566
+   ]
+  },
+  "exact | 12 | wrong": {
+   "n": 1620,
+   "episodes": 27,
+   "ambiguous": [
+    0.06,
+    0.0,
+    0.19
+   ],
+   "none": [
+    99.63,
+    99.14,
+    100.0
+   ],
+   "false": [
+    0.31,
+    0.0,
+    0.8
+   ]
+  },
+  "exact | 16 | heavy": {
+   "n": 1475,
+   "episodes": 27,
+   "right": [
+    39.25,
+    34.7,
+    43.46
+   ],
+   "near": [
+    0.07,
+    0.0,
+    0.2
+   ],
+   "ambiguous": [
+    0.41,
+    0.13,
+    0.76
+   ],
+   "none": [
+    60.27,
+    56.11,
+    64.69
+   ],
+   "error_seconds_p50_p95": [
+    0.202,
+    0.548
+   ]
+  },
+  "exact | 16 | heavy, moment cut out": {
+   "n": 246,
+   "episodes": 27,
+   "none": [
+    99.59,
+    98.71,
+    100.0
+   ],
+   "false": [
+    0.41,
+    0.0,
+    1.29
+   ]
+  },
+  "exact | 16 | host": {
+   "n": 1260,
+   "episodes": 21,
+   "right": [
+    37.14,
+    32.78,
+    41.35
+   ],
+   "near": [
+    0.08,
+    0.0,
+    0.24
+   ],
+   "ambiguous": [
+    0.24,
+    0.0,
+    0.63
+   ],
+   "none": [
+    62.46,
+    58.33,
+    66.83
+   ],
+   "wrong": [
+    0.08,
+    0.0,
+    0.24
+   ],
+   "error_seconds_p50_p95": [
+    0.204,
+    0.605
+   ]
+  },
+  "exact | 16 | light": {
+   "n": 1620,
+   "episodes": 27,
+   "right": [
+    39.44,
+    34.94,
+    43.83
+   ],
+   "near": [
+    0.06,
+    0.0,
+    0.19
+   ],
+   "ambiguous": [
+    0.19,
+    0.0,
+    0.49
+   ],
+   "none": [
+    60.25,
+    55.93,
+    64.75
+   ],
+   "wrong": [
+    0.06,
+    0.0,
+    0.19
+   ],
+   "error_seconds_p50_p95": [
+    0.204,
+    0.56
+   ]
+  },
+  "exact | 16 | wrong": {
+   "n": 1620,
+   "episodes": 27,
+   "none": [
+    99.75,
+    99.38,
+    100.0
+   ],
+   "false": [
+    0.25,
+    0.0,
+    0.62
+   ]
+  },
+  "exact | 20 | heavy": {
+   "n": 1473,
+   "episodes": 27,
+   "right": [
+    30.96,
+    26.91,
+    34.88
+   ],
+   "near": [
+    0.07,
+    0.0,
+    0.21
+   ],
+   "repeat": [
+    0.07,
+    0.0,
+    0.21
+   ],
+   "ambiguous": [
+    0.34,
+    0.07,
+    0.69
+   ],
+   "none": [
+    68.57,
+    64.67,
+    72.58
+   ],
+   "error_seconds_p50_p95": [
+    0.204,
+    0.548
+   ]
+  },
+  "exact | 20 | heavy, moment cut out": {
+   "n": 246,
+   "episodes": 27,
+   "none": [
+    99.59,
+    98.71,
+    100.0
+   ],
+   "false": [
+    0.41,
+    0.0,
+    1.29
+   ]
+  },
+  "exact | 20 | host": {
+   "n": 1260,
+   "episodes": 21,
+   "right": [
+    29.76,
+    25.71,
+    33.65
+   ],
+   "near": [
+    0.08,
+    0.0,
+    0.24
+   ],
+   "ambiguous": [
+    0.24,
+    0.0,
+    0.63
+   ],
+   "none": [
+    69.84,
+    66.03,
+    73.89
+   ],
+   "wrong": [
+    0.08,
+    0.0,
+    0.24
+   ],
+   "error_seconds_p50_p95": [
+    0.204,
+    0.605
+   ]
+  },
+  "exact | 20 | light": {
+   "n": 1620,
+   "episodes": 27,
+   "right": [
+    31.42,
+    27.47,
+    35.43
+   ],
+   "near": [
+    0.06,
+    0.0,
+    0.19
+   ],
+   "ambiguous": [
+    0.19,
+    0.0,
+    0.49
+   ],
+   "none": [
+    68.27,
+    64.26,
+    72.16
+   ],
+   "wrong": [
+    0.06,
+    0.0,
+    0.19
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.557
+   ]
+  },
+  "exact | 20 | wrong": {
+   "n": 1620,
+   "episodes": 27,
+   "none": [
+    99.75,
+    99.38,
+    100.0
+   ],
+   "false": [
+    0.25,
+    0.0,
+    0.62
+   ]
+  },
+  "exact | 3 | heavy": {
+   "n": 1482,
+   "episodes": 27,
+   "right": [
+    75.84,
+    72.67,
+    79.05
+   ],
+   "near": [
+    0.2,
+    0.0,
+    0.41
+   ],
+   "ambiguous": [
+    10.59,
+    8.25,
+    13.06
+   ],
+   "none": [
+    12.55,
+    10.85,
+    14.35
+   ],
+   "wrong": [
+    0.81,
+    0.41,
+    1.21
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.654
+   ]
+  },
+  "exact | 3 | heavy, moment cut out": {
+   "n": 246,
+   "episodes": 27,
+   "ambiguous": [
+    4.07,
+    1.23,
+    7.46
+   ],
+   "none": [
+    90.24,
+    85.22,
+    94.25
+   ],
+   "false": [
+    5.69,
+    2.67,
+    9.13
+   ]
+  },
+  "exact | 3 | host": {
+   "n": 1260,
+   "episodes": 21,
+   "right": [
+    74.29,
+    70.87,
+    77.7
+   ],
+   "near": [
+    0.24,
+    0.0,
+    0.48
+   ],
+   "ambiguous": [
+    11.51,
+    8.97,
+    14.21
+   ],
+   "none": [
+    13.1,
+    11.19,
+    15.16
+   ],
+   "wrong": [
+    0.87,
+    0.48,
+    1.35
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.783
+   ]
+  },
+  "exact | 3 | light": {
+   "n": 1620,
+   "episodes": 27,
+   "right": [
+    76.42,
+    73.15,
+    79.69
+   ],
+   "near": [
+    0.19,
+    0.0,
+    0.37
+   ],
+   "ambiguous": [
+    10.25,
+    7.84,
+    12.78
+   ],
+   "none": [
+    12.35,
+    10.68,
+    14.14
+   ],
+   "wrong": [
+    0.8,
+    0.43,
+    1.23
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.654
+   ]
+  },
+  "exact | 3 | wrong": {
+   "n": 1620,
+   "episodes": 27,
+   "ambiguous": [
+    1.73,
+    0.93,
+    2.53
+   ],
+   "none": [
+    95.56,
+    94.26,
+    96.73
+   ],
+   "false": [
+    2.72,
+    1.91,
+    3.58
+   ]
+  },
+  "exact | 30 | heavy": {
+   "n": 1472,
+   "episodes": 27,
+   "right": [
+    17.6,
+    13.92,
+    21.42
+   ],
+   "ambiguous": [
+    0.07,
+    0.0,
+    0.2
+   ],
+   "none": [
+    82.34,
+    78.45,
+    86.05
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.506
+   ]
+  },
+  "exact | 30 | heavy, moment cut out": {
+   "n": 246,
+   "episodes": 27,
+   "none": [
+    100.0,
+    100.0,
+    100.0
+   ]
+  },
+  "exact | 30 | host": {
+   "n": 1260,
+   "episodes": 21,
+   "right": [
+    15.95,
+    12.46,
+    19.37
+   ],
+   "ambiguous": [
+    0.16,
+    0.0,
+    0.48
+   ],
+   "none": [
+    83.89,
+    80.56,
+    87.38
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.695
+   ]
+  },
+  "exact | 30 | light": {
+   "n": 1620,
+   "episodes": 27,
+   "right": [
+    17.59,
+    13.89,
+    21.42
+   ],
+   "ambiguous": [
+    0.12,
+    0.0,
+    0.37
+   ],
+   "none": [
+    82.28,
+    78.46,
+    85.99
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.524
+   ]
+  },
+  "exact | 30 | wrong": {
+   "n": 1620,
+   "episodes": 27,
+   "none": [
+    99.88,
+    99.63,
+    100.0
+   ],
+   "false": [
+    0.12,
+    0.0,
+    0.37
+   ]
+  },
+  "exact | 4 | heavy": {
+   "n": 1482,
+   "episodes": 27,
+   "right": [
+    77.19,
+    74.42,
+    80.11
+   ],
+   "near": [
+    0.2,
+    0.0,
+    0.41
+   ],
+   "ambiguous": [
+    3.51,
+    2.44,
+    4.63
+   ],
+   "none": [
+    18.42,
+    15.99,
+    20.76
+   ],
+   "wrong": [
+    0.67,
+    0.33,
+    1.07
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.645
+   ]
+  },
+  "exact | 4 | heavy, moment cut out": {
+   "n": 246,
+   "episodes": 27,
+   "ambiguous": [
+    0.81,
+    0.0,
+    2.1
+   ],
+   "none": [
+    95.93,
+    93.45,
+    98.02
+   ],
+   "false": [
+    3.25,
+    1.49,
+    5.31
+   ]
+  },
+  "exact | 4 | host": {
+   "n": 1260,
+   "episodes": 21,
+   "right": [
+    76.19,
+    73.41,
+    78.89
+   ],
+   "near": [
+    0.24,
+    0.0,
+    0.48
+   ],
+   "ambiguous": [
+    3.65,
+    2.62,
+    4.76
+   ],
+   "none": [
+    19.29,
+    16.9,
+    21.9
+   ],
+   "wrong": [
+    0.63,
+    0.32,
+    0.95
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.761
+   ]
+  },
+  "exact | 4 | light": {
+   "n": 1620,
+   "episodes": 27,
+   "right": [
+    77.96,
+    75.43,
+    80.5
+   ],
+   "near": [
+    0.19,
+    0.0,
+    0.37
+   ],
+   "ambiguous": [
+    3.09,
+    2.16,
+    4.07
+   ],
+   "none": [
+    18.15,
+    15.93,
+    20.31
+   ],
+   "wrong": [
+    0.62,
+    0.31,
+    0.99
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.642
+   ]
+  },
+  "exact | 4 | wrong": {
+   "n": 1620,
+   "episodes": 27,
+   "ambiguous": [
+    0.31,
+    0.06,
+    0.56
+   ],
+   "none": [
+    98.46,
+    97.72,
+    99.07
+   ],
+   "false": [
+    1.23,
+    0.68,
+    1.91
+   ]
+  },
+  "exact | 5 | heavy": {
+   "n": 1481,
+   "episodes": 27,
+   "right": [
+    73.87,
+    70.87,
+    76.86
+   ],
+   "near": [
+    0.14,
+    0.0,
+    0.34
+   ],
+   "ambiguous": [
+    1.69,
+    1.03,
+    2.38
+   ],
+   "none": [
+    23.97,
+    21.36,
+    26.74
+   ],
+   "wrong": [
+    0.34,
+    0.07,
+    0.61
+   ],
+   "error_seconds_p50_p95": [
+    0.204,
+    0.607
+   ]
+  },
+  "exact | 5 | heavy, moment cut out": {
+   "n": 246,
+   "episodes": 27,
+   "ambiguous": [
+    0.41,
+    0.0,
+    1.3
+   ],
+   "none": [
+    97.97,
+    96.17,
+    99.27
+   ],
+   "false": [
+    1.63,
+    0.4,
+    3.25
+   ]
+  },
+  "exact | 5 | host": {
+   "n": 1260,
+   "episodes": 21,
+   "right": [
+    72.7,
+    70.0,
+    75.24
+   ],
+   "near": [
+    0.16,
+    0.0,
+    0.4
+   ],
+   "ambiguous": [
+    1.59,
+    1.03,
+    2.22
+   ],
+   "none": [
+    25.16,
+    22.54,
+    27.94
+   ],
+   "wrong": [
+    0.4,
+    0.08,
+    0.71
+   ],
+   "error_seconds_p50_p95": [
+    0.204,
+    0.705
+   ]
+  },
+  "exact | 5 | light": {
+   "n": 1620,
+   "episodes": 27,
+   "right": [
+    74.57,
+    71.79,
+    77.35
+   ],
+   "near": [
+    0.12,
+    0.0,
+    0.31
+   ],
+   "ambiguous": [
+    1.23,
+    0.74,
+    1.79
+   ],
+   "none": [
+    23.7,
+    21.11,
+    26.23
+   ],
+   "wrong": [
+    0.37,
+    0.12,
+    0.62
+   ],
+   "error_seconds_p50_p95": [
+    0.204,
+    0.61
+   ]
+  },
+  "exact | 5 | wrong": {
+   "n": 1620,
+   "episodes": 27,
+   "ambiguous": [
+    0.19,
+    0.0,
+    0.43
+   ],
+   "none": [
+    99.2,
+    98.52,
+    99.69
+   ],
+   "false": [
+    0.62,
+    0.19,
+    1.17
+   ]
+  },
+  "exact | 6 | heavy": {
+   "n": 1481,
+   "episodes": 27,
+   "right": [
+    69.21,
+    65.42,
+    72.91
+   ],
+   "near": [
+    0.07,
+    0.0,
+    0.2
+   ],
+   "ambiguous": [
+    1.08,
+    0.6,
+    1.69
+   ],
+   "none": [
+    29.51,
+    26.15,
+    32.95
+   ],
+   "wrong": [
+    0.14,
+    0.0,
+    0.34
+   ],
+   "error_seconds_p50_p95": [
+    0.205,
+    0.585
+   ]
+  },
+  "exact | 6 | heavy, moment cut out": {
+   "n": 246,
+   "episodes": 27,
+   "ambiguous": [
+    0.41,
+    0.0,
+    1.3
+   ],
+   "none": [
+    98.37,
+    96.77,
+    99.6
+   ],
+   "false": [
+    1.22,
+    0.0,
+    2.55
+   ]
+  },
+  "exact | 6 | host": {
+   "n": 1260,
+   "episodes": 21,
+   "right": [
+    67.3,
+    63.41,
+    70.72
+   ],
+   "near": [
+    0.08,
+    0.0,
+    0.24
+   ],
+   "ambiguous": [
+    0.95,
+    0.4,
+    1.59
+   ],
+   "none": [
+    31.51,
+    28.02,
+    35.16
+   ],
+   "wrong": [
+    0.16,
+    0.0,
+    0.4
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.657
+   ]
+  },
+  "exact | 6 | light": {
+   "n": 1620,
+   "episodes": 27,
+   "right": [
+    69.63,
+    66.05,
+    73.15
+   ],
+   "near": [
+    0.06,
+    0.0,
+    0.19
+   ],
+   "ambiguous": [
+    0.74,
+    0.31,
+    1.23
+   ],
+   "none": [
+    29.38,
+    26.05,
+    32.72
+   ],
+   "wrong": [
+    0.19,
+    0.0,
+    0.37
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.595
+   ]
+  },
+  "exact | 6 | wrong": {
+   "n": 1620,
+   "episodes": 27,
+   "ambiguous": [
+    0.12,
+    0.0,
+    0.31
+   ],
+   "none": [
+    99.32,
+    98.64,
+    99.81
+   ],
+   "false": [
+    0.56,
+    0.12,
+    1.11
+   ]
+  },
+  "exact | 7 | heavy": {
+   "n": 1481,
+   "episodes": 27,
+   "right": [
+    64.42,
+    60.27,
+    68.56
+   ],
+   "near": [
+    0.07,
+    0.0,
+    0.2
+   ],
+   "ambiguous": [
+    0.88,
+    0.41,
+    1.42
+   ],
+   "none": [
+    34.57,
+    30.65,
+    38.44
+   ],
+   "wrong": [
+    0.07,
+    0.0,
+    0.2
+   ],
+   "error_seconds_p50_p95": [
+    0.204,
+    0.565
+   ]
+  },
+  "exact | 7 | heavy, moment cut out": {
+   "n": 246,
+   "episodes": 27,
+   "none": [
+    99.19,
+    97.9,
+    100.0
+   ],
+   "false": [
+    0.81,
+    0.0,
+    2.1
+   ]
+  },
+  "exact | 7 | host": {
+   "n": 1260,
+   "episodes": 21,
+   "right": [
+    62.78,
+    58.41,
+    66.67
+   ],
+   "near": [
+    0.08,
+    0.0,
+    0.24
+   ],
+   "ambiguous": [
+    0.71,
+    0.32,
+    1.19
+   ],
+   "none": [
+    36.43,
+    32.62,
+    40.71
+   ],
+   "error_seconds_p50_p95": [
+    0.204,
+    0.613
+   ]
+  },
+  "exact | 7 | light": {
+   "n": 1620,
+   "episodes": 27,
+   "right": [
+    64.75,
+    60.86,
+    68.71
+   ],
+   "near": [
+    0.06,
+    0.0,
+    0.19
+   ],
+   "ambiguous": [
+    0.56,
+    0.19,
+    0.99
+   ],
+   "none": [
+    34.57,
+    30.68,
+    38.21
+   ],
+   "wrong": [
+    0.06,
+    0.0,
+    0.19
+   ],
+   "error_seconds_p50_p95": [
+    0.204,
+    0.567
+   ]
+  },
+  "exact | 7 | wrong": {
+   "n": 1620,
+   "episodes": 27,
+   "ambiguous": [
+    0.12,
+    0.0,
+    0.31
+   ],
+   "none": [
+    99.44,
+    98.83,
+    99.88
+   ],
+   "false": [
+    0.43,
+    0.06,
+    0.93
+   ]
+  },
+  "exact | 8 | heavy": {
+   "n": 1481,
+   "episodes": 27,
+   "right": [
+    60.43,
+    56.03,
+    64.75
+   ],
+   "near": [
+    0.07,
+    0.0,
+    0.2
+   ],
+   "ambiguous": [
+    0.74,
+    0.27,
+    1.29
+   ],
+   "none": [
+    38.62,
+    34.61,
+    42.67
+   ],
+   "wrong": [
+    0.14,
+    0.0,
+    0.34
+   ],
+   "error_seconds_p50_p95": [
+    0.204,
+    0.582
+   ]
+  },
+  "exact | 8 | heavy, moment cut out": {
+   "n": 246,
+   "episodes": 27,
+   "none": [
+    99.59,
+    98.71,
+    100.0
+   ],
+   "false": [
+    0.41,
+    0.0,
+    1.29
+   ]
+  },
+  "exact | 8 | host": {
+   "n": 1260,
+   "episodes": 21,
+   "right": [
+    58.49,
+    53.89,
+    62.54
+   ],
+   "near": [
+    0.08,
+    0.0,
+    0.24
+   ],
+   "ambiguous": [
+    0.56,
+    0.16,
+    1.03
+   ],
+   "none": [
+    40.79,
+    36.75,
+    45.32
+   ],
+   "wrong": [
+    0.08,
+    0.0,
+    0.24
+   ],
+   "error_seconds_p50_p95": [
+    0.204,
+    0.628
+   ]
+  },
+  "exact | 8 | light": {
+   "n": 1620,
+   "episodes": 27,
+   "right": [
+    60.86,
+    56.73,
+    65.0
+   ],
+   "near": [
+    0.06,
+    0.0,
+    0.19
+   ],
+   "ambiguous": [
+    0.49,
+    0.19,
+    0.93
+   ],
+   "none": [
+    38.58,
+    34.57,
+    42.65
+   ],
+   "error_seconds_p50_p95": [
+    0.204,
+    0.567
+   ]
+  },
+  "exact | 8 | wrong": {
+   "n": 1620,
+   "episodes": 27,
+   "ambiguous": [
+    0.12,
+    0.0,
+    0.31
+   ],
+   "none": [
+    99.44,
+    98.83,
+    99.88
+   ],
+   "false": [
+    0.43,
+    0.06,
+    0.93
+   ]
+  }
+ },
+ "words-test-app_1-lengths_6.8.10.12.16.20.30-n_15": {
+  "app | 10 | heavy": {
+   "n": 362,
+   "episodes": 27,
+   "right": [
+    92.82,
+    90.16,
+    95.23
+   ],
+   "near": [
+    0.55,
+    0.0,
+    1.39
+   ],
+   "ambiguous": [
+    0.55,
+    0.0,
+    1.42
+   ],
+   "none": [
+    6.08,
+    4.04,
+    8.29
+   ],
+   "error_seconds_p50_p95": [
+    0.212,
+    0.637
+   ]
+  },
+  "app | 10 | heavy, moment cut out": {
+   "n": 150,
+   "episodes": 27,
+   "ambiguous": [
+    0.67,
+    0.0,
+    2.13
+   ],
+   "none": [
+    94.0,
+    89.47,
+    97.53
+   ],
+   "false": [
+    5.33,
+    2.05,
+    9.42
+   ]
+  },
+  "app | 10 | host": {
+   "n": 315,
+   "episodes": 21,
+   "right": [
+    91.11,
+    88.25,
+    93.34
+   ],
+   "near": [
+    0.63,
+    0.0,
+    1.59
+   ],
+   "ambiguous": [
+    1.59,
+    0.32,
+    2.86
+   ],
+   "none": [
+    6.67,
+    4.76,
+    8.89
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.676
+   ]
+  },
+  "app | 10 | light": {
+   "n": 405,
+   "episodes": 27,
+   "right": [
+    91.85,
+    89.14,
+    94.32
+   ],
+   "near": [
+    0.49,
+    0.0,
+    1.23
+   ],
+   "ambiguous": [
+    1.23,
+    0.25,
+    2.22
+   ],
+   "none": [
+    6.42,
+    4.44,
+    8.64
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.625
+   ]
+  },
+  "app | 10 | wrong": {
+   "n": 405,
+   "episodes": 27,
+   "ambiguous": [
+    0.49,
+    0.0,
+    1.23
+   ],
+   "none": [
+    98.52,
+    97.04,
+    99.75
+   ],
+   "false": [
+    0.99,
+    0.0,
+    2.22
+   ]
+  },
+  "app | 12 | heavy": {
+   "n": 362,
+   "episodes": 27,
+   "right": [
+    93.09,
+    90.38,
+    95.59
+   ],
+   "near": [
+    0.55,
+    0.0,
+    1.39
+   ],
+   "ambiguous": [
+    0.55,
+    0.0,
+    1.42
+   ],
+   "none": [
+    5.8,
+    3.56,
+    8.2
+   ],
+   "error_seconds_p50_p95": [
+    0.213,
+    0.646
+   ]
+  },
+  "app | 12 | heavy, moment cut out": {
+   "n": 150,
+   "episodes": 27,
+   "ambiguous": [
+    0.67,
+    0.0,
+    2.13
+   ],
+   "none": [
+    92.67,
+    87.07,
+    97.18
+   ],
+   "false": [
+    6.67,
+    2.74,
+    11.18
+   ]
+  },
+  "app | 12 | host": {
+   "n": 315,
+   "episodes": 21,
+   "right": [
+    91.75,
+    88.57,
+    94.6
+   ],
+   "near": [
+    0.63,
+    0.0,
+    1.59
+   ],
+   "ambiguous": [
+    1.59,
+    0.32,
+    2.86
+   ],
+   "none": [
+    6.03,
+    3.49,
+    9.21
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.673
+   ]
+  },
+  "app | 12 | light": {
+   "n": 405,
+   "episodes": 27,
+   "right": [
+    92.35,
+    89.38,
+    95.06
+   ],
+   "near": [
+    0.49,
+    0.0,
+    1.23
+   ],
+   "ambiguous": [
+    1.23,
+    0.25,
+    2.22
+   ],
+   "none": [
+    5.93,
+    3.46,
+    8.4
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.636
+   ]
+  },
+  "app | 12 | wrong": {
+   "n": 405,
+   "episodes": 27,
+   "ambiguous": [
+    0.49,
+    0.0,
+    1.23
+   ],
+   "none": [
+    98.52,
+    97.04,
+    99.75
+   ],
+   "false": [
+    0.99,
+    0.0,
+    2.22
+   ]
+  },
+  "app | 16 | heavy": {
+   "n": 361,
+   "episodes": 27,
+   "right": [
+    96.12,
+    94.0,
+    97.99
+   ],
+   "near": [
+    0.55,
+    0.0,
+    1.41
+   ],
+   "ambiguous": [
+    0.28,
+    0.0,
+    0.86
+   ],
+   "none": [
+    3.05,
+    1.63,
+    4.64
+   ],
+   "error_seconds_p50_p95": [
+    0.212,
+    0.651
+   ]
+  },
+  "app | 16 | heavy, moment cut out": {
+   "n": 150,
+   "episodes": 27,
+   "none": [
+    94.0,
+    89.68,
+    97.86
+   ],
+   "false": [
+    6.0,
+    2.14,
+    10.32
+   ]
+  },
+  "app | 16 | host": {
+   "n": 315,
+   "episodes": 21,
+   "right": [
+    95.56,
+    93.65,
+    97.46
+   ],
+   "near": [
+    0.63,
+    0.0,
+    1.59
+   ],
+   "ambiguous": [
+    1.27,
+    0.32,
+    2.54
+   ],
+   "none": [
+    2.54,
+    0.95,
+    4.13
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.683
+   ]
+  },
+  "app | 16 | light": {
+   "n": 405,
+   "episodes": 27,
+   "right": [
+    96.05,
+    94.32,
+    97.53
+   ],
+   "near": [
+    0.49,
+    0.0,
+    1.23
+   ],
+   "ambiguous": [
+    0.99,
+    0.25,
+    1.98
+   ],
+   "none": [
+    2.47,
+    1.23,
+    3.95
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.637
+   ]
+  },
+  "app | 16 | wrong": {
+   "n": 405,
+   "episodes": 27,
+   "ambiguous": [
+    0.25,
+    0.0,
+    0.74
+   ],
+   "none": [
+    98.77,
+    97.53,
+    99.75
+   ],
+   "false": [
+    0.99,
+    0.0,
+    2.22
+   ]
+  },
+  "app | 20 | heavy": {
+   "n": 359,
+   "episodes": 27,
+   "right": [
+    96.38,
+    94.1,
+    98.3
+   ],
+   "near": [
+    0.56,
+    0.0,
+    1.41
+   ],
+   "ambiguous": [
+    0.28,
+    0.0,
+    0.86
+   ],
+   "none": [
+    2.79,
+    1.11,
+    4.88
+   ],
+   "error_seconds_p50_p95": [
+    0.211,
+    0.652
+   ]
+  },
+  "app | 20 | heavy, moment cut out": {
+   "n": 150,
+   "episodes": 27,
+   "none": [
+    94.0,
+    89.68,
+    97.86
+   ],
+   "false": [
+    6.0,
+    2.14,
+    10.32
+   ]
+  },
+  "app | 20 | host": {
+   "n": 315,
+   "episodes": 21,
+   "right": [
+    95.87,
+    93.65,
+    97.78
+   ],
+   "near": [
+    0.63,
+    0.0,
+    1.59
+   ],
+   "ambiguous": [
+    1.27,
+    0.32,
+    2.54
+   ],
+   "none": [
+    2.22,
+    0.63,
+    4.44
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.682
+   ]
+  },
+  "app | 20 | light": {
+   "n": 405,
+   "episodes": 27,
+   "right": [
+    96.54,
+    94.57,
+    98.27
+   ],
+   "near": [
+    0.49,
+    0.0,
+    1.23
+   ],
+   "ambiguous": [
+    0.99,
+    0.25,
+    1.98
+   ],
+   "none": [
+    1.98,
+    0.49,
+    3.7
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.637
+   ]
+  },
+  "app | 20 | wrong": {
+   "n": 405,
+   "episodes": 27,
+   "ambiguous": [
+    0.25,
+    0.0,
+    0.74
+   ],
+   "none": [
+    98.77,
+    97.53,
+    99.75
+   ],
+   "false": [
+    0.99,
+    0.0,
+    2.22
+   ]
+  },
+  "app | 30 | heavy": {
+   "n": 359,
+   "episodes": 27,
+   "right": [
+    95.26,
+    92.98,
+    97.33
+   ],
+   "near": [
+    0.56,
+    0.0,
+    1.41
+   ],
+   "repeat": [
+    0.28,
+    0.0,
+    0.86
+   ],
+   "none": [
+    3.9,
+    2.21,
+    5.71
+   ],
+   "error_seconds_p50_p95": [
+    0.212,
+    0.681
+   ]
+  },
+  "app | 30 | heavy, moment cut out": {
+   "n": 150,
+   "episodes": 27,
+   "none": [
+    95.33,
+    91.1,
+    98.69
+   ],
+   "false": [
+    4.67,
+    1.31,
+    8.9
+   ]
+  },
+  "app | 30 | host": {
+   "n": 315,
+   "episodes": 21,
+   "right": [
+    95.56,
+    93.65,
+    97.46
+   ],
+   "near": [
+    0.63,
+    0.0,
+    1.59
+   ],
+   "ambiguous": [
+    0.95,
+    0.0,
+    1.9
+   ],
+   "none": [
+    2.86,
+    1.27,
+    4.76
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.683
+   ]
+  },
+  "app | 30 | light": {
+   "n": 405,
+   "episodes": 27,
+   "right": [
+    96.3,
+    94.31,
+    98.02
+   ],
+   "near": [
+    0.49,
+    0.0,
+    1.23
+   ],
+   "ambiguous": [
+    0.99,
+    0.25,
+    1.98
+   ],
+   "none": [
+    2.22,
+    0.74,
+    3.7
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.64
+   ]
+  },
+  "app | 30 | wrong": {
+   "n": 405,
+   "episodes": 27,
+   "ambiguous": [
+    0.25,
+    0.0,
+    0.74
+   ],
+   "none": [
+    98.52,
+    97.04,
+    99.75
+   ],
+   "false": [
+    1.23,
+    0.25,
+    2.47
+   ]
+  },
+  "app | 6 | heavy": {
+   "n": 363,
+   "episodes": 27,
+   "right": [
+    73.55,
+    69.25,
+    78.08
+   ],
+   "near": [
+    0.28,
+    0.0,
+    0.86
+   ],
+   "ambiguous": [
+    1.38,
+    0.52,
+    2.71
+   ],
+   "none": [
+    5.51,
+    3.46,
+    7.99
+   ],
+   "wrong": [
+    0.83,
+    0.0,
+    1.7
+   ],
+   "error_seconds_p50_p95": [
+    0.213,
+    0.625
+   ]
+  },
+  "app | 6 | heavy, moment cut out": {
+   "n": 150,
+   "episodes": 27,
+   "ambiguous": [
+    1.33,
+    0.0,
+    3.38
+   ],
+   "none": [
+    72.0,
+    64.94,
+    78.71
+   ],
+   "false": [
+    8.0,
+    4.19,
+    12.33
+   ]
+  },
+  "app | 6 | host": {
+   "n": 315,
+   "episodes": 21,
+   "right": [
+    73.02,
+    69.83,
+    76.83
+   ],
+   "near": [
+    0.32,
+    0.0,
+    0.95
+   ],
+   "ambiguous": [
+    2.22,
+    0.95,
+    3.81
+   ],
+   "none": [
+    6.35,
+    4.13,
+    8.58
+   ],
+   "wrong": [
+    0.95,
+    0.0,
+    1.9
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.689
+   ]
+  },
+  "app | 6 | light": {
+   "n": 405,
+   "episodes": 27,
+   "right": [
+    72.84,
+    69.38,
+    76.79
+   ],
+   "near": [
+    0.25,
+    0.0,
+    0.74
+   ],
+   "ambiguous": [
+    1.73,
+    0.74,
+    2.96
+   ],
+   "none": [
+    5.68,
+    3.7,
+    7.9
+   ],
+   "wrong": [
+    0.74,
+    0.0,
+    1.48
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.62
+   ]
+  },
+  "app | 6 | wrong": {
+   "n": 405,
+   "episodes": 27,
+   "ambiguous": [
+    0.74,
+    0.0,
+    1.73
+   ],
+   "none": [
+    78.02,
+    74.07,
+    82.22
+   ],
+   "false": [
+    2.47,
+    1.23,
+    3.95
+   ]
+  },
+  "app | 8 | heavy": {
+   "n": 363,
+   "episodes": 27,
+   "right": [
+    91.18,
+    88.48,
+    93.67
+   ],
+   "near": [
+    0.55,
+    0.0,
+    1.39
+   ],
+   "ambiguous": [
+    0.83,
+    0.0,
+    1.94
+   ],
+   "none": [
+    7.44,
+    5.32,
+    9.7
+   ],
+   "error_seconds_p50_p95": [
+    0.216,
+    0.642
+   ]
+  },
+  "app | 8 | heavy, moment cut out": {
+   "n": 150,
+   "episodes": 27,
+   "ambiguous": [
+    0.67,
+    0.0,
+    2.13
+   ],
+   "none": [
+    94.0,
+    89.47,
+    97.53
+   ],
+   "false": [
+    5.33,
+    2.05,
+    9.42
+   ]
+  },
+  "app | 8 | host": {
+   "n": 315,
+   "episodes": 21,
+   "right": [
+    89.84,
+    87.3,
+    92.06
+   ],
+   "near": [
+    0.63,
+    0.0,
+    1.59
+   ],
+   "ambiguous": [
+    1.59,
+    0.32,
+    2.86
+   ],
+   "none": [
+    7.94,
+    5.71,
+    10.48
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.681
+   ]
+  },
+  "app | 8 | light": {
+   "n": 405,
+   "episodes": 27,
+   "right": [
+    90.37,
+    88.15,
+    92.35
+   ],
+   "near": [
+    0.49,
+    0.0,
+    1.23
+   ],
+   "ambiguous": [
+    1.23,
+    0.25,
+    2.22
+   ],
+   "none": [
+    7.9,
+    5.92,
+    9.88
+   ],
+   "error_seconds_p50_p95": [
+    0.213,
+    0.63
+   ]
+  },
+  "app | 8 | wrong": {
+   "n": 405,
+   "episodes": 27,
+   "ambiguous": [
+    0.49,
+    0.0,
+    1.23
+   ],
+   "none": [
+    98.27,
+    96.54,
+    99.75
+   ],
+   "false": [
+    1.23,
+    0.25,
+    2.47
+   ]
+  },
+  "app, one word slipped | 12 | heavy": {
+   "n": 362,
+   "episodes": 27,
+   "right": [
+    89.78,
+    86.52,
+    92.7
+   ],
+   "near": [
+    0.28,
+    0.0,
+    0.84
+   ],
+   "ambiguous": [
+    0.55,
+    0.0,
+    1.42
+   ],
+   "none": [
+    9.39,
+    6.59,
+    12.67
+   ],
+   "error_seconds_p50_p95": [
+    0.214,
+    0.654
+   ]
+  },
+  "app, one word slipped | 12 | heavy, moment cut out": {
+   "n": 150,
+   "episodes": 27,
+   "none": [
+    95.33,
+    91.39,
+    98.62
+   ],
+   "false": [
+    4.67,
+    1.38,
+    8.61
+   ]
+  },
+  "app, one word slipped | 12 | host": {
+   "n": 315,
+   "episodes": 21,
+   "right": [
+    88.25,
+    84.44,
+    91.75
+   ],
+   "near": [
+    0.32,
+    0.0,
+    0.95
+   ],
+   "ambiguous": [
+    1.59,
+    0.32,
+    2.86
+   ],
+   "none": [
+    9.84,
+    6.35,
+    13.65
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.687
+   ]
+  },
+  "app, one word slipped | 12 | light": {
+   "n": 405,
+   "episodes": 27,
+   "right": [
+    89.14,
+    85.92,
+    92.1
+   ],
+   "near": [
+    0.25,
+    0.0,
+    0.74
+   ],
+   "ambiguous": [
+    1.23,
+    0.25,
+    2.22
+   ],
+   "none": [
+    9.38,
+    6.42,
+    12.59
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.64
+   ]
+  },
+  "app, one word slipped | 12 | wrong": {
+   "n": 405,
+   "episodes": 27,
+   "ambiguous": [
+    0.25,
+    0.0,
+    0.74
+   ],
+   "none": [
+    98.77,
+    97.53,
+    99.75
+   ],
+   "false": [
+    0.99,
+    0.0,
+    2.22
+   ]
+  },
+  "app, one word slipped | 20 | heavy": {
+   "n": 359,
+   "episodes": 27,
+   "right": [
+    94.43,
+    91.76,
+    96.95
+   ],
+   "near": [
+    0.56,
+    0.0,
+    1.41
+   ],
+   "repeat": [
+    0.28,
+    0.0,
+    0.86
+   ],
+   "none": [
+    4.74,
+    2.47,
+    7.2
+   ],
+   "error_seconds_p50_p95": [
+    0.214,
+    0.686
+   ]
+  },
+  "app, one word slipped | 20 | heavy, moment cut out": {
+   "n": 150,
+   "episodes": 27,
+   "none": [
+    94.0,
+    89.68,
+    97.86
+   ],
+   "false": [
+    6.0,
+    2.14,
+    10.32
+   ]
+  },
+  "app, one word slipped | 20 | host": {
+   "n": 315,
+   "episodes": 21,
+   "right": [
+    94.29,
+    91.75,
+    96.51
+   ],
+   "near": [
+    0.63,
+    0.0,
+    1.59
+   ],
+   "ambiguous": [
+    1.27,
+    0.32,
+    2.54
+   ],
+   "none": [
+    3.81,
+    1.59,
+    6.35
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.687
+   ]
+  },
+  "app, one word slipped | 20 | light": {
+   "n": 405,
+   "episodes": 27,
+   "right": [
+    94.81,
+    92.59,
+    96.79
+   ],
+   "near": [
+    0.49,
+    0.0,
+    1.23
+   ],
+   "ambiguous": [
+    0.99,
+    0.25,
+    1.98
+   ],
+   "none": [
+    3.7,
+    1.73,
+    5.93
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.639
+   ]
+  },
+  "app, one word slipped | 20 | wrong": {
+   "n": 405,
+   "episodes": 27,
+   "ambiguous": [
+    0.25,
+    0.0,
+    0.74
+   ],
+   "none": [
+    98.77,
+    97.53,
+    99.75
+   ],
+   "false": [
+    0.99,
+    0.0,
+    2.22
+   ]
+  },
+  "app, one word slipped | 8 | heavy": {
+   "n": 363,
+   "episodes": 27,
+   "right": [
+    85.95,
+    82.86,
+    88.74
+   ],
+   "near": [
+    0.28,
+    0.0,
+    0.86
+   ],
+   "ambiguous": [
+    0.83,
+    0.0,
+    1.94
+   ],
+   "none": [
+    11.85,
+    9.14,
+    14.57
+   ],
+   "error_seconds_p50_p95": [
+    0.217,
+    0.638
+   ]
+  },
+  "app, one word slipped | 8 | heavy, moment cut out": {
+   "n": 150,
+   "episodes": 27,
+   "ambiguous": [
+    0.67,
+    0.0,
+    2.13
+   ],
+   "none": [
+    94.67,
+    90.07,
+    98.11
+   ],
+   "false": [
+    4.67,
+    1.38,
+    8.61
+   ]
+  },
+  "app, one word slipped | 8 | host": {
+   "n": 315,
+   "episodes": 21,
+   "right": [
+    85.08,
+    82.54,
+    87.62
+   ],
+   "near": [
+    0.32,
+    0.0,
+    0.95
+   ],
+   "ambiguous": [
+    1.59,
+    0.32,
+    2.86
+   ],
+   "none": [
+    11.75,
+    8.89,
+    14.29
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.668
+   ]
+  },
+  "app, one word slipped | 8 | light": {
+   "n": 405,
+   "episodes": 27,
+   "right": [
+    85.68,
+    82.96,
+    88.4
+   ],
+   "near": [
+    0.25,
+    0.0,
+    0.74
+   ],
+   "ambiguous": [
+    1.23,
+    0.25,
+    2.22
+   ],
+   "none": [
+    11.85,
+    9.14,
+    14.32
+   ],
+   "error_seconds_p50_p95": [
+    0.215,
+    0.63
+   ]
+  },
+  "app, one word slipped | 8 | wrong": {
+   "n": 405,
+   "episodes": 27,
+   "ambiguous": [
+    0.49,
+    0.0,
+    1.23
+   ],
+   "none": [
+    97.28,
+    95.31,
+    99.01
+   ],
+   "false": [
+    1.23,
+    0.25,
+    2.47
+   ]
+  },
+  "exact | 10 | heavy": {
+   "n": 362,
+   "episodes": 27,
+   "right": [
+    53.59,
+    46.59,
+    60.43
+   ],
+   "ambiguous": [
+    0.55,
+    0.0,
+    1.42
+   ],
+   "none": [
+    45.86,
+    39.01,
+    52.69
+   ],
+   "error_seconds_p50_p95": [
+    0.211,
+    0.578
+   ]
+  },
+  "exact | 10 | heavy, moment cut out": {
+   "n": 150,
+   "episodes": 27,
+   "none": [
+    99.33,
+    97.87,
+    100.0
+   ],
+   "false": [
+    0.67,
+    0.0,
+    2.13
+   ]
+  },
+  "exact | 10 | host": {
+   "n": 315,
+   "episodes": 21,
+   "right": [
+    52.7,
+    45.71,
+    59.37
+   ],
+   "ambiguous": [
+    0.95,
+    0.0,
+    1.9
+   ],
+   "none": [
+    46.35,
+    39.68,
+    53.65
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.616
+   ]
+  },
+  "exact | 10 | light": {
+   "n": 405,
+   "episodes": 27,
+   "right": [
+    53.33,
+    47.16,
+    59.51
+   ],
+   "ambiguous": [
+    0.74,
+    0.0,
+    1.48
+   ],
+   "none": [
+    45.93,
+    39.75,
+    52.1
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.596
+   ]
+  },
+  "exact | 10 | wrong": {
+   "n": 405,
+   "episodes": 27,
+   "ambiguous": [
+    0.25,
+    0.0,
+    0.74
+   ],
+   "none": [
+    99.01,
+    97.78,
+    100.0
+   ],
+   "false": [
+    0.74,
+    0.0,
+    1.98
+   ]
+  },
+  "exact | 12 | heavy": {
+   "n": 362,
+   "episodes": 27,
+   "right": [
+    48.62,
+    41.29,
+    55.65
+   ],
+   "ambiguous": [
+    0.55,
+    0.0,
+    1.42
+   ],
+   "none": [
+    50.83,
+    43.9,
+    58.06
+   ],
+   "error_seconds_p50_p95": [
+    0.21,
+    0.595
+   ]
+  },
+  "exact | 12 | heavy, moment cut out": {
+   "n": 150,
+   "episodes": 27,
+   "none": [
+    99.33,
+    97.87,
+    100.0
+   ],
+   "false": [
+    0.67,
+    0.0,
+    2.13
+   ]
+  },
+  "exact | 12 | host": {
+   "n": 315,
+   "episodes": 21,
+   "right": [
+    48.25,
+    40.63,
+    55.24
+   ],
+   "ambiguous": [
+    0.63,
+    0.0,
+    1.59
+   ],
+   "none": [
+    51.11,
+    44.13,
+    58.41
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.611
+   ]
+  },
+  "exact | 12 | light": {
+   "n": 405,
+   "episodes": 27,
+   "right": [
+    47.9,
+    41.23,
+    54.57
+   ],
+   "ambiguous": [
+    0.49,
+    0.0,
+    1.23
+   ],
+   "none": [
+    51.6,
+    45.19,
+    58.27
+   ],
+   "error_seconds_p50_p95": [
+    0.206,
+    0.597
+   ]
+  },
+  "exact | 12 | wrong": {
+   "n": 405,
+   "episodes": 27,
+   "ambiguous": [
+    0.25,
+    0.0,
+    0.74
+   ],
+   "none": [
+    99.01,
+    97.78,
+    100.0
+   ],
+   "false": [
+    0.74,
+    0.0,
+    1.98
+   ]
+  },
+  "exact | 16 | heavy": {
+   "n": 361,
+   "episodes": 27,
+   "right": [
+    39.61,
+    32.67,
+    46.01
+   ],
+   "ambiguous": [
+    0.28,
+    0.0,
+    0.86
+   ],
+   "none": [
+    60.11,
+    53.65,
+    67.14
+   ],
+   "error_seconds_p50_p95": [
+    0.217,
+    0.545
+   ]
+  },
+  "exact | 16 | heavy, moment cut out": {
+   "n": 150,
+   "episodes": 27,
+   "none": [
+    99.33,
+    97.87,
+    100.0
+   ],
+   "false": [
+    0.67,
+    0.0,
+    2.13
+   ]
+  },
+  "exact | 16 | host": {
+   "n": 315,
+   "episodes": 21,
+   "right": [
+    39.37,
+    32.38,
+    46.35
+   ],
+   "ambiguous": [
+    0.32,
+    0.0,
+    0.95
+   ],
+   "none": [
+    60.0,
+    53.02,
+    67.3
+   ],
+   "wrong": [
+    0.32,
+    0.0,
+    0.95
+   ],
+   "error_seconds_p50_p95": [
+    0.215,
+    0.589
+   ]
+  },
+  "exact | 16 | light": {
+   "n": 405,
+   "episodes": 27,
+   "right": [
+    39.01,
+    32.59,
+    45.43
+   ],
+   "ambiguous": [
+    0.25,
+    0.0,
+    0.74
+   ],
+   "none": [
+    60.49,
+    54.07,
+    66.91
+   ],
+   "wrong": [
+    0.25,
+    0.0,
+    0.74
+   ],
+   "error_seconds_p50_p95": [
+    0.22,
+    0.561
+   ]
+  },
+  "exact | 16 | wrong": {
+   "n": 405,
+   "episodes": 27,
+   "none": [
+    99.26,
+    98.02,
+    100.0
+   ],
+   "false": [
+    0.74,
+    0.0,
+    1.98
+   ]
+  },
+  "exact | 20 | heavy": {
+   "n": 359,
+   "episodes": 27,
+   "right": [
+    32.31,
+    25.99,
+    38.53
+   ],
+   "repeat": [
+    0.28,
+    0.0,
+    0.86
+   ],
+   "none": [
+    67.41,
+    60.93,
+    73.82
+   ],
+   "error_seconds_p50_p95": [
+    0.223,
+    0.558
+   ]
+  },
+  "exact | 20 | heavy, moment cut out": {
+   "n": 150,
+   "episodes": 27,
+   "none": [
+    99.33,
+    97.87,
+    100.0
+   ],
+   "false": [
+    0.67,
+    0.0,
+    2.13
+   ]
+  },
+  "exact | 20 | host": {
+   "n": 315,
+   "episodes": 21,
+   "right": [
+    32.7,
+    26.03,
+    39.05
+   ],
+   "ambiguous": [
+    0.32,
+    0.0,
+    0.95
+   ],
+   "none": [
+    66.67,
+    60.63,
+    73.33
+   ],
+   "wrong": [
+    0.32,
+    0.0,
+    0.95
+   ],
+   "error_seconds_p50_p95": [
+    0.22,
+    0.591
+   ]
+  },
+  "exact | 20 | light": {
+   "n": 405,
+   "episodes": 27,
+   "right": [
+    32.35,
+    26.66,
+    38.27
+   ],
+   "ambiguous": [
+    0.25,
+    0.0,
+    0.74
+   ],
+   "none": [
+    67.16,
+    61.23,
+    72.84
+   ],
+   "wrong": [
+    0.25,
+    0.0,
+    0.74
+   ],
+   "error_seconds_p50_p95": [
+    0.22,
+    0.563
+   ]
+  },
+  "exact | 20 | wrong": {
+   "n": 405,
+   "episodes": 27,
+   "none": [
+    99.26,
+    98.02,
+    100.0
+   ],
+   "false": [
+    0.74,
+    0.0,
+    1.98
+   ]
+  },
+  "exact | 30 | heavy": {
+   "n": 359,
+   "episodes": 27,
+   "right": [
+    16.43,
+    11.48,
+    21.62
+   ],
+   "none": [
+    83.57,
+    78.38,
+    88.52
+   ],
+   "error_seconds_p50_p95": [
+    0.234,
+    0.542
+   ]
+  },
+  "exact | 30 | heavy, moment cut out": {
+   "n": 150,
+   "episodes": 27,
+   "none": [
+    100.0,
+    100.0,
+    100.0
+   ]
+  },
+  "exact | 30 | host": {
+   "n": 315,
+   "episodes": 21,
+   "right": [
+    15.87,
+    10.79,
+    21.27
+   ],
+   "none": [
+    84.13,
+    78.73,
+    89.21
+   ],
+   "error_seconds_p50_p95": [
+    0.237,
+    0.652
+   ]
+  },
+  "exact | 30 | light": {
+   "n": 405,
+   "episodes": 27,
+   "right": [
+    16.3,
+    11.6,
+    21.48
+   ],
+   "none": [
+    83.7,
+    78.52,
+    88.4
+   ],
+   "error_seconds_p50_p95": [
+    0.227,
+    0.582
+   ]
+  },
+  "exact | 30 | wrong": {
+   "n": 405,
+   "episodes": 27,
+   "none": [
+    99.75,
+    99.26,
+    100.0
+   ],
+   "false": [
+    0.25,
+    0.0,
+    0.74
+   ]
+  },
+  "exact | 6 | heavy": {
+   "n": 363,
+   "episodes": 27,
+   "right": [
+    69.97,
+    63.61,
+    76.0
+   ],
+   "ambiguous": [
+    0.83,
+    0.0,
+    1.94
+   ],
+   "none": [
+    29.2,
+    23.33,
+    35.2
+   ],
+   "error_seconds_p50_p95": [
+    0.213,
+    0.561
+   ]
+  },
+  "exact | 6 | heavy, moment cut out": {
+   "n": 150,
+   "episodes": 27,
+   "ambiguous": [
+    0.67,
+    0.0,
+    2.13
+   ],
+   "none": [
+    97.33,
+    93.92,
+    100.0
+   ],
+   "false": [
+    2.0,
+    0.0,
+    5.23
+   ]
+  },
+  "exact | 6 | host": {
+   "n": 315,
+   "episodes": 21,
+   "right": [
+    66.67,
+    59.68,
+    73.02
+   ],
+   "ambiguous": [
+    1.59,
+    0.32,
+    2.86
+   ],
+   "none": [
+    31.75,
+    25.4,
+    38.73
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.602
+   ]
+  },
+  "exact | 6 | light": {
+   "n": 405,
+   "episodes": 27,
+   "right": [
+    69.14,
+    63.46,
+    74.81
+   ],
+   "ambiguous": [
+    1.23,
+    0.25,
+    2.22
+   ],
+   "none": [
+    29.63,
+    23.95,
+    35.06
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.568
+   ]
+  },
+  "exact | 6 | wrong": {
+   "n": 405,
+   "episodes": 27,
+   "ambiguous": [
+    0.49,
+    0.0,
+    1.23
+   ],
+   "none": [
+    98.52,
+    97.04,
+    99.75
+   ],
+   "false": [
+    0.99,
+    0.0,
+    2.22
+   ]
+  },
+  "exact | 8 | heavy": {
+   "n": 363,
+   "episodes": 27,
+   "right": [
+    61.16,
+    54.34,
+    67.52
+   ],
+   "ambiguous": [
+    0.55,
+    0.0,
+    1.41
+   ],
+   "none": [
+    38.02,
+    31.88,
+    44.57
+   ],
+   "wrong": [
+    0.28,
+    0.0,
+    0.84
+   ],
+   "error_seconds_p50_p95": [
+    0.213,
+    0.589
+   ]
+  },
+  "exact | 8 | heavy, moment cut out": {
+   "n": 150,
+   "episodes": 27,
+   "none": [
+    98.0,
+    94.74,
+    100.0
+   ],
+   "false": [
+    2.0,
+    0.0,
+    5.26
+   ]
+  },
+  "exact | 8 | host": {
+   "n": 315,
+   "episodes": 21,
+   "right": [
+    59.68,
+    52.06,
+    66.67
+   ],
+   "ambiguous": [
+    0.95,
+    0.0,
+    1.9
+   ],
+   "none": [
+    39.05,
+    32.06,
+    46.67
+   ],
+   "wrong": [
+    0.32,
+    0.0,
+    0.95
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.614
+   ]
+  },
+  "exact | 8 | light": {
+   "n": 405,
+   "episodes": 27,
+   "right": [
+    60.99,
+    54.81,
+    66.91
+   ],
+   "ambiguous": [
+    0.99,
+    0.25,
+    1.98
+   ],
+   "none": [
+    38.02,
+    31.85,
+    43.95
+   ],
+   "error_seconds_p50_p95": [
+    0.207,
+    0.587
+   ]
+  },
+  "exact | 8 | wrong": {
+   "n": 405,
+   "episodes": 27,
+   "ambiguous": [
+    0.49,
+    0.0,
+    1.23
+   ],
+   "none": [
+    98.77,
+    97.28,
+    100.0
+   ],
+   "false": [
+    0.74,
+    0.0,
+    1.98
+   ]
+  }
+ }
+}

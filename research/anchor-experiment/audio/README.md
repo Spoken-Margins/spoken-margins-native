@@ -46,7 +46,9 @@ independent check found 64 of 64 sampled Margins where the plan says, by correla
 - `audio=quick` (the default) cuts the heard words from a full tiny.en pass instead of transcribing each small window of the changed
   MP3. Rows named `audio_real` transcribe the MP3 itself with base.en.
 - Margins sit only where the published words and the recognised words agree for most of the 38 words around; about 15% of places are left out. That favours every method that uses words.
-- Landmark rows without `one_1` ask for a whole episode's Margins on one 24 MB budget. With `one_1` each Margin has its own.
+- Landmark rows without `one_1` send a whole episode's Margins in one scan on one 24 MB budget, **as the app does**. On `heavy` the
+  budget ran out in all 27 episodes, so half the Margins were never looked for (#7283). With `one_1` each Margin has its own budget.
+  `budget.py` repeats the `light` copies at 128 kbps: the budget ran out in 7 of 27 episodes and 300 of 324 Margins were placed.
 - The landmark code needs constant-bitrate MP3, and every copy here was made that way.
 - Rows named `text_whole` give the method the whole page or book. All other rows give it only the part this recording reads,
   which for LibriVox is one chapter of a book and a help no phone would have.
@@ -54,3 +56,4 @@ independent check found 64 of 64 sampled Margins where the plan says, by correla
 - The two `false` placements of `hear the spot` in a `wrong` episode are shared audio (the show's intro and a repeated clip): the words really are there.
 - Settings were picked on 11 episodes (`tune.py`). No setting tried there placed anything wrongly, so tuning could not weigh wrong against not found.
 - Seconds of speech-to-text are for a 4-core container, not a phone.
+- On the changed MP3s (`audio_real`), only `hear the spot` and `infer between` were run. The app's search and spot check were run on stored words only.
