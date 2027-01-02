@@ -162,6 +162,8 @@ function isPublicIdentifier(segments: readonly string[], index: number, host: st
     const title = index === segments.length - 1 ? /^(.+)-[0-9a-f]{8,12}$/.exec(segment)?.[1] : undefined;
     return title !== undefined && !pathSegmentHoldsCredential(title, false);
   }
+  // A Megaphone feed: a network or show name in one case, then ten digits (#7193).
+  if (host === 'feeds.megaphone.fm') return segments.length === 1 && /^(?:[a-z]+|[A-Z]+)[0-9]{10}$/.test(segment);
   if (host === 'static.wixstatic.com') return index === 1 && segments.length === 2 && segments[0] === 'mp3' && /^[0-9a-f]{6}_[0-9a-f]{32}\.mp3$/.test(segment);
   if (host === 'gist.githubusercontent.com' || host === 'gist.github.com') {
     if (index === 1) return gist.test(segment) && (segments.length === 2 || segments[2] === 'raw');

@@ -85,6 +85,7 @@ var (
 	gistID           = regexp.MustCompile(`^[0-9a-f]{32}$`)
 	wixAudio         = regexp.MustCompile(`^[0-9a-f]{6}_[0-9a-f]{32}\.mp3$`)
 	driveID          = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	megaphoneFeed    = regexp.MustCompile(`^(?:[a-z]+|[A-Z]+)[0-9]{10}$`)
 	mediumStory      = regexp.MustCompile(`^(.+)-[0-9a-f]{8,12}$`)
 	spotifyEpisode   = regexp.MustCompile(`^(.*)-e[A-Za-z0-9]{4,9}$`)
 	rawPathPattern   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^?#]*)`)
@@ -393,6 +394,8 @@ func isPublicIdentifier(segments []string, index int, host string) bool {
 	case host == "medium.com" || strings.HasSuffix(host, ".medium.com"):
 		m := mediumStory.FindStringSubmatch(segment)
 		return last && m != nil && !pathSegmentHoldsCredential(m[1], false)
+	case host == "feeds.megaphone.fm": // A network or show name in one case, then ten digits (#7193).
+		return len(segments) == 1 && megaphoneFeed.MatchString(segment)
 	case host == "static.wixstatic.com":
 		return index == 1 && len(segments) == 2 && segments[0] == "mp3" && wixAudio.MatchString(segment)
 	case host == "gist.githubusercontent.com" || host == "gist.github.com":
