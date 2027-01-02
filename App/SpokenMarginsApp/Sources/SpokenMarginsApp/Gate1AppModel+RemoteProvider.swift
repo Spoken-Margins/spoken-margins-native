@@ -119,7 +119,7 @@ extension Gate1AppModel {
             diagnostics["providerFailurePersistence"] = SafeErrorText.describe(error)
         }
         providerProbeStatus = userMessage
-        diagnostics["providerProbe"] = providerProbeStatus
+        diagnostics["providerProbe"] = "failed" // the words shown can quote the error, which may name a file (#7212)
         reportFailure(userMessage, itemId: itemId, retry: retry, feedbackMessage: feedbackMessage, origin: feedbackOrigin)
     }
 }

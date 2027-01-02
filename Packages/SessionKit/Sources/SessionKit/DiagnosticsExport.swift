@@ -13,7 +13,7 @@ public enum DiagnosticsExport {
 
     /// The values only the running app can read. They are set after everything else, so a live or stored
     /// entry with the same key never overrides them. Their values are not redacted by key, but the two event
-    /// logs are scrubbed for item ids, session ids and record-time tokens (see `eventLog`).
+    /// logs are redacted like any other value and their record-time tokens salted (see `eventLog`).
     public struct Fixed: Equatable, Sendable {
         public var developerBuild: String
         /// `nil` leaves the key out of the export, even if a live or stored entry had one.
@@ -85,6 +85,19 @@ public enum DiagnosticsExport {
         "lastGeneratedMapItem"
     ]
 
+    /// A media type as a feed declares it (`text/vtt`). The attribute is the publisher's free text, so anything that
+    /// isn't shaped like a type leaves as `other` (#7212).
+    public static func mediaType(_ declared: String) -> String {
+        let plain = declared.count <= 80 && declared.range(
+            of: #"^[A-Za-z0-9.+-]+/[A-Za-z0-9.+-]+$"#, options: .regularExpression) != nil
+        return plain ? declared : "other"
+    }
+
+    /// A footnote's label is a number or the author's own `[^word]`. A number is kept; a word leaves as a token.
+    public static func footnoteLabel(_ label: String) -> String {
+        !label.isEmpty && label.count <= 6 && label.allSatisfy(\.isNumber) ? label : token(label)
+    }
+
     /// Short, non-reversible token for an id that may be a title or an address. Without a salt it is a plain
     /// hash, which the app uses at record time. At export every token is salted with a value made for that one
     /// export and never written to it (#3548), so a posted token can't be checked against a guessed title and
@@ -121,7 +134,12 @@ public enum DiagnosticsExport {
             // `item:<id>,subscription:<id>`: the item id is the part that can carry a title.
             let rest = value.dropFirst("item:".count)
             let end = rest.range(of: ",subscription:")?.lowerBound ?? rest.endIndex
-            return "item:\(token(String(rest[..<end]), salt: salt))\(rest[end...])"
+            // The subscription id is an unsalted hash of the feed's address, so it gets this export's salt too (#7212).
+            let tail = String(rest[end...])
+            guard let marker = tail.range(of: ",subscription:") else { return "item:\(token(String(rest[..<end]), salt: salt))\(tail)" }
+            let after = tail[marker.upperBound...]
+            let stop = after.firstIndex(of: ",") ?? after.endIndex
+            return "item:\(token(String(rest[..<end]), salt: salt)),subscription:\(token(String(after[..<stop]), salt: salt))\(after[stop...])"
         }
         return value
     }
@@ -130,7 +148,7 @@ public enum DiagnosticsExport {
     /// Obsidian id with the file name, so the shape is what gives them away, wherever in the export they sit
     /// (#3548). Values from outside the key lists can't be told apart by their key, so the scrubber reads the value.
     private static let itemIdPattern = try! NSRegularExpression(
-        pattern: #"(?i)(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))(?:session-)?item-[\p{L}\p{N}_-]+"#
+        pattern: #"(?i)(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))(?:session-)?item-[\p{L}\p{N}\p{M}_-]+"#
     )
 
     /// What ends a path's last name besides a file extension: a line end, a quote, a bracket or punctuation.
@@ -151,11 +169,52 @@ public enum DiagnosticsExport {
         pattern: #"(?<![A-Za-z0-9])(?<!<id:)[0-9a-f]{12}(?:[0-9a-f]{4})?(?![A-Za-z0-9])"#
     )
 
+    /// An address with a scheme, in any case and any scheme (`https://`, `FILE://`, `obsidian://`), also percent-encoded,
+    /// and the schemes that take no `//`. The path rule runs first, so `file://<redacted-path>` is left as it is.
+    private static let schemeAddressPattern = try! NSRegularExpression(
+        pattern: #"(?i)(?:(?<![a-z0-9+.-])[a-z0-9+.-]++(?::|%3a)(?://|%2f%2f)(?!<redacted-path>)|(?<![a-z0-9+.-])(?:mailto|tel|sms|data|magnet|spotify|podcast):(?=[^\s:\]]))[^\s]+"#
+    )
+    /// An address written without a scheme: `host.tld/…`, `//host.tld/…`, an IP address or `localhost` with a path,
+    /// query or fragment, with or without `user:password@`, any `www.` name, and an email address. A host name alone
+    /// is left: `File.swift:12` and `main.stuck` have the same shape. So is `#` before a number: that is an error's
+    /// `domain#code` (`SafeErrorText`), the one thing the export says about a failure.
+    private static let bareAddressPattern = try! NSRegularExpression(
+        pattern: #"(?i)(?<![\p{L}\p{N}\p{M}_.@-])(?:(?://)?(?:[^\s/@"'<>()]{1,200}@)?(?:(?:(?:[\p{L}\p{N}\p{M}_-]+\.)+(?:xn--[a-z0-9-]+|\p{L}[\p{L}\p{M}]+)\.?|(?:\d{1,3}\.){3}\d{1,3}|localhost)(?::\d{1,5})?(?:/|\?(?=[^\s])|#(?!-?\d)(?=[^\s]))[^\s]*|www\.[\p{L}\p{N}_-]+\.[^\s]+)|[\p{L}\p{N}._%+-]{1,64}+@(?:[\p{L}\p{N}\p{M}-]+\.)+\p{L}[\p{L}\p{M}]+)"#
+    )
+    /// A string literal in JSON text. Possessive, so a long string can't run the matcher out of stack.
+    private static let jsonStringPattern = try! NSRegularExpression(pattern: #""[^"\\]*+(?:\\.[^"\\]*+)*+""#)
+
     /// Web addresses, file paths, quoted file names and item ids become placeholders, wherever they sit in a
-    /// value. Item ids leave as a token, so entries about one item still line up.
+    /// value. Item ids leave as a token, so entries about one item still line up. A value that is JSON (the event
+    /// logs, the voice download log, the Watch's report) is redacted one string at a time, so it stays JSON and an
+    /// escaped `https:\/\/` is read as the address it is (#7212).
     public static func redactedValue(_ value: String, salt: Data? = nil) -> String {
-        var text = value.replacingOccurrences(of: #"https?://[^\s]+"#, with: "<redacted-url>", options: .regularExpression)
-        text = substitutingMatches(pathPattern, in: text) { _ in "<redacted-path>" }
+        let bytes = Data(value.utf8)
+        if let first = value.first(where: { !$0.isWhitespace }), first == "{" || first == "[",
+           (try? JSONSerialization.jsonObject(with: bytes)) != nil {
+            return substitutingMatches(jsonStringPattern, in: value) { match in redactedLiteral(match[0], salt: salt) }
+        }
+        return redactedText(value, salt: salt)
+    }
+
+    /// One JSON string literal, quotes included. It is written again only when something in it was redacted.
+    private static func redactedLiteral(_ literal: String, salt: Data?) -> String {
+        guard let text = try? JSONSerialization.jsonObject(with: Data(literal.utf8), options: .fragmentsAllowed) as? String else {
+            return "\"<redacted>\""
+        }
+        let redacted = redactedValue(text, salt: salt)
+        guard redacted != text else { return literal }
+        guard let written = try? JSONSerialization.data(withJSONObject: redacted, options: .fragmentsAllowed) else {
+            return "\"<redacted>\""
+        }
+        return String(decoding: written, as: UTF8.self)
+    }
+
+    private static func redactedText(_ value: String, salt: Data?) -> String {
+        // A cut-off log isn't JSON, so its escaped slashes are read here.
+        var text = substitutingMatches(pathPattern, in: value.replacingOccurrences(of: "\\/", with: "/")) { _ in "<redacted-path>" }
+        text = substitutingMatches(schemeAddressPattern, in: text) { _ in "<redacted-url>" }
+        text = substitutingMatches(bareAddressPattern, in: text) { _ in "<redacted-url>" }
         text = substitutingMatches(quotedFileNamePattern, in: text) { match in "\(match[1])<redacted-file>\(match[2])" }
         return itemIdsAsTokens(text, salt: salt)
     }
@@ -174,10 +233,10 @@ public enum DiagnosticsExport {
         }
     }
 
-    /// An event log is JSON the app wrote earlier, so it can't be redacted by key. Item ids and session ids in it
-    /// become tokens and record-time tokens are salted. The responsiveness line is read off the original.
+    /// An event log is JSON the app wrote earlier, so it can't be redacted by key. It is redacted like any other
+    /// value, and record-time tokens are salted. The responsiveness line is read off the original.
     static func eventLog(_ json: String, salt: Data) -> String {
-        resaltedRecordTokens(itemIdsAsTokens(json, salt: salt), salt: salt)
+        resaltedRecordTokens(redactedValue(json, salt: salt), salt: salt)
     }
 
     /// Replaces each match; `match[0]` is the whole match, the rest are its capture groups.

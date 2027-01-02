@@ -5369,7 +5369,7 @@ public final class SessionEngine {
             try playCurrentTarget(reading)
         } catch {
             startAttempt.clear()
-            return .failed("\(failure); text_fallback_failed:\(error.localizedDescription)")
+            return .failed("\(failure); text_fallback_failed:\(SafeErrorText.describe(error))")
         }
         startAttempt.movedToAnotherTarget()
         return playbackStartStatus(for: item.id, attemptId: attemptId)
@@ -5493,7 +5493,7 @@ public final class SessionEngine {
             return .pending
         } catch {
             startAttempt.clear()
-            return .failed("\(failure); recovery_failed:\(error.localizedDescription)")
+            return .failed("\(failure); recovery_failed:\(SafeErrorText.describe(error))")
         }
     }
 

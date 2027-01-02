@@ -48,12 +48,26 @@ public enum LiveSessionMarginPlacer {
         Interjection.sessionScopedId(sessionId: sessionId(itemId: itemId), id: savedId)
     }
 
-    /// `place`, with each written Margin paired with the live Margin it came from, for `LiveSessionRecord`.
+    /// `place`, with each written Margin paired with the live Margin it came from, for `LiveSessionRecord`. All of them
+    /// are written or none (#7236): a retry after a failure part way would write the first ones twice.
     public static func placeLinked(
         _ margins: [LiveSessionAlignment.Placed],
         itemId: String,
         repository: SessionRepository & StructuredDocumentRepository,
         now: @escaping () -> Date = Date.init
+    ) throws -> [(liveId: String, saved: Interjection)] {
+        func write() throws -> [(liveId: String, saved: Interjection)] {
+            try writeLinked(margins, itemId: itemId, repository: repository, now: now)
+        }
+        if let store = repository as? any SessionRepositoryTransaction { return try store.withSessionTransaction(write) }
+        return try write()
+    }
+
+    private static func writeLinked(
+        _ margins: [LiveSessionAlignment.Placed],
+        itemId: String,
+        repository: SessionRepository & StructuredDocumentRepository,
+        now: @escaping () -> Date
     ) throws -> [(liveId: String, saved: Interjection)] {
         guard let item = try? repository.loadItem(id: itemId), item.deletedAt == nil else { throw Failure.itemNotFound }
         let media = item.media?.url == nil ? nil : item.media

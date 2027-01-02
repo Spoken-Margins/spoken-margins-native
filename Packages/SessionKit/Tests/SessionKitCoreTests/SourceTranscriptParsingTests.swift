@@ -202,7 +202,7 @@ final class SourceTranscriptParsingTests: XCTestCase {
         for literal in [
             #"diagnostics["sourceTranscriptDiscovery:\(itemId)"] = "no_links""#,
             #"diagnostics["sourceTranscriptDiscovery:\(itemId)"] = "scheduled:\(sortedLinks.count)""#,
-            #"lastFailure = "empty:\(link.type)""#,
+            #"lastFailure = "empty:\(DiagnosticsExport.mediaType(link.type))""#,
             #"self.finishDiscoveredSourceTranscript(timeline, itemId: itemId, linkType: link.type)"#,
             #"self.markSourceTranscriptUnavailable(itemId: itemId, lastFailure: lastFailure)"#
         ] {
@@ -211,7 +211,7 @@ final class SourceTranscriptParsingTests: XCTestCase {
         // The attached and unavailable values are written by the labelled main-actor finishes (#2512).
         let finishes = try TestInputs.text(.appSources, "Gate1AppModel+TranscriptionRecovery.swift")
         for literal in [
-            #"diagnostics["sourceTranscriptDiscovery:\(itemId)"] = "attached:\(linkType)""#,
+            #"diagnostics["sourceTranscriptDiscovery:\(itemId)"] = "attached:\(DiagnosticsExport.mediaType(linkType))""#,
             #"diagnostics["sourceTranscriptDiscovery:\(itemId)"] = "unavailable:\(lastFailure)""#
         ] {
             XCTAssertTrue(finishes.contains(literal), literal)

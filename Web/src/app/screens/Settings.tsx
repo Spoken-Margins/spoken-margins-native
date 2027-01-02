@@ -3,7 +3,7 @@ import { useData } from '../data.tsx';
 import { saveFile } from '../download.ts';
 import { DownloadIcon } from '../icons.tsx';
 import { useMarginFilePicker, type OpenFile } from '../import.tsx';
-import { backupSummary, buildBackup } from '../logic/backup.ts';
+import { backupSource, backupSummary, buildBackup } from '../logic/backup.ts';
 import { plainError } from '../logic/messages.ts';
 import { SKIP_CHOICES } from '../logic/skip.ts';
 import { lastBackupLine, persistNote } from '../logic/storage.ts';
@@ -124,15 +124,24 @@ function BackupSection({ onRestoreFile }: { onRestoreFile: OpenFile }) {
   const backUp = async () => {
     setBusy(true);
     try {
-      const result = await buildBackup(data, (episode, margins, show, sender, purpose) => services.packets.writePacket(episode, margins, show, sender, purpose));
+      // Read at the tap: another tab may have made Margins since this one loaded (#7240). A browser that can't read its
+      // storage still backs up what this tab holds, says so, and doesn't count it as a backup.
+      const stored = await data.readStored().catch(() => undefined);
+      const source = stored ? backupSource(data, stored) : data;
+      if (source.margins.length === 0) {
+        toast(stored ? 'No Margins yet.' : 'Nothing was backed up.', stored ? 'info' : 'problem');
+        return;
+      }
+      const result = await buildBackup(source, (episode, margins, show, sender, purpose) => services.packets.writePacket(episode, margins, show, sender, purpose));
       if (result.file) {
         // Through the Android app's share sheet there; a closed sheet saved nothing, so it neither says so nor counts.
         const file = new File([result.file.bytes as BlobPart], result.file.name, { type: result.file.mimeType });
         if ((await saveFile(file, 'Spoken Margins backup')) === 'cancelled') return;
-        await data.setSetting('lastBackupAt', new Date().toISOString());
+        if (stored) await data.setSetting('lastBackupAt', new Date().toISOString());
       }
       const summary = backupSummary(result, (error) => plainError(error));
-      toast(summary.text, summary.problem ? 'problem' : 'info');
+      const unread = stored ? '' : ' This browser couldn’t read its storage, so Margins made in another tab may be missing. Reload the page and back up again.';
+      toast(summary.text + unread, summary.problem || !stored ? 'problem' : 'info');
     } catch (error) {
       toast(`Your Margins weren’t backed up. ${plainError(error)}`, 'problem');
     } finally {
@@ -150,7 +159,7 @@ function BackupSection({ onRestoreFile }: { onRestoreFile: OpenFile }) {
         </p>
       )}
       <p data-testid="last-backup">{lastBackupLine(data.settings.lastBackupAt || undefined)}</p>
-      <button type="button" className="button backup-button" disabled={busy || count === 0} onClick={() => void backUp()}>
+      <button type="button" className="button backup-button" disabled={busy} onClick={() => void backUp()}>
         <DownloadIcon />
         Back up all Margins
       </button>

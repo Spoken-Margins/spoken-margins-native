@@ -91,7 +91,7 @@ extension Gate1AppModel {
             moveForFootnote(toMediaTimeMs: ms, reason: "pass")
         case .cue(let label, let ms):
             let tone = chime.tone.play()
-            recordDeveloperDiagnostic("footnote.media.cue", ["label": label, "tone": tone])
+            recordDeveloperDiagnostic("footnote.media.cue", ["label": DiagnosticsExport.footnoteLabel(label), "tone": tone])
             moveForFootnote(toMediaTimeMs: ms, reason: "cue")
         }
     }

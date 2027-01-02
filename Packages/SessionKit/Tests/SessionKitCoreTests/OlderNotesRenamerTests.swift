@@ -248,7 +248,7 @@ final class OlderNotesRenamerTests: XCTestCase {
         let digests: Set<String> = [ListeningEdition.digest(ItemMarginNote.noteID(itemId: "done"))]
         XCTAssertEqual(OlderFolderSwitch.earlierMargins(
             items: [done, unfinished, empty], completedAt: [:], itemNotesSince: nil, journalDigests: digests
-        ), ["b"])
+        ), ["s::b"])
     }
 
     /// The audit on 6f7d6a2, scenario A: a folder wrote per-Margin notes, then went per-source. A Margin with a
@@ -261,7 +261,7 @@ final class OlderNotesRenamerTests: XCTestCase {
         let digests: Set<String> = [OlderNotesRenamer.noteDigest(sessionID: "s", marginID: "written")]
         XCTAssertEqual(OlderFolderSwitch.earlierMargins(
             items: [item], completedAt: [:], itemNotesSince: Date(timeIntervalSince1970: 1_000), journalDigests: digests
-        ), ["later"])
+        ), ["s::later"])
     }
 
     /// Scenario B: sources finished before per-source was turned on were never meant to get a note, so the switch
@@ -274,11 +274,11 @@ final class OlderNotesRenamerTests: XCTestCase {
         let completedAt = ["before": since.addingTimeInterval(-1), "after": since]
         XCTAssertEqual(OlderFolderSwitch.earlierMargins(
             items: items, completedAt: completedAt, itemNotesSince: since, journalDigests: []
-        ), ["m-after", "m-open"])
+        ), ["s-after::m-after", "s-open::m-open"])
         // A folder set per-source from the start (no date) wrote every finished source: each without a note is owed.
         XCTAssertEqual(OlderFolderSwitch.earlierMargins(
             items: items, completedAt: completedAt, itemNotesSince: nil, journalDigests: []
-        ), ["m-before", "m-after", "m-open"])
+        ), ["s-before::m-before", "s-after::m-after", "s-open::m-open"])
     }
 
     func testSwitchOverRecordsEarlierMarginsAndAnOlderBuildIgnoresThem() throws {

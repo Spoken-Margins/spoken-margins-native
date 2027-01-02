@@ -9,6 +9,7 @@
 import { readZip, writeZip, type ZipInput } from '../../packet/zip.ts';
 import type { Episode, Margin, Show } from '../../shared/model.ts';
 import type { PacketWritten } from '../ports.ts';
+import type { Snapshot } from '../store/db.ts';
 import { UNNAMED_SENDER } from './import.ts';
 import { canStar } from './star.ts';
 
@@ -54,6 +55,42 @@ export function uniqueName(name: string, taken: Set<string>): string {
 export function backupFileName(now: Date): string {
   const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   return `Spoken-Margins-backup-${day}.zip`;
+}
+
+type Held = Pick<Snapshot, 'shows' | 'episodes' | 'margins' | 'library' | 'positions' | 'dismissed'>;
+
+/**
+ * What the store holds that this tab's memory doesn't, added to the memory (#7240). Another tab writes to the same
+ * store, and a tab reads it only once, on load. Only adds: nothing this tab holds is changed or dropped, and nothing is
+ * written back, so stale memory never undoes another tab's change.
+ */
+export function withMissing<T extends Held>(memory: T, stored: Held): T {
+  const add = <R extends { id: string }>(held: R[], more: readonly R[]): R[] => {
+    const ids = new Set(held.map((r) => r.id));
+    const missing = more.filter((r) => !ids.has(r.id));
+    return missing.length ? [...held, ...missing] : held;
+  };
+  const placed = new Set(memory.positions.map((p) => p.episodeId));
+  return {
+    ...memory,
+    // With its episode comes the other tab's place in it, so playing it here doesn't start over and write that away.
+    positions: [...memory.positions, ...stored.positions.filter((p) => !placed.has(p.episodeId))],
+    dismissed: { ...stored.dismissed, ...memory.dismissed },
+    shows: add(memory.shows, stored.shows),
+    episodes: add(memory.episodes, stored.episodes),
+    margins: add(memory.margins, stored.margins),
+    library: { ...stored.library, ...memory.library },
+  };
+}
+
+/**
+ * What a backup is built from: every Margin the store holds now, not the ones this tab read when it loaded (#7240). The
+ * episodes and shows they name come from the store too, with this tab's added for any the store never kept (an episode
+ * whose write failed).
+ */
+export function backupSource(memory: Held, stored: Held): Pick<Snapshot, 'shows' | 'episodes' | 'margins'> {
+  const both = withMissing(stored, memory);
+  return { shows: both.shows, episodes: both.episodes, margins: stored.margins };
 }
 
 export async function buildBackup(

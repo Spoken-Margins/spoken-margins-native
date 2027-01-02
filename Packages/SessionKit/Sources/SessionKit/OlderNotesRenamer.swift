@@ -236,7 +236,7 @@ public enum OlderFolderSwitch {
             if let itemNotesSince, let completed = completedAt[item.id], completed < itemNotesSince { return [] }
             return item.margins
                 .filter { !journalDigests.contains(OlderNotesRenamer.noteDigest(sessionID: $0.sessionId, marginID: $0.id)) }
-                .map(\.id)
+                .map(\.key)
         }
     }
 }
