@@ -2186,7 +2186,7 @@ final class Gate1AppModel: ObservableObject {
                 streamingSpeechQueue.relinquishToCanonicalPlayback()
             }
             reportSuccess("Compact control \(command.rawValue) \(result.delegatedToCanonicalRuntime ? "delegated" : "handled").")
-            if command == .finishInterjection { reportMarginSaved(captureVerdict) }
+            reportCompactCaptureClose(command, verdict: captureVerdict)
         } catch {
             if command == .finishInterjection { recordSpokenMarginSavedBeforeFailure(engine?.lastStoredMargin) }
             if command == .beginInterjection || command == .finishInterjection || command == .cancelInterjection {
