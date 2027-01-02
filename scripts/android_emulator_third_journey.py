@@ -153,6 +153,9 @@ class Third(More):
                 self.press("Try Kokoro again", "Download Kokoro")
                 if self.has(r"Download Kokoro without Wi-Fi\?", seconds=2):
                     self.last("Download")
+            after = self.downloaded_bytes()
+            if after < kept - 1_000_000:
+                raise Failed(f"Asking again started the download over: {kept} bytes before, {after} after")
         finally:
             adb("emu", "network", "speed", "full", check=False)
         self.seek("Remove Kokoro", r"Downloading \d+%")
@@ -186,7 +189,11 @@ class Third(More):
         self.voices_page()
         self.seek(r"Phone voice")
         self.shot("phone-voices")
+        adb("logcat", "-c", check=False)
         self.choose_voice("Phone voice", "Slipway notes", "phone-voice")
+        # With no engine the app reads with Kitten and says nothing (#7281); with Google's, its log shows the reading.
+        if "com.google.android.tts" in engines and "Synthesis request" not in adb("logcat", "-d"):
+            raise Failed("The phone's speech engine was never asked to read")
 
     # Friends' Margins, replies and scope (#6943).
 
@@ -220,14 +227,17 @@ class Third(More):
         self.shot("shared-two-replies")
         self.start("Margins")
         self.press("Share replies with Ana")
-        self.j.wait(r"Send \d+ Margins?", seconds=30)
+        self.j.wait("Send 2 Margins", seconds=30)
         self.shot("send-replies")
         # Scope: with a second item holding a Margin, choosing one item leaves the other's out.
         self.notes("Orchard notes", "orchard", "cider press")
         self.write_margin("Orchard notes", "Pick the apples on Monday")
         self.start("Margins")
         self.j.wait(r".*Pick the apples.*", seconds=30)
+        self.seek(r".*I agree about the ferry.*")
         self.shot("margins-everything")
+        for _ in range(3):
+            self.scroll(up=True)
         self.tap("Change what's shown", "Everything")
         self.last("Orchard notes")
         self.gone(r".*I agree about the ferry.*")
@@ -287,7 +297,7 @@ class Third(More):
         self.j.wait("3 heard · 1 kept")
         self.shot("week-end")
         self.tap("Make a note of 1 kept")
-        time.sleep(4)
+        self.j.wait("Sharing text", seconds=30)
         self.shot("week-note-share")
         self.back()
         self.tap("Close")
@@ -334,6 +344,7 @@ class Third(More):
         self.press("Harbor notes")
         self.press("JSON")
         time.sleep(3)
+        shell("sh", "-c", "rm -f /sdcard/Download/*.json")
         self.press("Save to a file")
         self.tap("SAVE", "Save", seconds=30)
         self.j.wait("Saved.", seconds=30)
@@ -342,7 +353,10 @@ class Third(More):
         name = next((line for line in saved if line.endswith(".json")), None)
         if not name:
             raise Failed(f"No JSON file in Download: {saved}")
-        json.loads(shell("cat", f"/sdcard/Download/{name}"))
+        saved_text = shell("cat", f"/sdcard/Download/{name}")
+        json.loads(saved_text)
+        if MARGIN not in saved_text:
+            raise Failed(f"The saved JSON does not hold the Margin: {saved_text[:300]}")
         self.j.say(f"Saved JSON: {name}")
         self.export_page("All Margins, one file")
         time.sleep(5)
@@ -464,6 +478,7 @@ class Third(More):
         self.shot("transcript-added")
         self.press("Open it")
         self.listen("transcript-playing")
+        self.j.wait(r"(?s).*Priya: We should move the harbor walk.*", seconds=30)
 
     def apps(self):
         """No real accounts: a made-up key must be refused by the service itself, and say so."""
@@ -475,7 +490,7 @@ class Third(More):
         self.type("notarealkey000000000000")
         self.keyboard_away()
         self.press("Connect Zotero")
-        self.j.wait(r"(?i).*(refused|not|couldn.t|isn.t).*(key|zotero).*|.*Zotero.*(refused|problem).*", seconds=60)
+        self.j.wait(r"Zotero refused that key\.", seconds=60)
         self.shot("zotero-refused")
         self.start("Margins")
         self.tap("Export Margins")
@@ -487,10 +502,8 @@ class Third(More):
         self.seek("Send Margins to Readwise")
         self.shot("readwise-saved")
         self.press("Send Margins to Readwise")
-        time.sleep(3)
-        self.shot("readwise-send")
-        time.sleep(5)
-        self.shot("readwise-send-later")
+        self.j.wait(r"Readwise rejected the token\..*", seconds=60)
+        self.shot("readwise-refused")
 
 
 THIRD = ("voice_resume", "voice_kokoro", "voice_james", "voice_phone", "replies", "listen_back", "notes_folder",
