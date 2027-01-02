@@ -71,12 +71,13 @@ final class PreparedAudioStillCurrentTests: XCTestCase {
         let (store, item, manifest, cleanup) = try makeStore()
         defer { cleanup() }
         let text = item.text
+        // The task cancels itself before it asks, so the cancel can never arrive after the answer (#7263).
         let task = Task {
-            try await StoreReader(store).read { [manifest, text] in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await StoreReader(store).read { [manifest, text] in
                 PreparedAudioEnqueue.isStillCurrent(manifest, itemText: text, sourceText: text!, repository: $0)
             }
         }
-        task.cancel()
         do {
             _ = try await task.value
             XCTFail("a cancelled check must throw")
