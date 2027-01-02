@@ -1,5 +1,6 @@
 import Foundation
 import SessionKit
+import SessionKitSharing
 
 /// What a paper page's add turned into (#7201).
 enum PaperPageImport {
@@ -65,7 +66,9 @@ extension Gate1AppModel {
     /// #7201: a paper's page usually gives only its abstract and names the open PDF. The listener's own add of such a
     /// page asks for that PDF, with no cookies and no sign-in, and saves the paper with the page as its source. When
     /// the PDF can't be read the page is saved, saying so where it ends.
-    func paperInstead(of handoff: BrowserTextHandoff) async -> PaperPageImport {
+    /// `onlyTextSHA256`: for a friend's packet, the sender's text. The PDF is taken only when it is that text, so their
+    /// Margins never move onto a document they were not recorded on.
+    func paperInstead(of handoff: BrowserTextHandoff, onlyTextSHA256: String? = nil) async -> PaperPageImport {
         guard let address = PaperPagePDF.candidate(for: handoff), let page = URL(string: handoff.source.url) else {
             return .page(handoff)
         }
@@ -82,9 +85,11 @@ extension Gate1AppModel {
                 throw SourceFileImportError.remotePDFInvalidResponse
             }
             var outcome = ImportOutcome.added
+            let pageText = handoff.text
             let itemId = try await importDownloadedPDF(
                 data, sourceURL: page, title: handoff.source.title, onboardingSteps: [.addedOwnSource],
-                accepts: { PaperPagePDF.isThePaper(pdfText: $0, pageText: handoff.text) }, onOutcome: { outcome = $0 })
+                accepts: Self.paperCheck(pageText: pageText, senderSHA256: onlyTextSHA256),
+                onOutcome: { outcome = $0 })
             diagnostics["lastPaperPagePDF"] = "paper"
             return .paper(itemId: itemId, outcome: outcome)
         } catch is PaperPagePDFNotThePaper {
@@ -93,6 +98,14 @@ extension Gate1AppModel {
         } catch {
             diagnostics["lastPaperPagePDF"] = "unreadable:\(SafeErrorText.describe(error))"
             return .page(PaperPagePDF.pageOnly(handoff))
+        }
+    }
+
+    /// Whether a named PDF is the page's paper. Runs where the PDF is read, off the main thread.
+    nonisolated static func paperCheck(pageText: String, senderSHA256: String?) -> @Sendable (String) -> Bool {
+        { pdfText in
+            PaperPagePDF.isThePaper(pdfText: pdfText, pageText: pageText)
+                && (senderSHA256 == nil || PortableArticleAnchorResolver.normalizedContentSHA256(pdfText) == senderSHA256)
         }
     }
 
@@ -108,7 +121,7 @@ extension Gate1AppModel {
         title: String? = nil,
         onboardingSteps: Set<OnboardingStep> = [.addedOwnSource, .addedFromSafari],
         bibliography: @escaping @Sendable (PDFBibliography?) -> PDFBibliography? = { $0 },
-        accepts: (String) -> Bool = { _ in true },
+        accepts: @escaping @Sendable (String) -> Bool = { _ in true },
         onOutcome: ((ImportOutcome) -> Void)? = nil
     ) async throws -> String {
         #if canImport(PDFKit)
@@ -119,10 +132,11 @@ extension Gate1AppModel {
         guard data.count <= 50 * 1_024 * 1_024 else {
             throw SourceFileImportError.remotePDFTooLarge
         }
-        let extracted = try await Task.detached(priority: .userInitiated) {
-            try NativePDFDocumentExtractor.extractStructured(from: data)
+        let (extracted, accepted) = try await Task.detached(priority: .userInitiated) {
+            let extracted = try NativePDFDocumentExtractor.extractStructured(from: data)
+            return (extracted, accepts(extracted.document.text))
         }.value
-        guard accepts(extracted.document.text) else { throw PaperPagePDFNotThePaper() }
+        guard accepted else { throw PaperPagePDFNotThePaper() }
         var documentStructure = extracted.documentStructure
         documentStructure.bibliography = bibliography(documentStructure.bibliography)
         let decodedName = url.deletingPathExtension().lastPathComponent.removingPercentEncoding

@@ -34,10 +34,14 @@ extension Gate1AppModel {
             throw SessionKitError.persistenceFailed("shared_article_unreadable")
         }
         diagnostics["lastSharedArticleAcquisition"] = "fetched:\(url.absoluteString)"
-        // A paper saved at its page's address is the PDF, here as on the sender's phone (#7201).
-        switch await paperInstead(of: handoff) {
-        case .paper(let itemId, _): return itemId
-        case .page(let page): return try await importBrowserTextInBackgroundReloadingOffMain(page)
+        // A sender whose paper came in from its page holds the PDF's text, so that PDF is taken here too (#7201). A sender
+        // who had only the page holds the page's text, which the PDF is not: their friend gets the page.
+        let pageText = Self.sanitizedBrowserTextHandoff(handoff).text
+        let pageSHA256 = await Task.detached { PortableArticleAnchorResolver.normalizedContentSHA256(pageText) }.value
+        if let senderText = item.normalizedContentSHA256, senderText != pageSHA256,
+           case .paper(let itemId, _) = await paperInstead(of: handoff, onlyTextSHA256: senderText) {
+            return itemId
         }
+        return try await importBrowserTextInBackgroundReloadingOffMain(handoff)
     }
 }

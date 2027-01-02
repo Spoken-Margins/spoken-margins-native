@@ -2329,7 +2329,8 @@ final class Gate1AppModel: ObservableObject {
                     }
                     handoff.itemId = id
                     try await importBrowserTextInBackgroundReloadingOffMain(handoff)
-                    reportConfirmation("Added article from its original website.")
+                    reportConfirmation(PaperPagePDF.isPageOnly(handoff.text) // #7201
+                        ? PaperPagePDF.addedMessage : "Added article from its original website.")
                 }
             } catch { reportFailure(error, context: "Article import failed") }
         }
