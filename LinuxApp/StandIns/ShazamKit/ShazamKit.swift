@@ -1,0 +1,12 @@
+@_exported import AVFoundation
+import AppleOnly
+public struct SHMediaItemProperty: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ s: String) { rawValue = s }; public static let title = Self("t"), subtitle = Self("s") }
+open class SHMediaItem: NSObject, @unchecked Sendable { public init(properties: [SHMediaItemProperty: Any]) {}; public subscript(p: SHMediaItemProperty) -> Any { 0 }; public var title: String? { nil } }
+open class SHMatchedMediaItem: SHMediaItem, @unchecked Sendable { public var matchOffset: TimeInterval { 0 }; public var predictedCurrentMatchOffset: TimeInterval { 0 }; public var frequencySkew: Float { 0 }; public var confidence: Float { 0 } }
+open class SHSignature: NSObject, @unchecked Sendable { public var duration: TimeInterval { 0 }; public var dataRepresentation: Data { Data() }; public init(dataRepresentation: Data) throws { super.init(); AppleOnly.touch("ShazamKit"); throw CocoaError(.featureUnsupported) }; override init() {} }
+open class SHSignatureGenerator: NSObject { open func append(_ b: AVAudioPCMBuffer, at: AVAudioTime?) throws { AppleOnly.touch("ShazamKit"); throw CocoaError(.featureUnsupported) }; open func signature() -> SHSignature { AppleOnly.touch("ShazamKit"); return .init() }; public static func generateSignature(from: AVAsset, completionHandler: @escaping @Sendable (SHSignature?, Error?) -> Void) { AppleOnly.touch("ShazamKit"); completionHandler(nil, CocoaError(.featureUnsupported)) }; public static func generateSignature(from: AVAsset) async throws -> SHSignature { AppleOnly.touch("ShazamKit"); throw CocoaError(.featureUnsupported) } }
+open class SHMatch: NSObject, @unchecked Sendable { public var mediaItems: [SHMatchedMediaItem] { [] } }
+open class SHCatalog: NSObject, @unchecked Sendable {}
+open class SHCustomCatalog: SHCatalog, @unchecked Sendable { open func addReferenceSignature(_ s: SHSignature, representing: [SHMediaItem]) throws { AppleOnly.touch("ShazamKit"); throw CocoaError(.featureUnsupported) } }
+public protocol SHSessionDelegate: NSObjectProtocol {}
+open class SHSession: NSObject, @unchecked Sendable { public enum Result { case match(SHMatch), noMatch(SHSignature), error(Error, SHSignature) }; public init(catalog: SHCatalog) {}; open weak var delegate: SHSessionDelegate?; open func match(_ s: SHSignature) { AppleOnly.touch("ShazamKit") }; public func result(from: SHSignature) async -> Result { AppleOnly.touch("ShazamKit"); return .noMatch(from) } }
