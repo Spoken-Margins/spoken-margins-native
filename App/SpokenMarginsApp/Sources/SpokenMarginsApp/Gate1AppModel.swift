@@ -2643,9 +2643,9 @@ final class Gate1AppModel: ObservableObject {
                         await self.finishDiscoveredSourceTranscript(timeline, itemId: itemId, linkType: link.type)
                         return
                     }
-                    lastFailure = "empty:\(link.type)"
+                    lastFailure = "empty:\(DiagnosticsExport.mediaType(link.type))"
                 } catch {
-                    lastFailure = "\(link.type):\(SafeErrorText.describe(error))"
+                    lastFailure = "\(DiagnosticsExport.mediaType(link.type)):\(SafeErrorText.describe(error))"
                 }
             }
             await MainActor.run {
