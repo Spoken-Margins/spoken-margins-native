@@ -7,12 +7,12 @@ import bisect, collections, statistics
 from dataclasses import dataclass, field
 
 @dataclass
-class Rules:
-    window: float = 20.0        # seconds heard at a time
+class Rules:                    # window and near_hits picked on TUNE (tune.py); nothing tried there placed anything wrongly
+    window: float = 15.0        # seconds heard at a time
     min_runs: int = 4           # three-word runs that must agree on one shift
     lead: float = 2.0           # how far that shift must beat the next one
     near_words: int = 12        # transcript words either side of the target that are checked
-    near_hits: float = 0.5      # share of them that must be heard, in both directions
+    near_hits: float = 0.4      # share of them that must be heard, in both directions
     max_windows: int = 12       # the most to hear for one Margin
     same_shift: float = 1.0     # two places with shifts this close have nothing inserted between them
     slack: int = 4              # words a run may slip (misheard, missed, added) and still be on the same line

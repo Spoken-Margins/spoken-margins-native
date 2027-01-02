@@ -60,8 +60,15 @@ class Episode:
         s.pairs = align(s.tokens, [x for x, _ in heard])
         s.time = [None] * len(s.tokens)
         for i, k in s.pairs: s.time[i] = heard[k][1]
-        s.lo, s.hi = s.pairs[0][0], s.pairs[-1][0]
-        # LibriVox reads one chapter of a book: what a publisher would give as this recording's text is that chapter
+        # LibriVox reads one chapter of a book, and a web page has words the episode never says: stray matches far before
+        # or after the spoken text are dropped, so the transcript is what this recording reads
+        runs = [[s.pairs[0]]]
+        for p, q in zip(s.pairs, s.pairs[1:]):
+            if q[0] - p[0] > 200 and q[0] - p[0] > 3 * (q[1] - p[1]): runs.append([])
+            runs[-1].append(q)
+        while len(runs) > 1 and len(runs[0]) < .05 * len(s.pairs): runs.pop(0)
+        while len(runs) > 1 and len(runs[-1]) < .05 * len(s.pairs): runs.pop()
+        s.lo, s.hi = runs[0][0][0], runs[-1][-1][0]; s.pairs = [p for p in s.pairs if s.lo <= p[0] <= s.hi]
         s.coverage = len(s.pairs) / (s.hi - s.lo + 1)
 
     def good(s, i, n=30):

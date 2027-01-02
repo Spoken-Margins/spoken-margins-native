@@ -41,6 +41,8 @@ class Copy:
         b = 'b' if 'b' in src.meta['copies'] else 'a'
         ads = {k: [tuple(x) for x in json.load(open(p.with_suffix('.json')))] for k, p in pool(work, src.meta['split']).items()}
         s.words = s.tl.words([tuple(x) for x in json.load(open(f'{work}/{src.id}.{b}.tiny.en.json'))['words']], ads)
+        d = float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', s.path], capture_output=True, text=True).stdout)
+        assert abs(d - s.tl.seconds) < .3, (s.path, d, s.tl.seconds)   # the file on disk is the copy the truth describes
         s.seconds = s.tl.seconds; s._pcm = None; s.asr_seconds = 0.0
     def targets(s, n):
         """The episode's Margins, and for a cut copy up to four more inside the cuts: moments this copy doesn't have."""
