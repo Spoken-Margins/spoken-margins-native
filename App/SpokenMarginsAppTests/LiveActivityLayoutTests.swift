@@ -163,25 +163,40 @@ final class LiveActivityLayoutTests: XCTestCase {
         return UIImage(cgImage: try XCTUnwrap(try XCTUnwrap(image.cgImage).cropping(to: rect)))
     }
 
-    /// The Skim arrows stay inside their circles: they are the same drawing at every text size.
+    /// The Skim arrows stay inside their circles at every text size. Measured as the drawn arrows' extent, not byte for
+    /// byte: a taller header moves the row by a fraction of a point, which changes the antialiasing and nothing else.
     func testTheSkimArrowsDoNotGrowWithTheTextSize() throws {
         var card = startWithSkims
         card.skimForwardDestinationMs = nil
         card.skimBackwardDestinationMs = nil
-        XCTAssertEqual(
-            try firstSkim(renderImage(card, size: .large)).pngData(),
-            try firstSkim(renderImage(card, size: .accessibility5)).pngData()
-        )
+        let small = try firstSkimArrows(renderImage(card, size: .large))
+        let large = try firstSkimArrows(renderImage(card, size: .accessibility5))
+
+        XCTAssertEqual(large.width, small.width, accuracy: 1)
+        XCTAssertEqual(large.height, small.height, accuracy: 1)
+        for arrows in [small, large] {
+            XCTAssertLessThan(
+                hypot(arrows.width, arrows.height) / 2, Gate2ControlSize.skim / 2, "the arrows reach past the circle"
+            )
+        }
     }
 
-    /// The first Skim circle, measured from the card's bottom: the row is there whatever the titles' height.
-    private func firstSkim(_ image: UIImage) throws -> UIImage {
-        let top = Self.micMiddle(image) - Gate2ControlSize.skim / 2
-        let rect = CGRect(
-            x: Self.horizontalPadding * image.scale, y: top * image.scale,
-            width: Gate2ControlSize.skim * image.scale, height: Gate2ControlSize.skim * image.scale
-        )
-        return UIImage(cgImage: try XCTUnwrap(try XCTUnwrap(image.cgImage).cropping(to: rect)))
+    /// The bright pixels' bounding box in the first Skim circle, which is measured from the card's bottom.
+    private func firstSkimArrows(_ image: UIImage) throws -> CGSize {
+        let pixels = try PixelBuffer(image)
+        let radius = Gate2ControlSize.skim / 2
+        let centre = CGPoint(x: Self.horizontalPadding + radius, y: Self.micMiddle(image))
+        var xs: [CGFloat] = []
+        var ys: [CGFloat] = []
+        for y in stride(from: centre.y - radius, to: centre.y + radius, by: 0.5) {
+            for x in stride(from: centre.x - radius, to: centre.x + radius, by: 0.5) where pixels.red(x: x, y: y) > 0.6 {
+                xs.append(x)
+                ys.append(y)
+            }
+        }
+        let width = try XCTUnwrap(xs.max()) - (try XCTUnwrap(xs.min()))
+        let height = try XCTUnwrap(ys.max()) - (try XCTUnwrap(ys.min()))
+        return CGSize(width: width, height: height)
     }
 
     /// A Shared Margin's buttons take the full width: where the gap beside the column would be, Dismiss is drawn.
