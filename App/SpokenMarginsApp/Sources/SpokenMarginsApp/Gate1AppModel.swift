@@ -940,6 +940,7 @@ final class Gate1AppModel: ObservableObject {
     }
 
     func syncPlaybackProgressForLifecycle(refreshingItem: Bool = true) {
+        do { try engine?.saveHeldPlace() } catch { diagnostics["playbackLifecycleSyncError"] = SafeErrorText.describe(error) } // #7198
         guard snapshot.status.isPlaybackActive, let engine else { return }
         do {
             synchronizeStreamingSpeechAnchorIfNeeded()
@@ -2350,6 +2351,9 @@ final class Gate1AppModel: ObservableObject {
         guard let engine else { return false }
         do {
             try hangTelemetry.labels.scoped(Self.engineRunLabel(caller: caller)) { try operation(engine) }
+            if let unsaved = engine.takeSilencedSaveFailure() { // the command worked; only its save didn't (#7198)
+                reportFailure(unsaved, context: "Your place was not saved", fileID: fileID, line: line)
+            }
             return true
         } catch {
             reportFailure(error, fileID: fileID, line: line)
