@@ -97,7 +97,8 @@ class HostedWebPaths(unittest.TestCase):
 
     def test_docs_and_app_changes_still_skip_it(self):
         for path in ('README.md', 'docs/areas.md', 'App/SpokenMarginsApp/Sources/x.swift', 'research/B4/README.md',
-                     'Packages/SessionKit/Sources/SessionKit/x.swift', 'scripts/test-scope.py'):
+                     'Packages/SessionKit/Sources/SessionKit/x.swift', 'scripts/test-scope.py',
+                     'docs/sharing-test-kit/procedure.md', 'docs/sharing-test-kit/README.md'):
             self.assertNotRegex(path, web_filter())
 
     def test_a_path_spread_over_join_arguments_is_seen(self):

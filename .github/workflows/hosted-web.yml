@@ -36,7 +36,7 @@ on:
     # leaves its check pending, which would block the merge queue (#4693). The `changes` job below (hosted Linux,
     # seconds) decides instead. It says yes for everything the web build and the browser tests read (#7264): Web/; the
     # whole link server, which the specs build; its contract fixtures; the web host's Caddy file (the tests' security
-    # policy); Contracts/fixtures/; Design/ink-journeys/; docs/sharing-test-kit/; ops/server-deploy/live_link_probe.py; .nvmrc; and this file, so a change to
+    # policy); Contracts/fixtures/; Design/ink-journeys/; docs/sharing-test-kit/packets/; ops/server-deploy/live_link_probe.py; .nvmrc; and this file, so a change to
     # the job proves itself. scripts/tests/test_hosted_web_paths.py reads Web/ for outside paths and fails on one the
     # filter misses. With none of them changed, `web` is skipped, and a skipped job reports success.
   # GitHub's merge queue (#4693): harmless until the "protect main" ruleset requires the queue.
@@ -85,7 +85,7 @@ jobs:
           fi
           if [ ! -f "$list" ]; then
             echo "web=true" | tee -a "$GITHUB_OUTPUT"
-          elif grep -qE '^(Web/|research/B4/server/|research/B4/contracts/|research/B4/deploy/caddy-web\.caddy$|Contracts/fixtures/|Design/ink-journeys/|docs/sharing-test-kit/|ops/server-deploy/live_link_probe\.py$|\.nvmrc$|\.github/workflows/hosted-web\.yml$)' "$list"; then
+          elif grep -qE '^(Web/|research/B4/server/|research/B4/contracts/|research/B4/deploy/caddy-web\.caddy$|Contracts/fixtures/|Design/ink-journeys/|docs/sharing-test-kit/packets/|ops/server-deploy/live_link_probe\.py$|\.nvmrc$|\.github/workflows/hosted-web\.yml$)' "$list"; then
             echo "web=true" | tee -a "$GITHUB_OUTPUT"
           else
             echo "web=false" | tee -a "$GITHUB_OUTPUT"
@@ -241,6 +241,7 @@ jobs:
           JS
       - name: Hand the retry-passes to web-retry-tally
         if: always() && steps.present.outputs.present == 'true'
+        continue-on-error: true  # it has a file only after a retry-pass: a failed upload must not turn that red (#7268)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: web-retries-${{ matrix.side }}

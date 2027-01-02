@@ -104,6 +104,13 @@ def is_app_token_mint_only(step):
     return str(step.get('uses', '')).startswith('actions/create-github-app-token') and 'run' not in step
 
 
+def is_retry_names_upload_only(step):
+    """The upload of the web retry-pass names for their tally (#7264): it has a file only after a retry-pass, so a
+    failed upload must not turn that pass red (#7268). It runs no test."""
+    return (step.get('name') == 'Hand the retry-passes to web-retry-tally'
+            and str(step.get('uses', '')).startswith('actions/upload-artifact@') and 'run' not in step)
+
+
 def continue_on_error_violations(documents):
     """Messages for each job or step in `documents` ({workflow file name: parsed workflow}) that carries
     `continue-on-error: true` where it could turn a failed test into a green check."""
@@ -114,7 +121,7 @@ def continue_on_error_violations(documents):
             steps = job.get('steps', [])
             flagged = job.get('continue-on-error') is True or any(
                 step.get('continue-on-error') is True and not is_cache_restore_only(step) and not is_app_token_mint_only(step)
-                for step in steps)
+                and not is_retry_names_upload_only(step) for step in steps)
             if flagged and where not in CONTINUE_ON_ERROR_ALLOWED:
                 found.append(f'{where}: continue-on-error: true can turn a failed test into a green check')
             if flagged:
