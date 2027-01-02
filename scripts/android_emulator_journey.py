@@ -201,7 +201,7 @@ class Journey:
         shell("am", "force-stop", PACKAGE)
         prefs = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name=\"selected\">system</string></map>"
         shell("run-as", PACKAGE, "mkdir", "-p", "shared_prefs")
-        shell(f"echo {shlex.quote(prefs)} | run-as {PACKAGE} sh -c 'cat > shared_prefs/voices.xml'")
+        adb("shell", f"echo {shlex.quote(prefs)} | run-as {PACKAGE} sh -c 'cat > shared_prefs/voices.xml'")
         self.say("Speech engines: " + shell("cmd", "package", "query-services", "--brief", "-a", "android.intent.action.TTS_SERVICE", check=False).strip())
         self.open_app()
         self.tap(re.escape(f"Play {TITLE}"))
