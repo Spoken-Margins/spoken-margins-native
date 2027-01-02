@@ -253,6 +253,20 @@ class ResearchRunnerTests(unittest.TestCase):
             (server / 'bad_test.go').write_text('package server\nfunc broken( {\n')
             self.assertIn('FAIL', research_tests.go_suite(Path(temporary)).error)  # a package that doesn't build
 
+    @unittest.skipUnless(research_tests.find_go(), 'needs the Go toolchain')
+    def test_a_fault_only_go_vet_sees_fails_the_go_suite(self):
+        # #7267: `go test` runs part of vet; a self-assignment passes it and failed only in the deploy, after the merge.
+        with tempfile.TemporaryDirectory() as temporary:
+            self.write(temporary, 'research/B4/server/go.mod', 'module example.test/server\n\ngo 1.21\n')
+            self.write(temporary, 'research/B4/server/ok.go',
+                       'package server\n\nfunc Same(x int) int {\n\tx = x\n\treturn x\n}\n')
+            self.write(temporary, 'research/B4/server/ok_test.go',
+                       'package server\nimport "testing"\nfunc TestOne(t *testing.T) { Same(1) }\n')
+            result = research_tests.go_suite(Path(temporary))
+        self.assertEqual(result.tests, 1)  # the tests themselves passed
+        self.assertIn('go vet exited 1', result.error or '')
+        self.assertIn('self-assignment', result.error)
+
     def test_main_reports_each_suite_and_exits_one_on_a_failure_or_when_nothing_ran(self):
         ran = research_tests.Result('python x', tests=3)
         failed = research_tests.Result('go y', tests=1, error='unittest exited 1')
