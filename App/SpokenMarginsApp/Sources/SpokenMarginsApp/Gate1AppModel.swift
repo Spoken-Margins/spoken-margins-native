@@ -1292,7 +1292,11 @@ final class Gate1AppModel: ObservableObject {
                 startItem(id: importedItemId)
             } else {
                 screen = .item
-                reportConfirmation("Imported browser text from \(handoff.source.title).", naming: handoff.source.title)
+                if PaperPagePDF.isPageOnly(handoff.text) { // #7201
+                    reportConfirmation(PaperPagePDF.addedMessage)
+                } else {
+                    reportConfirmation("Imported browser text from \(handoff.source.title).", naming: handoff.source.title)
+                }
             }
             return importedItemId
         } catch {
@@ -2315,6 +2319,13 @@ final class Gate1AppModel: ObservableObject {
                     let store = try requireStore()
                     if let found = try? store.loadItemSummary(id: id), found.deletedAt == nil {
                         reportConfirmation("This article is already in your Library."); return
+                    }
+                    switch await paperInstead(of: handoff) { // #7201
+                    case .paper:
+                        reportConfirmation("Added the paper from its original website.")
+                        return
+                    case .page(let page):
+                        handoff = page
                     }
                     handoff.itemId = id
                     try await importBrowserTextInBackgroundReloadingOffMain(handoff)

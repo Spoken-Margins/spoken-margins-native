@@ -8,12 +8,16 @@ public enum PaperPagePDF {
     /// The longest abstract page measured, with its references, had 1,134.
     static let wholePageWords = 4_000
     /// The PDF is the paper when it has this many times the page's words. Abstract pages measured 12 to 140 times;
-    /// an article page beside its own PDF measured 0.8 to 1.3 times.
-    static let paperRatio = 2.5
+    /// an article page beside its own PDF measured 0.8 to 1.3 times. A short report on a page padded with author
+    /// names (bioRxiv, 1,134 words) is about 2.2 times.
+    static let paperRatio = 1.8
+    /// Only a page this short is said to be short of its paper when the PDF can't be read: a whole short article
+    /// (a 2,260-word editorial on PubMed Central) also names a PDF that answers with a web page.
+    static let markedPageWords = 1_500
 
     /// Appended to a page kept without its paper, so it is said aloud and seen where the item ends.
     public static let closingLine = "That is all this web page showed. The paper's PDF couldn't be read here. "
-        + "To hear the whole paper, share its PDF to Spoken Margins."
+        + "If there is more to the paper, share its PDF to Spoken Margins."
     /// The banner when that page is added.
     public static let addedMessage = "Added only what the page showed. The paper's PDF couldn't be read."
 
@@ -30,7 +34,7 @@ public enum PaperPagePDF {
 
     /// The page to save when its PDF couldn't be read.
     public static func pageOnly(_ handoff: BrowserTextHandoff) -> BrowserTextHandoff {
-        guard !isPageOnly(handoff.text) else { return handoff }
+        guard !isPageOnly(handoff.text), wordCount(handoff.text) < markedPageWords else { return handoff }
         var page = handoff
         page.text = handoff.text.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + closingLine
         return page
@@ -40,7 +44,33 @@ public enum PaperPagePDF {
         itemText.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(closingLine)
     }
 
+    /// The same page, kept once with the closing line and once without: one item, not two.
+    static func differOnlyByClosingLine(_ first: String, _ second: String) -> Bool {
+        func bare(_ text: String) -> String {
+            var body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if body.hasSuffix(closingLine) { body.removeLast(closingLine.count) }
+            return body.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return isPageOnly(first) != isPageOnly(second) && bare(first) == bare(second)
+    }
+
+    /// Words between spaces, plus half of each Chinese or Japanese character, which are written without spaces.
     static func wordCount(_ text: String) -> Int {
-        text.split(whereSeparator: \.isWhitespace).count
+        var words = 0, ideographs = 0, inWord = false
+        for scalar in text.unicodeScalars {
+            switch scalar.value {
+            case 0x3040...0x30FF, 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF:
+                ideographs += 1
+                inWord = false
+            default:
+                if scalar.properties.isWhitespace {
+                    inWord = false
+                } else if !inWord {
+                    words += 1
+                    inWord = true
+                }
+            }
+        }
+        return words + ideographs / 2
     }
 }

@@ -59,6 +59,7 @@ extension Gate1AppModel {
     func importClippedPageForArrival(_ handoff: BrowserTextHandoff, payloadID: String) -> Bool {
         do {
             let (itemId, _) = try importBrowserTextInBackgroundWithOutcome(handoff)
+            PageOnlyPaperAdds.note(itemId, text: handoff.text) // #7201
             settleSafariOfferAfterShare(addedItemCount: 1)
             lookUpVoiceover(itemId: itemId, address: handoff.source.url, title: handoff.source.title)
             firstRunArrivalSink?.arrivalAdded("text:" + payloadID, itemId: itemId)
@@ -71,6 +72,22 @@ extension Gate1AppModel {
             firstRunArrivalSink?.arrivalFailed("text:" + payloadID, reason: ListenerErrorText.message(for: error), refusal: nil)
             postImportBanner(about: ["text:" + payloadID]) { [weak self] in self?.reportFailure(error, context: "Browser text import failed") }
             return false
+        }
+    }
+
+    /// The Safari button's page was a paper's, and the paper came in (#7201): the same ending as a clipped page's,
+    /// with no voiceover to look up.
+    func importClippedPaper(itemId: String, outcome: ImportOutcome, title: String, payloadID: String) {
+        settleSafariOfferAfterShare(addedItemCount: 1)
+        let report: @MainActor () -> Void = { [weak self] in
+            self?.reportAddedToLibrary(title: title, itemId: itemId, alreadyHere: outcome == .alreadyHere)
+        }
+        if firstRunArrivalSink?.isClaiming == true {
+            firstRunArrivalSink?.arrivalAdded("text:" + payloadID, itemId: itemId)
+            postImportBanner(about: [itemId], dropped: { [weak self] in self?.settleArrivalItems([itemId], outcomes: [:]) }, report)
+        } else {
+            openItem(id: itemId) // #1437: a share shows its item; playback is untouched
+            report()
         }
     }
 

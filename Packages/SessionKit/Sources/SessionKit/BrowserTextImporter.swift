@@ -142,7 +142,9 @@ struct BrowserTextImporter: Sendable {
             // own identity.
             let existing = try existingItem(id: itemId)
             let samePDF = existing.flatMap { item in document.map { isSamePDF(item, $0, isWebAddress: isWebAddress) } } ?? true
-            if let existing, existing.text != text || !samePDF ||
+            // A paper page kept once with its closing line and once without is the same page (#7201): the item stays.
+            let sameText = existing.map { $0.text == text || PaperPagePDF.differOnlyByClosingLine($0.text ?? "", text) } ?? false
+            if let existing, !sameText || !samePDF ||
                 (document.map({ (try? (repository as? any StructuredDocumentRepository)?.loadStructuredDocument(itemId: itemId))?.comparedOnReimport != $0.comparedOnReimport }) == true
                  && !(existing.text == text && openItemIds.contains(existing.id)
                       && !isPlaybackActive && existing.media?.sourceType != .generatedTTSPrerendered)) {
@@ -169,7 +171,7 @@ struct BrowserTextImporter: Sendable {
                 // prerendered narration, the one row takes the new document below, which also
                 // brings a deleted paper back and keeps imported Margins on a single item.
                 let heldReader = openItemIds.contains(existing.id)
-                if existing.text != text || heldReader || !samePDF {
+                if !sameText || heldReader || !samePDF {
                     itemId = try editionId(of: itemId, text: text, document: document, isWebAddress: isWebAddress)
                     isEditionOfSameFile = samePDF
                 }
@@ -259,26 +261,36 @@ struct BrowserTextImporter: Sendable {
         guard let hash = document.extraction.sourceSHA256, let store = repository as? any StructuredDocumentRepository else { return nil }
         var candidates = try itemsImported(from: address).filter { $0.id.hasPrefix("item-browser-") && $0.id != slugId }
         if let slug = try existingItem(id: slugId) { candidates.append(slug) }
-        // The same paper added by its web page and by its PDF link has two addresses (#7201): the same words from the
-        // same file are the same item.
-        if URL(string: address)?.scheme?.lowercased().hasPrefix("http") == true {
+        // The same paper added by its web page and by its PDF link has two addresses (#7201). A publisher may serve
+        // new bytes on every download, so from two web addresses the same words are the same paper (#6001).
+        var sameWords: Set<String> = []
+        if isWebLink(address) {
             let found = Set(candidates.map(\.id) + [slugId])
-            candidates += try repository.listItems(includeDeleted: true).filter { other in
+            let others = try repository.listItems(includeDeleted: true).filter { other in
                 other.mediaType == "pdf" && other.id.hasPrefix("item-browser-") && other.text == document.text
-                    && !found.contains(other.id)
+                    && !found.contains(other.id) && isWebLink(other.externalReference ?? "")
             }
+            sameWords = Set(others.map(\.id))
+            candidates += others
         }
         // A copy in the Library before one in Recently Deleted, then the title's own item, then one with this very text.
         func rank(_ item: Item) -> Int {
             (item.deletedAt == nil ? 0 : 4) + (item.id == slugId ? 0 : 2) + (item.text == document.text ? 0 : 1)
         }
         return candidates
-            .filter { ((try? store.loadStructuredDocument(itemId: $0.id)) ?? nil)?.extraction.sourceSHA256 == hash }
+            .filter {
+                sameWords.contains($0.id)
+                    || ((try? store.loadStructuredDocument(itemId: $0.id)) ?? nil)?.extraction.sourceSHA256 == hash
+            }
             .min { lhs, rhs in
                 if rank(lhs) != rank(rhs) { return rank(lhs) < rank(rhs) }
                 let (l, r) = (lhs.createdAt ?? .distantFuture, rhs.createdAt ?? .distantFuture)
                 return l != r ? l < r : lhs.id < rhs.id
             }?.id
+    }
+
+    private func isWebLink(_ address: String) -> Bool {
+        ["http", "https"].contains(URLComponents(string: address)?.scheme?.lowercased() ?? "")
     }
 
     /// The id a text takes when it can't share `itemId`'s row: the original's id and the text's digest, so the same

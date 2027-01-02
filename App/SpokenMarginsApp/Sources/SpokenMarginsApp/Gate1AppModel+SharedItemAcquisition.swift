@@ -34,6 +34,10 @@ extension Gate1AppModel {
             throw SessionKitError.persistenceFailed("shared_article_unreadable")
         }
         diagnostics["lastSharedArticleAcquisition"] = "fetched:\(url.absoluteString)"
-        return try await importBrowserTextInBackgroundReloadingOffMain(handoff)
+        // A paper saved at its page's address is the PDF, here as on the sender's phone (#7201).
+        switch await paperInstead(of: handoff) {
+        case .paper(let itemId, _): return itemId
+        case .page(let page): return try await importBrowserTextInBackgroundReloadingOffMain(page)
+        }
     }
 }

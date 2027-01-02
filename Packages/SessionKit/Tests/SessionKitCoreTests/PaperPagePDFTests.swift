@@ -32,6 +32,7 @@ final class PaperPagePDFTests: XCTestCase {
         for (page, pdf) in [(143, 20_144), (311, 9_861), (907, 10_753), (312, 6_152)] {
             XCTAssertTrue(PaperPagePDF.isThePaper(pdfText: words(pdf), pageText: words(page)), "\(page) \(pdf)")
         }
+        XCTAssertTrue(PaperPagePDF.isThePaper(pdfText: words(2_500), pageText: words(1_134)), "a short report")
         for (page, pdf) in [(3_000, 3_900), (900, 1_000), (143, 0)] {
             XCTAssertFalse(PaperPagePDF.isThePaper(pdfText: words(pdf), pageText: words(page)), "\(page) \(pdf)")
         }
@@ -43,6 +44,21 @@ final class PaperPagePDFTests: XCTestCase {
         XCTAssertTrue(PaperPagePDF.isPageOnly(kept.text))
         XCTAssertEqual(PaperPagePDF.pageOnly(kept), kept)
         XCTAssertFalse(PaperPagePDF.isPageOnly(page(143).text))
+    }
+
+    func testAShortWholeArticleIsNotSaidToBeShort() {
+        XCTAssertEqual(PaperPagePDF.pageOnly(page(2_260)), page(2_260))
+        XCTAssertEqual(PaperPagePDF.wordCount(String(repeating: "\u{8AD6}", count: 10_000)), 5_000)
+    }
+
+    func testAPageKeptWithAndWithoutItsClosingLineIsOneItem() throws {
+        let store = InMemorySessionRepository()
+        let engine = SessionEngine(profile: .init(id: "p", displayName: "P", capabilities: ["sync": ["canonical_persistence"]]),
+                                   repository: store)
+        let first = try engine.importBrowserTextInBackground(page(143))
+        let again = try engine.importBrowserTextInBackground(PaperPagePDF.pageOnly(page(143)))
+        XCTAssertEqual(again.id, first.id)
+        XCTAssertEqual(try store.listItems().count, 1)
     }
 
     /// A page shared from Safari reaches the app through the App Group, and must still name its PDF there.
@@ -77,6 +93,9 @@ final class PaperPagePDFTests: XCTestCase {
         let again = try importPDF(paper, from: "https://example.org/pdf/1.pdf", title: "a paper (pdf)", into: engine)
         XCTAssertEqual(again.id, first.id)
         XCTAssertEqual(try store.listItems().count, 1)
+        let newBytes = try importPDF(document("The whole paper.", sha: "ccc"), from: "https://example.org/dl/1",
+                                     title: "Download", into: engine)
+        XCTAssertEqual(newBytes.id, first.id, "a publisher's new bytes are the same paper")
         _ = try importPDF(document("Another paper.", sha: "bbb"), from: "https://example.org/pdf/2.pdf", title: "B",
                           into: engine)
         XCTAssertEqual(try store.listItems().count, 2)
