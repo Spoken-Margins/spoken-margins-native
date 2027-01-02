@@ -12,7 +12,8 @@ extension Gate1AppModel {
             recordDeveloperDiagnostic("sleepTimer.heldSource", ["route": "margin_return"])
             return
         }
-        if returningFromMargin, resumeSourceAfterMargin() { return }
+        if !returningFromMargin { PlayQueueController.heldSourceEnd = nil } // the listener's own Play
+        if returningFromMargin, moveQueueOnAfterReview() || resumeSourceAfterMargin() { return }
         // Play gives back a place a catch-up run kept, and says so in place of "Resumed." (#5238).
         let gaveBack = returningFromMargin ? false : settleCatchUpPlace(trigger: "play", reports: true)
         run { engine in

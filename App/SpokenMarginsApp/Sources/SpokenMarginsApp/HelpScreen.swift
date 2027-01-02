@@ -152,7 +152,7 @@ struct HelpScreen: View {
                 }
                 Section("Files and PDFs") {
                     Text("In the Library, tap Add to Library (the plus), then Import from Files. You can also share a PDF, Markdown file, or text file to Spoken Margins from another app.")
-                    Text("PDFs must contain extractable text. Image-only or scanned PDFs need OCR before Spoken Margins can import them.")
+                    Text("A scanned PDF is read on your device, which takes longer and can get words wrong.")
                 }
                 Section("Podcast Links") {
                     Text("Paste a podcast episode, RSS, or direct audio URL into Add to Library (the plus on the Library tab). For Spotify, share the specific episode; a show or podcast-page link does not identify one episode.")

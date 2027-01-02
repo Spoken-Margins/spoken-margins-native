@@ -337,6 +337,7 @@ extension Gate1AppModel {
 
     /// Stop on the review card: the voice stops and the item goes back to where the listener left off, paused.
     func stopReviewingNewMargins() {
+        PlayQueueController.heldSourceEnd = nil // Stop means stop: nothing follows (#7170)
         endMarginMoment()
     }
 
