@@ -76,7 +76,7 @@ extension Gate1AppModel {
     // The main-actor stretches that end a source-transcript import, labelled so a hang names them.
 
     func finishDiscoveredSourceTranscript(_ timeline: TranscriptTimeline, itemId: String, linkType: String) async {
-        diagnostics["sourceTranscriptDiscovery:\(itemId)"] = "attached:\(linkType)"
+        diagnostics["sourceTranscriptDiscovery:\(itemId)"] = "attached:\(DiagnosticsExport.mediaType(linkType))"
         await attachSourceTranscriptTimelineOffMain(timeline, itemId: itemId)
         if SourceTranscriptParsing.untimedPublishedText(timeline) != nil { lineUpArrivedUntimedTranscript(itemId: itemId) }
     }

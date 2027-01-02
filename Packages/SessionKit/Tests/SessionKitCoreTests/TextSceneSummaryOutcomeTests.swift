@@ -40,7 +40,7 @@ final class TextSceneSummaryOutcomeTests: XCTestCase {
         Row(outcome: .cancelled, settles: false, canBeContinued: true,
             message: "Stopped writing scene summaries. The ones already written are kept.", diagnostic: "cancelled"),
         Row(outcome: .failed("The file is unreadable."), settles: true, canBeContinued: true,
-            message: "Couldn't write scene summaries. The file is unreadable.", diagnostic: "failed: The file is unreadable."),
+            message: "Couldn't write scene summaries. The file is unreadable.", diagnostic: "failed"),
     ]
 
     func testEveryOutcomeSaysWhatTheListenerAndDiagnosticsAreTold() {
