@@ -207,6 +207,58 @@ final class NowCardRoomLayoutTests: XCTestCase {
         }
     }
 
+    /// A failure tag that is already up when Now is drawn, on opening the player and on coming back from Timeline, never
+    /// lies over the friend's card's buttons, nor the card over the tag's, whatever was measured first (audit on b43d780).
+    func testAFeedbackTagAlreadyUpNeverCoversAFriendsCardsButtonsAtTheDefaultSize() async throws {
+        try await assertATagAlreadyUpCoversNoButton(size: .large)
+    }
+
+    func testAFeedbackTagAlreadyUpNeverCoversAFriendsCardsButtonsAtTheLargestSize() async throws {
+        try await assertATagAlreadyUpCoversNoButton(size: .accessibility5)
+    }
+
+    private func assertATagAlreadyUpCoversNoButton(size: DynamicTypeSize) async throws {
+        for window in Self.windows {
+            let model = try makePodcast(withFriend: true)
+            model.screen = .playback
+            model.snapshot.sessionId = "tag-session"
+            model.feedbackEvent = UserFeedbackEvent(
+                kind: .error, message: "The summary failed.", retry: .init(key: "test", action: {}),
+                origin: FeedbackOrigin(itemId: model.selectedItem.id, sessionId: "tag-session", work: .summary))
+            XCTAssertNotNil(model.playbackFeedbackTag, "no tag, so this proves nothing")
+            let mounted = try mount(model, size: window.size, textSize: size)
+            defer { mounted.close() }
+            let opened = "\(window.name), \(size), the player opening"
+            try await showNow(mounted, opened)
+            try await checkTag(in: mounted, place: opened)
+
+            let back = "\(window.name), \(size), back from Timeline"
+            XCTAssertTrue(mounted.activate { $0.identifier == "playback.timeline.button" }, "\(back): no Timeline button")
+            _ = try await steady(mounted, back + ", on Timeline") { _ in self.headline(mounted) == nil }
+            try await showNow(mounted, back)
+            try await checkTag(in: mounted, place: back)
+
+            model.pendingImportedCommentary = model.importedCommentaryPrompts(includeAnnounced: true).first
+            _ = try await steady(mounted, back + ", his Margin waiting") { $0["importedCommentary.listen"] != nil }
+            try await checkTag(in: mounted, place: back + ", his Margin waiting")
+        }
+    }
+
+    private func checkTag(in mounted: MountedTree, place: String) async throws {
+        let frames = try await steady(mounted, place) { $0["playback.feedbackTag.dismiss"] != nil && $0["marginCard"] != nil }
+        let card = try XCTUnwrap(frames["marginCard"])
+        let tag = ["playback.feedbackTag", "playback.feedbackTag.retry", "playback.feedbackTag.dismiss"].compactMap { frames[$0] }
+            .reduce(CGRect.null) { $0.union($1) }
+        let buttons = mounted.nodes().filter { $0.traits.contains(.button) && card.insetBy(dx: -1, dy: -1).contains($0.frame) }
+            .filter { !($0.identifier ?? "").hasPrefix("playback.feedbackTag") }
+        XCTAssertFalse(buttons.isEmpty, "\(place): the card at \(card) has no button, so nothing is compared with the tag")
+        for button in buttons {
+            let shared = button.frame.intersection(tag)
+            XCTAssertTrue(shared.isNull || shared.height < 1 || shared.width < 1,
+                          "\(place): the tag at \(tag) and \(button.identifier ?? button.label ?? "a button") at \(button.frame) lie over each other; card \(card); \(PlayerSplitRoomProbe.line)")
+        }
+    }
+
     // MARK: - Now, with no friend's Margins
 
     func testACardOnAnItemWithoutAFriendsMarginsFloatsAndMovesNothing() async throws {
