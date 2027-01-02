@@ -146,7 +146,7 @@ public enum MarginsBackupImportOutcome: Equatable, Sendable {
 
 /// What the listener says about the Margins in a backup that name no sender (#7233).
 public enum MarginsBackupOwner: Sendable {
-    case mine, friends, leaveOut
+    case mine, leaveOut
 }
 
 public enum MarginsBackupImportSummary {

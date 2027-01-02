@@ -525,7 +525,6 @@ final class SpokenMarginsPackageImportCoordinator {
             // Before the duplicate check: a packet an earlier build added as a friend's still becomes the listener's (#7233).
             if OwnMarginBackupRestore.mayBeOwn(contents) {
                 switch await owner() {
-                case .friends: break
                 case .leaveOut:
                     await removeFolderIfNothingNamesIt(root)
                     return .leftOut

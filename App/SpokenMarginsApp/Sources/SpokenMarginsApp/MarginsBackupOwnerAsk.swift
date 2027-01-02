@@ -23,7 +23,6 @@ enum MarginsBackupOwnerAsk {
                     message: "This backup has Margins with no name on them. Add them as yours only if you made the backup.",
                     preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: "Add as Mine", style: .default) { _ in answer = .mine })
-                alert.addAction(UIAlertAction(title: "Add as a Friend’s", style: .default) { _ in answer = .friends })
                 alert.addAction(UIAlertAction(title: "Don’t Add", style: .cancel) { _ in answer = .leaveOut })
                 presenter.present(alert, animated: true)
                 shown = alert
