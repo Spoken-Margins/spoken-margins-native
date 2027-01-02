@@ -5,6 +5,8 @@ import (
 	"os"
 	"strconv"
 	"time"
+
+	"spokenmargins.dev/bridge/internal/settle"
 )
 
 // Reports and the owner's takedowns (#1799, docs/design/club-mailbox.md section 7). Nobody reads a club,
@@ -31,6 +33,11 @@ func (s *Store) DisablePost(id, readProof string, seq int, now time.Time) error 
 func (s *Store) DisablePostByOwner(id string, seq int, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	unlock, err := settle.Lock(s.dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	m, err := s.readMeta(id)
 	if err != nil {
 		return err

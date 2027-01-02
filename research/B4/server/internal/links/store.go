@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"spokenmargins.dev/bridge/internal/settle"
 	"spokenmargins.dev/bridge/internal/sweep"
 )
 
@@ -197,6 +198,15 @@ func OpenStore(dir string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{dir: dir}
+	unlock, err := settle.Lock(dir)
+	if err != nil {
+		return nil, err
+	}
+	err = settle.Recover(dir)
+	unlock()
+	if err != nil {
+		return nil, err
+	}
 	if err := s.recountLocked(); err != nil {
 		return nil, err
 	}
@@ -539,14 +549,61 @@ func (s *Store) deleteContent(id string) error {
 // A folder it can't read or clear is counted and skipped, never a reason to stop: it returns how many links
 // it cleared and, when it skipped any, a *sweep.Error.
 func (s *Store) Sweep(now time.Time) (int, error) {
+	var skips sweep.Skips
+	n, err := s.sweepLinks(now, &skips)
+	if err != nil {
+		return 0, err
+	}
+	s.settleAll(now, &skips)
+	return n, skips.Err()
+}
+
+// settleAll takes the time of day off every link's files (#7208), one link at a time so requests wait for
+// no more than one.
+func (s *Store) settleAll(now time.Time, skips *sweep.Skips) {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		skips.Add(err)
+		return
+	}
+	for _, e := range entries {
+		if ValidID(e.Name()) {
+			skips.Add(s.settleOne(e.Name(), now))
+		}
+	}
+	skips.Add(settle.Prune(s.dir))
+}
+
+func (s *Store) settleOne(id string, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	unlock, err := settle.Lock(s.dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if _, err := os.Stat(filepath.Join(s.dir, id)); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return settle.Record(s.dir, id, now)
+}
+
+func (s *Store) sweepLinks(now time.Time, skips *sweep.Skips) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	unlock, err := settle.Lock(s.dir)
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
+	if err := settle.Recover(s.dir); err != nil {
+		return 0, err
+	}
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		return 0, err
 	}
 	n := 0
-	var skips sweep.Skips
 	for _, e := range entries {
 		skips.Saw()
 		if !ValidID(e.Name()) {
@@ -591,7 +648,7 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 	// A takedown or hold from the command line is another process, which this counter does not see. Count the
 	// folder again, once a day, so the cap follows the disk. If it can't be read, the running total stands.
 	_ = s.recountLocked()
-	return n, skips.Err()
+	return n, nil
 }
 
 // retireLocked tidies the record of an ended link whose content is gone: it drops the opened marks and
@@ -631,6 +688,11 @@ func (s *Store) retireLocked(id string, now time.Time) error {
 func (s *Store) Takedown(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	unlock, err := settle.Lock(s.dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return s.takedownLocked(id)
 }
 
@@ -646,6 +708,11 @@ func (s *Store) Disable(id string, now time.Time) error {
 	if !ValidID(id) {
 		return ErrNotFound
 	}
+	unlock, err := settle.Lock(s.dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	dir := filepath.Join(s.dir, id)
 	data, err := os.ReadFile(filepath.Join(dir, "meta.json"))
 	if errors.Is(err, os.ErrNotExist) {
@@ -914,10 +981,10 @@ func (s *Store) rewriteMetaLocked(id string) error {
 	return backdate(dir, meta)
 }
 
-// backdate sets a served link's meta.json and folder times to when it was made, which its expiry already
-// says (Lifetime is fixed), so a later write tells nobody when it happened.
+// backdate sets a served link's meta.json and folder times to the day it was made, which its expiry already
+// says (Lifetime is fixed), so a later write tells nobody when it happened. settle.Record does the rest.
 func backdate(dir string, meta metadata) error {
-	made := meta.ExpiresAt.Add(-meta.lifetime())
+	made := meta.ExpiresAt.Add(-meta.lifetime()).UTC().Truncate(24 * time.Hour)
 	if err := os.Chtimes(filepath.Join(dir, "meta.json"), made, made); err != nil {
 		return err
 	}
