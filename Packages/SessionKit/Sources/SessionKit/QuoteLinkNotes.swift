@@ -252,6 +252,14 @@ public enum QuoteLinkNotes {
         }
     }
 
+    /// Whether a note may be raised, and its card or sign shown, while `moment` runs (#7083). Only a Margin's voice hides it.
+    /// A moment still on its way to its Margin holds the pinned slot with a countdown, as the up-next card does with no
+    /// moment, and a note floats beside either. Next Margin starts a moment that lasts until its Margin plays: counted as
+    /// "busy", it silenced every note after a rewind.
+    public static func mayShow(during moment: MarginMomentSequence?) -> Bool {
+        moment?.isPlayingMargin != true
+    }
+
     /// Whether a note reached in play may raise its card over `landing`, the landing already set (#6653 audit). A free
     /// slot, a dismissed card and a card whose 30 s are over all give way, and so does another link note's card: notes 15 s
     /// apart each get theirs. A friend's card or a stop's that is still up keeps the slot.

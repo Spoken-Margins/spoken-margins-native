@@ -35,6 +35,7 @@ import com.spokenmargins.clubs.ClubFollowingSection
 import com.spokenmargins.clubs.ClubScreen
 import com.spokenmargins.contracts.Navigator
 import com.spokenmargins.contracts.Services
+import com.spokenmargins.design.OneLineName
 import com.spokenmargins.firstrun.FirstRunScreen
 import com.spokenmargins.following.FollowingScreen
 import com.spokenmargins.following.SourceScreen
@@ -102,7 +103,7 @@ fun AppRoot(services: Services, openFailure: String? = null, request: OpenReques
                         }
                     },
                     icon = { Icon(tab.icon, contentDescription = null) },
-                    label = { Text(tab.label) },
+                    label = { OneLineName(tab.label) },
                 )
             }
         }

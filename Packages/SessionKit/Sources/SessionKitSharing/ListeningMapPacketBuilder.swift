@@ -122,7 +122,7 @@ public enum ListeningMapPacketBuilder {
         for (index, record) in records.enumerated() {
             let resolution = PortableArticleAnchorResolver.resolve(
                 anchor: PortableAnchorEvidence(
-                    anchorType: .text, exactText: record.startAnchor.exactText,
+                    anchorType: .text, startChar: record.startAnchor.startChar, exactText: record.startAnchor.exactText,
                     prefix: record.startAnchor.prefix, suffix: record.startAnchor.suffix
                 ),
                 in: text, expectedExactEditionSHA256: nil

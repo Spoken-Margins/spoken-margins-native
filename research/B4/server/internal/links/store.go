@@ -24,6 +24,9 @@ const (
 	// MaxReplyBytes bounds a link's sealed reply part (#4675): a box id, a post proof and a sealing key.
 	MaxReplyBytes = 1 << 10
 	Lifetime      = 30 * 24 * time.Hour
+	// TombstoneLifetime is how long the record of an ended link is kept after its expiry (#7214). It answers
+	// 410 for that long, and the sweep then deletes it, unless a hold still needs it.
+	TombstoneLifetime = 90 * 24 * time.Hour
 	// DefaultMaxTotalBytes is what all share links together may store, the same as clubs.DefaultMaxTotalBytes.
 	DefaultMaxTotalBytes int64 = 5 << 30
 )
@@ -70,7 +73,8 @@ var contentFiles = func() []string {
 }()
 
 // Only expiry metadata survives deletion, so previously issued links still
-// answer 410 after a sweep or takedown. No content or client address survives.
+// answer 410 after a sweep or takedown, until the sweep deletes that too (TombstoneLifetime).
+// No content or client address survives.
 type Store struct {
 	dir string
 	mu  sync.RWMutex
@@ -111,6 +115,31 @@ type metadata struct {
 	// answers ErrWithdrawn from then on. A server build from before #6274 ignores it and, finding no
 	// content, answers 410 as for any ended link.
 	Withdrawn bool `json:"withdrawn,omitempty"`
+	// EndsAt is when a taken-down link would have expired: a takedown sets ExpiresAt to the epoch, and the
+	// record is still kept TombstoneLifetime from the link's own expiry, like any other.
+	EndsAt *time.Time `json:"endsAt,omitempty"`
+}
+
+// hourAfter rounds t up to a whole hour, so a stored expiry says only the hour a link was made (#7214).
+func hourAfter(t time.Time) time.Time {
+	t = t.UTC()
+	if h := t.Truncate(time.Hour); !h.Equal(t) {
+		return h.Add(time.Hour)
+	}
+	return t
+}
+
+var epoch = time.Unix(0, 0).UTC()
+
+// end is when the link expired, or will: zero when a tombstone does not say.
+func (m metadata) end() time.Time {
+	if m.ExpiresAt.After(epoch) {
+		return m.ExpiresAt
+	}
+	if m.EndsAt != nil {
+		return *m.EndsAt
+	}
+	return time.Time{}
 }
 
 // Audience is an audience link's report rule and its count so far (#6012).
@@ -175,12 +204,14 @@ func OpenStore(dir string) (*Store, error) {
 }
 
 // roomLocked reports whether n more content bytes fit under the cap.
-func (s *Store) roomLocked(n int64) bool {
-	limit := s.MaxTotalBytes
-	if limit <= 0 {
-		limit = DefaultMaxTotalBytes
+func (s *Store) roomLocked(n int64) bool { return s.stored+s.reserved+n <= s.Cap() }
+
+// Cap is the most content all links together may hold.
+func (s *Store) Cap() int64 {
+	if s.MaxTotalBytes <= 0 {
+		return DefaultMaxTotalBytes
 	}
-	return s.stored+s.reserved+n <= limit
+	return s.MaxTotalBytes
 }
 
 // HasRoom reports whether a link of about n bytes would fit now, so the server can answer before it reads
@@ -276,7 +307,7 @@ func (s *Store) PutWith(packet []byte, preview []byte, now time.Time, opts PutOp
 	if opts.AudienceReports > 0 {
 		m.Audience = &Audience{Reports: opts.AudienceReports}
 	}
-	expires := now.UTC().Add(m.lifetime())
+	expires := hourAfter(now.Add(m.lifetime()))
 	m.ExpiresAt = expires
 	size := int64(len(packet) + len(preview))
 	s.mu.Lock()
@@ -503,7 +534,8 @@ func (s *Store) deleteContent(id string) error {
 }
 
 // Sweep uses the stored deadline, not access or modification times. Tombstones
-// remain so an expired id cannot turn into a misleading 404 after the sweep.
+// remain so an expired id cannot turn into a misleading 404 after the sweep, and are
+// deleted TombstoneLifetime after the link's expiry.
 // A folder it can't read or clear is counted and skipped, never a reason to stop: it returns how many links
 // it cleared and, when it skipped any, a *sweep.Error.
 func (s *Store) Sweep(now time.Time) (int, error) {
@@ -528,7 +560,7 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 			// Rewriting every live link's meta.json each day leaves the file system's change time saying
 			// only which day the sweep ran, so it can't date an opened mark to the hour (#5275).
 			// A link whose file can't be rewritten keeps its old times; it must not stop the sweep deleting others.
-			_ = s.rewriteMetaLocked(e.Name(), false)
+			_ = s.rewriteMetaLocked(e.Name())
 			continue
 		} else if errors.Is(err, ErrGone) {
 			if parked, err := s.parked(e.Name(), now); err != nil || parked {
@@ -545,9 +577,9 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 				skips.Add(err)
 				continue
 			}
-			// After the content is gone, so a mark that can't be dropped never keeps content past its life; the
-			// next sweep tries again.
-			_ = s.rewriteMetaLocked(e.Name(), true)
+			// After the content is gone, so a record that can't be rewritten never keeps content past its life;
+			// the next sweep tries again.
+			skips.Add(s.retireLocked(e.Name(), now))
 			if stored {
 				n++
 			}
@@ -560,6 +592,38 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 	// folder again, once a day, so the cap follows the disk. If it can't be read, the running total stands.
 	_ = s.recountLocked()
 	return n, skips.Err()
+}
+
+// retireLocked tidies the record of an ended link whose content is gone: it drops the opened marks and
+// rounds the expiry, and deletes the record TombstoneLifetime after that expiry. A held link keeps its
+// record, which a later report needs; so does one whose hold can't be checked.
+func (s *Store) retireLocked(id string, now time.Time) error {
+	meta, err := s.readMeta(id)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(s.dir, id)
+	changed := len(meta.OpenedMarks) > 0
+	meta.OpenedMarks = nil
+	switch end := meta.end(); {
+	case end.IsZero():
+		// A takedown from a build before EndsAt: count its time from this sweep.
+		at := hourAfter(now.Add(Lifetime))
+		meta.EndsAt, changed = &at, true
+	case !now.Before(end.Add(TombstoneLifetime)):
+		if _, err := os.Stat(filepath.Join(s.heldDir(), id)); errors.Is(err, os.ErrNotExist) {
+			return os.RemoveAll(dir)
+		} else if err != nil {
+			return err
+		}
+	}
+	if meta.ExpiresAt.After(epoch) && !hourAfter(meta.ExpiresAt).Equal(meta.ExpiresAt) {
+		meta.ExpiresAt, changed = hourAfter(meta.ExpiresAt), true
+	}
+	if !changed {
+		return nil
+	}
+	return s.writeMetaLocked(dir, meta)
 }
 
 // Takedown works from a separate CLI process too: publish the tombstone before
@@ -600,7 +664,7 @@ func (s *Store) Disable(id string, now time.Time) error {
 	}
 	meta.Disabled = true
 	meta.OpenedMarks = nil
-	if keep := now.UTC().Add(Lifetime); keep.After(meta.ExpiresAt) {
+	if keep := hourAfter(now.Add(Lifetime)); keep.After(meta.ExpiresAt) {
 		meta.ExpiresAt = keep
 	}
 	return s.writeMetaLocked(dir, meta)
@@ -624,12 +688,16 @@ func (s *Store) tombstoneLocked(id string) error {
 	} else if err != nil {
 		return err
 	}
-	tomb := metadata{ExpiresAt: time.Unix(0, 0).UTC()}
+	tomb := metadata{ExpiresAt: epoch}
 	// The sender's hash and a withdrawal outlive a takedown (#6274), so the sender's withdraw answers the
 	// same after a report as before it, and the sender is never told the link was reported. An unreadable
 	// meta.json keeps neither: the takedown must not wait on it.
 	if old, err := s.readMeta(id); err == nil {
 		tomb.ManageHash, tomb.Withdrawn = old.ManageHash, old.Withdrawn
+		if end := old.end(); !end.IsZero() {
+			end = hourAfter(end)
+			tomb.EndsAt = &end
+		}
 	}
 	return s.writeMetaLocked(dir, tomb)
 }
@@ -760,7 +828,8 @@ func (s *Store) Info(id string, now time.Time) (LinkInfo, error) {
 	}
 	info := LinkInfo{Days: int(meta.lifetime() / (24 * time.Hour))}
 	day := 24 * time.Hour
-	info.DaysLeft = int((meta.ExpiresAt.Sub(now) + day - 1) / day)
+	// Never more than the link was made for, though its expiry is rounded up to the hour.
+	info.DaysLeft = min(int((meta.ExpiresAt.Sub(now)+day-1)/day), info.Days)
 	if meta.Audience != nil {
 		info.AudienceReports, info.AudienceCount = meta.Audience.Reports, meta.Audience.Count
 	}
@@ -830,22 +899,15 @@ func (s *Store) readMeta(id string) (metadata, error) {
 	return meta, nil
 }
 
-// rewriteMetaLocked writes a link's meta.json again for the sweep. A live link's is written unchanged and
-// backdated, so every live link's change time is the sweep's; dropMarks takes the opened marks off a link
-// that stopped being served, and writes nothing when it has none.
-func (s *Store) rewriteMetaLocked(id string, dropMarks bool) error {
+// rewriteMetaLocked writes a live link's meta.json again for the sweep and backdates it, so every live
+// link's change time is the sweep's. An expiry stored before it was rounded is rounded here.
+func (s *Store) rewriteMetaLocked(id string) error {
 	meta, err := s.readMeta(id)
 	if err != nil {
 		return err
 	}
+	meta.ExpiresAt = hourAfter(meta.ExpiresAt)
 	dir := filepath.Join(s.dir, id)
-	if dropMarks {
-		if len(meta.OpenedMarks) == 0 {
-			return nil
-		}
-		meta.OpenedMarks = nil
-		return s.writeMetaLocked(dir, meta)
-	}
 	if err := s.writeMetaLocked(dir, meta); err != nil {
 		return err
 	}

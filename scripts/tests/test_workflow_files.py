@@ -220,7 +220,8 @@ class OwnerReviewRunsTheMergePolicy(unittest.TestCase):
         # The review event carries the same pull_request object, so these read the PR and its head unchanged.
         self.assertEqual(step['env']['PR'], '${{ github.event.pull_request.number || inputs.pr }}')
         self.assertEqual(step['env']['HEAD_SHA'], '${{ github.event.pull_request.head.sha }}')
-        self.assertEqual(self.workflow['permissions'], {'contents': 'read', 'pull-requests': 'read', 'statuses': 'write'})
+        self.assertEqual(self.workflow['permissions'],
+                         {'contents': 'read', 'pull-requests': 'read', 'statuses': 'write', 'actions': 'write'})
 
 
 class WorkflowHonesty(unittest.TestCase):

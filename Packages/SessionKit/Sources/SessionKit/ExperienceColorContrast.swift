@@ -76,7 +76,6 @@ public enum AppSystemColorRGB {
     }
     public static let liveActivityPlate = fixed(0.08, 0.09, 0.12)
     public static let liveActivityProgress = fixed(0.34, 0.71, 0.91)
-    public static let liveActivityGreen = fixed(0.27, 0.78, 0.43)
     /// Neither widget sets a colour scheme, so a system colour may resolve to either of its values on the Lock Screen: these are the
     /// system colours as they are, light and dark, and the audit measures both.
     public static let liveActivityRed = red
@@ -553,7 +552,9 @@ public enum AppColorContrastAudit {
         onTint("good parts refusal message", foreground: AppSemanticColorRGB.text, tint: "ochre", tintColor: AppSemanticColorRGB.ochre, alpha: 0.14, over: AppSemanticColorRGB.panel, baseName: "panel"),
         // #5641: a notes folder's Paused label on Grow your notes, its glyph and word on secondaryText at 0.14, on the
         // screen's bone. In text: secondaryText measured 4.1:1 on it in light mode.
-        onTint("notes folder paused label", foreground: AppSemanticColorRGB.text, tint: "secondaryText", tintColor: AppSemanticColorRGB.secondaryText, alpha: 0.14, over: AppSemanticColorRGB.bone, baseName: "bone")
+        onTint("notes folder paused label", foreground: AppSemanticColorRGB.text, tint: "secondaryText", tintColor: AppSemanticColorRGB.secondaryText, alpha: 0.14, over: AppSemanticColorRGB.bone, baseName: "bone"),
+        // #7152: the "as you said it" and "without the pauses" tiles on the cream comparison card.
+        onTint("pause comparison tile label", foreground: AppSemanticColorRGB.captureText, tint: "interjectText", tintColor: AppSemanticColorRGB.captureText, alpha: 0.07, over: AppSemanticColorRGB.captureBackground, baseName: "capture card")
     ]
 
     /// The playback plate's two segmented controls (#3735): the tray over the listening plate, the selected pill over
@@ -663,7 +664,7 @@ public enum AppColorContrastAudit {
         }
         let chips: [(String, AppDynamicRGB, Double)] = [
             ("white", white, 0.16), ("white", white, 0.12), ("white", white, 0.14),
-            ("green", AppSystemColorRGB.liveActivityGreenSystem, 0.28), ("green (literal)", AppSystemColorRGB.liveActivityGreen, 0.28)
+            ("green", AppSystemColorRGB.liveActivityGreenSystem, 0.28)
         ]
         for chip in chips {
             pairs.append(onTint("live activity chip label", foreground: white, tint: chip.0, tintColor: chip.1, alpha: chip.2, over: plate, baseName: "live activity plate"))

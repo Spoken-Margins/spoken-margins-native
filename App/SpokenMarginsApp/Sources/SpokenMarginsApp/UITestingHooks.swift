@@ -1,5 +1,6 @@
 import Foundation
 import SessionKit
+import SessionKitAudio
 import SessionKitSharing
 
 /// Every launch argument and environment value that lets a UI test steer the app.
@@ -223,6 +224,24 @@ enum UITestingHooks {
         guard CommandLine.arguments.contains("-SMFailPauseAnalysis") else { return handler }
         return { _, _ in throw CocoaError(.featureUnsupported) }
     }
+    /// Stand-in word times for a recorded Margin or practice (#7152): a simulator's recogniser fails, so without them the
+    /// Test Desk can't see pauses taken out. The recording itself is real; only the words are made up: every five
+    /// seconds, three words, a two-second pause, "um", two words.
+    static func heardWords(_ handler: @escaping AlignedInterjectionTranscriptionHandler) -> AlignedInterjectionTranscriptionHandler {
+        guard environment("SPOKEN_MARGINS_UI_TEST_HEARD_WORDS") == "1" else { return handler }
+        return { audioPath in
+            let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            guard let url = Gate1AppModel.resolvedInterjectionAudioURL(for: audioPath, applicationSupportDirectory: support) else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            let durationMs = SpokenNoteAudioFile.durationMs(of: url)
+            let pattern = [("the", 200, 500), ("harbour", 550, 900), ("went", 950, 1_300), ("um", 3_350, 3_600), ("very", 3_800, 4_150), ("quiet", 4_200, 4_600)]
+            let segments = stride(from: 0, to: durationMs, by: 5_000).flatMap { start in
+                pattern.map { AlignedTranscriptSegment(id: "\(start)-\($0.1)", text: $0.0, startMs: start + $0.1, endMs: start + $0.2) }
+            }.filter { $0.endMs <= durationMs }
+            return AlignedInterjectionTranscript(text: segments.map(\.text).joined(separator: " "), segments: segments)
+        }
+    }
     /// Recognised words for a podcast's spot checks, from a file (#6800): a simulator's recogniser fails, so the Test
     /// Desk can still see the live transcript line up and follow. The value is the file's path; read once.
     static let spotCheckWordsFixture: SpotCheckWordsFixture? = {
@@ -264,5 +283,6 @@ enum UITestingHooks {
     static func packetToOpen() -> URL? { nil }
     static func handedOffShareLink(_ url: URL) -> URL? { nil }
     static func pauseAnalysis(_ handler: @escaping ShareMarginSilenceAnalysisHandler) -> ShareMarginSilenceAnalysisHandler { handler }
+    static func heardWords(_ handler: @escaping AlignedInterjectionTranscriptionHandler) -> AlignedInterjectionTranscriptionHandler { handler }
     #endif
 }

@@ -2049,6 +2049,29 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         try loadOptional(kind: "source_suggestion_decision", id: sourceId)
     }
 
+    /// The outside book record a finished book write has not yet put in its file (#7236; `LiveSessionWrites`). One row
+    /// per book, filed under the item so a permanent delete takes it. An earlier build never reads the kind.
+    private static let bookRecordJournalKind = "live_session_book_record"
+
+    func saveBookRecordJournal<T: Encodable>(_ value: T, itemId: String) throws {
+        try save(kind: Self.bookRecordJournalKind, id: itemId, sessionId: nil, itemId: itemId, value: value)
+    }
+
+    func loadBookRecordJournal<T: Decodable>(_ type: T.Type, itemId: String) throws -> T? {
+        try loadOptional(kind: Self.bookRecordJournalKind, id: itemId)
+    }
+
+    func deleteBookRecordJournal(itemId: String) throws {
+        try deleteRecord(kind: Self.bookRecordJournalKind, id: itemId)
+    }
+
+    func bookRecordJournalItemIds() throws -> [String] {
+        var ids: [String] = []
+        try readTexts("SELECT id FROM records WHERE kind = ? ORDER BY id;",
+                      [Self.bookRecordJournalKind], name: "book_record_journal_ids") { ids.append($0) }
+        return ids
+    }
+
     public func seed(item: Item) throws {
         try saveItem(item)
     }
@@ -2182,7 +2205,8 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         'podcast_download', 'owned_offline_asset', 'episode_map_preparation_job', 'audio_preparation_job', \
         'prepared_audio_manifest', 'edition_fingerprint_spine', 'transcript_phrase_sketch', \
         'resolved_listening_map_projection', 'watch_audio_package', 'watch_sync_event', 'watch_package_request', \
-        '\(TranscriptTimes.recordKind)', 'publisher_audio_choice'
+        '\(TranscriptTimes.recordKind)', 'publisher_audio_choice', \
+        '\(bookRecordJournalKind)'
         """
 
     private static let quarantinedRowBelongsToItem = """
@@ -2827,7 +2851,7 @@ private enum StoredMarginRow: Decodable {
         }
     }
 
-    /// The Margins, in the order read, each with its origin when it has one. Nothing is attached when no origin was read,
+    /// The Margins, oldest made first, each with its origin when it has one. Nothing is attached when no origin was read,
     /// which is every Library until the Move feature ships.
     static func margins(in rows: [StoredMarginRow]) -> [Interjection] {
         var margins: [Interjection] = []
@@ -2839,6 +2863,9 @@ private enum StoredMarginRow: Decodable {
             case .origin(let origin): origins["\(origin.sessionId)::\(origin.marginId)"] = origin
             }
         }
+        // Not the order read: `updated_at` moves with every rewrite (a line-up and its Undo, a star, a transcript), and
+        // readers show, export and summarize Margins in this order (#7175). Same order as `InMemoryRepository`.
+        margins.sort { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
         guard !origins.isEmpty else { return margins }
         return margins.map { margin in
             guard let origin = origins["\(margin.sessionId)::\(margin.id)"] else { return margin }

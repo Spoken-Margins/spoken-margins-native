@@ -1,5 +1,6 @@
 package com.spokenmargins.nowplaying
 
+import com.spokenmargins.design.OneLineName
 import com.spokenmargins.contracts.FootnoteOffer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.alpha
@@ -55,6 +56,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -68,6 +70,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -201,7 +204,7 @@ fun NowPlayingScreen(services: Services, navigator: Navigator, startPane: Pane =
         for (each in options) Tab(
             selected = shown == each,
             onClick = { pane = each },
-            text = { Text(if (each == Pane.Margins && margins.isNotEmpty()) "${each.label} ${margins.size}" else each.label) },
+            text = { OneLineName(if (each == Pane.Margins && margins.isNotEmpty()) "${each.label} ${margins.size}" else each.label) },
         )
     }
 
@@ -634,7 +637,12 @@ private fun NoteButton(note: FootnoteOffer?, hear: () -> Unit, stop: () -> Unit)
 
 @Composable
 private fun SkipButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, seconds: String, onClick: () -> Unit) {
-    IconButton(onClick, Modifier.size(56.dp)) {
+    // Not an IconButton: that clips to its circle, which cuts the corners off the word at large text. Only the ripple is round.
+    Box(
+        Modifier.size(56.dp).clickable(interactionSource = null, indication = ripple(bounded = false, radius = 28.dp),
+            role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, contentDescription = description)
             Text(seconds, style = MaterialTheme.typography.labelSmall)

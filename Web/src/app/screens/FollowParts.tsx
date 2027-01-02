@@ -4,6 +4,7 @@
 import { useCallback, useState } from 'react';
 import type { Show } from '../../shared/model.ts';
 import { useData } from '../data.tsx';
+import { CloseIcon } from '../icons.tsx';
 import { newestFirst } from '../logic/library.ts';
 import { plainError } from '../logic/messages.ts';
 import { suggestionsToShow } from '../logic/suggestions.ts';
@@ -72,6 +73,23 @@ export function ProblemLine({ problem }: { problem: string }) {
       <span className="toast-mark" aria-hidden="true">!</span>
       {problem}
     </p>
+  );
+}
+
+/**
+ * A failure that comes some time after the tap that asked: it floats over what is below it, with a way to put it away, so
+ * it pushes no button (#7203). Draw it where it should show; it takes no room there.
+ */
+export function FloatingProblem({ problem, onClose }: { problem: string; onClose: () => void }) {
+  return (
+    <div className="floating-problem">
+      <div>
+        <ProblemLine problem={problem} />
+        <button type="button" className="toast-close" aria-label="Dismiss this message" onClick={onClose}>
+          <CloseIcon />
+        </button>
+      </div>
+    </div>
   );
 }
 

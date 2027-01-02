@@ -162,13 +162,32 @@ public enum MusicMixDecision: Equatable, Sendable {
     }
 }
 
-/// Whether the app may take the audio route for an item that is only paused (#6326). Taking it with no mixing options
-/// interrupts another app: the owner played Spotify, came back to Spoken Margins with an item paused, and Spotify
-/// stopped and Spoken Margins' Now Playing card appeared. A paused item has nothing to play, so it leaves another app's
-/// audio alone; the route is taken at the listener's Play, when the play start sets the mixing the listener chose.
+/// Whether the app may take the audio route for an item that is only paused (#6326, #7225). Taking it with no mixing
+/// options interrupts another app: the owner played Spotify, came back to Spoken Margins with an item paused, and
+/// Spotify stopped and Spoken Margins' Now Playing card appeared. Nothing sounding at that instant is not enough: an app
+/// that has just interrupted us (dictation, a player starting) may not be sounding yet, and asking for the session
+/// back as the item paused could block its first press. So only a paused item that has not played since the app
+/// launched takes it, with the app not in the background. The listener's Play takes it for every item, when the play
+/// start sets the mixing they chose.
 public enum PausedItemRoutePolicy {
-    public static func mayTakeRoute(itemIsPlaying: Bool, otherAudioIsPlaying: Bool) -> Bool {
-        itemIsPlaying || !otherAudioIsPlaying
+    public static func mayTakeRoute(
+        itemIsPlaying: Bool, itemHasPlayed: Bool, appIsInBackground: Bool, otherAudioIsPlaying: Bool
+    ) -> Bool {
+        itemIsPlaying || (!itemHasPlayed && !appIsInBackground && !otherAudioIsPlaying)
+    }
+}
+
+/// The items seen playing since the app launched, so a pause is told apart from a restored paused item (#7225).
+public struct PlayedItemHistory: Equatable, Sendable {
+    private var playedItemIds: Set<String> = []
+
+    public init() {}
+
+    /// Whether the item has played, counting what it is doing now.
+    public mutating func hasPlayed(itemId: String?, isPlaying: Bool) -> Bool {
+        guard let itemId else { return isPlaying }
+        if isPlaying { playedItemIds.insert(itemId) }
+        return playedItemIds.contains(itemId)
     }
 }
 

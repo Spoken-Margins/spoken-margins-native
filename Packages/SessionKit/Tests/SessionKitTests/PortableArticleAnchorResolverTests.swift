@@ -109,7 +109,7 @@ final class PortableArticleAnchorResolverTests: XCTestCase {
 
     func testATypographicQuoteInTheRecipientsCopyStillLandsOnTheWholeQuote() {
         let text = "He said: “don’t panic” and left."
-        let resolution = resolve(anchor(quote: "don't panic"), in: text)
+        let resolution = resolve(anchor(quote: "don't panic", prefix: "He said: \""), in: text)
         XCTAssertEqual(resolution.evidenceClass, .articleTextVerified)
         XCTAssertEqual(covered(resolution, in: text), "don’t panic")
         XCTAssertEqual(resolution.localStartChar, 10)
@@ -159,7 +159,7 @@ final class PortableArticleAnchorResolverTests: XCTestCase {
 
     func testCaseAccentsAndPunctuationAreIgnoredWhenTheWordBreaksDiffer() {
         let text = "Il aime le CAFÉ-crème, très fort. Fin."
-        let resolution = resolve(anchor(quote: "lecafecreme,tresfort"), in: text)
+        let resolution = resolve(anchor(quote: "lecafecreme,tresfort", prefix: "Il aime "), in: text)
         XCTAssertEqual(covered(resolution, in: text), "le CAFÉ-crème, très fort")
     }
 

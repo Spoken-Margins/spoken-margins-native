@@ -42,6 +42,7 @@ import {
   type QuoteLink,
 } from '../logic/quote-link.ts';
 import { settingsAfterAnswer } from '../logic/relay-consent.ts';
+import { KeepsRoom } from '../KeepsRoom.tsx';
 import { usePlayer } from '../player.tsx';
 import {
   currentQuoteArrival,
@@ -314,6 +315,9 @@ function DiamondIcon({ dashed = false }: { dashed?: boolean }) {
   );
 }
 
+/** Every kind of thing the state line says, for its room: a start in the hours is the longest. */
+const STATE_ROOM: readonly QuoteCardState[] = [{ kind: 'finding' }, { kind: 'about-here', atMs: 0 }, { kind: 'found', startMs: 36_000_000 }];
+
 /** The card above the scrubber (screens 7 and 8), for the episode a quote link opened. */
 export function QuoteCard({ episodeId }: { episodeId: string }) {
   const arrival = useQuoteArrival();
@@ -350,17 +354,6 @@ export function QuoteCard({ episodeId }: { episodeId: string }) {
     <section className="quote-card" data-testid="quote-card" aria-label={cardLabel(link, state)}>
       <div className="quote-card-top">
         <p className="quote-eyebrow">{quoteEyebrow(link.by)}</p>
-        {alreadyKept ? (
-          <span className="quote-keep quote-kept" data-testid="quote-kept">
-            Kept
-          </span>
-        ) : (
-          state.kind !== 'finding' && count > 0 && (
-            <button type="button" className="quote-keep" aria-label="Keep the link’s notes on this episode" onClick={() => void keep()}>
-              Keep
-            </button>
-          )
-        )}
         <button type="button" className="quote-close" aria-label="Dismiss the link’s notes" onClick={close}>
           <span aria-hidden="true">✕</span>
         </button>
@@ -371,7 +364,7 @@ export function QuoteCard({ episodeId }: { episodeId: string }) {
       {first?.note && <p className={first.quote ? 'quote-note' : 'quote-note quote-note-alone'}>{first.note}</p>}
       <p className={`quote-state quote-state-${state.kind}`} role="status" data-testid="quote-state">
         <StateGlyph state={state} />
-        <span>{stateWords(state, first?.quote !== undefined)}</span>
+        <KeepsRoom words={STATE_ROOM.map((s) => stateWords(s, first?.quote !== undefined))}>{stateWords(state, first?.quote !== undefined)}</KeepsRoom>
       </p>
       {more && (
         <p className="quote-more" data-testid="quote-more">
@@ -379,16 +372,38 @@ export function QuoteCard({ episodeId }: { episodeId: string }) {
           <span>{more}</span>
         </p>
       )}
-      {state.kind === 'about-here' && state.offerRelay && (
-        <button type="button" className="button quote-find" onClick={findExactSpot}>
-          {FIND_EXACT_WORDS}
-        </button>
+      {/* Keep and "Find the exact spot" come when the finding ends, by itself: each one's place is kept from the start, so
+          the scrubber and Play under the card stay where they are (#7203). */}
+      {(count > 0 || alreadyKept || first?.quote) && (
+        <div className="quote-actions">
+          {alreadyKept ? (
+            <span className="quote-keep quote-kept" data-testid="quote-kept">
+              Kept
+            </span>
+          ) : count === 0 ? null : state.kind === 'finding' ? (
+            <span className="quote-keep" style={{ visibility: 'hidden' }} aria-hidden="true" data-words="Keep" />
+          ) : (
+            <button type="button" className="quote-keep" aria-label="Keep the link’s notes on this episode" onClick={() => void keep()}>
+              Keep
+            </button>
+          )}
+          {state.kind === 'about-here' && state.offerRelay ? (
+            <button type="button" className="button quote-find" onClick={findExactSpot}>
+              {FIND_EXACT_WORDS}
+            </button>
+          ) : (
+            first?.quote && <span className="button quote-find" style={{ visibility: 'hidden' }} aria-hidden="true" data-words={FIND_EXACT_WORDS} />
+          )}
+        </div>
       )}
     </section>
   );
 }
 
-/** "Open in the Spoken Margins app ›", under the notes on screen 8: the same link on the site, which the app opens. */
+/**
+ * "Open in the Spoken Margins app ›" (screen 8): the same link on the site, which the app opens. It comes by itself, so it
+ * is last on the page, where it pushes nothing (#7203).
+ */
 export function QuoteOpenInApp({ episodeId }: { episodeId: string }) {
   const arrival = useQuoteArrival();
   if (!arrival || arrival.episodeId !== episodeId || arrival.state?.kind !== 'about-here' || !arrival.state.offerRelay) return null;
@@ -419,8 +434,11 @@ function noteSets(arrival: QuoteArrival | undefined, kept: readonly KeptEntry[] 
 export function QuoteDiamonds({ episodeId, duration }: { episodeId: string; duration: number | undefined }) {
   const arrival = useQuoteArrival();
   const kept = useKeptLinkNotes(episodeId);
-  if (!duration) return null;
-  const marks = noteSets(arrival, kept, episodeId).flatMap((set) =>
+  const sets = noteSets(arrival, kept, episodeId);
+  // The length comes once the audio has loaded, by itself: until then the diamonds' line is there, empty, so the scrubber
+  // and Play under it don't move (#7203).
+  if (!duration) return sets.some((set) => diamonds(set.stops, set.state).length > 0) ? <div className="quote-diamonds" aria-hidden="true" /> : null;
+  const marks = sets.flatMap((set) =>
     diamonds(set.stops, set.state).filter((d) => d.atSeconds <= duration).map((d) => ({ ...d, key: `${set.key}-${d.number}` })));
   if (marks.length === 0) return null;
   return (

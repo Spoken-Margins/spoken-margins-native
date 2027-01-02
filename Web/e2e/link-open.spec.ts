@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page, type Request } from '@playwright/test';
-import { FEED_ORIGIN, seconds, serveAudio, serveFixtures, shot, startFromBeginning } from './fixtures.ts';
+import { FEED_ORIGIN, seconds, serveAudio, serveFixtures, storedRows, shot, startFromBeginning } from './fixtures.ts';
 
 const STUB = 'http://127.0.0.1:4174';
 const vector = JSON.parse(
@@ -153,6 +153,13 @@ test('a pasted link opens the same way, and other text is refused plainly', asyn
   await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(29.5);
 });
 
+test('Margins from a pasted introduction link are kept as from the intro (#4784, #7266)', async ({ page }) => {
+  await page.goto('./#margins');
+  await pasteLink(page, `${STUB}/l/introvoice01#${KEY}`);
+  await expect(page.getByRole('dialog', { name: FIXTURE_EPISODE })).toBeVisible();
+  await expect.poll(async () => (await storedRows<{ fromIntro?: boolean }>(page, 'margins')).map((m) => m.fromIntro === true)).toEqual([true, true]);
+});
+
 test('a pasted link that is damaged or expired says so, and a link with no key asks the server for nothing', async ({ page }, info) => {
   const fetches = linkFetches(page);
   await page.goto('./#margins');
@@ -211,4 +218,16 @@ test('the page never sends a POST or PUT to /api/v1/links, however a listener sh
   const writes = sent.filter((entry) => !entry.startsWith('GET ') && !entry.startsWith('HEAD '));
   expect(writes.filter((entry) => /\/api\/v1\/links/.test(entry))).toEqual([]);
   expect(sent.filter((entry) => /\/api\/v1\/links/.test(entry))).toEqual([]);
+});
+
+test('a pasted link on a host that isn’t ours is not a Spoken Margins link, and nothing is asked of that host', async ({ page }) => {
+  const asked: string[] = [];
+  await page.route('https://elsewhere.test/**', (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } });
+  });
+  await page.goto('./');
+  await pasteLink(page, `https://elsewhere.test/l/0123456789abcdef0123456789abcdef#${KEY}`);
+  await expect(toast(page, 'That isn’t a Spoken Margins link.')).toBeVisible();
+  expect(asked).toEqual([]);
 });

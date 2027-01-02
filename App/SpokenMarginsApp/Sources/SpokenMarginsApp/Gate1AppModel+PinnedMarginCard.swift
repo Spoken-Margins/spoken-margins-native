@@ -126,11 +126,11 @@ extension Gate1AppModel {
         shownSilentMarginLanding.flatMap { $0.subject.floatsOverPane ? nil : $0 }
     }
 
-    /// The card that floats over Now, beside whatever the slot holds: a link note's. A friend's Margin waiting, sounding
-    /// or in its moment hides it, as does Margins off for this listen (#5689).
+    /// The card that floats over Now, beside whatever the slot holds: a link note's. A friend's Margin waiting or
+    /// sounding hides it (one still counting down does not, #7083), as does Margins off for this listen (#5689).
     var floatingMarginCard: PinnedMarginCard? {
         guard playingImportedCommentary == nil, pendingImportedCommentary == nil,
-              marginMoment.map({ !$0.isReview && $0.phase == .listening }) ?? true,
+              QuoteLinkNotes.mayShow(during: marginMoment),
               allowsAutomaticMargin(itemId: selectedItem.id),
               let landing = shownSilentMarginLanding, landing.subject.floatsOverPane else { return nil }
         return silentLandingCard(landing)

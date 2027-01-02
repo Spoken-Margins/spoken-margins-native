@@ -19,6 +19,9 @@ import java.util.concurrent.ConcurrentHashMap
 internal interface SystemSpeech {
     /** The voices that speak English on this phone without the network: engine name to a name to show. */
     val voices: StateFlow<List<Pair<String, String>>>
+
+    /** False once the phone is known to have nothing that can read without the network. */
+    val canRead: StateFlow<Boolean?>
     suspend fun speak(text: String, voice: String?): Speech
 }
 
@@ -26,13 +29,18 @@ internal class AndroidSystemSpeech(context: Context) : SystemSpeech {
     private val context = context.applicationContext
     private val found = MutableStateFlow<List<Pair<String, String>>>(emptyList())
     override val voices: StateFlow<List<Pair<String, String>>> = found
+    private val usable = MutableStateFlow<Boolean?>(null)
+    override val canRead: StateFlow<Boolean?> = usable
     private val pending = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
     private val ready = CompletableDeferred<Unit>()
 
     private val engine: TextToSpeech by lazy {
         TextToSpeech(this.context) { status ->
             if (status == TextToSpeech.SUCCESS) ready.complete(Unit)
-            else ready.completeExceptionally(IOException("This phone has no speech engine."))
+            else {
+                usable.value = false
+                ready.completeExceptionally(IOException("This phone has no speech engine."))
+            }
         }.apply {
             setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String) = Unit
@@ -48,6 +56,7 @@ internal class AndroidSystemSpeech(context: Context) : SystemSpeech {
     suspend fun load() {
         engine
         ready.await()
+        usable.value = runCatching { choose(null) }.isSuccess
         found.value = english(onPhone())
             .groupBy { it.locale }
             .flatMap { (locale, voices) ->

@@ -1,21 +1,29 @@
 package com.spokenmargins.library
 
+import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
-import android.content.Context
 import com.spokenmargins.contracts.fakes.FakeNavigator
 import com.spokenmargins.contracts.fakes.Samples
 import com.spokenmargins.design.SpokenMarginsTheme
@@ -27,6 +35,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w400dp-h900dp")
@@ -197,5 +206,25 @@ class LibraryScreenTest {
     @Test fun aDeletedItemSaysSo() {
         item("nothing")
         compose.onNodeWithText("Not in your Library").assertIsDisplayed()
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi") @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theTwoSegmentNamesStayWholeAtTheLargestText() {
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                SpokenMarginsTheme { LibraryScreen(services, navigator) }
+            }
+        }
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("All items"))
+        for (name in listOf("Collections", "All items")) assertWhole(name)
+    }
+
+    /** A name too long for its one line loses its end without saying so, so ask where the line stops. */
+    private fun assertWhole(name: String) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNode(hasText(name) and hasAnyAncestor(isSelectable()), useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals("$name breaks", 1, layouts.single().lineCount)
+        assertEquals("$name is cut", name.length, layouts.single().getLineEnd(0, visibleEnd = true))
     }
 }

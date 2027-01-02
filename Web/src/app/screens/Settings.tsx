@@ -2,15 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { useData } from '../data.tsx';
 import { saveFile } from '../download.ts';
 import { DownloadIcon } from '../icons.tsx';
-import { backupSummary, buildBackup } from '../logic/backup.ts';
+import { useMarginFilePicker, type OpenFile } from '../import.tsx';
+import { backupSource, backupSummary, buildBackup } from '../logic/backup.ts';
 import { plainError } from '../logic/messages.ts';
 import { SKIP_CHOICES } from '../logic/skip.ts';
 import { lastBackupLine, persistNote } from '../logic/storage.ts';
 import { services } from '../services.ts';
+import { KeepsRoom } from '../KeepsRoom.tsx';
 import { modelSizeLabel } from '../../transcribe/catalog.ts';
 import { RELAY_BODY, useUi } from '../ui.tsx';
 
-export function Settings() {
+export function Settings({ onRestoreFile }: { onRestoreFile: OpenFile }) {
   const { settings, setSetting } = useData();
   const on = settings.relayAllowed;
   return (
@@ -57,7 +59,7 @@ export function Settings() {
 
       <TranscriptionSection />
 
-      <BackupSection />
+      <BackupSection onRestoreFile={onRestoreFile} />
 
       <section className="settings-section">
         <h2>Privacy</h2>
@@ -78,12 +80,12 @@ export function Settings() {
             onChange={(event) => void setSetting('openedReceipts', event.target.checked)}
           />
         </label>
-        <p id="opened-help">Opening them sends only a mark that the link was opened: no name, device or time of day.</p>
+        <p id="opened-help">Opening them sends only a mark that the link was opened: no name, device or time of day. The host an episode’s audio comes from sees the play either way.</p>
         <details className="more">
           <summary>More about privacy</summary>
           <p>Opening a friend’s link and pressing Play (or another start button) tells our server that link was opened, unless you turn that off above.</p>
           <p>Clearing this site’s data in your browser removes them.</p>
-          <p>Episodes play straight from each show’s own host, which sees the request as it would from any podcast app.</p>
+          <p>Episodes play straight from the address in the show’s feed or in your friend’s link. That host, and any it passes the request to, sees the play, as with any podcast app.</p>
           <p>The microphone is used only while you record a voice Margin.</p>
           <p>Writing out a voice Margin’s words happens on this device. The recording is never uploaded.</p>
         </details>
@@ -111,7 +113,8 @@ export function Settings() {
  * files the iPhone app and this web app open. Says when that last happened, and, quietly, when the browser
  * hasn't agreed to keep them.
  */
-function BackupSection() {
+function BackupSection({ onRestoreFile }: { onRestoreFile: OpenFile }) {
+  const picker = useMarginFilePicker(onRestoreFile, 'restore-file');
   const data = useData();
   const { toast } = useUi();
   const [busy, setBusy] = useState(false);
@@ -121,15 +124,24 @@ function BackupSection() {
   const backUp = async () => {
     setBusy(true);
     try {
-      const result = await buildBackup(data, (episode, margins, show, sender, purpose) => services.packets.writePacket(episode, margins, show, sender, purpose));
+      // Read at the tap: another tab may have made Margins since this one loaded (#7240). A browser that can't read its
+      // storage still backs up what this tab holds, says so, and doesn't count it as a backup.
+      const stored = await data.readStored().catch(() => undefined);
+      const source = stored ? backupSource(data, stored) : data;
+      if (source.margins.length === 0) {
+        toast(stored ? 'No Margins yet.' : 'Nothing was backed up.', stored ? 'info' : 'problem');
+        return;
+      }
+      const result = await buildBackup(source, (episode, margins, show, sender, purpose) => services.packets.writePacket(episode, margins, show, sender, purpose));
       if (result.file) {
         // Through the Android app's share sheet there; a closed sheet saved nothing, so it neither says so nor counts.
         const file = new File([result.file.bytes as BlobPart], result.file.name, { type: result.file.mimeType });
         if ((await saveFile(file, 'Spoken Margins backup')) === 'cancelled') return;
-        await data.setSetting('lastBackupAt', new Date().toISOString());
+        if (stored) await data.setSetting('lastBackupAt', new Date().toISOString());
       }
       const summary = backupSummary(result, (error) => plainError(error));
-      toast(summary.text, summary.problem ? 'problem' : 'info');
+      const unread = stored ? '' : ' This browser couldn’t read its storage, so Margins made in another tab may be missing. Reload the page and back up again.';
+      toast(summary.text + unread, summary.problem || !stored ? 'problem' : 'info');
     } catch (error) {
       toast(`Your Margins weren’t backed up. ${plainError(error)}`, 'problem');
     } finally {
@@ -147,14 +159,22 @@ function BackupSection() {
         </p>
       )}
       <p data-testid="last-backup">{lastBackupLine(data.settings.lastBackupAt || undefined)}</p>
-      <button type="button" className="button backup-button" disabled={busy || count === 0} onClick={() => void backUp()}>
+      <button type="button" className="button backup-button" disabled={busy} onClick={() => void backUp()}>
         <DownloadIcon />
         Back up all Margins
       </button>
       {count === 0 && <p className="muted">No Margins yet.</p>}
+      <p>To bring a backup back, choose its file here. Only choose a backup you made: Margins in it with no name become yours.</p>
+      <button type="button" className="button restore-button" onClick={picker.choose}>
+        Restore a backup
+      </button>
+      {picker.input}
     </section>
   );
 }
+
+/** As long as the download's own line gets, for its room. */
+const MODEL_PROGRESS_ROOM = 'Downloading the speech model, 188 of 188 MB…';
 
 /**
  * On-device speech-to-text for voice Margins. Turning it on is the opt-in: the model downloads then (or at the
@@ -203,12 +223,11 @@ function TranscriptionSection() {
     toast('The speech model was removed from this browser.');
   };
 
+  const onStates = ['On, the speech model is on this device', `On, downloads ${transcriber.sizeLabel} the first time it’s needed`] as const;
   const state = !supported
     ? 'Not available in this browser'
     : on
-      ? downloaded
-        ? 'On, the speech model is on this device'
-        : `On, downloads ${transcriber.sizeLabel} the first time it’s needed`
+      ? onStates[downloaded ? 0 : 1]
       : `Off. Turning it on downloads ${transcriber.sizeLabel} once`;
 
   return (
@@ -218,7 +237,7 @@ function TranscriptionSection() {
         <span>
           <span className="switch-label">Write out my words on this device</span>
           <span id="transcribe-state" className="switch-state" data-state={on ? 'on' : 'off'} aria-hidden="true">
-            {state}
+            {on ? <KeepsRoom words={onStates}>{state}</KeepsRoom> : state}
           </span>
         </span>
         <input
@@ -232,11 +251,6 @@ function TranscriptionSection() {
         />
       </label>
       <p>After you record, the words are written out for you to check and edit. A voice Margin is shared only with words.</p>
-      {progress && (
-        <p role="status" data-testid="transcribe-download">
-          {progress}
-        </p>
-      )}
       <details className="more">
         <summary>About the speech model</summary>
         <p>
@@ -245,10 +259,25 @@ function TranscriptionSection() {
         </p>
         <p>It runs on this device’s processor. On a recent laptop, a 30-second recording takes a second or two; a phone may take longer.</p>
       </details>
-      {downloaded && (
-        <button type="button" className="button" onClick={() => void removeModel()}>
-          Remove the speech model
-        </button>
+      {/* One place, whether the model is coming, kept or didn't come, so the download's end moves nothing (#7203). */}
+      {(on || downloaded) && (
+        <div className="model-place">
+          <span className="button" style={{ visibility: 'hidden' }} aria-hidden="true" data-words="Remove the speech model" />
+          {progress ? (
+            <p role="status" data-testid="transcribe-download">
+              <KeepsRoom words={[MODEL_PROGRESS_ROOM]}>{progress}</KeepsRoom>
+            </p>
+          ) : (
+            <>
+              <i aria-hidden="true" data-words={MODEL_PROGRESS_ROOM} />
+              {downloaded && (
+                <button type="button" className="button" onClick={() => void removeModel()}>
+                  Remove the speech model
+                </button>
+              )}
+            </>
+          )}
+        </div>
       )}
     </section>
   );

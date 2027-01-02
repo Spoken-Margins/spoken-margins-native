@@ -252,6 +252,17 @@ class APausedItemLeavesOtherAudioAlone(unittest.TestCase):
         text = (ROOT / 'App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate2CompactControlController.swift').read_text(encoding='utf-8')
         self.assertIn('otherAudioIsPlaying: session.isOtherAudioPlaying', text)
 
+    def test_the_policy_is_told_what_the_item_did_and_where_the_app_is(self):
+        text = (ROOT / 'App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate2CompactControlController.swift').read_text(encoding='utf-8')
+        noted = text.index('playedItems.hasPlayed(')
+        self.assertLess(noted, text.index('if nowPlayingEnabled {', noted),
+                        'playing is noted for a mixing item too, whose Now Playing is off')
+        self.assertIn('liveSpeechNowPlaying.publish(snapshot, itemHasPlayed: itemHasPlayed, appIsInBackground: isAppInBackground())', text)
+        start = text.index('private func activatePlaybackAudioSessionIfNeeded')
+        body = text[start:text.index('func cancelAudioSessionActivation', start)]
+        for fact in ('itemHasPlayed: itemHasPlayed', 'appIsInBackground: appIsInBackground'):
+            self.assertIn(fact, body)
+
     def test_the_player_keeps_mix_per_item_and_lowers_only_the_live_one(self):
         text = (ROOT / 'App/SpokenMarginsApp/Sources/SpokenMarginsApp/PlaybackScreen.swift').read_text(encoding='utf-8')
         self.assertIn('MixControlAvailability.isOnTheShownItem(', text)

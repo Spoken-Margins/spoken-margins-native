@@ -4,7 +4,7 @@ import type { Margin } from '../../shared/model.ts';
 import { useData } from '../data.tsx';
 import { ChevronIcon, StarIcon } from '../icons.tsx';
 import { shortDate } from '../format.ts';
-import { useMarginFilePicker, type OpenMarginFile, type OpenShareLink } from '../import.tsx';
+import { useMarginFilePicker, type OpenFile, type OpenShareLink } from '../import.tsx';
 import { parseShareLink } from '../logic/share-link.ts';
 import { marginGroups, marginMatches, newestMarginId, startsCollapsed } from '../logic/library.ts';
 import { personIds, showLine, showSearchTexts } from '../logic/person-show.ts';
@@ -17,11 +17,12 @@ import { canStar, isStarred, shownStar, starTapWrites } from '../logic/star.ts';
 import { NotSavedError } from '../logic/storage.ts';
 import { groupCountLine, marginsMatchLine, noMatchLine, SEARCH_LABELS } from '../logic/search-words.ts';
 import { usePlayer } from '../player.tsx';
+import { linkHome } from '../services.ts';
 import { SearchField, SearchStatus, useMarginFolds, useTabSearch } from '../search.tsx';
 import { useUi } from '../ui.tsx';
 import { VoiceButton } from '../voice.tsx';
 
-export function Margins({ onPlay, onOpenFile, onOpenLink }: { onPlay: () => void; onOpenFile: OpenMarginFile; onOpenLink: OpenShareLink }) {
+export function Margins({ onPlay, onOpenFile, onOpenLink }: { onPlay: () => void; onOpenFile: OpenFile; onOpenLink: OpenShareLink }) {
   const data = useData();
   const picker = useMarginFilePicker(onOpenFile);
   const [linkOpen, setLinkOpen] = useState(false);
@@ -74,7 +75,7 @@ export function Margins({ onPlay, onOpenFile, onOpenLink }: { onPlay: () => void
           onSubmit={(event) => {
             event.preventDefault();
             setOpening(true);
-            void onOpenLink(parseShareLink(linkText, window.location.href)).finally(() => {
+            void onOpenLink(parseShareLink(linkText, linkHome())).finally(() => {
               setOpening(false);
               setLinkText('');
               setLinkOpen(false);

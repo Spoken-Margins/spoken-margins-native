@@ -40,7 +40,9 @@ class OnDeviceNarrationTest {
     private val selection = Chosen(VoiceIds.KITTEN)
     private val system = object : SystemSpeech {
         override val voices = MutableStateFlow(listOf("en-us-x-abc" to "United States 1"))
+        override val canRead = MutableStateFlow<Boolean?>(null)
         override suspend fun speak(text: String, voice: String?): Speech {
+            if (canRead.value == false) throw java.io.IOException("This phone has no speech engine.")
             spoken += "system(${voice ?: "default"}):$text"
             return Speech(FloatArray(2_400) { 0.1f }, 16_000)
         }
@@ -120,6 +122,8 @@ class OnDeviceNarrationTest {
         read(engine, VoiceIds.JAMES)
         assertEquals(listOf(VoiceIds.KITTEN), voicesUsed())
         assertTrue(engine.notice.value!!.contains("Kitten"))
+        assertTrue(read(engine, VoiceIds.JAMES).all { it.standIn == engine.notice.value })
+        assertTrue(read(engine, VoiceIds.KITTEN).all { it.standIn == null })
     }
 
     @Test fun aDownloadedVoiceReadsOnceItIsHere() {
@@ -141,24 +145,29 @@ class OnDeviceNarrationTest {
         // It stays with Kitten: the voice doesn't keep changing.
         assertTrue(spoken.dropWhile { it.startsWith("supertonic:M2") }.all { it.startsWith("kitten") })
         assertTrue(engine.notice.value!!.contains("problem"))
+        // Said from the first chunk Kitten made, not while the chosen voice is still the one heard.
+        assertEquals(null, chunks.first().standIn)
+        assertEquals(engine.notice.value, chunks.last().standIn)
     }
 
     @Test fun aWarmPhoneReadsWithKitten() {
         install(VoiceStore.SUPERTONIC)
         warm = true
         val engine = engine()
-        read(engine, VoiceIds.JAMES)
+        val chunks = read(engine, VoiceIds.JAMES)
         assertEquals(listOf(VoiceIds.KITTEN), voicesUsed())
         assertTrue(engine.notice.value!!.contains("warm"))
+        assertEquals(engine.notice.value, chunks.last().standIn)
     }
 
     @Test fun aVoiceThatCannotKeepUpHandsOver() {
         install(VoiceStore.SUPERTONIC)
         onSpeak = { id -> if (id == VoiceIds.JAMES) clock += 600.seconds }
         val engine = engine()
-        read(engine, VoiceIds.JAMES)
+        val chunks = read(engine, VoiceIds.JAMES)
         assertEquals(listOf(VoiceIds.JAMES, VoiceIds.KITTEN), voicesUsed())
         assertTrue(engine.notice.value!!.contains("keep up"))
+        assertEquals(engine.notice.value, chunks.last().standIn)
     }
 
     @Test fun thePhoneVoiceReadsWithTheOneChosen() {
@@ -166,6 +175,23 @@ class OnDeviceNarrationTest {
         val chunks = read(engine, "system:en-us-x-abc")
         assertTrue(spoken.all { it.startsWith("system(en-us-x-abc):") })
         assertTrue(chunks.all { it.sampleRate == 16_000 })
+    }
+
+    @Test fun aPhoneVoiceThatCannotReadHandsOverToKittenAndSaysSo() {
+        system.canRead.value = false
+        val chunks = read(engine(), VoiceIds.SYSTEM)
+        assertEquals(text.length, chunks.last().charEnd)
+        assertEquals(listOf(VoiceIds.KITTEN), voicesUsed())
+        assertTrue(chunks.all { it.standIn == "Kitten is reading because the phone's voice couldn't." })
+    }
+
+    @Test fun aPhoneWithNothingToReadOfflineDoesNotCallItsVoiceReady() = runBlocking {
+        val engine = engine()
+        fun List<Voice>.phone() = single { it.id == VoiceIds.SYSTEM }.state
+        assertEquals(Voice.State.Ready, engine.voices.value.phone())
+        system.canRead.value = false
+        withTimeout(10.seconds) { engine.voices.first { it.phone() == Voice.State.Unavailable } }
+        Unit
     }
 
     @Test fun hearingItAgainDoesNotRenderItAgain() {

@@ -51,8 +51,32 @@ public enum LandmarkPlacementOutcome: Equatable, Sendable {
 public struct LandmarkPlacementReport: Equatable, Sendable {
     public var outcomes: [String: LandmarkPlacementOutcome]
     public var bytesFetched: Int
-    /// Why the scan didn't run, or stopped early; nil when it ran to the end.
+    /// Why the scan didn't run, or stopped early; nil when every window of every unplaced Margin has been searched.
     public var stopReason: String?
+    /// What this copy is known to hold after this scan, for the next one.
+    public var progress: LandmarkPlacementProgress
+}
+
+/// What earlier scans of one copy found and searched, so the next scan of the same copy goes on from there without
+/// reading those bytes again. It holds only for that copy (the same address and length), and is kept in memory.
+public struct LandmarkPlacementProgress: Equatable, Sendable {
+    struct Found: Equatable, Sendable {
+        let listenerMediaTimeMs: Int
+        let votes: Int
+        let rivalVotes: Int
+        let shiftSeconds: Double
+    }
+
+    var layout: MP3StreamLayout?
+    var found: [String: Found] = [:]
+    /// Each Margin's byte ranges already searched.
+    var searched: [String: [Range<Int>]] = [:]
+    var missReason: [String: String] = [:]
+
+    public init() {}
+
+    /// Each placed Margin's time in the listener's copy.
+    public var placements: [String: Int] { found.mapValues(\.listenerMediaTimeMs) }
 }
 
 /// Places a friend's podcast Margins, first to last, against small byte ranges of the exact copy the listener plays,
@@ -61,11 +85,12 @@ public struct LandmarkPlacementReport: Equatable, Sendable {
 /// Rules (both sides):
 /// - Only a constant-bitrate MP3 is scanned, checked by `probeCount` spot reads across the file and by every frame of
 ///   every range fetched; anything else leaves every Margin at the sender's time.
-/// - Each Margin is looked for within ± each of `windowsSeconds` in turn, around where the previous Margin's offset
+/// - Each Margin is looked for within ± each of `windowsSeconds`, around where the offset of the nearest placed Margin
 ///   puts it.
 /// - A placement needs `LandmarkFingerprint.Match.isConfident`, and when the packet has the seconds after the Margin
 ///   too, that clip must line up with the same shift (within `agreementSeconds`). Equal lengths are never evidence.
-/// - The scan stops, leaving the rest unplaced, before it would fetch more than `byteBudget`.
+/// - A scan fetches at most `byteBudget`, shared so that a Margin that can't be found doesn't use up the others' search
+///   (`place`, docs/landmark-fingerprint.md).
 public struct LandmarkStreamPlacer: Sendable {
     public typealias Fetch = @Sendable (_ range: Range<Int>) async throws -> [UInt8]
     public typealias Decode = @Sendable (_ mp3Bytes: [UInt8]) async throws -> [Float]
@@ -76,6 +101,9 @@ public struct LandmarkStreamPlacer: Sendable {
     public static let probeBytes = 4_096
     public static let windowsSeconds: [Double] = [20, 90, 240]
     public static let agreementSeconds = 0.25
+    /// After this many Margins missed in a row, the shift has probably moved past the middle window, so the widest one
+    /// is read without waiting.
+    static let missesBeforeWidest = 3
     static let guardSeconds = 1.0
 
     public let totalBytes: Int
@@ -90,107 +118,222 @@ public struct LandmarkStreamPlacer: Sendable {
         self.decode = decode
     }
 
-    /// Places the Margins first to last. `onPlaced` hears each placed Margin as soon as it is found, so the listener
-    /// can reach it at its place before the whole scan ends.
+    /// Places the Margins, first to last. `onPlaced` hears each Margin placed by this scan as soon as it is found, so the
+    /// listener can reach it at its place before the whole scan ends; those `progress` already placed are not repeated.
+    ///
+    /// The budget is shared in two passes:
+    /// 1. Each Margin, first to last, gets the narrow window and, on a miss, the middle one. The widest follows at once
+    ///    for a Margin right after a placed one, with room left for the narrow search of every Margin not searched yet;
+    ///    and for one with none placed before it, or the latest of `missesBeforeWidest` misses in a row, with that room
+    ///    counted up to half the budget.
+    /// 2. What is left goes to the windows held back, every narrower one before any wider one.
     public func place(
         _ requests: [LandmarkPlacementRequest],
+        progress: LandmarkPlacementProgress = LandmarkPlacementProgress(),
         onPlaced: (@Sendable (_ marginId: String, _ listenerMediaTimeMs: Int) async -> Void)? = nil
     ) async -> LandmarkPlacementReport {
-        var report = LandmarkPlacementReport(outcomes: [:], bytesFetched: 0, stopReason: nil)
+        var report = LandmarkPlacementReport(outcomes: [:], bytesFetched: 0, stopReason: nil, progress: progress)
         let ordered = requests.sorted { ($0.senderMediaTimeMs, $0.marginId) < ($1.senderMediaTimeMs, $1.marginId) }
-        func stop(_ reason: String, from index: Int = 0) -> LandmarkPlacementReport {
-            for request in ordered[index...] where report.outcomes[request.marginId] == nil {
+        for request in ordered {
+            if let found = progress.found[request.marginId] {
+                report.outcomes[request.marginId] = .placed(
+                    listenerMediaTimeMs: found.listenerMediaTimeMs, votes: found.votes, rivalVotes: found.rivalVotes)
+            } else if Double(request.clipEndMs - request.clipStartMs) < Double(LandmarkFingerprint.minimumClipDurationMs)
+                        || request.hashes.isEmpty {
+                report.outcomes[request.marginId] = .notPlaced(reason: "clip_too_short")
+            }
+        }
+        func stop(_ reason: String) -> LandmarkPlacementReport {
+            for request in ordered where report.outcomes[request.marginId] == nil {
                 report.outcomes[request.marginId] = .notPlaced(reason: reason)
             }
             report.stopReason = reason
             return report
         }
-        guard !ordered.isEmpty else { return report }
-        guard totalBytes > Self.prefixBytes else { return stop("episode_too_small") }
+        let open = ordered.indices.filter { report.outcomes[ordered[$0].marginId] == nil }
+        guard !open.isEmpty else { return report }
 
-        // Layout from the first bytes.
-        var layout: MP3StreamLayout?
-        var prefixLength = Self.prefixBytes
-        for _ in 0..<2 {
-            guard let prefix = await read(0..<min(totalBytes, prefixLength), into: &report) else {
-                return stop(report.stopReason ?? "fetch_failed")
+        if report.progress.layout == nil {
+            guard totalBytes > Self.prefixBytes else { return stop("episode_too_small") }
+
+            // Layout from the first bytes.
+            var layout: MP3StreamLayout?
+            var prefixLength = Self.prefixBytes
+            for _ in 0..<2 {
+                guard let prefix = await read(0..<min(totalBytes, prefixLength), into: &report) else {
+                    return stop(report.stopReason ?? "fetch_failed")
+                }
+                switch MP3StreamLayout.parse(prefix: prefix) {
+                case .layout(let parsed): layout = parsed
+                case .needsPrefix(let length): prefixLength = length
+                case .unsupported(let reason): return stop(reason)
+                }
+                if layout != nil { break }
             }
-            switch MP3StreamLayout.parse(prefix: prefix) {
-            case .layout(let parsed): layout = parsed
-            case .needsPrefix(let length): prefixLength = length
-            case .unsupported(let reason): return stop(reason)
+            guard let layout else { return stop("id3_tag_too_large") }
+
+            // Spot checks that the bitrate holds across the file.
+            for probe in 1...Self.probeCount {
+                let at = layout.audioStart + (totalBytes - layout.audioStart) * probe / (Self.probeCount + 1)
+                guard let bytes = await read(at..<min(totalBytes, at + Self.probeBytes), into: &report) else {
+                    return stop(report.stopReason ?? "fetch_failed")
+                }
+                guard let first = MP3StreamLayout.firstFrame(in: bytes, from: 0),
+                      layout.checkedFrames(in: bytes, from: first.offset) != nil else {
+                    return stop("bitrate_not_constant")
+                }
             }
-            if layout != nil { break }
+            report.progress.layout = layout
         }
-        guard let layout else { return stop("id3_tag_too_large") }
+        guard let layout = report.progress.layout else { return stop("id3_tag_too_large") }
 
-        // Spot checks that the bitrate holds across the file.
-        for probe in 1...Self.probeCount {
-            let at = layout.audioStart + (totalBytes - layout.audioStart) * probe / (Self.probeCount + 1)
-            guard let bytes = await read(at..<min(totalBytes, at + Self.probeBytes), into: &report) else {
-                return stop(report.stopReason ?? "fetch_failed")
+        // Pass 1.
+        let widest = Self.windowsSeconds.count - 1
+        var missesInARow = 0
+        var triedWidest = false
+        for index in ordered.indices {
+            let id = ordered[index].marginId
+            var read = false
+            for level in 0..<widest where report.outcomes[id] == nil {
+                guard let range = unsearched(index, level, ordered, layout, report.progress),
+                      report.bytesFetched + range.count <= byteBudget else { continue }
+                if let reason = await search(range, ordered[index], layout, &report, onPlaced: onPlaced) { return stop(reason) }
+                read = true
             }
-            guard let first = MP3StreamLayout.firstFrame(in: bytes, from: 0),
-                  layout.checkedFrames(in: bytes, from: first.offset) != nil else {
-                return stop("bitrate_not_constant")
+            // The widest window, at once: after a placed Margin (an advert probably came between them), or while no
+            // earlier one is placed (the listener's shift is not known yet).
+            let afterPlaced = index > 0 && report.progress.found[ordered[index - 1].marginId] != nil
+            let shiftUnknown = !ordered[..<index].contains { report.progress.found[$0.marginId] != nil }
+            if report.outcomes[id] == nil, afterPlaced || shiftUnknown,
+               let range = unsearched(index, widest, ordered, layout, report.progress) {
+                let narrow = laterNarrow(index, ordered, layout, report)
+                if report.bytesFetched + range.count + (afterPlaced ? narrow : min(narrow, byteBudget / 2)) <= byteBudget {
+                    if let reason = await search(range, ordered[index], layout, &report, onPlaced: onPlaced) { return stop(reason) }
+                    read = true
+                }
             }
-        }
-
-        var shiftSeconds = 0.0
-        for (index, request) in ordered.enumerated() {
-            let clipStart = Double(request.clipStartMs) / 1_000
-            let clipSeconds = Double(request.clipEndMs - request.clipStartMs) / 1_000
-            guard clipSeconds * 1_000 >= Double(LandmarkFingerprint.minimumClipDurationMs), !request.hashes.isEmpty else {
-                report.outcomes[request.marginId] = .notPlaced(reason: "clip_too_short")
+            if report.progress.found[id] != nil {
+                missesInARow = 0
+                triedWidest = false
                 continue
             }
-            var outcome: LandmarkPlacementOutcome = .notPlaced(reason: "not_found")
-            for window in Self.windowsSeconds {
-                let expected = clipStart + shiftSeconds
-                let afterEnd = request.after.map { Double($0.clipEndMs - request.clipStartMs) / 1_000 } ?? clipSeconds
-                let from = max(layout.audioStart, layout.byte(atSeconds: expected - window - Self.guardSeconds))
-                let to = min(totalBytes, layout.byte(atSeconds: expected + max(clipSeconds, afterEnd) + window + Self.guardSeconds))
-                guard to - from > layout.header.length * 4 else { continue }
-                guard report.bytesFetched + (to - from) <= byteBudget else {
-                    return stop("byte_budget", from: index)
-                }
-                guard let bytes = await read(from..<to, into: &report) else {
-                    return stop(report.stopReason ?? "fetch_failed", from: index)
-                }
-                guard let first = MP3StreamLayout.firstFrame(in: bytes, from: 0) else { continue }
-                guard layout.checkedFrames(in: bytes, from: first.offset) != nil else {
-                    return stop("bitrate_not_constant", from: index)
-                }
-                let sliceStart = layout.seconds(atByte: from + first.offset)
-                guard let samples = try? await decode(Array(bytes[first.offset...])), !samples.isEmpty else {
-                    return stop("decode_failed", from: index)
-                }
-                let searched = LandmarkFingerprint.Index(samples: samples)
-                guard let match = LandmarkFingerprint.match(clip: request.hashes, in: searched), match.isConfident else { continue }
-                let listenerClipStart = sliceStart + match.seconds
-                if let after = request.after {
-                    // The same moment must be found from both sides: a clip that is an ad in the sender's copy can match
-                    // the same ad elsewhere in the listener's, but the episode after it won't agree.
-                    let afterMatch = LandmarkFingerprint.match(clip: after.hashes, in: searched)
-                    let afterShift = afterMatch.map { sliceStart + $0.seconds - Double(after.clipStartMs) / 1_000 }
-                    guard let afterMatch, afterMatch.isConfident, let afterShift,
-                          abs(afterShift - (listenerClipStart - clipStart)) <= Self.agreementSeconds else {
-                        // A wider window may hold the after clip, or the right place for both; if none agrees, it
-                        // stays unplaced.
-                        outcome = .notPlaced(reason: "clips_disagree")
-                        continue
-                    }
-                }
-                shiftSeconds = listenerClipStart - clipStart
-                let listenerMs = Int(((listenerClipStart + clipSeconds) * 1_000).rounded())
-                    + (request.senderMediaTimeMs - request.clipEndMs)
-                outcome = .placed(listenerMediaTimeMs: max(0, listenerMs), votes: match.votes, rivalVotes: match.rivalVotes)
-                break
+            if read { missesInARow += 1 }
+            if read, !triedWidest, missesInARow >= Self.missesBeforeWidest,
+               let range = unsearched(index, widest, ordered, layout, report.progress),
+               report.bytesFetched + range.count + min(laterNarrow(index, ordered, layout, report), byteBudget / 2) <= byteBudget {
+                triedWidest = true
+                if let reason = await search(range, ordered[index], layout, &report, onPlaced: onPlaced) { return stop(reason) }
             }
-            report.outcomes[request.marginId] = outcome
-            if let ms = outcome.listenerMediaTimeMs { await onPlaced?(request.marginId, ms) }
+        }
+
+        // Pass 2: a Margin placed here moves the later ones' windows, so the choice is made afresh each time.
+        while true {
+            var next: (level: Int, index: Int, range: Range<Int>)?
+            for index in open where report.outcomes[ordered[index].marginId] == nil {
+                for level in 0..<(next?.level ?? Self.windowsSeconds.count) {
+                    guard let range = unsearched(index, level, ordered, layout, report.progress),
+                          report.bytesFetched + range.count <= byteBudget else { continue }
+                    next = (level, index, range)
+                    break
+                }
+            }
+            guard let next else { break }
+            if let reason = await search(next.range, ordered[next.index], layout, &report, onPlaced: onPlaced) { return stop(reason) }
+        }
+
+        for index in open where report.outcomes[ordered[index].marginId] == nil {
+            let id = ordered[index].marginId
+            let held = Self.windowsSeconds.indices.contains { unsearched(index, $0, ordered, layout, report.progress) != nil }
+            if held { report.stopReason = "byte_budget" }
+            report.outcomes[id] = .notPlaced(reason: held ? "byte_budget" : report.progress.missReason[id] ?? "not_found")
         }
         return report
+    }
+
+    /// The bytes of one window of one Margin, around where the nearest placed Margin's offset puts it (the one before
+    /// it, else the one after); nil when the window holds no audio.
+    private func range(
+        _ index: Int, _ level: Int, _ ordered: [LandmarkPlacementRequest], _ layout: MP3StreamLayout,
+        _ progress: LandmarkPlacementProgress
+    ) -> Range<Int>? {
+        let request = ordered[index]
+        let nearest = ordered[..<index].last { progress.found[$0.marginId] != nil }
+            ?? ordered[(index + 1)...].first { progress.found[$0.marginId] != nil }
+        let shift = nearest.flatMap { progress.found[$0.marginId]?.shiftSeconds } ?? 0
+        let window = Self.windowsSeconds[level]
+        let expected = Double(request.clipStartMs) / 1_000 + shift
+        let clipSeconds = Double(request.clipEndMs - request.clipStartMs) / 1_000
+        let afterEnd = request.after.map { Double($0.clipEndMs - request.clipStartMs) / 1_000 } ?? clipSeconds
+        let from = max(layout.audioStart, layout.byte(atSeconds: expected - window - Self.guardSeconds))
+        let to = min(totalBytes, layout.byte(atSeconds: expected + max(clipSeconds, afterEnd) + window + Self.guardSeconds))
+        return to - from > layout.header.length * 4 ? from..<to : nil
+    }
+
+    /// The bytes the narrow window of every later Margin not searched yet would take.
+    private func laterNarrow(
+        _ index: Int, _ ordered: [LandmarkPlacementRequest], _ layout: MP3StreamLayout, _ report: LandmarkPlacementReport
+    ) -> Int {
+        ordered.indices.filter { later in
+            later > index && report.outcomes[ordered[later].marginId] == nil
+                && report.progress.searched[ordered[later].marginId] == nil
+        }.reduce(0) { $0 + (range($1, 0, ordered, layout, report.progress)?.count ?? 0) }
+    }
+
+    /// `range`, unless the Margin was already searched across all of it. The guard seconds at each end don't count: a
+    /// shift that moved by less would read the same bytes again.
+    private func unsearched(
+        _ index: Int, _ level: Int, _ ordered: [LandmarkPlacementRequest], _ layout: MP3StreamLayout,
+        _ progress: LandmarkPlacementProgress
+    ) -> Range<Int>? {
+        guard let range = range(index, level, ordered, layout, progress) else { return nil }
+        let done = progress.searched[ordered[index].marginId] ?? []
+        let guardBytes = layout.byte(atSeconds: Self.guardSeconds) - layout.byte(atSeconds: 0)
+        return done.contains { $0.lowerBound <= range.lowerBound + guardBytes && range.upperBound - guardBytes <= $0.upperBound }
+            ? nil : range
+    }
+
+    /// Reads one range and looks for one Margin in it. Returns why the whole scan must stop, or nil to go on.
+    private func search(
+        _ range: Range<Int>, _ request: LandmarkPlacementRequest, _ layout: MP3StreamLayout,
+        _ report: inout LandmarkPlacementReport,
+        onPlaced: (@Sendable (_ marginId: String, _ listenerMediaTimeMs: Int) async -> Void)?
+    ) async -> String? {
+        let id = request.marginId
+        guard let bytes = await read(range, into: &report) else { return report.stopReason ?? "fetch_failed" }
+        guard let first = MP3StreamLayout.firstFrame(in: bytes, from: 0) else {
+            report.progress.searched[id, default: []].append(range)
+            return nil
+        }
+        guard layout.checkedFrames(in: bytes, from: first.offset) != nil else { return "bitrate_not_constant" }
+        let sliceStart = layout.seconds(atByte: range.lowerBound + first.offset)
+        guard let samples = try? await decode(Array(bytes[first.offset...])), !samples.isEmpty else { return "decode_failed" }
+        let searched = LandmarkFingerprint.Index(samples: samples)
+        report.progress.searched[id, default: []].append(range)
+        guard let match = LandmarkFingerprint.match(clip: request.hashes, in: searched), match.isConfident else { return nil }
+        let clipStart = Double(request.clipStartMs) / 1_000
+        let clipSeconds = Double(request.clipEndMs - request.clipStartMs) / 1_000
+        let listenerClipStart = sliceStart + match.seconds
+        if let after = request.after {
+            // The same moment must be found from both sides: a clip that is an ad in the sender's copy can match
+            // the same ad elsewhere in the listener's, but the episode after it won't agree.
+            let afterMatch = LandmarkFingerprint.match(clip: after.hashes, in: searched)
+            let afterShift = afterMatch.map { sliceStart + $0.seconds - Double(after.clipStartMs) / 1_000 }
+            guard let afterMatch, afterMatch.isConfident, let afterShift,
+                  abs(afterShift - (listenerClipStart - clipStart)) <= Self.agreementSeconds else {
+                // A wider window may hold the after clip, or the right place for both; if none agrees, it
+                // stays unplaced.
+                report.progress.missReason[id] = "clips_disagree"
+                return nil
+            }
+        }
+        let listenerMs = max(0, Int(((listenerClipStart + clipSeconds) * 1_000).rounded())
+            + (request.senderMediaTimeMs - request.clipEndMs))
+        report.progress.found[id] = .init(
+            listenerMediaTimeMs: listenerMs, votes: match.votes, rivalVotes: match.rivalVotes,
+            shiftSeconds: listenerClipStart - clipStart)
+        report.outcomes[id] = .placed(listenerMediaTimeMs: listenerMs, votes: match.votes, rivalVotes: match.rivalVotes)
+        await onPlaced?(id, listenerMs)
+        return nil
     }
 
     private func read(_ range: Range<Int>, into report: inout LandmarkPlacementReport) async -> [UInt8]? {

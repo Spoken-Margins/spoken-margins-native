@@ -12,7 +12,8 @@ public struct RecordingPresentationContext: Equatable, Sendable {
     public init(snapshot: SessionSnapshot, startedAt: Date) {
         let title = snapshot.title ?? ""
         itemTitle = title.isEmpty ? "Current" : title
-        locationTitle = snapshot.chapterTitle ?? "Current listening position"
+        let chapter = PlaybackSourceLabels.repeatsTitle(snapshot.chapterTitle, title: title) ? nil : snapshot.chapterTitle
+        locationTitle = chapter ?? "Current listening position"
         progressPercent = snapshot.currentPlaybackProgressPercent
         self.startedAt = startedAt
     }

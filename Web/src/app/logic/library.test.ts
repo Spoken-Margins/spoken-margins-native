@@ -123,8 +123,21 @@ test('timelinePosts shares a post between Margins closer than the gap, and keeps
   );
   // Far enough apart, each Margin keeps its own post.
   assert.equal(timelinePosts(ms, 600, 0.001).length, 4);
-  // Unknown duration: everything sits at the start, on one post.
-  assert.equal(timelinePosts(ms, undefined, 0.1).length, 1);
+  // Unknown duration: no Margin has a place yet, so nothing is drawn (never all of them at the start).
+  assert.equal(timelinePosts(ms, undefined, 0.1).length, 0);
+  assert.equal(timelinePosts(ms, 0, 0.1).length, 0);
+});
+
+test('every Margin on the timeline keeps its own place, grouped or not (#4094)', () => {
+  // Fourteen over 82 minutes on a narrow phone, the shape of the tester's episode.
+  const at = [120, 700, 760, 800, 900, 950, 1000, 2400, 2450, 2500, 2600, 2700, 4200, 4320];
+  const duration = 4920;
+  const posts = timelinePosts(at.map((s, i) => margin(`m${i}`, 'e', s, 'x')), duration, 44 / 260);
+  assert.deepEqual(posts.flatMap((p) => p.margins.map((m) => m.atSeconds)), at);
+  assert.deepEqual(posts.flatMap((p) => p.fractions), at.map((s) => s / duration));
+  assert.ok(posts.length < at.length, 'close ones share a target');
+  // Two posts always have a clear gap between their marks, so a clump is never cut in two.
+  posts.slice(1).forEach((p, i) => assert.ok(p.fraction - posts[i].fractions.at(-1)! >= 44 / 260));
 });
 
 test('a Library search finds an item by its title, its show, or the friend who left a Margin on it (#4422)', () => {

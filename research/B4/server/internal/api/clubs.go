@@ -54,11 +54,12 @@ func (s *Server) repliesUp() bool {
 }
 
 // boxOn is clubsOn for a route that names a box: a reply box answers to the replies switch, a club to the
-// clubs switch, and an id that is neither is let through to the store's 404 while either is on. When it
-// answers false it has already answered 503 disabled.
-func (s *Server) boxOn(w http.ResponseWriter, id string) (clubs.BoxInfo, bool) {
-	box := s.box(id)
-	return box, s.boxUp(w, box)
+// clubs switch, and an id that is neither is let through to the store's 404 while either is on. A box whose
+// switch is off while the other is on says "disabled" only to a caller with one of its proofs; anyone else
+// gets the 404 an unknown id gets. When it answers false it has already answered.
+func (s *Server) boxOn(w http.ResponseWriter, r *http.Request) (clubs.BoxInfo, bool) {
+	box := s.box(r.PathValue("id"))
+	return box, s.boxUp(w, r, box)
 }
 
 func (s *Server) box(id string) clubs.BoxInfo {
@@ -68,7 +69,7 @@ func (s *Server) box(id string) clubs.BoxInfo {
 	return s.Clubs.Box(id)
 }
 
-func (s *Server) boxUp(w http.ResponseWriter, box clubs.BoxInfo) bool {
+func (s *Server) boxUp(w http.ResponseWriter, r *http.Request, box clubs.BoxInfo) bool {
 	up := false
 	switch {
 	case box.Reply:
@@ -79,9 +80,20 @@ func (s *Server) boxUp(w http.ResponseWriter, box clubs.BoxInfo) bool {
 		up = s.clubsUp() || s.repliesUp()
 	}
 	if !up {
+		if box.Exists && (s.clubsUp() || s.repliesUp()) && !s.holdsProof(r) {
+			fail(w, http.StatusNotFound, "not_found")
+			return false
+		}
 		fail(w, http.StatusServiceUnavailable, "disabled")
 	}
 	return up
+}
+
+// holdsProof reports whether the request carries either proof of the box it names, ended or not.
+func (s *Server) holdsProof(r *http.Request) bool {
+	id, proof, now := r.PathValue("id"), clubProof(r), s.Now()
+	return !errors.Is(s.Clubs.Check(id, clubs.Read, proof, now), clubs.ErrNotFound) ||
+		!errors.Is(s.Clubs.Check(id, clubs.Post, proof, now), clubs.ErrNotFound)
 }
 
 func clubHeaders(w http.ResponseWriter) {
@@ -183,7 +195,8 @@ func (s *Server) createClub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.Now()
-	if !s.clubWindow.hit(s.clientKey(r), now, s.clubWritesPerHour()) {
+	from := s.client(r)
+	if !s.clubWindow.hitClient(from, now, s.clubWritesPerHour()) {
 		fail(w, http.StatusTooManyRequests, "rate_limited")
 		return
 	}
@@ -216,6 +229,9 @@ func (s *Server) createClub(w http.ResponseWriter, r *http.Request) {
 	}
 	made, err := s.Clubs.Create(in.ID, in.ReadHash, in.PostHash, header, now)
 	if err != nil {
+		if errors.Is(err, clubs.ErrFull) {
+			s.clubWindow.refundClient(from)
+		}
 		clubFailure(w, err)
 		return
 	}
@@ -231,21 +247,20 @@ func (s *Server) createClub(w http.ResponseWriter, r *http.Request) {
 func (s *Server) postClub(w http.ResponseWriter, r *http.Request) {
 	id, proof := r.PathValue("id"), clubProof(r)
 	box := s.box(id)
-	if answerable(box) {
-		// Before every check, so a browser can read each error (reply_box.go), including the 404 of a box that
-		// has ended and gone, which the page must show as "can't take answers" rather than a network failure.
-		s.replyCORS(w, r)
-	}
+	// Before every check, so a browser can read each error (reply_box.go), including the 404 of a box that
+	// has ended and gone, which the page must show as "can't take answers" rather than a network failure.
+	s.replyCORS(w, r)
 	clubHeaders(w)
-	if !s.boxUp(w, box) {
+	if !s.boxUp(w, r, box) {
 		return
 	}
 	now := s.Now()
-	key := s.clientKey(r)
-	if !s.clubWindow.hit(key, now, s.clubWritesPerHour()) {
+	from := s.client(r)
+	if !s.clubWindow.hitClient(from, now, s.clubWritesPerHour()) {
 		fail(w, http.StatusTooManyRequests, "rate_limited")
 		return
 	}
+	giveBack := func() { s.clubWindow.refundClient(from) }
 	// Ask before reading the body, so a stranger cannot make the server buffer a packet.
 	if err := s.Clubs.Check(id, clubs.Post, proof, now); err != nil {
 		clubFailure(w, err)
@@ -268,39 +283,62 @@ func (s *Server) postClub(w http.ResponseWriter, r *http.Request) {
 	}
 	// The body is received to disk at the sender's pace, then read back under the one buffered-packet slot
 	// shared with share-link uploads, which keeps the service inside its memory limit (upload_spool.go).
-	spooled, ok := s.spoolUpload(w, r, maxPost)
+	spooled, ok := s.spoolUpload(w, r, maxPost, from.slot(true), giveBack)
 	if !ok {
 		return
 	}
 	defer spooled()
-	slot, ok := s.takeLinkSlot(w, r)
+	slot, ok := s.takeLinkSlot(w, r, giveBack)
 	if !ok {
 		return
 	}
 	defer slot()
 	packet, err := io.ReadAll(r.Body)
 	if err != nil {
+		giveBack()
 		fail(w, http.StatusServiceUnavailable, "busy")
 		return
 	}
 	// The hour's bytes count what was sent, so a flood of refused posts cannot be repeated for free.
-	if !s.clubBytes.reserve(key, int64(len(packet)), s.clubBytesPerHour(), now) {
+	if !s.clubBytes.reserveClient(from, int64(len(packet)), s.clubBytesPerHour(), now) {
 		fail(w, http.StatusTooManyRequests, "rate_limited")
 		return
 	}
-	seq, err := s.Clubs.Post(id, proof, packet, now)
+	undoBytes := func() {}
+	if box.Reply {
+		if undoBytes, ok = s.reserveShare(networkAllowance("answer", from), int64(len(packet)), now); !ok {
+			fail(w, http.StatusTooManyRequests, "rate_limited")
+			return
+		}
+	}
+	seq, added, err := s.Clubs.Add(id, proof, packet, now)
+	if !added {
+		// Nothing was stored: refused, or a repeat of a post whose answer was lost.
+		undoBytes()
+	}
 	if err != nil {
+		if errors.Is(err, clubs.ErrFull) {
+			giveBack()
+			s.clubBytes.refundClient(from, int64(len(packet)), s.clubBytesPerHour(), now)
+		}
 		clubFailure(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]int{"seq": seq})
+	// A friend answering a link is not told the answer's number, which counts the answers before theirs
+	// (#7214). A club's members read each other's posts, and the app needs the number.
+	if box.Reply {
+		writeJSON(w, http.StatusCreated, map[string]int{})
+	} else {
+		writeJSON(w, http.StatusCreated, map[string]int{"seq": seq})
+	}
+	s.noteStorage(now)
 }
 
 // listClubPosts is GET /api/v1/clubs/{id}/posts?after=n with the read proof: [{seq, size}] for every
 // post after number n.
 func (s *Server) listClubPosts(w http.ResponseWriter, r *http.Request) {
 	clubHeaders(w)
-	if _, ok := s.boxOn(w, r.PathValue("id")); !ok {
+	if _, ok := s.boxOn(w, r); !ok {
 		return
 	}
 	after := 0
@@ -324,7 +362,7 @@ func (s *Server) listClubPosts(w http.ResponseWriter, r *http.Request) {
 // Number 0 is the club's sealed header.
 func (s *Server) getClubItem(w http.ResponseWriter, r *http.Request) {
 	clubHeaders(w)
-	if _, ok := s.boxOn(w, r.PathValue("id")); !ok {
+	if _, ok := s.boxOn(w, r); !ok {
 		return
 	}
 	seq, err := strconv.Atoi(r.PathValue("seq"))

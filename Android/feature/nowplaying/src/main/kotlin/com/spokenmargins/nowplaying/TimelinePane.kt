@@ -3,6 +3,7 @@ package com.spokenmargins.nowplaying
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -46,11 +48,12 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -164,12 +168,15 @@ private fun Spine(row: TimelineRow, current: Boolean) {
 @Composable
 private fun FoldButton(title: String, hidden: List<TimelineRow>, onClick: () -> Unit) {
     val folded = hidden.isNotEmpty()
-    IconButton(
-        onClick,
-        Modifier.padding(top = 4.dp).semantics {
-            contentDescription = if (folded) "Show $title" else "Fold $title"
-            if (folded) stateDescription = hiddenText(hidden)
-        },
+    // Not an IconButton: that clips to a 40 dp circle, too small for the count and the chevron at large text.
+    Box(
+        Modifier.padding(top = 4.dp).minimumInteractiveComponentSize().sizeIn(minWidth = 40.dp, minHeight = 40.dp)
+            .clickable(interactionSource = null, indication = ripple(bounded = false, radius = 20.dp), role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = if (folded) "Show $title" else "Fold $title"
+                if (folded) stateDescription = hiddenText(hidden)
+            },
+        contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (folded) Text("${hidden.size}", style = MaterialTheme.typography.labelLarge)

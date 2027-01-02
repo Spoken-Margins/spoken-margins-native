@@ -104,7 +104,7 @@ func TestASignedUploadMakesAShorterAudienceLinkWithABox(t *testing.T) {
 		t.Fatalf("audience %v", out["audience"])
 	}
 	exp, _ := time.Parse(time.RFC3339, out["expiresAt"].(string))
-	if want := c.clock.Now().Add(15 * 24 * time.Hour); !exp.Equal(want) {
+	if want := c.clock.Now().Add(15*24*time.Hour + time.Hour).Truncate(time.Hour); !exp.Equal(want) {
 		t.Errorf("expires %v, want %v", exp, want)
 	}
 	page := c.req("GET", "/l/"+id, nil, "", "", nil)

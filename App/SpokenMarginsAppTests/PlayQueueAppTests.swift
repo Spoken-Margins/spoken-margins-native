@@ -413,6 +413,28 @@ final class PlayQueueAppTests: XCTestCase {
         XCTAssertTrue(left.allSatisfy { $0.phase != .finished && $0.completedAt == nil }, "the skipped item is not marked finished")
     }
 
+    /// #5835: skipped from near its end, the item left behind is complete, and the banner says so with Undo. (The skip
+    /// from the start is the test above, which keeps it unfinished.)
+    func testNextInQueueNearTheEndMarksTheOneLeftComplete() throws {
+        let model = makeModel()
+        model.addSampleItem()
+        let second = Gate1AppModel.welcomeSampleItemId
+        model.startItem(id: "item-pill")
+        model.queueAppend(itemId: second)
+        let length = model.selectedItem.timelineSource.characterCount > 0
+            ? model.selectedItem.timelineSource.characterCount : model.selectedItem.text.count
+        var nearEnd = model.snapshot
+        nearEnd.currentTextStart = length - 1
+        model.snapshot = nearEnd
+
+        model.playNextQueuedItem(expectedId: second)
+
+        XCTAssertEqual(model.snapshot.itemId, second)
+        XCTAssertNotNil(try model.requireStore().loadItem(id: "item-pill").sourceCompletedAt)
+        XCTAssertNil(try model.requireStore().loadItem(id: second).sourceCompletedAt)
+        XCTAssertEqual(model.feedbackEvent?.action?.identifier, "completion.undo.button")
+    }
+
     /// Two taps drawn for the same item start it once and pop the queue once: after the first, the head is the next one.
     func testASecondTapOnNextInQueueDoesNothing() throws {
         let model = makeModel()

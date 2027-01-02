@@ -3,8 +3,9 @@
 
 Share a short text in, press Play, see the player reach PLAYING and its position move, record and save a Margin,
 close the app, reopen it, and see that the place and the Margin are still there. Then use the home screen widget and
-the two Quick Settings tiles, also with the app killed. Then two listeners share a book club
-(android_emulator_club_journey.py). Needs `adb` on PATH, one booted
+the two Quick Settings tiles, also with the app killed. Then each area's screens are
+tried (android_emulator_areas_journey.py
+and android_emulator_more_journey.py; SETS can name android_emulator_third_journey.py instead), and two listeners share a book club (android_emulator_club_journey.py). Needs `adb` on PATH, one booted
 emulator and the debug APK installed with its permissions granted. Screenshots, screen dumps and the log go to --out,
 pass or fail. Usage: android_emulator_journey.py --out DIR
 """
@@ -31,6 +32,9 @@ TEXT = " ".join(
 STATES = {0: "NONE", 1: "STOPPED", 2: "PAUSED", 3: "PLAYING", 6: "BUFFERING", 7: "ERROR", 8: "CONNECTING"}
 # Where playback must get to before the app is closed, so a restart from the beginning cannot pass for the saved place.
 PLACE_MS = 20_000
+# Which sets of areas a run covers. The job stops at 120 minutes and all three take about that, so a run covers the
+# first two; for the third ("third"), change this on a branch and dispatch the workflow from that branch.
+SETS = ("areas", "more")
 
 
 class Failed(Exception):
@@ -406,9 +410,20 @@ def main():
     try:
         adb("logcat", "-c", check=False)
         journey.run()
-        # Imported here: that module takes its tools from this one.
+        # Imported here: those modules take their tools from this one.
+        from android_emulator_areas_journey import areas_journey
         from android_emulator_club_journey import club_journey
+        from android_emulator_more_journey import more_journey
+        from android_emulator_third_journey import third_journey
+        sets = {"areas": areas_journey, "more": more_journey, "third": third_journey}
+        failed = [name for chosen in SETS for name in sets[chosen](journey)]
+        # The club journey starts from an app with no Library of its own to collide with.
+        shell("pm", "clear", PACKAGE)
+        for permission in ("RECORD_AUDIO", "POST_NOTIFICATIONS"):
+            shell("pm", "grant", PACKAGE, f"android.permission.{permission}", check=False)
         club_journey(journey)
+        if failed:
+            raise Failed(f"Areas failed: {', '.join(failed)}")
         journey.say("PASS")
         return 0
     except (Failed, subprocess.TimeoutExpired, subprocess.CalledProcessError, ET.ParseError) as error:

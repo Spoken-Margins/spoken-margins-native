@@ -19,12 +19,15 @@ final class HelpScrollRequest {
 /// What each Getting started row's button does, shared by the Library and Help so the two never disagree.
 @MainActor
 enum GettingStartedActions {
+    /// `openPauses` presents "hear it without the pauses" over the screen the row is on (#7152).
     /// `openCoachInHelp` presents "Save pages from Safari" over Help, which can't be covered by a root sheet (#5837).
     static func perform(_ row: GettingStarted.Row, model: Gate1AppModel, drawer: CatalogDrawerModel, inHelp: Bool,
-                        openCoachInHelp: (() -> Void)? = nil) {
+                        openPauses: () -> Void, openCoachInHelp: (() -> Void)? = nil) {
         switch row {
         case .margin:
             model.playWelcomeFromStart()
+        case .pauses:
+            openPauses()
         case .follow:
             // The regular catalog drawer, not the pick's guided one (which plays on Listen).
             if inHelp {
@@ -40,7 +43,7 @@ enum GettingStartedActions {
     }
 }
 
-/// #5873, #5836: the Library's Getting started rows for a new install. Up to three rows, each one tap to its action;
+/// #5873, #5836: the Library's Getting started rows for a new install. Up to four rows, each one tap to its action;
 /// a row ticks when done, shows ticked through one Library appearance (the one it ticked in, or the next), then leaves. The section goes with its last row,
 /// or with the ✕ (Help keeps the open rows). The Library works out the appearance's `rows` and places this only when
 /// there is one, so no empty List cell is left behind.
@@ -50,6 +53,8 @@ struct GettingStartedSection: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let rows: [GettingStarted.Row]
+    /// The Library presents it, from outside its List (#5615).
+    let openPauses: () -> Void
     @State private var appeared = false
 
     var body: some View {
@@ -82,7 +87,7 @@ struct GettingStartedSection: View {
                         row: row, isDone: ticks.contains(row),
                         needsInternet: row == .follow && model.connectivity.isOffline
                     ) {
-                        GettingStartedActions.perform(row, model: model, drawer: drawer, inHelp: false)
+                        GettingStartedActions.perform(row, model: model, drawer: drawer, inHelp: false, openPauses: openPauses)
                     }
                 }
             }
