@@ -20,6 +20,6 @@ struct NothingDrawn: Error {}
 }
 @MainActor final class RootMount {
     let tree: MountedTree
-    init(model: Gate1AppModel, splitProbe: PlaybackSplitProbe? = nil) throws { AppleOnly.touch("a drawn screen"); throw NothingDrawn() }
+    init(model: Gate1AppModel, splitProbe: Any? = nil) throws { AppleOnly.touch("a drawn screen"); throw NothingDrawn() }
     func settle(until done: () -> Bool) {}; func resize(to: CGSize) {}; func close() {}
 }

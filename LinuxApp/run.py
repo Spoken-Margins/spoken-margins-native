@@ -55,6 +55,7 @@ def resources():
 
 def copy(a, b):
     # Links aren't found by Bundle, so these are second names for the same files.
+    if not a.exists(): return  # an older commit
     if a.is_dir(): shutil.copytree(a, b, copy_function=os.link)
     else: os.link(a, b)
 
