@@ -165,6 +165,8 @@ struct MarginRecordingScreen: View {
 
     private var statusTitle: String { currentStatus.title }
 
+    private var statusIcon: String { currentStatus.icon }
+
     /// Whether a control sits under the status words: a live session's photo or Paste, or the reply choice.
     private var hasControlUnderStatus: Bool { (lead != nil && !showsMicrophonePrimer) || state.reply != nil }
 

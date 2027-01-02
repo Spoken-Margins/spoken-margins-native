@@ -114,6 +114,8 @@ final class RecordingStatusRoomLayoutTests: XCTestCase {
             last = reading
             return steady >= 2
         }
+        // `pollUntil` returns quietly at its deadline, and two missing frames would compare equal.
+        XCTAssertFalse(last.isNull, "never found \(identifier) (\(phase), \(textSize), \(Int(size.width)) points)")
         return last
     }
 }
