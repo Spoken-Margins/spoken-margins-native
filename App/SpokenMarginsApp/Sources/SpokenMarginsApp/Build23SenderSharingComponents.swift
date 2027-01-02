@@ -554,6 +554,27 @@ struct CompactBarLargeContentViewer: ViewModifier {
     }
 }
 
+/// The filled "Share link" button. While the link is made it ignores taps but is not disabled: a disabled button is
+/// drawn pale, and the spinner and "Making link…" were barely visible on a slow connection (#6905). Blocked for any
+/// other reason, it is disabled and looks it.
+struct ShareLinkButton: View {
+    let isWorking: Bool
+    /// It can't be tapped: nothing to send, the packet isn't ready, or a link was refused.
+    let isBlocked: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            guard !isWorking else { return }
+            action()
+        } label: {
+            ShareLinkButtonLabel(isWorking: isWorking)
+        }
+        .filledActionButton()
+        .disabled(isBlocked && !isWorking)
+    }
+}
+
 /// "Share link", or a spinner and "Making link…" while the link is made. Both are always laid out, one of them
 /// invisible, so the button has one size and doesn't grow under the finger (#6905). The spinner is the regular size:
 /// the bar's large control size would make it taller than the words and the button with it.

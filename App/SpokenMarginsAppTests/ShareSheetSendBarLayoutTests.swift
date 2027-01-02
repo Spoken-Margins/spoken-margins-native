@@ -174,6 +174,63 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
         XCTAssertEqual(resting.shareLink.height, plain.shareLink.height, accuracy: 0.5)
     }
 
+    /// #6905: while the link is made the button was disabled, so its fill went pale and the spinner could hardly be
+    /// seen. Busy it keeps the full fill; blocked for another reason it still looks blocked.
+    func testTheBusyShareLinkButtonKeepsItsFullColour() async throws {
+        for scheme in [UIUserInterfaceStyle.light, .dark] {
+            let idle = try await fill(isWorking: false, isBlocked: false, style: scheme)
+            let busy = try await fill(isWorking: true, isBlocked: true, style: scheme)
+            let blocked = try await fill(isWorking: false, isBlocked: true, style: scheme)
+            XCTAssertEqual(busy, idle, "style \(scheme.rawValue): the busy button is dimmed")
+            XCTAssertNotEqual(blocked, idle, "style \(scheme.rawValue): a blocked button looks tappable, or the sample misses the fill")
+        }
+    }
+
+    /// The button's fill colour, sampled inside its leading end, clear of the words.
+    private func fill(isWorking: Bool, isBlocked: Bool, style: UIUserInterfaceStyle) async throws -> [UInt8] {
+        var button: CGRect = .zero
+        let content = VStack {
+            ShareLinkButton(isWorking: isWorking, isBlocked: isBlocked) {}
+                .controlSize(.large)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { button = $0 }
+            Spacer(minLength: 0)
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: Self.uprightWidth, height: 200)
+        window.overrideUserInterfaceStyle = style
+        let host = UIHostingController(rootView: content)
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKeyAndVisible()
+        }
+        try await pollUntil(pollEvery: .milliseconds(30)) {
+            window.layoutIfNeeded()
+            return !button.isEmpty
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        let point = CGPoint(x: button.minX + 8, y: button.midY)
+        let pixel = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format).image { context in
+            context.cgContext.translateBy(x: -point.x, y: -point.y)
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let image = try XCTUnwrap(pixel.cgImage)
+        var rgba = [UInt8](repeating: 0, count: 4)
+        let bitmap = try XCTUnwrap(CGContext(
+            data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        bitmap.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return rgba
+    }
+
     /// #5411: in a Debug build the "Create recipient test session" bar is pinned under the send bar. At AX5 its label
     /// wrapped to about 300 pt, and the review and preview steps kept a scroll area about 30 pt high on an 874 pt
     /// iPhone (Test Desk, #5408 head 5f706e4), with "Back to selection" behind the bars. This stacks both real bars,

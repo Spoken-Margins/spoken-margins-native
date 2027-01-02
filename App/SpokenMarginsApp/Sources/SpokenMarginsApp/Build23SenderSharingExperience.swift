@@ -392,8 +392,10 @@ struct Build23SenderSharingExperience: View {
             }
             .motionTransition(Self.stoppedBarEntrance)
         case .review where sharesLink:
-            linkShareButton(isWorking: Build23ShareRequestPolicy.showsMakingLink(isMakingLink: isMakingLink, pendingShare: coordinator.pendingShare ?? heldShare))
-                .disabled(!snapshot.canAdvance || linkButtonBlocked || heldShare == .file)
+            linkShareButton(
+                isWorking: Build23ShareRequestPolicy.showsMakingLink(isMakingLink: isMakingLink, pendingShare: coordinator.pendingShare ?? heldShare),
+                isBlocked: !snapshot.canAdvance || linkButtonBlocked || heldShare == .file
+            )
                 .accessibilityIdentifier("build23.sender.review.share")
                 .motionTransition(.opacity.combined(with: .scale(scale: 0.92)))
         case .review:
@@ -413,8 +415,10 @@ struct Build23SenderSharingExperience: View {
             }
             .motionTransition(Self.stoppedBarEntrance)
         case .recipientPreview where sharesLink:
-            linkShareButton(isWorking: Build23ShareRequestPolicy.showsMakingLink(isMakingLink: isMakingLink, pendingShare: coordinator.pendingShare ?? heldShare))
-                .disabled(snapshot.previewState != .ready || linkButtonBlocked || heldShare == .file)
+            linkShareButton(
+                isWorking: Build23ShareRequestPolicy.showsMakingLink(isMakingLink: isMakingLink, pendingShare: coordinator.pendingShare ?? heldShare),
+                isBlocked: snapshot.previewState != .ready || linkButtonBlocked || heldShare == .file
+            )
                 .accessibilityIdentifier("build23.sender.preview.share")
                 .motionTransition(.opacity.combined(with: .scale(scale: 0.92)))
         case .recipientPreview:
@@ -432,13 +436,10 @@ struct Build23SenderSharingExperience: View {
     }
 
     /// The main Share button when it makes a link (#3750). The file is the second choice, "Send as a file".
-    private func linkShareButton(isWorking: Bool) -> some View {
-        Button {
+    private func linkShareButton(isWorking: Bool, isBlocked: Bool) -> some View {
+        ShareLinkButton(isWorking: isWorking, isBlocked: isBlocked) {
             share(.link)
-        } label: {
-            ShareLinkButtonLabel(isWorking: isWorking)
         }
-        .filledActionButton()
         .accessibilityHint("Makes a private link to these Margins and opens the share sheet with it")
     }
 
