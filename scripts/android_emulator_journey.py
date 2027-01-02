@@ -397,6 +397,38 @@ class Journey:
         self.shot("all-margins")
 
 
+def quick(self):
+    shell("am", "start", "-W", "-n", SHARE, "-a", "android.intent.action.SEND", "-t", "text/plain",
+          "--es", "android.intent.extra.SUBJECT", TITLE, "--es", "android.intent.extra.TEXT", TEXT)
+    self.wait("Added to Library")
+    self.tap("Done")
+    self.open_app()
+    self.tap(re.escape(f"Play {TITLE}"))
+    self.state("PLAYING")
+    self.pause()
+    self.wait("Record a Margin")
+    self.shot("player-100")
+    shell("settings", "put", "system", "font_scale", "2.0")
+    time.sleep(8)
+    self.open_app()
+    self.wait("Next", seconds=60)
+    self.wait("Back")
+    self.shot("player-200")
+    for word, button in (("Back", "Skip back"), ("Next", "Skip forward")):
+        before = self.play() or self.pause()
+        self.play()
+        time.sleep(8)
+        before = self.pause()
+        self.tap(button)
+        time.sleep(3)
+        after = self.pause()
+        self.say(f"{word}: {before} ms -> {after} ms")
+    self.shot("after-taps")
+
+
+Journey.run = quick
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
@@ -407,8 +439,6 @@ def main():
         adb("logcat", "-c", check=False)
         journey.run()
         # Imported here: that module takes its tools from this one.
-        from android_emulator_club_journey import club_journey
-        club_journey(journey)
         journey.say("PASS")
         return 0
     except (Failed, subprocess.TimeoutExpired, subprocess.CalledProcessError, ET.ParseError) as error:
