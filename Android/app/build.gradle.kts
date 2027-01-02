@@ -52,4 +52,8 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+    // MainActivity's test opens the real Library through the host core.
+    systemProperty("smcore.path", rootDir.resolve("bridge/.build/debug/libsmcore.so").path)
+    systemProperty("repository.root", rootDir.parentFile.path)
+    inputs.files(rootDir.resolve("bridge/.build/debug/libsmcore.so"))
 }

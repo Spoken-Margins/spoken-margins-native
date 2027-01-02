@@ -106,6 +106,8 @@ REASONS = {
     'ui-tests': 'UI test scripts (compile only)',
     'app-other': 'app target files',
     'ops': 'VPS and Mac ops tools, with their own Python tests',
+    'android': 'Android app (its Kotlin tests, against the Swift core built for this computer)',
+    'android-core': "Android's Swift core (its tests, and the Kotlin tests that call it)",
     'unknown': 'unclassified path, defaulting to a compile',
 }
 
@@ -124,6 +126,10 @@ NOTES = {
                 'journey the script covers in the PR, and add a new script to TestPlans/scripted-journeys.json '
                 'under probation (docs/journeys.md, Scripted journeys).',
 }
+
+# The per-PR check runs both (Android/scripts/compile-check.sh, #7259). The core first: without it 111 Kotlin tests skip.
+ANDROID_TESTS = ['bash Android/scripts/build-core.sh host', 'cd Android && ./gradlew testDebugUnitTest']
+ANDROID_CORE_TESTS = ['swift test --package-path Android/bridge']
 
 T2_COMMANDS = [
     "scripts/xcodebuild-lane -project SpokenMarginsNative.xcodeproj -scheme SpokenMarginsApp "
@@ -510,6 +516,12 @@ def classify_path(root, path, diff_text='', build_script_paths=frozenset()):
             return Finding(path, 2, 'build-script', commands=T2_COMMANDS)
         runner = ['.venv/bin/python -m unittest discover -s scripts/tests']
         return Finding(path, 1, 'guard' if name == 'lane_guard.py' else 'scripts', commands=runner)
+    if path.startswith('Android/'):
+        if path.startswith('Android/bridge/Tests/'):
+            return Finding(path, 1, 'android-core', commands=ANDROID_CORE_TESTS)
+        if path.startswith('Android/bridge/'):
+            return Finding(path, 1, 'android-core', commands=ANDROID_CORE_TESTS + ANDROID_TESTS)
+        return Finding(path, 1, 'android', commands=ANDROID_TESTS)
     if path.startswith('ops/'):
         # VPS and Mac ops tools (the Dial gate, the Codex audit): nothing reaches the app, and --plan fast
         # runs each ops folder's own tests (verify-tests.py, ops_steps).

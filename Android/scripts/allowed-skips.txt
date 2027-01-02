@@ -1,0 +1,10 @@
+# The Kotlin tests the per-PR check lets skip, one `class#test` a line (scripts/android_test_results.py, #7259).
+# Any other skip fails the check.
+# These need the downloaded voices (SM_VOICE_MODELS), which no checkout holds:
+com.spokenmargins.core.voices.VoiceModelTest#supertonicSoundsLikeThePythonReference
+com.spokenmargins.core.voices.VoiceModelTest#jamesAndLilyAreLevelled
+com.spokenmargins.core.voices.VoiceModelTest#supertonicKeepsUpWithItsOwnSpeech
+com.spokenmargins.core.voices.VoiceModelTest#kokoroReadsASentenceAndKeepsUp
+com.spokenmargins.core.voices.VoiceModelTest#kokoroIsLevelled
+# Needs a running book club server (SM_CLUB_SERVER):
+com.spokenmargins.data.clubs.SwiftClubsTest#aClubIsStartedReadAndLeft

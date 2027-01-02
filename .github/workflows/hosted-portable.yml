@@ -124,8 +124,9 @@ jobs:
       (github.event.pull_request.head.repo.full_name == github.repository && vars.LANE_HOSTED_FAST == 'on'))
     runs-on: ubuntu-latest
     # Successful runs take 20 to 29 minutes, so a 30-minute limit cancelled busy runs that were passing; in the merge
-    # queue that drops a PR for no real failure (#4693, 2026-11-20). The limit is a ceiling, not a pace.
-    timeout-minutes: 55
+    # queue that drops a PR for no real failure (#4693, 2026-11-20). The limit is a ceiling, not a pace. 90, not 55,
+    # since a change under Android/ also runs the Kotlin tests, themselves capped at 45 (#7259).
+    timeout-minutes: 110
     outputs:
       # The SessionKitCoreTests that passed only on their Linux rerun, for linux-retry-tally (#2176).
       retried: ${{ steps.core.outputs.retried }}
@@ -259,19 +260,35 @@ jobs:
       # for Android with every check green: nothing built it. In this job, not one of its own, because the merge queue
       # already requires it. Only when the diff can break that half (scripts/android_compile_scope.py).
       # #7049: the Swift half runs the bridge's tests too. Nothing did, and #6989 (two failing tests) was found by hand.
-      # Cost and catch: free hosted Linux minutes (public repository), no Mac, no tokens. A few minutes for the Swift
-      # core and its tests (Android/bridge or SessionKit sources, or a file the tests read), about 6 for the Kotlin app
-      # (the rest of Android/), per PR push and again per merge group. The Swift half fails on PR 7001's break and on a
-      # bridge test that fails. Waste signal: two months in which neither step fails a PR or a group, or either passes
-      # 10 minutes.
+      # #7259: the Kotlin half runs the app's Kotlin tests too, against the core it builds. Until then no check ran any
+      # of them, and it fails on a skipped test or one that never ran (scripts/android_test_results.py).
+      # Cost and catch: free hosted Linux minutes (public repository), no Mac, no tokens; per PR push and again per
+      # merge group. A few minutes for the Swift half (Android/bridge or SessionKit sources, or a file the tests read),
+      # up to about 35 for the Kotlin half (Android/ outside the bridge's tests). The Swift half fails on PR 7001's break
+      # and on a bridge test that fails; the Kotlin half on 49 of 74 deliberate breaks that passed every check
+      # (2027-01-02 audit). Waste signal: two months in which neither fails a PR or a group, or the Kotlin half passes
+      # 35 minutes.
       - name: The Android core compiles and its tests pass
         if: needs.scope.outputs.android_core != 'false'
         run: >-
-          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src swift:6.4.4-noble
-          bash Android/scripts/compile-check.sh swift
-      - name: The Android app compiles
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -v "$RUNNER_TEMP/android-core:/tmp/android-core" -w /src
+          swift:6.4.4-noble bash Android/scripts/compile-check.sh swift
+      # The tests read the bundled Kitten voice, which the checkout holds only as a Git LFS pointer. Cached, so a run
+      # downloads it (57 MB of LFS bandwidth) only when the model changes.
+      - name: Cache the Git LFS objects
         if: needs.scope.outputs.android_app != 'false'
-        run: bash Android/scripts/compile-check.sh kotlin
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .git/lfs
+          key: android-lfs-${{ hashFiles('App/SpokenMarginsApp/Resources/Kitten/*.onnx') }}
+      - name: Fetch the Kitten voice
+        if: needs.scope.outputs.android_app != 'false'
+        run: git lfs pull --include='App/SpokenMarginsApp/Resources/Kitten/*'
+      - name: The Android app compiles and its Kotlin tests pass
+        if: needs.scope.outputs.android_app != 'false'
+        run: >-
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -v "$RUNNER_TEMP/android-core:/tmp/android-core" -w /src
+          swift:6.4.4-noble bash Android/scripts/compile-check.sh kotlin
       - name: Record what was tested, for the lane runner
         if: success() && (github.event_name == 'pull_request' || inputs.base != '')
         run: |

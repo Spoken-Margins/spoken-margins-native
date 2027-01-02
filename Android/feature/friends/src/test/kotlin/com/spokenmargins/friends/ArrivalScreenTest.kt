@@ -1,6 +1,7 @@
 package com.spokenmargins.friends
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -77,6 +78,30 @@ class ArrivalScreenTest {
     private val failing = object : SharingRepository by fakes.sharing {
         override suspend fun preview(path: String): PacketPreview =
             throw SharingException("expired", "This link has expired. Ask your friend to share it again.")
+    }
+
+    @Test fun theCopyTheListenerPicksIsTheOneTheMarginsGoTo() {
+        val accepted = mutableListOf<String?>()
+        val sharing = object : SharingRepository by needsCopy {
+            override suspend fun accept(path: String, itemId: String?): FriendLayer {
+                accepted += itemId
+                return fakes.sharing.accept(path, itemId)
+            }
+        }
+        show(services(sharing))
+        compose.onNodeWithText("Tides and timekeeping").performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Listen with Sam", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(listOf<String?>("item-article"), accepted)
+    }
+
+    @Test fun aWrongCopyAsksForTheRightOne() {
+        val wrong = object : SharingRepository by fakes.sharing {
+            override suspend fun accept(path: String, itemId: String?): FriendLayer =
+                throw SharingException("fileDoesNotMatchLibrary", "That copy is a different article.")
+        }
+        show(services(wrong))
+        compose.onNodeWithText("That copy is a different article.").assertExists()
+        compose.onNodeWithText("Or choose your copy").assertExists()
     }
 
     private fun show(services: Services, dark: Boolean = false, scale: Float = 1f) {
