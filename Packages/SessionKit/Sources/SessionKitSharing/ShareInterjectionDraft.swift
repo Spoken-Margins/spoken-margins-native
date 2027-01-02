@@ -386,35 +386,12 @@ extension ShareInterjectionDraft {
             restored.formUnion(allAutomatic)
             restored.formUnion(acousticPauseDecisions.map(\.id))
         }
-        let core = DeterministicInterjectionCleanup.propose(
-            aligned,
-            restoredDecisionIds: restored,
-            manuallyDeletedSegmentIds: state.manuallyDeletedSegmentIds
-        )
-        let acoustic = acousticPauseDecisions.map { decision in
-            InterjectionCleanupDecision(
-                id: decision.id,
-                kind: decision.kind,
-                startMs: decision.startMs,
-                endMs: decision.endMs,
-                originalText: decision.originalText,
-                accepted: !restored.contains(decision.id)
-            )
-        }
-        let visibleCoreDecisions = acoustic.isEmpty
-            ? core.decisions
-            : core.decisions.filter { $0.kind != .longPause }
-        let hasEdits = visibleCoreDecisions.contains { $0.accepted } || acoustic.contains { $0.accepted }
-        cleanup = hasEdits
-            ? InterjectionCleanupResult(
-                policyVersion: core.policyVersion,
-                cleanedTranscript: core.cleanedTranscript,
-                decisions: (visibleCoreDecisions + acoustic).sorted { $0.startMs == $1.startMs ? $0.id < $1.id : $0.startMs < $1.startMs }
-            )
-            : nil
-        approvedTranscript = hasEdits
-            ? core.cleanedTranscript
-            : (interjection.transcript ?? interjection.displayText ?? "")
+        cleanup = ShareCleanupDecisions.combined(
+            aligned: aligned, acousticPauses: acousticPauseDecisions, restored: restored,
+            manuallyDeletedSegmentIds: state.manuallyDeletedSegmentIds)
+        let hasEdits = cleanup != nil
+        approvedTranscript = cleanup?.cleanedTranscript
+            ?? (interjection.transcript ?? interjection.displayText ?? "")
         if hasEdits, renderCleanedAudio {
             return true
         } else {

@@ -75,7 +75,8 @@ extension Gate1AppModel {
             // Margin rows' first read lands; the live count covers the moment between.
             ownMarginCount: onboardingProgress.isComplete(.firstInterjection) ? max(1, marginRows.count) : marginRows.count,
             followCount: feedSubscriptions.count,
-            savedFromShareSheet: onboardingProgress.isComplete(.savedFromShareSheet))
+            savedFromShareSheet: onboardingProgress.isComplete(.savedFromShareSheet),
+            heardPausesGone: hasHeardPausesGo)
     }
 
     var gettingStartedOpenRows: [GettingStarted.Row] {

@@ -70,6 +70,8 @@ final class SharedMarginAudioGuardTests: XCTestCase {
                    reason: "sharing the listener's own Margins"),
             Excuse(file: app + "Gate1AppModel+ShareDrafts.swift", line: "let sourcePath = sharingState.drafts[index].interjection.audioPath,",
                    reason: "sharing the listener's own Margins"),
+            Excuse(file: app + "PauseComparisonModel.swift", line: "guard let path = interjection.audioPath, let words = heard ?? interjection.alignedTranscript else { return nil }",
+                   reason: "hearing the listener's own Margin without its pauses (#7152): a Margin just saved, or their own Margins in the share they are making"),
             Excuse(file: app + "RulesScreen.swift", line: "ListeningReviewFile.marginWords(pick.row.interjection) == nil ? pick.row.interjection.audioPath : nil",
                    reason: "Worth sending names the listener's own Margins (`marginRows`); an untranscribed one reads its recording's length (#4050)"),
             Excuse(file: app + "RulesScreen.swift", line: "pick.durationMs = pick.row.interjection.audioPath.flatMap { urls[$0] }.flatMap { lengths[$0] }",
