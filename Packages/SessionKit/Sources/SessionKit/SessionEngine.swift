@@ -2097,11 +2097,19 @@ public final class SessionEngine {
         recordingTargetId = nil
         recordingReplyTo = nil
         captureResume.captureAbandoned()
+        playbackRequestedAt = now(); defer { playbackRequestedAt = nil } // the resume's first audio counts from here (#357)
+        handBackSource(session, resumes: resumes)
+    }
+
+    /// The one way out of a recording or a written capture that gives the item back (#7200). The capture is over by
+    /// now (the recorder stopped, the Margin stored or dropped), so this never throws: a player that refuses, as when
+    /// iOS won't turn the audio session on in the background (#2183), leaves the item paused for a tap on Play rather
+    /// than leaving the app in a recording that has no recorder.
+    private func handBackSource(_ session: Session, resumes: Bool) {
         guard resumes else {
             publish(status: .paused, phase: session.phase)
             return
         }
-        playbackRequestedAt = now(); defer { playbackRequestedAt = nil } // the resume's first audio counts from here (#357)
         if externallyStreamedTurnId == session.currentTargetId {
             publish(status: .starting, phase: session.phase)
             return
@@ -2110,7 +2118,8 @@ public final class SessionEngine {
             try playCurrentTarget(session)
             publishPlaybackStart(for: session, phase: session.phase)
         } catch {
-            // The player wouldn't restart either; say so rather than claim it plays.
+            // It may have started before failing; leave it quiet and say so rather than claim it plays.
+            try? pauseSourceForCapture(session)
             publish(status: .paused, phase: session.phase)
         }
     }
@@ -2469,13 +2478,12 @@ public final class SessionEngine {
             // A written Margin rejoins like a spoken one (#776), but a source that was
             // already paused stays exactly where the listener left it.
             let resumed = resumesSource ? try rejoiningAfterSavedMargin(session) : session
-            try restoreWrittenInterjectionTransport(wasPlaying: resumesSource, session: resumed)
+            restoreWrittenInterjectionTransport(wasPlaying: resumesSource, session: resumed)
         } catch {
             // The note is already durable. Do not report this as a save failure
             // or retain a retryable draft: doing either would allow a second
             // submit to create a duplicate. Leave transport safely paused.
-            try? pauseSourceForCapture(session)
-            publish(status: .paused, phase: session.phase)
+            restoreWrittenInterjectionTransport(wasPlaying: false, session: session)
         }
         return snapshot
     }
@@ -2578,7 +2586,7 @@ public final class SessionEngine {
               session.itemId == capture.itemId else {
             throw SessionKitError.invalidCommandForState("cancelWrittenInterjection")
         }
-        try restoreWrittenInterjectionTransport(
+        restoreWrittenInterjectionTransport(
             wasPlaying: !writtenCaptureClosesPaused && (capture.wasPlaying || resumeWhenWrittenCaptureCloses), session: session)
         pendingWrittenInterjection = nil
         resumeWhenWrittenCaptureCloses = false
@@ -2608,18 +2616,9 @@ public final class SessionEngine {
         return restored
     }
 
-    private func restoreWrittenInterjectionTransport(wasPlaying: Bool, session: Session) throws {
-        if wasPlaying {
-            if externallyStreamedTurnId == session.currentTargetId {
-                publish(status: .starting, phase: session.phase)
-            } else {
-                try playCurrentTarget(session)
-                publishPlaybackStart(for: session, phase: session.phase)
-            }
-        } else {
-            try pauseSourceForCapture(session)
-            publish(status: .paused, phase: session.phase)
-        }
+    private func restoreWrittenInterjectionTransport(wasPlaying: Bool, session: Session) {
+        if !wasPlaying { try? pauseSourceForCapture(session) }
+        handBackSource(session, resumes: wasPlaying)
     }
 
     private struct InterjectionAnchorPlaybackPlan {
@@ -2863,8 +2862,7 @@ public final class SessionEngine {
             session = applyMediaRollback(session, package: package)
             currentSession = session
             try persistSession(session)
-            try playCurrentTarget(session)
-            publishPlaybackStart(for: session, phase: session.phase)
+            handBackSource(session, resumes: true)
             return snapshot
         }
         let item = try? repository.loadItem(id: session.itemId)
@@ -2993,14 +2991,7 @@ public final class SessionEngine {
         }
         currentSession = session
         try persistSession(session)
-        if !resumesSource {
-            publish(status: .paused, phase: session.phase)
-        } else if externallyStreamedTurnId == session.currentTargetId {
-            publish(status: .starting, phase: session.phase)
-        } else {
-            try playCurrentTarget(session)
-            publishPlaybackStart(for: session, phase: session.phase)
-        }
+        handBackSource(session, resumes: resumesSource)
         storedMarginFinish = nil
         return snapshot
     }
@@ -3036,14 +3027,7 @@ public final class SessionEngine {
         }
         currentSession = session
         try persistSession(session)
-        if !resumesSource {
-            publish(status: .paused, phase: session.phase)
-        } else if externallyStreamedTurnId == session.currentTargetId {
-            publish(status: .starting, phase: session.phase)
-        } else {
-            try playCurrentTarget(session)
-            publishPlaybackStart(for: session, phase: session.phase)
-        }
+        handBackSource(session, resumes: resumesSource)
         return snapshot
     }
 
