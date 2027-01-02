@@ -88,9 +88,12 @@ struct MarginRecordingScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     // At accessibility sizes the dock leaves a small iPhone so little height that the timer under the
-                    // status line is cut through its digits (#7255), so it goes first there.
-                    if timerGoesFirst { timerSlot }
-                    status
+                    // status line is cut through its digits (#7255), so it goes first there. The two and the top edge
+                    // sit close, so the status words are whole under it too.
+                    VStack(alignment: .leading, spacing: 8) {
+                        if timerGoesFirst { timerSlot }
+                        status
+                    }
                     if let lead, !showsMicrophonePrimer { lead }
                     replyCaption
                     if !(timerGoesFirst && state.phase == .recording) { recordingTime }
@@ -98,7 +101,8 @@ struct MarginRecordingScreen: View {
                     if !showsMicrophonePrimer { justHeard }
                     feedback
                 }
-                .padding(24)
+                .padding([.horizontal, .bottom], 24)
+                .padding(.top, timerGoesFirst ? 8 : 24)
                 .frame(maxWidth: 560, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

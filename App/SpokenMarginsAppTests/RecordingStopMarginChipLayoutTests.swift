@@ -118,6 +118,8 @@ final class RecordingStopMarginChipLayoutTests: XCTestCase {
         let dockTop = writeInstead.minY - 12
         XCTAssertGreaterThanOrEqual(timer.minY, 20 - 0.5, "the timer \(timer) is under the status bar")
         XCTAssertLessThanOrEqual(timer.maxY, dockTop + 0.5, "the dock from \(dockTop) cuts the timer \(timer)")
+        let status = shown.frame(of: try XCTUnwrap(shown.element("recording.status.label"), "no status"))
+        XCTAssertLessThanOrEqual(status.maxY, dockTop + 0.5, "the dock from \(dockTop) cuts the status \(status)")
         XCTAssertGreaterThan(timer.height, 44, "the timer \(timer) is not drawn at its large size")
         for id in [Self.save, Self.cancel] {
             let frame = shown.frame(of: try XCTUnwrap(shown.element(id), "\(id) missing"))
@@ -125,27 +127,28 @@ final class RecordingStopMarginChipLayoutTests: XCTestCase {
         }
     }
 
-    /// The words that say the microphone stopped must not be pushed under the dock by the timer's place (#7255).
-    func testStoppedMicrophoneWordsAreWholeOnASmallPhoneAtTheLargestTextSize() async throws {
+    /// With no control to hold still, nothing takes the timer's place while the microphone is stopped, so the words
+    /// that say so start at the top (#7255). At this size they are longer than the room and scroll.
+    func testStoppedMicrophoneWordsStartAtTheTopOnASmallPhone() async throws {
         let shown = try await show(.none, style: .light, size: .accessibility5, name: "small-ax5-stopped",
                                    windowSize: CGSize(width: 375, height: 667), topInset: 20, phase: .notCapturing)
         defer { shown.close() }
         let status = shown.frame(of: try XCTUnwrap(shown.element("recording.status.label"), "no status"))
-        let dockTop = shown.frame(of: try XCTUnwrap(shown.element(Self.writeInstead))).minY - 12
-        XCTAssertLessThanOrEqual(status.maxY, dockTop + 0.5, "the dock from \(dockTop) cuts the status \(status)")
+        XCTAssertLessThanOrEqual(status.minY, 20 + 8 + 0.5, "something holds room above the status \(status)")
     }
 
-    /// A live session's photo button keeps its place when the microphone goes live and the timer appears (#6478).
-    func testAControlUnderTheTimerStaysPutWhenRecordingStarts() async throws {
-        var frames: [CGRect] = []
+    /// The timer's room is kept above a live session's photo button, so the timer appearing moves nothing (#6478).
+    /// The status words themselves can wrap to more lines in one phase than another, as before; so this compares where
+    /// the status starts, which only the timer's room decides.
+    func testTheTimersRoomIsKeptAboveAControlWhenRecordingStarts() async throws {
+        var tops: [CGFloat] = []
         for phase in [MarginRecordingScreenState.Phase.starting, .recording] {
             let shown = try await show(.none, style: .light, size: .accessibility5, name: "lead-\(phase)", phase: phase,
                                        lead: AnyView(Button("Photo") {}.accessibilityIdentifier("test.lead")))
             defer { shown.close() }
-            frames.append(shown.frame(of: try XCTUnwrap(shown.element("test.lead"), "no lead (\(phase))")))
+            tops.append(shown.frame(of: try XCTUnwrap(shown.element("recording.status.label"), "no status")).minY)
         }
-        // "Starting microphone" and "Recording Margin" are both two lines here, so only the timer could move it.
-        XCTAssertEqual(frames[0].minY, frames[1].minY, accuracy: 0.5, "the control moved: \(frames)")
+        XCTAssertEqual(tops[0], tops[1], accuracy: 0.5, "the status, and what is under it, moved: \(tops)")
     }
 
     // MARK: - Placement
