@@ -125,6 +125,29 @@ final class RecordingStopMarginChipLayoutTests: XCTestCase {
         }
     }
 
+    /// The words that say the microphone stopped must not be pushed under the dock by the timer's place (#7255).
+    func testStoppedMicrophoneWordsAreWholeOnASmallPhoneAtTheLargestTextSize() async throws {
+        let shown = try await show(.none, style: .light, size: .accessibility5, name: "small-ax5-stopped",
+                                   windowSize: CGSize(width: 375, height: 667), topInset: 20, phase: .notCapturing)
+        defer { shown.close() }
+        let status = shown.frame(of: try XCTUnwrap(shown.element("recording.status.label"), "no status"))
+        let dockTop = shown.frame(of: try XCTUnwrap(shown.element(Self.writeInstead))).minY - 12
+        XCTAssertLessThanOrEqual(status.maxY, dockTop + 0.5, "the dock from \(dockTop) cuts the status \(status)")
+    }
+
+    /// A live session's photo button keeps its place when the microphone goes live and the timer appears (#6478).
+    func testAControlUnderTheTimerStaysPutWhenRecordingStarts() async throws {
+        var frames: [CGRect] = []
+        for phase in [MarginRecordingScreenState.Phase.starting, .recording] {
+            let shown = try await show(.none, style: .light, size: .accessibility5, name: "lead-\(phase)", phase: phase,
+                                       lead: AnyView(Button("Photo") {}.accessibilityIdentifier("test.lead")))
+            defer { shown.close() }
+            frames.append(shown.frame(of: try XCTUnwrap(shown.element("test.lead"), "no lead (\(phase))")))
+        }
+        // "Starting microphone" and "Recording Margin" are both two lines here, so only the timer could move it.
+        XCTAssertEqual(frames[0].minY, frames[1].minY, accuracy: 0.5, "the control moved: \(frames)")
+    }
+
     // MARK: - Placement
 
     private func assertPlacement(of chip: AccessibilityNode, in shown: Shown, style: String,
@@ -150,9 +173,10 @@ final class RecordingStopMarginChipLayoutTests: XCTestCase {
 
     private func show(_ hint: MarginEndPhraseHint, style: UIUserInterfaceStyle, size: DynamicTypeSize, name: String,
                       isFinishing: Bool = false, windowSize: CGSize? = nil,
-                      topInset: CGFloat? = nil) async throws -> Shown {
+                      topInset: CGFloat? = nil, phase: MarginRecordingScreenState.Phase = .recording,
+                      lead: AnyView? = nil) async throws -> Shown {
         let state = MarginRecordingScreenState(
-            phase: .recording,
+            phase: phase,
             isFinishing: isFinishing,
             hasKeepableAudio: true,
             startedAt: Date().addingTimeInterval(-7),
@@ -172,7 +196,7 @@ final class RecordingStopMarginChipLayoutTests: XCTestCase {
         window.frame = CGRect(origin: .zero, size: windowSize ?? Self.windowSize)
         window.overrideUserInterfaceStyle = style
         let host = UIHostingController(
-            rootView: MarginRecordingScreen(state: state, actions: actions).environment(\.dynamicTypeSize, size))
+            rootView: MarginRecordingScreen(state: state, actions: actions, lead: lead).environment(\.dynamicTypeSize, size))
         window.rootViewController = host
         window.makeKeyAndVisible()
         // The hosted simulator has a taller status bar than the phone being stood in for.

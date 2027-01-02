@@ -88,13 +88,8 @@ struct MarginRecordingScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     // At accessibility sizes the dock leaves a small iPhone so little height that the timer under the
-                    // status line is cut through its digits (#7255), so it goes first there. Its room is kept while
-                    // the microphone starts or stops, so what is under it (a live session's photo button) stays put.
-                    if timerGoesFirst {
-                        elapsedTime
-                            .opacity(state.phase == .recording ? 1 : 0)
-                            .accessibilityHidden(state.phase != .recording)
-                    }
+                    // status line is cut through its digits (#7255), so it goes first there.
+                    if timerGoesFirst { timerSlot }
                     status
                     if let lead, !showsMicrophonePrimer { lead }
                     replyCaption
@@ -205,6 +200,24 @@ struct MarginRecordingScreen: View {
     }
 
     private var timerGoesFirst: Bool { dynamicTypeSize.isAccessibilitySize && !showsMicrophonePrimer }
+
+    /// The timer's place at the top. With a control under it (a live session's photo, the reply choice) its room is kept
+    /// while there is no time to show, so the control doesn't move when recording starts (#6478); a shape holds it, never
+    /// blank. With nothing to move, there is no room, so the status words are not pushed under the dock.
+    @ViewBuilder
+    private var timerSlot: some View {
+        if state.phase == .recording {
+            elapsedTime
+        } else if lead != nil || state.reply != nil {
+            ZStack(alignment: .leading) {
+                elapsedTime.hidden()
+                Image(systemName: statusIcon)
+                    .font(.largeTitle)
+                    .foregroundStyle(AppColors.listeningAccent)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
 
     private var elapsedTime: some View {
         TimelineView(.periodic(from: state.startedAt, by: 1)) { timeline in
