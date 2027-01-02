@@ -212,3 +212,15 @@ test('the page never sends a POST or PUT to /api/v1/links, however a listener sh
   expect(writes.filter((entry) => /\/api\/v1\/links/.test(entry))).toEqual([]);
   expect(sent.filter((entry) => /\/api\/v1\/links/.test(entry))).toEqual([]);
 });
+
+test('a pasted link on a host that isn’t ours is not a Spoken Margins link, and nothing is asked of that host', async ({ page }) => {
+  const asked: string[] = [];
+  await page.route('https://elsewhere.test/**', (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } });
+  });
+  await page.goto('./');
+  await pasteLink(page, `https://elsewhere.test/l/0123456789abcdef0123456789abcdef#${KEY}`);
+  await expect(toast(page, 'That isn’t a Spoken Margins link.')).toBeVisible();
+  expect(asked).toEqual([]);
+});

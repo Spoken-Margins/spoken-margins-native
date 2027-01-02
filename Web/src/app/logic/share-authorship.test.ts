@@ -78,14 +78,14 @@ test('backup and restore of a mixed episode keep Maya\'s Margin hers, and Save a
   assert.equal(backup.inPackets, 2);
   assert.deepEqual(backup.failed, []);
 
-  // Restore into an empty browser, packet by packet, as import.tsx does for a backup .zip.
+  // Restore into an empty browser, packet by packet, as import.tsx does for Restore a backup.
   let shows: Show[] = [];
   let episodes: Episode[] = [];
   let stored: Margin[] = [];
   const packets = await packetsToOpen(backup.file!.bytes, backup.file!.name);
   assert.equal(packets.length, 2, 'one packet per author');
   for (const packet of packets) {
-    assert.equal(packet.fromBackup, true);
+    assert.equal(packet.archived, true);
     const read = await readPacket(packet.bytes);
     const placed = placeImport(read, shows, episodes, '2026-12-14T00:00:00Z', stored, { unnamedAuthor: unnamedAuthorFor('backup'), backup: true });
     if (placed.show) shows = [...shows, placed.show];

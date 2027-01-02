@@ -5,7 +5,7 @@ import { useData } from '../data.tsx';
 import { useRestoreFocus } from '../focus.ts';
 import { minutes, shortDate } from '../format.ts';
 import { MoreIcon, PauseIcon, PlayIcon } from '../icons.tsx';
-import { useMarginFilePicker, type OpenMarginFile } from '../import.tsx';
+import { useMarginFilePicker, type OpenFile } from '../import.tsx';
 import { libraryVoiceTag } from '../logic/episode-voice-words.ts';
 import { episodeVoice } from '../logic/playability.ts';
 import { isFollowed } from '../logic/follow-state.ts';
@@ -27,7 +27,7 @@ export function Library({
   onPlay: () => void;
   onFindShows: () => void;
   onGoFollowing: () => void;
-  onOpenFile: OpenMarginFile;
+  onOpenFile: OpenFile;
   /** A search that matches nothing offers to look for it in every podcast (#5510): Following's Follow sheet, filled in. */
   onLookFor: (query: string) => void;
 }) {

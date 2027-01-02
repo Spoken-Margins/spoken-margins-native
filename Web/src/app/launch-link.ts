@@ -20,7 +20,7 @@ function stateObject(): Record<string, unknown> {
 }
 
 function read(href: string): ParsedLink {
-  const parsed = parseShareLink(href);
+  const parsed = parseShareLink(href, { pageOrigin: window.location.origin });
   return parsed.kind === 'none' ? { kind: 'damaged' } : parsed;
 }
 

@@ -88,7 +88,7 @@ test('inside the Android app, Back up all Margins goes to the share sheet, and a
 test.describe('installed app', () => {
   test.use({ serviceWorkers: 'allow' });
 
-  test('a backup .zip shared to the installed app opens every packet in it', async ({ page, request }, info) => {
+  test('a backup .zip shared to the installed app is shown first, then opens every packet in it', async ({ page, request }, info) => {
     await serveAudio(page, 'https://example.com/**');
     // A Settings backup of two episodes, written by the app's own backup and packet code.
     const second: Episode = {
@@ -122,6 +122,9 @@ test.describe('installed app', () => {
       { action: share.action as string, field: share.params.files[0].name as string, name: backup.file!.name, bytes: Array.from(backup.file!.bytes) },
     );
     await page.goto(landedAt);
+    const card = page.getByTestId('file-arrival');
+    await expect(card.getByRole('heading', { name: 'Add 3 Margins from Sam?' })).toBeVisible();
+    await card.getByRole('button', { name: 'Add Margins' }).click();
     await expect(page.getByText('Opened 1 Margin from Sam on “Episode 2”.')).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
     await page.getByRole('button', { name: 'Close Now Playing' }).click();

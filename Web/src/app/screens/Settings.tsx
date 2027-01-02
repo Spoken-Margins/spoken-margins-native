@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useData } from '../data.tsx';
 import { saveFile } from '../download.ts';
 import { DownloadIcon } from '../icons.tsx';
+import { useMarginFilePicker, type OpenFile } from '../import.tsx';
 import { backupSummary, buildBackup } from '../logic/backup.ts';
 import { plainError } from '../logic/messages.ts';
 import { SKIP_CHOICES } from '../logic/skip.ts';
@@ -10,7 +11,7 @@ import { services } from '../services.ts';
 import { modelSizeLabel } from '../../transcribe/catalog.ts';
 import { RELAY_BODY, useUi } from '../ui.tsx';
 
-export function Settings() {
+export function Settings({ onRestoreFile }: { onRestoreFile: OpenFile }) {
   const { settings, setSetting } = useData();
   const on = settings.relayAllowed;
   return (
@@ -57,7 +58,7 @@ export function Settings() {
 
       <TranscriptionSection />
 
-      <BackupSection />
+      <BackupSection onRestoreFile={onRestoreFile} />
 
       <section className="settings-section">
         <h2>Privacy</h2>
@@ -111,7 +112,8 @@ export function Settings() {
  * files the iPhone app and this web app open. Says when that last happened, and, quietly, when the browser
  * hasn't agreed to keep them.
  */
-function BackupSection() {
+function BackupSection({ onRestoreFile }: { onRestoreFile: OpenFile }) {
+  const picker = useMarginFilePicker(onRestoreFile, 'restore-file');
   const data = useData();
   const { toast } = useUi();
   const [busy, setBusy] = useState(false);
@@ -152,6 +154,11 @@ function BackupSection() {
         Back up all Margins
       </button>
       {count === 0 && <p className="muted">No Margins yet.</p>}
+      <p>To bring a backup back, choose its file here. Only choose a backup you made: Margins in it with no name become yours.</p>
+      <button type="button" className="button restore-button" onClick={picker.choose}>
+        Restore a backup
+      </button>
+      {picker.input}
     </section>
   );
 }

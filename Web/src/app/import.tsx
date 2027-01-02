@@ -9,6 +9,7 @@ import { packetsToOpen } from './logic/backup.ts';
 import { clipsToCompare, importSummary, placeImport, unnamedAuthorFor, type Arrival, type Landing, type PlacedImport } from './logic/import.ts';
 import { learnVoiceKeys } from './logic/voice-key.ts';
 import { kindNoun, opensListenCard } from './logic/arrival-card.ts';
+import type { ArrivedPacket } from './logic/file-arrival.ts';
 import type { PacketRead } from './ports.ts';
 import { packetPickerAccept, packetRoute } from './logic/native-packets.ts';
 import { plainError } from './logic/messages.ts';
@@ -23,10 +24,14 @@ import { services } from './services.ts';
 import { useUi } from './ui.tsx';
 
 /**
- * `fromBackup`: the packet came out of a Settings backup `.zip`, so its Margins are the listener's own. `alone`: it is the
- * only packet being opened, so a text-kind file may open the listen-here card instead of being stored (#5265).
+ * Stores one packet. `as` is `'backup'` only when the listener chose it under Restore a backup in Settings, so its unsigned
+ * Margins are their own; otherwise it is a friend's. `alone`: it is the only packet being opened, so a text-kind file may open the listen-here card instead of
+ * being stored (#5265).
  */
-export type OpenMarginFile = (bytes: Uint8Array, fileName: string | undefined, fromBackup?: boolean, alone?: boolean) => Promise<void>;
+export type OpenMarginFile = (bytes: Uint8Array, fileName: string | undefined, as: 'file' | 'backup', alone?: boolean) => Promise<void>;
+
+/** Opens one file from a picker, a drop or the system. `onlyFile`: nothing else came with it. */
+export type OpenFile = (bytes: Uint8Array, fileName: string | undefined, onlyFile?: boolean) => Promise<void>;
 
 /** Shows the listen-here card for a file's Margins on something the web app can't play (#5265). */
 export type ListenToFile = (read: PacketRead) => void;
@@ -81,9 +86,9 @@ export function useOpenMarginFile(onLanded: (landing: Landing) => void, onListen
   const land = useLandPacket(onLanded, onListen);
   const { toast } = useUi();
   return useCallback(
-    async (bytes, fileName, fromBackup = false, alone = false) => {
+    async (bytes, fileName, as, alone = false) => {
       try {
-        await land(bytes, fileName, fromBackup ? 'backup' : 'file', alone);
+        await land(bytes, fileName, as, alone);
       } catch (error) {
         // A write that failed has already said what wasn't saved.
         if (!(error instanceof NotSavedError)) toast(`Couldn’t open ${fileName ?? 'the file'}. ${plainError(error)}`, 'problem');
@@ -145,26 +150,77 @@ export function useOpenShareLink(onLanded: (landing: Landing) => void): OpenShar
   );
 }
 
+/** A file waiting for the listener's yes (screens/FileArrival.tsx): its packets, read, and nothing stored yet. */
+export interface ArrivedFile {
+  packets: ArrivedPacket[];
+  /** The packets came out of a `.zip`, which may be the listener's own backup. */
+  archived: boolean;
+}
+
 /**
- * Opens one file's bytes, from any way in. A backup `.zip` from Settings opens each packet in it (#3012); anything
- * else goes to the packet reader as it is, which says plainly when it isn't a Margin file.
+ * The ways into the app for a file.
+ * - `arrived`: a file the system handed over (the installed app's share target, the Android app). The listener didn't
+ *   choose it inside the app, so it is always shown first and stored only after a tap.
+ * - `picked`: a file chosen, dropped or double-clicked. One packet opens at once; a `.zip` is shown first, since it may be
+ *   a friend's or the listener's own backup, and neither its name nor its contents say which.
+ * - `restore`: a file chosen under Restore a backup in Settings. The only way a file's unsigned Margins are the listener's.
+ *
+ * `show` puts a file's card up and settles once it is answered and anything agreed to is stored. Files are taken one at a
+ * time, whichever way they came, so nothing opens under a card and a second card waits for the first.
  */
-export async function openFileBytes(bytes: Uint8Array, fileName: string | undefined, open: OpenMarginFile, onlyFile = false): Promise<void> {
-  const packets = await packetsToOpen(bytes, fileName);
-  for (const packet of packets) await open(packet.bytes, packet.name, packet.fromBackup, onlyFile && packets.length === 1);
+export function useFileWays(open: OpenMarginFile, show: (file: ArrivedFile) => Promise<void>): { arrived: OpenFile; picked: OpenFile; restore: OpenFile } {
+  const { toast } = useUi();
+  const last = useRef<Promise<void>>(Promise.resolve());
+  const inTurn = useCallback((work: () => Promise<void>): Promise<void> => {
+    const mine = last.current.then(work);
+    last.current = mine.catch(() => undefined);
+    return mine;
+  }, []);
+  const ask = useCallback(
+    async (packets: Awaited<ReturnType<typeof packetsToOpen>>) => {
+      const readable: ArrivedPacket[] = [];
+      for (const { bytes, name } of packets) {
+        try {
+          readable.push({ bytes, name, read: await services.packets.readPacket(bytes, name) });
+        } catch (error) {
+          toast(`Couldn’t open ${name ?? 'the file'}. ${plainError(error)}`, 'problem');
+        }
+      }
+      if (readable.length > 0) await show({ packets: readable, archived: packets.some((p) => p.archived) });
+    },
+    [show, toast],
+  );
+  const arrived = useCallback<OpenFile>((bytes, fileName) => inTurn(async () => ask(await packetsToOpen(bytes, fileName))), [ask, inTurn]);
+  const picked = useCallback<OpenFile>(
+    (bytes, fileName, onlyFile = false) =>
+      inTurn(async () => {
+        const packets = await packetsToOpen(bytes, fileName);
+        if (packets.some((p) => p.archived)) await ask(packets);
+        else await open(bytes, fileName, 'file', onlyFile);
+      }),
+    [ask, open, inTurn],
+  );
+  const restore = useCallback<OpenFile>(
+    (bytes, fileName) =>
+      inTurn(async () => {
+        for (const packet of await packetsToOpen(bytes, fileName)) await open(packet.bytes, packet.name, 'backup');
+      }),
+    [open, inTurn],
+  );
+  return { arrived, picked, restore };
 }
 
 /** Files from a drop or a picker, one at a time. */
-export async function openFiles(files: Iterable<File>, open: OpenMarginFile): Promise<void> {
+export async function openFiles(files: Iterable<File>, open: OpenFile): Promise<void> {
   const all = [...files];
-  for (const file of all) await openFileBytes(new Uint8Array(await file.arrayBuffer()), file.name, open, all.length === 1);
+  for (const file of all) await open(new Uint8Array(await file.arrayBuffer()), file.name, all.length === 1);
 }
 
 /**
  * The Margin file picker: `input` goes once on a screen, and `choose` opens it from any button there. The input keeps
- * `data-testid="margin-file"` for the end-to-end tests.
+ * `data-testid="margin-file"` for the end-to-end tests; Settings' Restore a backup names its own.
  */
-export function useMarginFilePicker(open: OpenMarginFile): { choose: () => void; input: ReactNode } {
+export function useMarginFilePicker(open: OpenFile, testId = 'margin-file'): { choose: () => void; input: ReactNode } {
   const picker = useRef<HTMLInputElement>(null);
   const choose = useCallback(() => picker.current?.click(), []);
   const input = (
@@ -173,7 +229,7 @@ export function useMarginFilePicker(open: OpenMarginFile): { choose: () => void;
       type="file"
       accept={packetPickerAccept(packetRoute())}
       hidden
-      data-testid="margin-file"
+      data-testid={testId}
       onChange={(event) => {
         const files = Array.from(event.target.files ?? []);
         event.target.value = '';
