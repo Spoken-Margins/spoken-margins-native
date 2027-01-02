@@ -395,7 +395,7 @@ class Third(More):
         self.j.say("The Word copy holds the Margin as a comment")
 
     def comments_pdf(self):
-        data = self.comment_copy(PDF, "application/pdf", r"(?i).*outline.*", "pdf").read_bytes()
+        data = self.comment_copy(PDF, "application/pdf", r"The Last Lamp.*", "pdf").read_bytes()
         wanted = "Check this line"
         forms = (wanted.encode(), wanted.encode("utf-16-be"), wanted.encode("utf-16-be").hex().upper().encode(),
                  wanted.encode("utf-16-be").hex().encode())
@@ -431,7 +431,7 @@ class Third(More):
         self.write_margin("Harbor notes", MARGIN)
         self.export_page("Your AI")
         self.press("Ask for things to hear")
-        self.press("What should the collection be about?")
+        self.press(r"What should the collection be about\?")
         self.type("margin notes")
         self.keyboard_away()
         self.press("1. Copy brief to my AI")

@@ -406,13 +406,6 @@ def main():
     journey = Journey(out)
     try:
         adb("logcat", "-c", check=False)
-        import android_emulator_third_journey as third
-        third.THIRD = ("voice_resume", "voice_phone", "replies", "notes_folder", "export_files", "comments_word",
-                       "comments_pdf", "ai_brief", "apps")
-        failed = third.third_journey(journey)
-        if failed:
-            raise Failed(f"Areas failed: {', '.join(failed)}")
-        return 0
         journey.run()
         # Imported here: those modules take their tools from this one.
         from android_emulator_areas_journey import areas_journey
