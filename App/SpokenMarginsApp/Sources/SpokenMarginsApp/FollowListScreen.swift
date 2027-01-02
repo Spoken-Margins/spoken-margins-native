@@ -479,13 +479,15 @@ private struct ShareLeftOutRow: View {
 
     private var file: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(contents.fileName)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(AppColors.secondaryText)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(maxWidth: isLarge ? nil : 140, alignment: .leading)
-                .padding(.trailing, 12)
+            // At most 140 pt at ordinary sizes, even though the page hugs its contents.
+            CappedWidth(limit: isLarge ? .infinity : 140) {
+                Text(contents.fileName)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(AppColors.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .padding(.trailing, 12)
             if contents.hasNothingToSend {
                 Text(ListLinkWords.nothingToSend)
                     .font(.subheadline)
@@ -564,6 +566,21 @@ private struct ShareLeftOutRow: View {
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .frame(width: tileSize, height: tileSize)
             .background(AppColors.softGreen, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+/// Its one view at its own width, but never wider than `limit` or than the room offered.
+private struct CappedWidth: Layout {
+    let limit: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let width = min(view.sizeThatFits(.unspecified).width, limit, proposal.width ?? .infinity)
+        return view.sizeThatFits(ProposedViewSize(width: width, height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }
 

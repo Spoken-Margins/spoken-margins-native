@@ -217,6 +217,9 @@ extension Gate1AppModel {
     }
 }
 
+/// Sharing and importing lists (#4046 PR 5, 8, 13): the files are written off the main thread and handed to the share
+/// sheet; an import's lists, includes and rules are saved after its follows.
+extension Gate1AppModel {
     /// **Share collection**, first step (#7215): reads the rules and links from the store (no network) and makes the one
     /// snapshot that the sheet shows and the file is written from. nil while an earlier tap is still reading.
     func shareContents(of list: FollowList) async -> ShareCollectionContents? {
