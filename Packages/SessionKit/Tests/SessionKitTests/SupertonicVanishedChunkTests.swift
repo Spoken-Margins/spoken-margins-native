@@ -49,8 +49,12 @@ final class SupertonicVanishedChunkTests: XCTestCase {
         defer { harness.tearDown() }
         let rendersBefore = harness.renderer.startedCount
 
+        // The player renders the next chunk again at once, into the same folder. Held, so its new file can't be there
+        // before the folder is read (#7326).
+        harness.holdNextRender()
         cache.removeAll()
         XCTAssertTrue(cacheFiles().isEmpty)
+        harness.releaseRender(rendersBefore + 1)
         await harness.finishPlayingChunkAndWaitUntilHandled()
         let started = await harness.waitForPlayerStarts(2)
 
