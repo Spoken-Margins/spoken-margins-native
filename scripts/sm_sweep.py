@@ -1802,6 +1802,10 @@ def decide(facts, window=STALE_AFTER):
             'closes only with real-use proof), move the Design there, and link it from the tracker. Work that hangs off a '
             'tracker has nothing for a thread to claim (#5696).', issues=[row['number']])
 
+    over = linux_trial_action(facts.get('linux_trial'), now)
+    if over:
+        act('linux-trial-over', LOOK, over, issues=[facts['linux_trial']['issue']])
+
     stalled = facts.get('stalled_prs', [])     # collect always sets it; None means the read failed
     if stalled is None:
         act('stalled-unreadable', LOOK, 'rule 16 could not read the open PRs, so a stalled PR would not show.')
@@ -1809,6 +1813,23 @@ def decide(facts, window=STALE_AFTER):
         act('pr-stalled', LOOK, stalled_detail(row, now), prs=[row['number']],
             issues=[row['own']] if row['own'] else [], stalled=row)
     return actions, slot
+
+
+def read_linux_trial(path=Path(__file__).resolve().parents[1] / 'LinuxApp' / 'trial.json'):
+    """The Linux app check's trial (#7291), or None when there is none."""
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def linux_trial_action(trial, now):
+    """What to say once the Linux app check's trial is over (#7291), else None."""
+    if not trial or now.date().isoformat() < trial['ends']:
+        return None
+    return (f'the Linux app check\'s trial ended {trial["ends"]}: start a thread to run `python3 LinuxApp/check.py --tally`, '
+            f'post the verdict on #{trial["issue"]}, and then keep it (delete LinuxApp/trial.json), extend it once by two '
+            'weeks, or delete LinuxApp/ and what README.md lists with it, by the issue\'s rules.')
 
 
 def summary_line(slot, facts):
@@ -1863,6 +1884,8 @@ def main(argv=None, api=None, now=None):
                              'cannot see PRs opened since, and their claims would look abandoned')
         ops_api = None if injected else sm_status.GitHub(sm_status.OPS_REPO)
         facts = collect(api, now, saved, ops_api)
+        if not injected:
+            facts['linux_trial'] = read_linux_trial()
         actions, slot = decide(facts)
         if args.apply:
             for action in actions:

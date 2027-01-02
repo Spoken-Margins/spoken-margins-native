@@ -34,6 +34,9 @@ public struct GrownNotesDestination: Codable, Equatable, Identifiable, Sendable 
     /// yet (see `OlderFolderSwitch.earlierMargins`). They are written whatever `marginsSince` says. Nil for every other
     /// folder.
     public var earlierMargins: [String]?
+    /// The same Margins by `sessionScopedId` (#7232). `earlierMargins` keeps bare ids for an older build.
+    public var earlierMarginKeys: [String]?
+    public var owedMargins: Set<String> { Set(earlierMarginKeys ?? earlierMargins ?? []) }
     /// A project (#6061): the folder writes only the Margins the listener filed in it (`MarginFilingBook`), never every
     /// Margin. A project is saved in `ProjectFolders.json`, never in `GrownNotesDestinations.json`, so a build from before
     /// #6061 never sees it and can't write every Margin into it.
@@ -69,7 +72,7 @@ public struct GrownNotesDestination: Codable, Equatable, Identifiable, Sendable 
 
     private enum CodingKeys: String, CodingKey {
         case id, name, bookmark, notesSubfolder, linksNotes, vaultName, pathInVault, shape, shapeChosen, marginsSince, includesContext, isEnabled
-        case awaitingFirstNote, earlierMargins, filedOnly, filingNote
+        case awaitingFirstNote, earlierMargins, earlierMarginKeys, filedOnly, filingNote
     }
 
     /// As `MarginOutputDestination`: a missing field takes its default; one present but unreadable (a newer build's
@@ -95,6 +98,7 @@ public struct GrownNotesDestination: Codable, Equatable, Identifiable, Sendable 
         isEnabled = value(.isEnabled, default: true)
         awaitingFirstNote = value(.awaitingFirstNote, default: false)
         earlierMargins = value(.earlierMargins, default: [String]?.none)
+        earlierMarginKeys = value(.earlierMarginKeys, default: [String]?.none)
         filedOnly = value(.filedOnly, default: false)
         filingNote = value(.filingNote, default: String?.none)
         if unreadable { isEnabled = false }
@@ -196,7 +200,8 @@ public struct GrownNotesDestinationStore: Sendable {
             linksNotes: place.linksNotes || old.linksNotes, vaultName: place.vaultName, pathInVault: place.pathInVault,
             shape: .item, shapeChosen: false, marginsSince: Date(), includesContext: old.includesContext, isEnabled: old.isEnabled
         )
-        switched.earlierMargins = earlierMargins.flatMap { $0.isEmpty ? nil : $0 }
+        switched.earlierMarginKeys = earlierMargins.flatMap { $0.isEmpty ? nil : $0 }
+        switched.earlierMargins = switched.earlierMarginKeys?.map { String($0.split(separator: ":").last ?? "") }
         if let existing = current.first(where: { $0.id == old.id }) { switched = existing } else { current.append(switched) }
         try save(current)
         let remaining = (try oldStore.load() ?? []).filter { $0.id != old.id }

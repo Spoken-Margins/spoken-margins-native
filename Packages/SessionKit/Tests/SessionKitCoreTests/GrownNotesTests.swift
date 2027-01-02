@@ -191,7 +191,7 @@ final class GrownNotesTests: XCTestCase {
         let first = margin("m2", "Second thought", ms: 600_000)
         let report = try await deliver(item([first]))
         XCTAssertEqual(files(), ["The Quiet Engine.md"])
-        XCTAssertEqual(report.fileByMargin["m2"], "The Quiet Engine.md")
+        XCTAssertEqual(report.fileByMargin["s1::m2"], "The Quiet Engine.md")
         // An earlier place recorded later goes in order.
         let earlier = margin("m1", "First thought", ms: 60_000)
         try await deliver(item([earlier, first]))

@@ -31,6 +31,7 @@ import { seekOffset } from './logic/skip.ts';
 import { isPodcastAudio, pinCopy, rangeReader, savesData, swapSource, type PinnedCopy } from './logic/pinned-copy.ts';
 import { LINKED_EPISODE_TITLE, type CopyOutcome } from './logic/quote-link.ts';
 import { placedTimes, placementRequests } from './logic/landmark-place.ts';
+import type { PlacementProgress } from '../shared/landmark/placer.ts';
 import { startAnchor, startStep, type StartAnchor } from './logic/margins-control-center.ts';
 /** The landmark scan's heavy half, loaded only when a podcast is scanned and kept out of the offline shell (#6017). */
 const landmarkRuntime = () => import('./landmark-runtime.ts');
@@ -1479,8 +1480,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     .sort()
     .join('\n');
 
-  // Places the friend's podcast Margins on the copy playing now, in the background, once per copy (#6017). Each placed
-  // Margin plays at its placed time; the rest keep the sender's. Leaving the episode, or another copy, stops it.
+  // What placement found and searched on each copy this page has played, so coming back to it goes on from there.
+  const placementProgress = useRef(new Map<string, PlacementProgress>());
+
+  // Places the friend's podcast Margins on the copy playing now, in the background (#6017). Each placed Margin plays at
+  // its placed time; the rest keep the sender's. Leaving the episode, or another copy, stops it.
   useEffect(() => {
     const loaded = copy.current;
     if (!landmarkKey || !loaded || loaded.episodeId !== episodeId || loaded.totalBytes === undefined) return undefined;
@@ -1490,8 +1494,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     const { totalBytes, playUrl } = loaded;
     const found = new Map<string, number>();
+    const copyOfBytes = `${totalBytes} ${playUrl}`;
     landmarkRuntime()
-      .then(({ placeMargins, decodeAt8k, DEFAULT_BYTE_BUDGET }) => placeMargins(requests, {
+      .then(({ placeMargins, newProgress, decodeAt8k, DEFAULT_BYTE_BUDGET }) => {
+        const progress = placementProgress.current.get(copyOfBytes) ?? newProgress();
+        placementProgress.current.set(copyOfBytes, progress);
+        // What an earlier scan of this copy found holds at once, before this one reads anything.
+        for (const [marginId, at] of progress.found) found.set(marginId, at.listenerMediaTimeMs / 1000);
+        if (found.size > 0 && !controller.signal.aborted && copy.current === loaded) dataRef.current.setPlacedTimes(new Map(found));
+        return placeMargins(requests, {
+      progress,
       totalBytes,
       fetch: rangeReader(playUrl, totalBytes, (url, init) => fetch(url, init), controller.signal),
       decode: decodeAt8k,
@@ -1503,7 +1515,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         found.set(marginId, listenerMediaTimeMs / 1000);
         dataRef.current.setPlacedTimes(new Map(found));
       },
-    }))
+    });
+      })
       .then((report) => {
         if (controller.signal.aborted || copy.current !== loaded) return;
         dataRef.current.setPlacedTimes(placedTimes(report.outcomes));

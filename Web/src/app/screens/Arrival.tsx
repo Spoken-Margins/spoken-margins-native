@@ -3,7 +3,7 @@
 // that tap also starts the episode, so the browser allows sound. Then Now Playing takes over with the countdown to
 // the sender's first Margin and a Skip. Every failure says what happened and one thing to do.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BubbleOffIcon, PlayIcon } from '../icons.tsx';
+import { BubbleOffIcon, PlayIcon, SpeakerIcon } from '../icons.tsx';
 import { LABELS, marginRows, playQueue, startFor, startWithUnheardMs, threads, firstToPlay, type Row } from '../logic/margins-control-center.ts';
 import type { MarginStart } from '../player.tsx';
 import { MarginsControlList } from './MarginsTab.tsx';
@@ -35,9 +35,12 @@ import { senderNameOrNone } from '../logic/reply-words.ts';
 import { trackReplyBox } from '../reply-boxes.ts';
 import { NotSavedError } from '../logic/storage.ts';
 import { forgetLaunchLink } from '../launch-link.ts';
-import { dontTellLabel, inSenderCheck, mayOffer, openedNotice, openedSignaller, openedToken, postOpened, toldNotNotice, withSignalled } from '../logic/opened-signal.ts';
+import { dontTellLabel, inSenderCheck, mayOffer, openedNotice, openedSignaller, openedToken, postOpened, withSignalled } from '../logic/opened-signal.ts';
+import { audioHostLine } from '../logic/audio-host.ts';
+import { ToldNotice } from './ToldNotice.tsx';
 import { useData } from '../data.tsx';
 import type { PacketRead } from '../ports.ts';
+import type { Episode } from '../../shared/model.ts';
 import { usePlayer } from '../player.tsx';
 import { RELAY_ORIGIN, services } from '../services.ts';
 import { linkPacketWords } from '../logic/link-packet-words.ts';
@@ -48,6 +51,9 @@ type State =
   | { status: 'opening' }
   | { status: 'failed'; message: string; reason: ShareLinkFailure }
   | { status: 'ready'; read: PacketRead; facts: ArrivalFacts; expires?: string; lookup?: VoiceLookup; offersOpened: boolean };
+
+/** How long an opened packet waits for the link's preview before the page shows, so the notice is usually there from the start. */
+const INTRO_WAIT_MS = 300;
 
 /** Words for a link that wouldn't open. A cut-off link and an unopenable key read the same: the friend re-copies it. */
 function failureWords(error: unknown): string {
@@ -93,6 +99,7 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
   const [busy, setBusy] = useState(false);
   const started = useRef(false);
   const playRef = useRef<HTMLButtonElement>(null);
+  const noticeRoom = useRef(false);
   const dataRef = useRef(data);
   dataRef.current = data;
   // The link's reply part (#4675), fetched beside the packet and never waited on: the Share section reads it once it settles.
@@ -140,6 +147,12 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
           : await settleAppleEpisode(packet, (pageUrl) =>
               services.sources.findAppleEpisodeAudio(pageUrl, { relayAllowed: data.settings.relayAllowed, title: packet.episode.title }),
             );
+        // The notice under "From Ana" waits for the preview (#4784). The two were asked for together, so a moment's wait
+        // usually has the page's first look right; a later answer finds the notice's room already kept (#7203).
+        if (offersOpened && introFetch.current) {
+          const settled = introFetch.current.catch(() => false).then(setIntro);
+          await Promise.race([settled, new Promise((done) => setTimeout(done, INTRO_WAIT_MS))]);
+        }
         setState({
           status: 'ready',
           read,
@@ -249,6 +262,9 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
       live = false;
     };
   }, [readyRead, data.episodes, data.margins]);
+  // The episode as it was placed when the card first drew (#7211): the card names its audio's host, and Play asks that
+  // address, even if a feed refresh behind the card changes the stored copy.
+  const named = useRef<Episode>(undefined);
   const [tapped, setTapped] = useState(false);
   const [toldNot, setToldNot] = useState(false);
   const sendOpened = useMemo(() => {
@@ -281,13 +297,15 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
         primeSpeech();
         const current = dataRef.current;
         const { placed, saved } = store(read);
+        const shown = named.current;
+        const episode = shown ? { ...placed.episode, audioUrl: shown.audioUrl, audioOrigin: shown.audioOrigin } : placed.episode;
         // Started inside the tap, before any wait: a browser lets sound start only from the friend's own tap. Now
         // Playing opens as soon as the Margins are stored; it shows "Loading audio…" while the episode buffers.
         // A Margin on the article's words has no time of its own: the player places it on the voice once the audio says how long it is (#4421).
         const placeMargins = placeMarginsOnAudio(placed, saved);
         void player.open(placed.episode.id, {
           at: at ?? arrivalResumeAt(read, current.episodes, current.positions) ?? 0,
-          episode: placed.episode,
+          episode,
           ...(placeMargins && { placeMargins }),
           ...(start && { start }),
           ...(quiet && { quiet }),
@@ -360,18 +378,36 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
     setToldNot(true);
     void data.setSetting('openedReceipts', false);
   };
-  const notice = tapped ? null : toldNot ? (
-    <p className="arrival-opened" data-testid="arrival-opened" role="status">
-      {toldNotNotice(who)}
+  // Its room is kept from the page's first look until the friend leaves, so neither its arrival nor its going moves a
+  // button (#7203). An introduction link known from the start keeps none.
+  noticeRoom.current ||=
+    link.kind === 'link' && intro !== true &&
+    mayOffer({ offered: state.offersOpened, receiptsOn: data.settings.openedReceipts, signalled: data.settings.openedSignalled, id: link.link.id, probe: inSenderCheck(), intro: false });
+  const noticeKept = noticeRoom.current ? (
+    <p className="arrival-opened arrival-opened-room" aria-hidden="true">
+      <i data-words={openedNotice(who)} /> <i className="arrival-dont-tell" data-words={dontTellLabel(who)} />
     </p>
-  ) : offerOpened ? (
+  ) : null;
+  const playsHere = !(can.verdict === 'cannot' && (can.reason === 'article' || can.reason === 'no-episode-audio'));
+  if (playsHere) named.current ??= placeImport(read, data.shows, data.episodes, undefined, data.margins, { unnamedAuthor: unnamedAuthorFor('link') }).episode;
+  const hostLine = playsHere && named.current ? audioHostLine(named.current) : undefined;
+  const hostRow = hostLine && (
+    <p className="arrival-sub arrival-host">
+      <SpeakerIcon size={18} />
+      <span>{hostLine}</span>
+    </p>
+  );
+  // After Don't tell the two lines stay for the rest of the arrival, so a start tap never moves anything under them.
+  const notice = toldNot ? (
+    <ToldNotice who={who} initial={facts.initial} hostSees={hostLine !== undefined} />
+  ) : tapped ? noticeKept : offerOpened ? (
     <p className="arrival-opened" data-testid="arrival-opened">
       {openedNotice(who)}{' '}
       <button type="button" className="arrival-dont-tell" onClick={dontTell}>
         {dontTellLabel(who)}
       </button>
     </p>
-  ) : null;
+  ) : noticeKept;
   // The card's marks for an introduction link are its own business (the Margins stored by a Hear are marked by `store`).
   const cardReplyNow = (): Promise<ReplyFetchOutcome> | undefined => {
     if (!cardReply.current && replyFetch.current) {
@@ -380,7 +416,7 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
     return cardReply.current;
   };
   // Margins on something the browser can't play are heard on the listen-here card (#5265).
-  if (can.verdict === 'cannot' && (can.reason === 'article' || can.reason === 'no-episode-audio')) {
+  if (!playsHere) {
     const held = read.margins.length > 0 ? previewMargins(read, data.shows, data.episodes, data.margins, unnamedAuthorFor('link')) : [];
     return (
       <ArrivalListen
@@ -445,6 +481,7 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
             {title}
           </h1>
           {subtitle && <p className="arrival-sub">{subtitle}</p>}
+          {hostRow}
           <h2 className="arrival-welcome">Welcome. {who} left these Margins for you.</h2>
           <p className="arrival-count">{facts.countLine}</p>
           <p className="arrival-explain">{facts.explanation}</p>
@@ -519,6 +556,7 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
           {title}
         </h1>
         {subtitle && <p className="arrival-sub">{subtitle}</p>}
+        {hostRow}
         <p className="arrival-count">{facts.countLine}</p>
         <p className="arrival-explain">{facts.explanation}</p>
         <button ref={playRef} type="button" className="button button-primary arrival-play" disabled={busy} onClick={() => play(read)}>

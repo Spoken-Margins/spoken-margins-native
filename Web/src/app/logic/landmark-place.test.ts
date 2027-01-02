@@ -56,8 +56,8 @@ test('a placed Margin drops the copy-length note; an unplaced one keeps it, and 
   const seen = withPlacedTimes(stored, new Map([['a', 145]]));
   // The listener's copy is 75 seconds longer than the sender's.
   const listenerLength = 1875;
-  assert.equal(arrivedLengthNote(seen[0], seen, listenerLength), undefined);
-  assert.match(arrivedLengthNote(seen[1], seen, listenerLength) ?? '', /^Your copy is about 75 seconds longer than Ada’s/);
+  assert.equal(arrivedLengthNote(seen[0], listenerLength), undefined);
+  assert.match(arrivedLengthNote(seen[1], listenerLength) ?? '', /^Margins may be off by about 75 seconds/);
   assert.equal(cueFor(seen, 120, 'Ada', { failed: false, heardWithoutEpisode: false, measuredLengthSeconds: listenerLength })?.kind, 'countdown');
   const atA = cueFor(seen, 120, 'Ada', { failed: false, heardWithoutEpisode: false, measuredLengthSeconds: listenerLength });
   assert.ok(atA?.kind === 'countdown' && atA.lengthNote === undefined, 'countdown to the placed Margin: no note');

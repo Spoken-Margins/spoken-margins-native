@@ -23,13 +23,14 @@ import {
 import { MESSAGES } from '../logic/messages.ts';
 import { rowWords } from '../logic/arrival-card.ts';
 import { checkedLabel, needsRelayLine } from '../logic/refresh.ts';
+import { KeepsRoom } from '../KeepsRoom.tsx';
 import { usePlayer } from '../player.tsx';
 import { useFeedRefresh } from '../refresh.tsx';
 import { followingMatchLine, lookToFollowLabel, noMatchLine, SEARCH_LABELS } from '../logic/search-words.ts';
 import { SearchField, SearchStatus, useTabSearch } from '../search.tsx';
 import { useUi } from '../ui.tsx';
 import { StateTag } from './Library.tsx';
-import { Artwork, ProblemLine, SuggestedShows, useFollowFeed } from './FollowParts.tsx';
+import { Artwork, FloatingProblem, ProblemLine, SuggestedShows, useFollowFeed } from './FollowParts.tsx';
 import { useOnDemand } from '../on-demand.ts';
 
 export function Following({
@@ -52,6 +53,10 @@ export function Following({
   // The show the listener came back from, so focus lands on its row again, not at the top of the page.
   const [returnTo, setReturnTo] = useState<string>();
   const refresh = useFeedRefresh();
+  // The line about the server comes or goes above the list with a check the listener asked for, or by their next visit: an
+  // automatic check would push the list down under their finger (#7203).
+  const [needs, setNeeds] = useState({ runs: refresh.listenerRuns, count: refresh.needsRelay });
+  if (needs.runs !== refresh.listenerRuns) setNeeds({ runs: refresh.listenerRuns, count: refresh.needsRelay });
   const { query, setQuery } = useTabSearch('following');
   // Only followed shows (#4426): an unfollowed record stays stored but leaves Following.
   const followed = useMemo(() => followedShows(data.shows), [data.shows]);
@@ -59,16 +64,24 @@ export function Following({
   const listed = useCallback((episode: Episode) => onShowList(episode, data.dismissed, (id) => inLibrary(id, data.library)), [data.dismissed, data.library]);
   // Rebuilt only when the stored shows change, not on every keystroke.
   const persons = useMemo(() => personIds(data.shows, data.margins), [data.shows, data.margins]);
-  const rows = useMemo(
+  const newestFirst = useMemo(
     () => followingRows(followed, data.episodes, data.positions, listed, { ids: persons, margins: data.margins }),
     [followed, data.episodes, data.positions, listed, persons, data.margins],
   );
   // Only a feed can be checked, so with just friends here there is no refresh button and no "Checked" line (#6546).
   const checkable = followsAShow(data.shows);
-  const matches = useMemo(() => followingMatches(query, rows), [query, rows]);
   const searching = query.trim() !== '';
-  const episodeRows = useMemo(() => libraryRows(matches.episodes, data.shows, data.positions), [matches.episodes, data.shows, data.positions]);
   const openShow = followed.find((s) => s.id === openShowId);
+  // Newest first, as of the listener's last move here: a tab opened, a show followed or come back from, a search typed or a
+  // check they asked for. A check that runs by itself puts "1 new" on a show's row and leaves the row in its place (#7203).
+  const orderKey = [data.ready, refresh.listenerRuns, openShowId, query.trim(), followed.map((s) => s.id).sort()].join('|');
+  const rows = useHeldOrder(newestFirst, orderKey);
+  const knownEpisodes = useHeldEpisodes(data.episodes, orderKey).shown;
+  const matches = useMemo(() => {
+    const found = followingMatches(query, rows);
+    return { ...found, episodes: found.episodes.filter((e) => knownEpisodes.has(e.id)) };
+  }, [query, rows, knownEpisodes]);
+  const episodeRows = useMemo(() => libraryRows(matches.episodes, data.shows, data.positions), [matches.episodes, data.shows, data.positions]);
 
   useEffect(() => {
     if (openShowId || !returnTo) return;
@@ -117,6 +130,8 @@ export function Following({
           <span className="row-meta">
             {row.newCount > 0 && <span className="tag tag-outline">{row.newCount} new</span>}
             {row.newest ? `Latest ${shortDate(row.newest.publishedAt)}` : row.dismissedCount > 0 ? 'Every episode dismissed' : 'No episodes yet'}
+            {/* The tag's room before it comes: on a narrow line it would wrap, and push the rows below (#7203). */}
+            {row.newCount === 0 && <span className="tag tag-outline" style={{ visibility: 'hidden' }} aria-hidden="true" data-words="1 new" />}
           </span>
         </span>
         <span className="row-chevron" aria-hidden="true">
@@ -211,7 +226,7 @@ export function Following({
         </div>
       </header>
       {rows.length > 0 && <SearchField label={SEARCH_LABELS.following} value={query} onChange={setQuery} />}
-      {checkable && <RefreshNotes />}
+      {checkable && <RefreshNotes needs={needs.count} />}
       {rows.length > 0 && (
         <SearchStatus
           query={query}
@@ -267,13 +282,36 @@ export function Following({
           {rows.map(showRow)}
         </ul>
       )}
+      {/* Found by a check that ran by itself: under the list, where it pushes nothing, until the listener's next visit. */}
+      {checkable && needs.count === 0 && refresh.needsRelay > 0 && <NeedsServer count={refresh.needsRelay} />}
       {followOpen && <FollowSheetOnDemand onClose={() => setFollowOpen(false)} onPlay={onPlay} initialQuery={followQuery} />}
     </div>
   );
 }
 
+/**
+ * `rows` in the order they had when `key` last changed; a row that wasn't there then goes last. A show that had nothing
+ * keeps its short row until then too: its first episode would make the row taller.
+ */
+function useHeldOrder(rows: FollowingRow[], key: string): FollowingRow[] {
+  const held = useRef<{ key: string; at: Map<string, number>; empty: Map<string, FollowingRow> } | undefined>(undefined);
+  if (held.current?.key !== key) held.current = { key, at: new Map(rows.map((row, i) => [row.show.id, i])), empty: new Map(rows.filter((row) => !row.newest).map((row) => [row.show.id, row])) };
+  const { at, empty } = held.current;
+  return useMemo(
+    () => rows.map((row) => empty.get(row.show.id) ?? row).sort((a, b) => (at.get(a.show.id) ?? Infinity) - (at.get(b.show.id) ?? Infinity) || 0),
+    [rows, at, empty],
+  );
+}
+
+/** The episodes that were here when `key` last changed: what a check since then added waits for the listener (#7203). */
+function useHeldEpisodes(episodes: readonly Episode[], key: string): { shown: ReadonlySet<string> } {
+  const held = useRef<{ key: string; shown: ReadonlySet<string> } | undefined>(undefined);
+  if (held.current?.key !== key) held.current = { key, shown: new Set(episodes.map((e) => e.id)) };
+  return held.current;
+}
+
 /** When the shows were last checked, and the one line about shows that need the server. */
-function RefreshNotes() {
+function RefreshNotes({ needs }: { needs: number }) {
   const refresh = useFeedRefresh();
   // "Checked 3 minutes ago" moves on while the tab is open.
   const [now, setNow] = useState(() => Date.now());
@@ -284,24 +322,32 @@ function RefreshNotes() {
   return (
     <div className="refresh-notes" style={{ display: 'grid', gap: 8, paddingBottom: 12 }}>
       <p className="muted" role="status" data-testid="refresh-status">
-        {refresh.checking ? 'Checking for new episodes…' : checkedLabel(refresh.lastCheckedAt, now)}
+        <KeepsRoom words={['Checking for new episodes…', checkedLabel(new Date(now - 59 * 60_000).toISOString(), now)]}>
+          {refresh.checking ? 'Checking for new episodes…' : checkedLabel(refresh.lastCheckedAt, now)}
+        </KeepsRoom>
       </p>
-      {refresh.needsRelay > 0 && (
-        <p className="problem" data-testid="refresh-needs-relay" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          <span className="toast-mark" aria-hidden="true">i</span>
-          <span style={{ flex: '1 1 14em' }}>
-            {refresh.relayAvailable
-              ? needsRelayLine(refresh.needsRelay)
-              : `${needsRelayLine(refresh.needsRelay).replace(/\.$/, '')}, and this copy of the app has no server to use.`}
-          </span>
-          {refresh.relayAvailable && (
-            <button type="button" className="button" disabled={refresh.checking} onClick={() => void refresh.allowRelay()}>
-              Use the server
-            </button>
-          )}
-        </p>
-      )}
+      {needs > 0 && <NeedsServer count={needs} />}
     </div>
+  );
+}
+
+/** The one line about shows only our server can read, with the way to say yes. */
+function NeedsServer({ count }: { count: number }) {
+  const refresh = useFeedRefresh();
+  return (
+    <p className="problem" data-testid="refresh-needs-relay" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+      <span className="toast-mark" aria-hidden="true">i</span>
+      <span style={{ flex: '1 1 14em' }}>
+        {refresh.relayAvailable
+          ? needsRelayLine(count)
+          : `${needsRelayLine(count).replace(/\.$/, '')}, and this copy of the app has no server to use.`}
+      </span>
+      {refresh.relayAvailable && (
+        <button type="button" className="button" disabled={refresh.checking} onClick={() => void refresh.allowRelay()}>
+          Use the server
+        </button>
+      )}
+    </p>
   );
 }
 
@@ -328,7 +374,13 @@ function ShowScreen({ show, onBack, onPlay }: { show: Show; onBack: () => void; 
 
   const all = libraryRows(data.episodes.filter((e) => e.showId === show.id), data.shows, data.positions);
   const inLib = (id: string) => inLibrary(id, data.library);
-  const rows = all.filter((row) => onShowList(row.episode, data.dismissed, inLib));
+  const listed = all.filter((row) => onShowList(row.episode, data.dismissed, inLib));
+  // Episodes a check adds while the list is open wait behind "Show": at the top they would push every row (#7203).
+  const [asked, setAsked] = useState(0);
+  const known = useHeldEpisodes(data.episodes, String(asked)).shown;
+  const rows = listed.filter((row) => known.has(row.episode.id));
+  const waiting = listed.length - rows.length;
+  const [putAway, setPutAway] = useState(0);
   const dismissedRows = data.migrated ? all.filter((row) => !onShowList(row.episode, data.dismissed, inLib)) : [];
   const person = personIds([show], data.margins).has(show.id) ? personOf(show, rows.map((r) => r.episode), data.margins) : undefined;
   // A friend's episodes come in the order they were sent (#6546); a show's by date.
@@ -507,6 +559,39 @@ function ShowScreen({ show, onBack, onPlay }: { show: Show; onBack: () => void; 
             </ul>
           )}
         </>
+      )}
+      {waiting > putAway && (
+        <div className="toasts held-episodes">
+          <p className="toast toast-info toast-with-action" role="status">
+            <span className="toast-mark" aria-hidden="true">
+              i
+            </span>
+            <span>{waiting === 1 ? '1 new episode' : `${waiting} new episodes`}</span>
+            <button
+              type="button"
+              className="toast-action"
+              onClick={() => {
+                setPutAway(0);
+                setAsked((n) => n + 1);
+                // The button goes with the note.
+                heading.current?.focus();
+              }}
+            >
+              Show
+            </button>
+            <button
+              type="button"
+              className="toast-dismiss"
+              aria-label="Close"
+              onClick={() => {
+                setPutAway(waiting);
+                heading.current?.focus();
+              }}
+            >
+              <CloseIcon />
+            </button>
+          </p>
+        </div>
       )}
       {dismissing && (
         <DismissSheet
@@ -695,12 +780,21 @@ function LibraryControl({ episodeId, title }: { episodeId: string; title: string
 function QuickAdd() {
   const data = useData();
   // The empty screen is replaced by the list of shows, taking the tapped button with it, so focus goes to the heading.
-  const { busy, problem, followFeed } = useFollowFeed(() => document.getElementById('following-title')?.focus());
+  const { busy, problem, setProblem, followFeed } = useFollowFeed(() => document.getElementById('following-title')?.focus());
   return (
-    <>
-      {problem && <ProblemLine problem={problem} />}
+    // One box, so the floating problem takes no gap of the screen's own.
+    <div className="quick-add">
+      {problem && (
+        <FloatingProblem
+          problem={problem}
+          onClose={() => {
+            setProblem(undefined);
+            document.getElementById('following-title')?.focus();
+          }}
+        />
+      )}
       <SuggestedShows busy={busy} followedFeedUrls={followedShows(data.shows).map((s) => s.feedUrl)} onFollow={(feedUrl) => void followFeed(feedUrl)} />
-    </>
+    </div>
   );
 }
 
@@ -731,7 +825,7 @@ function FollowSheetFrame({ onClose, loading, children }: { onClose: () => void;
     if (d && !d.open) d.showModal();
   }, []);
   return (
-    <dialog ref={dialog} className="sheet" aria-labelledby="follow-title" aria-busy={loading} onCancel={onClose}>
+    <dialog ref={dialog} className="sheet sheet-top" aria-labelledby="follow-title" aria-busy={loading} onCancel={onClose}>
       <header className="sheet-header">
         <h2 id="follow-title">Find a show or episode</h2>
         <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>

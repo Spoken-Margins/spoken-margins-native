@@ -10,6 +10,8 @@
 // falls back to the kept box, and one whose fetch opens a box replaces it.
 import { useCallback, useSyncExternalStore } from 'react';
 import { readReplyBoxRow, replyBoxRowValue, type KeptReplyBox, type ReplyBox, type ReplyFetchOutcome } from './logic/reply-box.ts';
+import { isLinkServer } from './logic/share-link.ts';
+import { linkHome } from './services.ts';
 import { putMany, remove } from './store/db.ts';
 import { REPLY_BOX_PREFIX } from './store/schema.ts';
 
@@ -59,7 +61,8 @@ export function restoreReplyBoxes(rows: Readonly<Record<string, unknown>> | unde
   if (!rows) return;
   for (const [episodeId, value] of Object.entries(rows)) {
     const box = readReplyBoxRow(value);
-    if (!box) continue;
+    // A box on a server a link may no longer be on takes no answers, as the link itself wouldn't open.
+    if (!box || !isLinkServer(box.box.origin, linkHome())) continue;
     // A link already registered this page is newer than the stored row: it keeps its own state and its own kept box.
     if (tokens.has(episodeId)) continue;
     kept.set(episodeId, box);

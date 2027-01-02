@@ -66,6 +66,8 @@ fun VoicesScreen(services: Services, navigator: Navigator) {
     var removing by remember { mutableStateOf<Voice?>(null) }
     var sampling by remember { mutableStateOf<Pair<String, Job>?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
+    /** What the voices answered to the last thing asked of one: its id, and their words. Gone with the page. */
+    var said by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     /** James and Lily's model has use restrictions, so it waits for the Terms. */
     fun agreed(voice: Voice, then: () -> Unit) {
@@ -80,15 +82,29 @@ fun VoicesScreen(services: Services, navigator: Navigator) {
         scope.launch { runCatching { work() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; problem = failed } }
     }
 
+    /** A refused download, or another voice standing in for a sample, is said under the voice that was asked for. */
+    fun answered(voice: Voice) {
+        said = services.narration.notice.value?.let { voice.id to it }
+    }
+
+    fun fetch(voice: Voice) {
+        said = null
+        attempt("Couldn't download ${voice.name}. Check your connection and try again.") {
+            services.narration.download(voice.id)
+            answered(voice)
+        }
+    }
+
     fun sample(voice: Voice) {
         val playing = sampling
         playing?.second?.cancel()
         sampling = null
         if (playing?.first == voice.id) return
+        said = null
         agreed(voice) {
             services.player.pause()
             val job = scope.launch {
-                runCatching { playSample(services.narration, voice.id) }
+                runCatching { playSample(services.narration, voice.id) { answered(voice) } }
                     .onFailure { if (it !is kotlinx.coroutines.CancellationException) problem = "Couldn't play ${voice.name}." }
                 if (sampling?.first == voice.id) sampling = null
             }
@@ -99,7 +115,7 @@ fun VoicesScreen(services: Services, navigator: Navigator) {
     fun download(voice: Voice) = agreed(voice) {
         val large = voice.downloadBytes > (rules?.askBeforeMeteredDownloadBytes ?: 0)
         if (large && isMetered(context)) asking = voice
-        else attempt("Couldn't download ${voice.name}. Check your connection and try again.") { services.narration.download(voice.id) }
+        else fetch(voice)
     }
 
     val pending = afterTerms
@@ -139,6 +155,8 @@ fun VoicesScreen(services: Services, navigator: Navigator) {
                                     Voice.State.NotDownloaded -> Note(size?.let { "$it to download" } ?: "Not downloaded")
                                     Voice.State.Downloading -> Note("Downloading ${((voice.progress ?: 0f) * 100).toInt()}%")
                                     Voice.State.Failed -> Note("The download didn’t finish")
+                                    Voice.State.Unavailable ->
+                                        Note("No offline voice on this phone. Add one in the phone’s speech settings, then close Spoken Margins and open it again.")
                                 }
                             }
                         }
@@ -154,13 +172,14 @@ fun VoicesScreen(services: Services, navigator: Navigator) {
                         progress = { voice.progress ?: 0f },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics { contentDescription = "Downloading ${voice.name}" },
                     )
+                    said?.takeIf { it.first == voice.id }?.let { Note(it.second, Modifier.padding(horizontal = 16.dp)) }
                     val buttons = Modifier.padding(start = 40.dp)
                     when (voice.state) {
                         Voice.State.NotDownloaded -> TextButton({ download(voice) }, buttons) { Text("Download ${voice.name}") }
                         Voice.State.Failed -> TextButton({ download(voice) }, buttons) { Text("Try ${voice.name} again") }
                         Voice.State.Ready ->
                             if (voice.downloadBytes > 0 && !chosen) TextButton({ removing = voice }, buttons) { Text("Remove ${voice.name}") }
-                        Voice.State.Downloading -> {}
+                        Voice.State.Downloading, Voice.State.Unavailable -> {}
                     }
                 }
             }
@@ -172,7 +191,7 @@ fun VoicesScreen(services: Services, navigator: Navigator) {
             "Download ${voice.name} without Wi-Fi?",
             "It is ${Formatter.formatShortFileSize(context, voice.downloadBytes)}. On mobile data that can use a lot of your plan.",
             "Download", onDismiss = { asking = null },
-        ) { attempt("Couldn't download ${voice.name}. Check your connection and try again.") { services.narration.download(voice.id) } }
+        ) { fetch(voice) }
     }
     removing?.let { voice ->
         Confirm("Remove ${voice.name}?", "Its files are deleted. You can download it again here.", "Remove", onDismiss = { removing = null }) {

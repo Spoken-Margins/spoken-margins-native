@@ -72,3 +72,28 @@ for (const [width, height] of [[320, 568], [390, 844]] as const) {
   });
 }
 
+
+test('at 320×568 with 200% text the arrival names the audio’s host whole, and every start stays reachable (#7211)', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone', 'Sets its own size.');
+  await page.setViewportSize({ width: 320, height: 568 });
+  await serveFixtures(page);
+  await page.context().route('**/l/*/packet', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), 'x-sm-link-opened': '1' } });
+  });
+  await page.goto(LINK);
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  const arrival = page.getByTestId('arrival');
+  await expect(arrival.locator('.arrival-host')).toHaveText('Audio from example.com, which sees each play');
+  await shot(page, info, '7211-host-320-200');
+  await arrival.getByRole('button', { name: /^Don’t tell/ }).click();
+  await expect(arrival.getByTestId('arrival-opened').locator('p > span')).toHaveCount(2);
+  await arrival.getByTestId('arrival-opened').scrollIntoViewIfNeeded();
+  await shot(page, info, '7211-told-320-200');
+  expect(await brokenWords(page, '.told p > span')).toEqual([]);
+  expect(await cut(page, '.arrival-starts button'), 'a start control off the screen or cut').toEqual([]);
+  expect(
+    await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.told, .arrival-host')].filter((el) => el.scrollWidth > el.clientWidth + 1).length),
+    'nothing runs off sideways',
+  ).toBe(0);
+});

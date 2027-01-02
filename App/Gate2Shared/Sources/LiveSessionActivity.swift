@@ -92,9 +92,13 @@ public enum LiveSessionMarkQueue {
         return true
     }
 
-    /// Returns the waiting marks and removes exactly those.
-    public static func drain() -> [Date] {
-        inbox()?.drain() ?? []
+    /// The waiting marks by key. They stay queued until `remove`.
+    public static func waiting() -> [String: Date] {
+        inbox()?.waiting() ?? [:]
+    }
+
+    public static func remove(_ keys: [String]) {
+        inbox()?.remove(keys)
     }
 }
 

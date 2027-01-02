@@ -5,6 +5,7 @@ struct HelpScreen: View {
     @EnvironmentObject private var model: Gate1AppModel
     @EnvironmentObject private var drawer: CatalogDrawerModel
     @State private var showsSaveFromSafari = false
+    @State private var pauses: PauseComparisonRequest?
 
     var body: some View {
         NavigationStack {
@@ -20,9 +21,9 @@ struct HelpScreen: View {
                                 GettingStartedRowView(row: row, isDone: false,
                                                       needsInternet: row == .follow && model.connectivity.isOffline,
                                                       horizontalPadding: 0) {
-                                    GettingStartedActions.perform(row, model: model, drawer: drawer, inHelp: true) {
-                                        showsSaveFromSafari = true
-                                    }
+                                    GettingStartedActions.perform(row, model: model, drawer: drawer, inHelp: true, openPauses: {
+                                        pauses = PauseComparisonRequest(source: .practice)
+                                    }, openCoachInHelp: { showsSaveFromSafari = true })
                                 }
                             }
                         }
@@ -129,6 +130,21 @@ struct HelpScreen: View {
                     Text("Playback restarts before transcription runs in the background. A short pause can still occur while the app saves the recording and switches the audio session back to playback.")
                     Text("Open the Margins tab and tap a Margin to hear its recording or read its transcript.")
                     Text("Hands-free ending: say \"stop margin\" or \"end margin\" when you're done. Pauses never end a Margin.")
+                    // #7152: shared Margins can go without their pauses; hearing it is the explanation.
+                    Button { pauses = PauseComparisonRequest(source: .practice) } label: {
+                        HStack {
+                            Label(MarginPauseWords.rowTitle, systemImage: "waveform")
+                                .foregroundStyle(AppColors.text)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(AppColors.secondaryText)
+                                .accessibilityHidden(true)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("help.pauses.link")
                     // #5877: Siri, the Action Button, headphones, the Lock Screen, the Watch, screenshots and your own
                     // shortcut, with where the Margin lands, are one page now.
                     NavigationLink { MarginsAwayHelp().miniPlayerKeepOut() } label: { Text(MarginsAwayHelp.title) }
@@ -176,6 +192,7 @@ struct HelpScreen: View {
                 }
                 .environmentObject(model)
             }
+            .pauseComparisonSheet($pauses, services: { model.pauseComparisonServices })
             .navigationTitle("Help")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

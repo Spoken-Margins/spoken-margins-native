@@ -57,7 +57,7 @@ class ExoTransport(
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                (mediaItem?.localConfiguration?.tag as? Footnote)?.takeIf { it.cue }?.let { listener?.onCue(it.label) }
+                (mediaItem?.localConfiguration?.tag as? Chunk)?.footnote?.takeIf { it.cue }?.let { listener?.onCue(it.label) }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -91,6 +91,9 @@ class ExoTransport(
             val chunk = timeline?.chunks?.getOrNull(player.currentMediaItemIndex) ?: return narrated.charStart..narrated.charStart
             return chunk.charStart until chunk.charEnd
         }
+
+    override val voiceNow: VoiceNow?
+        get() = (player.currentMediaItem?.localConfiguration?.tag as? Chunk)?.let { VoiceNow(it.standIn, narration.selected.value?.id) }
 
     override fun load(source: Source, positionMs: Long) {
         when (source) {
@@ -135,7 +138,7 @@ class ExoTransport(
                     withContext(Dispatchers.IO) { writeWav(file, chunk.sampleRate, chunk.pcm) }
                     val starved = player.playbackState == Player.STATE_ENDED
                     timeline.add(chunk.charStart, chunk.charEnd, chunk.pcm.size * 1_000L / chunk.sampleRate)
-                    player.addMediaItem(MediaItem.Builder().setUri(Uri.fromFile(file)).setTag(chunk.footnote).build())
+                    player.addMediaItem(MediaItem.Builder().setUri(Uri.fromFile(file)).setTag(Chunk(chunk.footnote, chunk.standIn)).build())
                     if (starved) player.seekTo(player.mediaItemCount - 1, 0)
                     listener?.onChanged()
                     // Collecting slowly is what stops the engine from rendering a whole book at once.
@@ -155,7 +158,7 @@ class ExoTransport(
     /** A footnote heard to its end where it was cited isn't read again among the notes. */
     private fun noteHeard(item: MediaItem?) {
         val narrated = source as? Source.Narrated ?: return
-        (item?.localConfiguration?.tag as? Footnote)?.takeIf { it.ends && !it.cue }?.let { narration.noteHeard(narrated.text, it.label) }
+        (item?.localConfiguration?.tag as? Chunk)?.footnote?.takeIf { it.ends && !it.cue }?.let { narration.noteHeard(narrated.text, it.label) }
     }
 
     /** Off the main thread: a long article leaves thousands of files. */
@@ -195,6 +198,9 @@ class ExoTransport(
         stopRendering()
         player.release()
     }
+
+    /** What a narrated media item carries with its audio. */
+    private class Chunk(val footnote: Footnote?, val standIn: String?)
 
     companion object {
         private const val RENDER_AHEAD_MS = 120_000L

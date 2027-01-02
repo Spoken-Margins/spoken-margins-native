@@ -1,14 +1,14 @@
 // `.spokenmargins` files shared to the installed app on Android arrive through the service worker
 // (`pwa/service-worker.js`), which parks them in a cache and opens `./?shared=1`. This hook picks them up,
-// opens each like a picked file, and removes them from the cache whatever the outcome.
+// hands each to `open`, which shows it and stores it only after a tap, and removes them from the cache whatever the outcome.
 import { useEffect, useRef } from 'react';
 import { useData } from './data.tsx';
-import { openFiles, type OpenMarginFile } from './import.tsx';
+import { openFiles, type OpenFile } from './import.tsx';
 import { consumeLaunchQueue } from './logic/launch-files.ts';
 
 const SHARED_CACHE = 'sm-shared-files';
 
-export function useSharedFiles(open: OpenMarginFile): void {
+export function useSharedFiles(open: OpenFile): void {
   const data = useData();
   const handled = useRef(false);
 
@@ -39,7 +39,7 @@ export function useSharedFiles(open: OpenMarginFile): void {
  * opened with Spoken Margins (the manifest's `file_handlers`, #3039). The browser holds them until a consumer is set,
  * so it is set once storage is ready and an episode already in the Library is matched.
  */
-export function useLaunchedFiles(open: OpenMarginFile): void {
+export function useLaunchedFiles(open: OpenFile): void {
   const data = useData();
   const openRef = useRef(open);
   openRef.current = open;
