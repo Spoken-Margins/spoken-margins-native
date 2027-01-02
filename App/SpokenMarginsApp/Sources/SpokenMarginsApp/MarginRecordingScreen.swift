@@ -213,13 +213,15 @@ struct MarginRecordingScreen: View {
         if state.phase == .recording {
             elapsedTime
         } else if lead != nil || state.reply != nil {
-            ZStack(alignment: .leading) {
-                elapsedTime.hidden()
-                Image(systemName: statusIcon)
-                    .font(.largeTitle)
-                    .foregroundStyle(AppColors.listeningAccent)
-                    .accessibilityHidden(true)
-            }
+            // Laid over the hidden time, not beside it: the shape is a little taller than the digits (#7255).
+            elapsedTime
+                .hidden()
+                .overlay(alignment: .leading) {
+                    Image(systemName: statusIcon)
+                        .font(.largeTitle)
+                        .foregroundStyle(AppColors.listeningAccent)
+                        .accessibilityHidden(true)
+                }
         }
     }
 
