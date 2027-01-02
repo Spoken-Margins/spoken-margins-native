@@ -139,13 +139,8 @@ extension Gate1AppModel: SkimBridgeHost {
     func skimPauseEngine() throws {
         guard let engine else { return }
         if isTextReadingSnapshot { synchronizeStreamingSpeechAnchorIfNeeded() } // as Pause does for text (#1471)
-        defer { // also when only the save failed: the sound has stopped (#7198)
-            if engine.snapshot.status == .paused {
-                snapshot = engine.snapshot
-                if isTextReadingSnapshot { streamingSpeechQueue.relinquishToCanonicalPlayback() }
-            }
-        }
         snapshot = try engine.pause()
+        if isTextReadingSnapshot { streamingSpeechQueue.relinquishToCanonicalPlayback() }
     }
 
     func skimResumeEngine() throws {

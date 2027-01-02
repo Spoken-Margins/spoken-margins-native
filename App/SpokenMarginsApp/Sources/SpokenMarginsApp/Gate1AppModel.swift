@@ -791,8 +791,7 @@ final class Gate1AppModel: ObservableObject {
         UserDefaults.standard.removeObject(forKey: Self.supertonicVoicePendingTermsKey)
         saveSpeechSettings()
         if let engine {
-            _ = try? engine.stopPlayback()
-            if engine.snapshot.status == .paused { snapshot = engine.snapshot } // stopped even if its save failed (#7198)
+            snapshot = (try? engine.stopPlayback()) ?? snapshot
             refreshSelectedItemInBackground() // only chapter lists are read below, and a stop doesn't change them
         }
         _ = rebuildEngineForCurrentSettings()
@@ -1385,14 +1384,8 @@ final class Gate1AppModel: ObservableObject {
         }
         synchronizeStreamingSpeechAnchorIfNeeded()
         run { engine in
-            // Even when the save then fails: the sound has stopped, and no queued speech may start it again (#7198).
-            defer {
-                if engine.snapshot.status == .paused {
-                    snapshot = engine.snapshot
-                    streamingSpeechQueue.relinquishToCanonicalPlayback()
-                }
-            }
             snapshot = try engine.pause()
+            streamingSpeechQueue.relinquishToCanonicalPlayback()
             refreshSelectedItemInBackground()
             reportSuccess("Paused.")
         }
@@ -2358,6 +2351,9 @@ final class Gate1AppModel: ObservableObject {
         guard let engine else { return false }
         do {
             try hangTelemetry.labels.scoped(Self.engineRunLabel(caller: caller)) { try operation(engine) }
+            if let unsaved = engine.takeSilencedSaveFailure() { // the command worked; only its save didn't (#7198)
+                reportFailure(unsaved, context: "Your place was not saved", fileID: fileID, line: line)
+            }
             return true
         } catch {
             reportFailure(error, fileID: fileID, line: line)

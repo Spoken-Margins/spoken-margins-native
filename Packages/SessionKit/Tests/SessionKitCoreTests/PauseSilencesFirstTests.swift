@@ -80,7 +80,8 @@ final class PauseSilencesFirstTests: XCTestCase {
             let (engine, audio, repository) = try playing()
             repository.failsSessionSaves = true
 
-            XCTAssertThrowsError(try command(engine)(), "the failed save is still reported")
+            XCTAssertNoThrow(try command(engine)(), "the sound stopped, so the command worked")
+            XCTAssertNotNil(engine.takeSilencedSaveFailure(), "the failed save is still reported")
 
             XCTAssertFalse(audio.playing, "the sound stops whatever the store does")
             XCTAssertEqual(engine.snapshot.status, .paused)
@@ -92,17 +93,19 @@ final class PauseSilencesFirstTests: XCTestCase {
         try audio.pause() // iOS silenced the player before the engine hears of it
         repository.failsSessionSaves = true
 
-        XCTAssertThrowsError(try engine.reconcileSystemInitiatedPause())
+        XCTAssertNoThrow(try engine.reconcileSystemInitiatedPause())
+        XCTAssertNotNil(engine.takeSilencedSaveFailure())
 
         XCTAssertEqual(engine.snapshot.status, .paused)
         XCTAssertTrue(engine.isPausedBySystemInterruption)
+        XCTAssertEqual(engine.markStalledPause(reason: "test").lastFailure, "playback_stalled:test") // #5926 still runs
     }
 
     func testAPlaceThatFailedToSaveIsSavedOnTheNextTry() throws {
         let (engine, audio, repository) = try playing()
         audio.mediaTimeMs = 900_000
         repository.failsSessionSaves = true
-        XCTAssertThrowsError(try engine.pause())
+        _ = try engine.pause()
 
         repository.failsSessionSaves = false
         try engine.saveHeldPlace() // what the app does as it leaves the foreground

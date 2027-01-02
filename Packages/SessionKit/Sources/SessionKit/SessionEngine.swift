@@ -7456,10 +7456,18 @@ public final class SessionEngine {
         positionDiagnosticHandler?(fields)
     }
 
-    /// For a command that silences the audio (#7198): the sound stops first, the place is saved second, so a slow or
-    /// failed save neither delays nor cancels it, and it shows paused whether or not the save works. The place is held
-    /// before the player is touched, so nothing that throws here loses it: a player call that fails still saves (and
-    /// is reported, without showing paused), and a failed save is tried again by `saveHeldPlace`.
+    /// A save that failed after the audio was silenced (#7198), until a later save lands. The command itself worked,
+    /// so it does not throw: every caller takes its snapshot, and the app reports this beside it.
+    private var silencedSaveFailure: Error?
+
+    public func takeSilencedSaveFailure() -> Error? {
+        defer { silencedSaveFailure = nil }
+        return silencedSaveFailure
+    }
+
+    /// For a command that silences the audio (#7198): the sound stops first and the place is saved second, so a slow or
+    /// failed save neither delays nor cancels it. The place is held before the player is touched: a player call that
+    /// throws still saves it (and is thrown on, without showing paused), and a failed save is left for `saveHeldPlace`.
     private func silenceThenSave(_ session: Session, source: String = #function, _ silence: () throws -> Void) throws {
         unsavedProgressSessionId = session.id
         do {
@@ -7468,8 +7476,12 @@ public final class SessionEngine {
             try? persistSession(session, source: source)
             throw error
         }
-        defer { publish(status: .paused, phase: session.phase) }
-        try persistSession(session, source: source)
+        do {
+            try persistSession(session, source: source)
+        } catch {
+            silencedSaveFailure = error
+        }
+        publish(status: .paused, phase: session.phase)
     }
 
     /// Saves a place that is only in memory (a failed save after Pause, or a coalesced progress tick). Touches no
@@ -7489,6 +7501,7 @@ public final class SessionEngine {
         lastSavedMediaTimeMs[stamped.id] = stamped.position.mediaTimeMs
         lastProgressWriteAt[stamped.id] = timestamp
         if unsavedProgressSessionId == stamped.id { unsavedProgressSessionId = nil }
+        silencedSaveFailure = nil
         if stamped.completionPercent >= ItemFinishedRule.listenedPercent,
            completionPercentIsMeasured(stamped),
            // The end of a partial render (the week's opening, #6498) is not the item heard, and reloading the stored
