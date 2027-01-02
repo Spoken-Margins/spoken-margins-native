@@ -32,7 +32,8 @@ const (
 	// sits beside the store so a record holds only what its store put there.
 	seenSuffix = "-settled"
 	metaFile   = "meta.json"
-	// A record being made again is built in .settle-<id>.new while the old one moves to .settle-<id>.old.
+	// A record being made again is built in .settle-<id>.new and then exchanged with it (swap). Where the
+	// system can't exchange two folders, the old one moves to .settle-<id>.old first.
 	prefix    = ".settle-"
 	newSuffix = ".new"
 	oldSuffix = ".old"
@@ -176,8 +177,22 @@ func Record(storeDir, id string, today time.Time) error {
 	return rebuild(storeDir, id, entries, dayOf(today))
 }
 
+// removeTemps deletes the half-written files a stopped process left, which would keep the time of that write
+// for as long as the record lasts. No writer is at work: the caller holds both locks.
+func removeTemps(record string) error {
+	return filepath.WalkDir(record, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || path == record || d.IsDir() || !strings.HasPrefix(d.Name(), ".") {
+			return err
+		}
+		return os.Remove(path)
+	})
+}
+
 // refresh gives meta.json a new inode and puts every modified and accessed time back to its day.
 func refresh(record string, entries []entry) error {
+	if err := removeTemps(record); err != nil {
+		return err
+	}
 	for _, e := range entries {
 		if e.rel != metaFile {
 			continue
@@ -242,18 +257,14 @@ func rebuild(storeDir, id string, entries []entry, today time.Time) error {
 	if err := setDays(next, entries); err != nil {
 		return err
 	}
-	// Two renames with the record absent between them. Readers in this process wait on the store's lock,
-	// and Recover puts the old folder back if the process stops here.
-	if err := os.Rename(record, old); err != nil {
+	replaced, err := swap(next, record, old)
+	if err != nil {
 		return err
-	}
-	if err := os.Rename(next, record); err != nil {
-		return errors.Join(err, os.Rename(old, record))
 	}
 	if err := syncDir(storeDir); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(old); err != nil {
+	if err := os.RemoveAll(replaced); err != nil {
 		return err
 	}
 	if err := note(storeDir, id, known, newest.Before(today), today); err != nil {

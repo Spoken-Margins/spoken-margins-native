@@ -124,3 +124,22 @@ func TestSweepTakesTheTimeOfDayOffLinkRecords(t *testing.T) {
 		t.Fatalf("a taken-down link answers %v", err)
 	}
 }
+
+// A write the process stopped in the middle of leaves a temporary file. The next sweep removes it.
+func TestSweepRemovesAHalfWrittenFileFromASettledLink(t *testing.T) {
+	made := time.Date(2026, 11, 24, 13, 0, 0, 0, time.UTC)
+	s, id := openedStore(t, made)
+	if _, err := s.Sweep(made.Add(24 * time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	left := filepath.Join(s.dir, id, ".meta-123")
+	if err := os.WriteFile(left, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Sweep(made.Add(48 * time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(left); !os.IsNotExist(err) {
+		t.Fatalf("the half-written file is still there: %v", err)
+	}
+}
