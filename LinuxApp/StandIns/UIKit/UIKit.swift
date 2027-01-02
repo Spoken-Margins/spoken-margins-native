@@ -421,7 +421,7 @@ public struct UIControlEventsStandIn {}
     open weak var delegate: UIScrollViewDelegate?; open var adjustedContentInset: UIEdgeInsets { AppleOnly.touch("UIScrollView"); return .zero }; open var isTracking: Bool { false }; open var isDragging: Bool { false }; open var isDecelerating: Bool { false }; public let panGestureRecognizer = UIPanGestureRecognizer(), pinchGestureRecognizer: UIPinchGestureRecognizer? = nil
     open func setContentOffset(_ p: CGPoint, animated: Bool) { contentOffset = p }; open func setZoomScale(_ s: CGFloat, animated: Bool) { zoomScale = s }; open func zoom(to: CGRect, animated: Bool) {}; open func scrollRectToVisible(_ r: CGRect, animated: Bool) {} }
 @MainActor open class UITextView: UIScrollView { public init(frame: CGRect, textContainer: NSTextContainer?) { super.init(frame: frame) }; public override convenience init(frame: CGRect) { self.init(frame: frame, textContainer: nil) }; public required init?(coder: NSCoder) { super.init(coder: coder) }; open var textLayoutManager: NSTextLayoutManager? { nil }; open func scrollRangeToVisible(_ r: NSRange) {}; open var text: String! = "", attributedText: NSAttributedString!, font: UIFont?, textColor: UIColor?, isEditable = true, isSelectable = true, selectedRange = NSRange(), textContainerInset = UIEdgeInsets.zero, adjustsFontForContentSizeCategory = false; public let textContainer = NSTextContainer(size: .zero), layoutManager = NSLayoutManager() }
-@MainActor open class UITextField: UIControl { open var text: String?, placeholder: String?, font: UIFont? }
+@MainActor open class UITextField: UIControl { open var attributedPlaceholder: NSAttributedString?; open var text: String?, placeholder: String?, font: UIFont? }
 open class UICollectionViewLayout: NSObject {}
 @MainActor open class UICollectionViewCell: UIView { open var configurationState: UICellConfigurationState { .init() }; public let contentView = UIView() }
 public struct UICellConfigurationState: Sendable { public var isSwiped = false, isSelected = false, isHighlighted = false, isEditing = false }
@@ -518,3 +518,26 @@ public protocol UIGuidedAccessRestrictionDelegate {}
 extension NSValue { public convenience init(cgPoint: CGPoint) { self.init(point: cgPoint) }; public var cgPointValue: CGPoint { pointValue }; public convenience init(cgRect: CGRect) { self.init(rect: cgRect) }; public var cgRectValue: CGRect { rectValue }; public convenience init(cgSize: CGSize) { self.init(size: cgSize) }; public var cgSizeValue: CGSize { sizeValue } }
 extension NotificationCenter { /// Selectors need Objective-C, so the call never arrives and any test that relies on it says so.
     public func addObserver(_ o: AnyObject, selector: Selector, name: Notification.Name?, object: Any?) { AppleOnly.touch("selector observers") } }
+
+/// The same reads on a plain NSObject.
+extension NSObjectProtocol {
+    @MainActor public var accessibilityLabel: String? { get { (self as! UIResponder).accessibilityLabel } set { (self as! UIResponder).accessibilityLabel = newValue } }
+    @MainActor public var accessibilityValue: String? { get { (self as! UIResponder).accessibilityValue } set { (self as! UIResponder).accessibilityValue = newValue } }
+    @MainActor public var accessibilityHint: String? { get { (self as! UIResponder).accessibilityHint } set { (self as! UIResponder).accessibilityHint = newValue } }
+    @MainActor public var accessibilityTraits: UIAccessibilityTraits { get { (self as! UIResponder).accessibilityTraits } set { (self as! UIResponder).accessibilityTraits = newValue } }
+    @MainActor public var isAccessibilityElement: Bool { get { (self as! UIResponder).isAccessibilityElement } set { (self as! UIResponder).isAccessibilityElement = newValue } }
+    @MainActor public var accessibilityElementsHidden: Bool { get { (self as! UIResponder).accessibilityElementsHidden } set { (self as! UIResponder).accessibilityElementsHidden = newValue } }
+    @MainActor public var accessibilityViewIsModal: Bool { get { (self as! UIResponder).accessibilityViewIsModal } set { (self as! UIResponder).accessibilityViewIsModal = newValue } }
+    @MainActor public var accessibilityElements: [Any]? { get { (self as! UIResponder).accessibilityElements } set { (self as! UIResponder).accessibilityElements = newValue } }
+    @MainActor public var accessibilityFrame: CGRect { get { (self as! UIResponder).accessibilityFrame } set { (self as! UIResponder).accessibilityFrame = newValue } }
+    @MainActor public var accessibilityActivationPoint: CGPoint { get { (self as! UIResponder).accessibilityActivationPoint } set { (self as! UIResponder).accessibilityActivationPoint = newValue } }
+    @MainActor public var accessibilityIdentifier: String? { get { (self as! UIResponder).accessibilityIdentifier } set { (self as! UIResponder).accessibilityIdentifier = newValue } }
+    @MainActor public var accessibilityCustomActions: [UIAccessibilityCustomAction]? { get { (self as! UIResponder).accessibilityCustomActions } set { (self as! UIResponder).accessibilityCustomActions = newValue } }
+    @MainActor public var accessibilityUserInputLabels: [String]! { get { (self as! UIResponder).accessibilityUserInputLabels } set { (self as! UIResponder).accessibilityUserInputLabels = newValue } }
+    @MainActor public func accessibilityElementCount() -> Int { (self as! UIResponder).accessibilityElementCount() }
+    @MainActor public func accessibilityElement(at i: Int) -> Any? { (self as! UIResponder).accessibilityElement(at: i) }
+    @MainActor @discardableResult public func accessibilityActivate() -> Bool { (self as! UIResponder).accessibilityActivate() }
+    @MainActor public func accessibilityIncrement() { (self as! UIResponder).accessibilityIncrement() }
+    @MainActor public func accessibilityDecrement() { (self as! UIResponder).accessibilityDecrement() }
+    public func responds(to s: Selector?) -> Bool { AppleOnly.touch("Objective-C selectors"); return false }
+}

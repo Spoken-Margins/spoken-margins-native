@@ -18,7 +18,7 @@ STANDINS = ["AppleOnly", "Combine", "CryptoKit", "os", "CoreGraphics", "Security
             "NaturalLanguage", "CoreML", "ImageIO", "Accelerate", "OnnxRuntimeBindings", "PDFKit", "WebKit", "Vision",
             "UserNotifications", "BackgroundTasks", "WatchConnectivity", "EventKit", "CallKit", "Network", "QuickLook", "MetricKit",
             "FoundationModels", "DeviceCheck", "LinkPresentation", "CoreMotion", "WidgetKit", "ActivityKit", "AppIntents",
-            "PhononTTS", "KokoroPipeline"]
+            "PhononTTS", "KokoroPipeline", "AppleXCTest"]
 
 def dep_flags():
     flags = ["-I", str(DEPS / "debug/Modules"), "-I", str(MODS)]
@@ -147,9 +147,22 @@ def build_app(typecheck):
     copies = mirror.mirror(named(app_sources()), OUT / "mirror/SpokenMarginsApp", app=True)
     return report(swiftc("SpokenMarginsApp", copies, app_flags(), wmo=False, typecheck=typecheck))
 
+# Each draws a screen, or reads a PDF, and looks at the result. Nothing here could run them, so they aren't compiled.
+TESTS_LEFT_OUT = [f"{n}Tests.swift" for n in """AccessibilityFixProof ClubScreenLargeText FriendCardLeavingLayout FriendHelpButton LiveSessionMarginDetailApp
+MarginDestinationSettingsSheetRehost NativeTextReaderView NowBackToPlayingLayout NowLongJump NowPodcastTranscriptReopen PDFClipRenderer PDFStructuredTextExtractor
+PlayQueueLayout PlaybackBarAccessibility PlaybackBarRenderer PlaybackLeadingToolbar PlaybackPaneSwitchReach PresentationRebuild PresentationRebuildListRow
+ScreenStackBudget ShareSheetHeaderBarLayout ShareSheetReturnLayout TrashPausedItemOnScreen""".split()]
+
+def test_sources():
+    return swift_files(APP / "SpokenMarginsAppTests", ["Gate4WatchPackageRenderTests.swift", *TESTS_LEFT_OUT]) + swift_files(APP / "ShareRouting") + sorted((HERE / "TestExtras").glob("*.swift"))
+
+def build_tests(typecheck):
+    copies = mirror.mirror(named(test_sources()), OUT / "mirror/SpokenMarginsAppTests", app=True)
+    return report(swiftc("SpokenMarginsAppTests", copies, app_flags(), wmo=False, typecheck=typecheck))
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(); p.add_argument("stage"); p.add_argument("names", nargs="*"); a = p.parse_args()
     build_deps()
     stages = {"standins": lambda: build_standins(a.names), "kits": lambda: build_kits(a.names),
-              "typecheck": lambda: build_app(True), "app": lambda: build_app(False)}
+              "typecheck": lambda: build_app(True), "app": lambda: build_app(False), "typecheck-tests": lambda: build_tests(True), "tests": lambda: build_tests(False)}
     sys.exit(0 if stages[a.stage]() else 1)

@@ -40,6 +40,13 @@ def strip_macro(text, name, replacement=""):
 
 # Single expressions Linux's Foundation types differently. Each keeps its meaning.
 PATCHES = [
+    # Tests. Xcode 27's compiler or Apple's libraries accept the first form; the second means the same.
+    ("        var fetched: [URL] = []", "        nonisolated(unsafe) var fetched: [URL] = []"), ("        var narrationCalls: [URL] = []", "        nonisolated(unsafe) var narrationCalls: [URL] = []"),
+    ("        var pageCalls: [URL] = []", "        nonisolated(unsafe) var pageCalls: [URL] = []"),
+    ("!(saved as AnyObject).isEqual(current)", "!NSDictionary(dictionary: [0: saved]).isEqual(to: [0: current])"),
+    ("askSystem: { [unowned self] in await MainActor.run { promptsRaised += 1 } }", "askSystem: { nonisolated(unsafe) weak var me = self; return { await MainActor.run { me?.promptsRaised += 1 } } }()"),
+    ("Thread.sleep(forTimeInterval: 0.3)\n        return SupertonicNarrationResult", "usleep(300_000)\n        return SupertonicNarrationResult"),
+    ("fflush(stdout)", "fflush(nil)"), (".contains(.toggleButton)", ".contains(.button)"),
     ("visibleMediaChapters.map { chapter in\n                PlaybackTimelineEntry.mediaChapter(", "visibleMediaChapters.map { chapter -> PlaybackTimelineEntry in _ = 0\n                return PlaybackTimelineEntry.mediaChapter("),
     ("timelineListeningMapScenes.map { scene in\n                PlaybackTimelineEntry.listeningMapScene(", "timelineListeningMapScenes.map { scene -> PlaybackTimelineEntry in _ = 0\n                return PlaybackTimelineEntry.listeningMapScene("),
     # Spelled out, because this compiler is slower than Xcode 27's at working these types out.
@@ -81,11 +88,23 @@ def rewrite(text, app):
         brace = text.index("{", brace); end = balanced(text, brace)
         text = text[:m.start()] + squash(text[m.start():end]) + text[end:]; n += 1
     if app:
+        text = re.sub(r"(class \w+ ?: ?)XCTestCase\b", r"\1AppTestCase", text)
+        if "AppTestCase" in text: text = on_main(text)
+        text = re.sub(r"^import XCTest$", "import XCTest; import AppleXCTest", text, flags=re.M)
         text = re.sub(r"^@main\b", "", text, flags=re.M)
         # On iOS SwiftUI brings UIKit's names with it.
         text = re.sub(r"^import SwiftUI$", "import SwiftUI; import UIKit", text, flags=re.M)
     # Foundation names Linux keeps elsewhere, or doesn't have.
     return re.sub(r"^((?:@\w+ )*import [\w. ]+)$", r"\1; import AppleFoundation", text, count=1, flags=re.M)
+
+def on_main(text):
+    """Apple lets a main-actor test class set itself up on the main actor. Linux's XCTest also runs these there, but doesn't say so."""
+    i = 0
+    for_this = re.compile(r"override (?:class |static )?func (?:setUp|tearDown|setUpWithError|tearDownWithError)\(\)( throws)? (?=\{)")
+    while (m := for_this.search(text, i)):
+        end = balanced(text, m.end()); call = ("try " if m[1] else "") + "MainActor.assumeIsolated { "
+        text = text[:m.end() + 1] + " " + call + text[m.end() + 1:end - 1] + "} }" + text[end:]; i = m.end()
+    return text
 
 def mirror(sources, out, app=False):
     """`sources` is [(file, name under out)]. Returns the copies."""

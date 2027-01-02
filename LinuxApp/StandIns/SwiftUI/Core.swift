@@ -516,6 +516,8 @@ extension TimelineSchedule where Self == AnimationTimelineSchedule {
     public static func animation(minimumInterval: Double? = nil, paused: Bool = false) -> Self { .init() }
 }
 extension TimelineSchedule { public static func explicit<S>(_ d: S) -> Self where Self == ExplicitTimelineSchedule<S> { .init(e: d) } }
+public enum ContentSizeCategory: Hashable, CaseIterable, Sendable { case extraSmall, small, medium, large, extraLarge, extraExtraLarge, extraExtraExtraLarge, accessibilityMedium, accessibilityLarge, accessibilityExtraLarge, accessibilityExtraExtraLarge, accessibilityExtraExtraExtraLarge }
+extension EnvironmentValues { public var sizeCategory: ContentSizeCategory { get { .large } set {} } }
 public typealias TimelineViewDefaultContext = TimelineView<EveryMinuteTimelineSchedule, Never>.Context
 public struct TimelineView<S: TimelineSchedule, Content: View>: PrimitiveView {
     public struct Context { public enum Cadence: Comparable, Sendable { case live, seconds, minutes }; public let date: Date, cadence: Cadence }

@@ -40,3 +40,4 @@ extension StringProtocol { public func standInEnumerateSentences(in r: some Rang
 extension URL { public static func resourceValues(forKeys: Set<URLResourceKey>, fromBookmarkData d: Data) throws -> StandInBookmarkValues { guard let s = String(data: d, encoding: .utf8), s.hasPrefix("bookmark:"), let u = URL(string: String(s.dropFirst(9))) else { throw CocoaError(.fileReadCorruptFile) }; return .init(name: u.lastPathComponent, path: u.path) } }
 public struct StandInBookmarkValues: Sendable { public var name: String?, path: String? }
 open class ListFormatter: NSObject { public static func localizedString(byJoining s: [String]) -> String { AppleOnly.touch("ListFormatter"); return s.joined(separator: ", ") } }
+public let NSExtensionJavaScriptPreprocessingResultsKey = "NSExtensionJavaScriptPreprocessingResultsKey"
