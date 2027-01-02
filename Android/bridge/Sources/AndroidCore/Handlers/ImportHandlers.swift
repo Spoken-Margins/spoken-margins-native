@@ -318,6 +318,8 @@ enum ImportHandlers {
             return .failed("No readable article text was found.")
         }
         guard input.text.utf8.count <= 1_024 * 1_024 else { return .failed("The article exceeds the 1 MB safety limit.") }
+        // A check page's words are never the article (#7202), as on iPhone.
+        guard !BrowserCheckPage.isCheck(title: input.title, text: input.text) else { return .failed(BrowserCheckPage.reason) }
         let handoff = BrowserTextHandoff(
             captureMode: .readablePage,
             source: BrowserTextSource(url: input.url, title: input.title, author: input.author, publishedAt: input.publishedAt),

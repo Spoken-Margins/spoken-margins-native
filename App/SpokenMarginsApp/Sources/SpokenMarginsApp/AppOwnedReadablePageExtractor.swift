@@ -14,6 +14,8 @@ enum ReadablePageExtractionError: Error, LocalizedError, Equatable {
     case invalidResult
     case busy
     case httpStatus(Int)
+    /// The site answered with a success status and a "checking your browser" page in the article's place (#7202).
+    case browserCheck
     /// The page sent the reader to a sign-in page (#2998): saving it would save the sign-in form.
     case signInRequired
 
@@ -30,6 +32,7 @@ enum ReadablePageExtractionError: Error, LocalizedError, Equatable {
         // A missing page reads as one in the Import Inbox, whichever way it was shared (#5644).
         case .httpStatus(let status): MissingPageCheck.reason(forHTTPStatus: status) ?? "The site answered with HTTP \(status) instead of the article."
         case .signInRequired: "The site asked for a sign-in."
+        case .browserCheck: BrowserCheckPage.reason
         }
     }
 }
@@ -222,6 +225,8 @@ final class AppOwnedReadablePageExtractor: NSObject, WKNavigationDelegate, Reada
                     }
                 }
                 finish(.success(handoff))
+            } catch ReadablePageExtractionError.browserCheck {
+                finish(.failure(ReadablePageExtractionError.browserCheck))
             } catch {
                 finish(.failure(ReadablePageExtractionError.invalidResult))
             }
@@ -346,6 +351,10 @@ final class AppOwnedReadablePageExtractor: NSObject, WKNavigationDelegate, Reada
               let url = source["url"] as? String,
               let title = source["title"] as? String else {
             throw ReadablePageExtractionError.invalidResult
+        }
+        // A check page's words are never the article (#7202).
+        guard !BrowserCheckPage.isCheck(title: title, text: text) else {
+            throw ReadablePageExtractionError.browserCheck
         }
         return BrowserTextHandoff(
             captureMode: .readablePage,

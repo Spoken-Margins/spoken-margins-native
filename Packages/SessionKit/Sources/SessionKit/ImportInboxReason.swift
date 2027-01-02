@@ -52,7 +52,7 @@ extension ImportInboxReason {
         func has(_ words: String...) -> Bool { words.contains { text.contains($0) } }
         if has("offline", "internet connection", "network connection", "timed out", "could not connect", "hostname", "network") { return "network" }
         if has("404", "not found", "no longer", "doesn't exist", "does not exist") { return "not_found" }
-        if has("401", "403", "denied", "permission", "sign in", "log in", "login", "paywall", "subscription", "forbidden") { return "access" }
+        if has("401", "403", "denied", "permission", "sign in", "log in", "login", "paywall", "subscription", "forbidden", "browser check") { return "access" }
         if has("not supported", "unsupported", "isn't a podcast", "not a podcast", "no audio", "feed", "no episodes") { return "unsupported" }
         if has("empty", "no text", "no readable", "too short", "couldn't find") { return "no_content" }
         if plain(raw) == fallback { return "unreadable" }
