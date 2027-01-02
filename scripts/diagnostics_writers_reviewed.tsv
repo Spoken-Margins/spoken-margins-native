@@ -232,6 +232,8 @@ App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+PackageImport.swift	
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+PackageImport.swift	[key]	value	1	item or session id: the export tokenises it by shape, combining marks included
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+PasteAndGo.swift	["lastSafariOfferShareBack"]	addedItemCount	1	counts only
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+PasteAndGo.swift	["lastSourceLinkArticleFallback"]	$0	1	extractor name or failed:SafeErrorText, LinkArticleFallback.swift:65,68
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+PauseComparison.swift	["pauseComparison"]	comparison.fillerCount	1	Int, how many filler words (MarginPauseComparison.swift:18)
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+PauseComparison.swift	["pauseComparison"]	comparison.innerSavedMs	1	Int, milliseconds of inner pauses (MarginPauseComparison.swift:30)
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+PermanentDeleteFiles.swift	["lastPermanentDeleteResume"]	line	1	counts only
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+PinnedMarginCard.swift	["marginMoment.startEarlier"]	plan.leadInMs	2	Int lead-in ms
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+PlayQueue.swift	recordDeveloperDiagnostic("playQueue.advance")	(last.attempt == .started ? decision : .skipped(.startRefused)).diagnosticFields	1	enum outcome/reason, PlayQueue.swift:172
