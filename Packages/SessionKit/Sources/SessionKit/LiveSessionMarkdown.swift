@@ -159,10 +159,21 @@ public struct LiveSessionRecord: Codable, Equatable, Sendable {
     public func save(in directory: URL) throws {
         let target = Self.url(itemId: itemId, in: directory)
         try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try encoded().write(to: target, options: .atomic)
+    }
+
+    /// The record file's contents.
+    public func encoded() throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601withFractions
         encoder.outputFormatting = [.sortedKeys]
-        try encoder.encode(self).write(to: target, options: .atomic)
+        return try encoder.encode(self)
+    }
+
+    public init(data: Data) throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601withFractions
+        self = try decoder.decode(LiveSessionRecord.self, from: data)
     }
 
     /// Every saved session's record under `directory` (the folder `save(in:)` writes to). A file that doesn't read is
@@ -180,9 +191,7 @@ public struct LiveSessionRecord: Codable, Equatable, Sendable {
 
     public static func load(itemId: String, from directory: URL) -> LiveSessionRecord? {
         guard let data = try? Data(contentsOf: url(itemId: itemId, in: directory)) else { return nil }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601withFractions
-        return try? decoder.decode(LiveSessionRecord.self, from: data)
+        return try? LiveSessionRecord(data: data)
     }
 }
 
