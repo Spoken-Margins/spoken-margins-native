@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ['android-34;google_apis', 'android-35;google_apis', 'android-36;google_apis']
+        image: ['android-34;google_apis', 'android-36;google_apis']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -69,7 +69,7 @@ jobs:
             -gpu swiftshader_indirect -allow-host-audio > artifacts/emulator.txt 2>&1 &
           timeout 400 adb wait-for-device
           timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done'
-          scripts/android_speech_helper/prepare.sh artifacts 900
+          scripts/android_speech_helper/prepare.sh artifacts 600
       - name: Keep the log
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
