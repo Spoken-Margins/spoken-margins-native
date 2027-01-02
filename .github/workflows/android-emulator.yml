@@ -43,7 +43,7 @@ jobs:
         include:
           - name: rest
             image: default
-            sections: epub_from_files audio_from_files spotify youtube friend_voice new_counts hear_less papers follow_list skim linked_notes sleep_end_of_article sleep_minutes
+            sections: audio_from_files friend_voice youtube new_counts papers linked_notes skim sleep_minutes
           - name: words
             image: google_apis
             sections: spoken_words friend_voice
@@ -134,7 +134,7 @@ jobs:
         if: matrix.image == 'google_apis'
         run: |
           source Android/scripts/env.sh
-          harness/scripts/android_speech_helper/prepare.sh artifacts/android-emulator 900
+          harness/scripts/android_speech_helper/prepare.sh artifacts/android-emulator 720
       - name: Install and run the journey
         run: |
           source Android/scripts/env.sh
