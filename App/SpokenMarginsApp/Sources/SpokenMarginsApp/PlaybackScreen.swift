@@ -67,10 +67,10 @@ struct PlaybackScreen: View {
     /// The card floating above Next Margin's place now, and the tallest this item has shown: the page's end keeps that.
     @State private var floatingCardHeight: CGFloat = 0
     @State private var pageEndCardRoom: CGFloat = 0
-    /// The feedback tag came while a card too tall to stand above its place was up, so it stays over that card's headline.
-    @State private var tagCameUnderTallCard = false
-    /// The tag stood under the card in the slot: after it goes, that card stays as it was until its stage changes.
-    @State private var cardKeepsTagRoom = false
+    /// The feedback tag sits over the slot card's headline because it would touch the card.
+    @State private var tagSitsOnHeadline = false
+    /// The tag stood under the card in the slot: that card stays above the tag's place until its stage changes.
+    @State private var tagSharesRoom = false
     /// What stands at the bottom of the Now page itself: Back to playing's band, or the week's Keep and Next.
     @State private var nowBottomBandHeight: CGFloat = 0
     @StateObject private var followOffer = ArrivalFollowOffer()
@@ -784,7 +784,7 @@ struct PlaybackScreen: View {
         if showsCardRoom, pinnedTopHeight > 0.5, pageShowsUnderCard, !followOffer.isShowing, model.pinnedMarginCard?.hasButtons == false {
             cap = min(cap, pinnedTopHeight)
         }
-        if tagSharesRoom || (cardKeepsTagRoom && showsCardRoom && feedbackTag == nil), let room = roomAboveTallPill { cap = min(cap, max(CGFloat(room) - PlaybackFeedbackTagView.placeHeight, openCardRoom)) }
+        if showsCardRoom, tagSharesRoom, let room = roomAboveTallPill { cap = min(cap, max(CGFloat(room) - PlaybackFeedbackTagView.placeHeight, openCardRoom)) }
         return cap
     }
 
@@ -799,24 +799,14 @@ struct PlaybackScreen: View {
     }
 
     /// The tag sits above Next Margin's place unless it would touch the card in the slot; then it sits over that card's
-    /// headline, never over its buttons. Worked out from the item's room, the pill's place and the tag's one height
-    /// (`placeHeight`), none of which a card changes, so it is right however late they are measured: when the player opens
-    /// with a tag up, or the listener comes back to Now. A card that comes or grows later is held above the tag
-    /// (`pinnedSlotCap`), so neither the tag nor the card's buttons move by themselves.
-    private var tagSitsOnHeadline: Bool {
-        guard feedbackTag != nil, showsCardRoom else { return false }
-        return tagCameUnderTallCard || !tagFits(under: openCardRoom)
-    }
-
-    private var tagSharesRoom: Bool { feedbackTag != nil && showsCardRoom && !tagSitsOnHeadline }
-
-    private func tagFits(under card: CGFloat) -> Bool {
-        roomAboveTallPill.map { Double(card + PlaybackFeedbackTagView.placeHeight) <= $0 } ?? true
-    }
-
-    /// The one thing a card decides: one already drawn, too tall to stand above the tag's place, keeps its height.
-    private func feedbackTagCame() {
-        tagCameUnderTallCard = feedbackTag != nil && showsCardRoom && !tagFits(under: slotCardHeight)
+    /// headline, never over its buttons. Decided once, when it comes: its height is the same for every tag and text size
+    /// (`placeHeight`). A card that comes or grows later is held above it (`pinnedSlotCap`), so neither the tag nor the
+    /// card's buttons move by themselves.
+    private func placeFeedbackTag() {
+        guard feedbackTag != nil else { tagSitsOnHeadline = false; return }
+        guard showsCardRoom, let room = roomAboveTallPill else { return }
+        tagSitsOnHeadline = Double(max(slotCardHeight, openCardRoom) + PlaybackFeedbackTagView.placeHeight) > room
+        tagSharesRoom = !tagSitsOnHeadline
     }
 
     @ViewBuilder
@@ -842,7 +832,7 @@ struct PlaybackScreen: View {
 
     /// The floating cards on Now, and the feedback tag on every pane (#7112).
     private var floatingSpot: some View {
-        let tagIsHere = feedbackTag != nil && !tagSitsOnHeadline
+        let tagIsHere = feedbackTag != nil && !(tagSitsOnHeadline && showsCardRoom)
         return NowFloatingSpot(
             tagIsUp: tagIsHere,
             cardHeightChanged: { height in
@@ -896,10 +886,9 @@ struct PlaybackScreen: View {
         // The fold lasts until that card leaves or its next Margin comes up; then the card opens whole (#5490 Design ruling,
         // sixth amendment).
         .onChange(of: cardFoldKey) { (_: CardFoldKey, _: CardFoldKey) in cardRoom.folded(false) }
-        .onChange(of: feedbackTag?.event.id) { feedbackTagCame() }
-        .onChange(of: showsCardRoom) { tagCameUnderTallCard = false } // the slot's card is drawn anew, above the tag
-        .onChange(of: tagSharesRoom, initial: true) { if feedbackTag != nil { cardKeepsTagRoom = tagSharesRoom } }
-        .onChange(of: cardFoldKey) { if feedbackTag == nil { cardKeepsTagRoom = false } }
+        .onChange(of: feedbackTag?.event.id, initial: true) { placeFeedbackTag() }
+        .onChange(of: showsCardRoom) { placeFeedbackTag() } // the listener came back to Now, or turned Margins on
+        .onChange(of: cardFoldKey) { if feedbackTag == nil { tagSharesRoom = false } }
         // On its side the header, and "Finished" with it, is left out for the whole item: the bar at its end shows it.
         .onChange(of: model.snapshot.phase == .finished) { _, finished in
             if finished, nowHeaderGivesWayToCard { AccessibilityNotification.Announcement("Finished").post() }
@@ -1036,10 +1025,10 @@ struct PlaybackScreen: View {
         // scroll away (#3220, #1577), in a room the item keeps, so it can't shove the header down either (#7112).
         // Behind its own `AnyView` (#5993), with its measuring and fold modifiers.
         .safeAreaInset(edge: .top, spacing: 0) { AnyView(topCardSlot) }
-        // Where the tag would touch the card, it sits over the card's headline instead (`tagSitsOnHeadline`).
+        // Where the tag would touch the card, it sits over the card's headline instead (`placeFeedbackTag`).
         .overlay(alignment: .top) {
             // Clear of what the card keeps at its top right: the fold chevron, a note's ✕.
-            if tagSitsOnHeadline { AnyView(feedbackTagView.padding(.trailing, 60)) }
+            if tagSitsOnHeadline, showsCardRoom { AnyView(feedbackTagView.padding(.trailing, 60)) }
         }
         // After the pinned cards, so the strip is drawn over them where the pane has no room for both (#6961).
         // Behind its own `AnyView`, like the pane's other deep subtrees (#5993).
