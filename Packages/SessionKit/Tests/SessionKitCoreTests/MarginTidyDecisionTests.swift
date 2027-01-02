@@ -83,11 +83,13 @@ final class MarginTidyDecisionTests: XCTestCase {
             try store.saveInterjection(margin())
             _ = try engine.useTidy(interjectionId: "m1", sessionId: "session-A", text: "Tidy.", basedOn: Self.spoken, source: .fillers)
 
+            // A job asked for after the answer (Transcribe again) says which words it started from (#7241).
+            let basis = MarginWordsBasis(try loaded(store))
             if aligned {
                 let text = AlignedInterjectionTranscript(text: "Fresh words", segments: [])
-                _ = try engine.transcriptionCompleted(interjectionId: "m1", sessionId: "session-A", alignedTranscript: text)
+                _ = try engine.transcriptionCompleted(interjectionId: "m1", sessionId: "session-A", alignedTranscript: text, basedOn: basis)
             } else {
-                _ = try engine.transcriptionCompleted(interjectionId: "m1", sessionId: "session-A", transcript: "Fresh words")
+                _ = try engine.transcriptionCompleted(interjectionId: "m1", sessionId: "session-A", transcript: "Fresh words", basedOn: basis)
             }
             let saved = try loaded(store)
             XCTAssertNil(saved.tidyDecision, "aligned: \(aligned)")
@@ -98,7 +100,8 @@ final class MarginTidyDecisionTests: XCTestCase {
         let (store, engine) = try makeEngine(path: makePath())
         try store.saveInterjection(margin())
         _ = try engine.keepOriginal(interjectionId: "m1", sessionId: "session-A")
-        _ = try engine.transcriptionCompleted(interjectionId: "m1", sessionId: "session-A", transcript: "Fresh words")
+        _ = try engine.transcriptionCompleted(
+            interjectionId: "m1", sessionId: "session-A", transcript: "Fresh words", basedOn: MarginWordsBasis(try loaded(store)))
         XCTAssertNil(try loaded(store).tidyDecision)
     }
 

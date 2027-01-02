@@ -197,6 +197,7 @@ final class Gate1AppModel: ObservableObject {
     @Published var isPreparingBatchShare = false
     var batchExportPrepare: (id: UUID, task: Task<Void, Never>)?
     @Published var retryingInterjectionTranscriptionIds: Set<String> = []
+    @Published var runningTranscriptions = RunningMarginTranscriptions()
     var libraryPresentationRevision = 0
     var navigationRefreshTask: Task<Void, Never>?
     var navigationLibraryRead: @Sendable (SQLiteSessionStore, HiddenSenders) async throws -> LibraryReadSnapshot = { store, hidden in

@@ -112,7 +112,7 @@ struct ExperienceMarginsScreen: View, Equatable {
                     recordingMissing: row.interjection.audioStatus == "missing",
                     canRetryTranscription: row.canRetryTranscription,
                     contextRetryRunning: model.pendingSourceContextInterjectionIds.contains(row.id),
-                    transcriptionRetryRunning: model.retryingInterjectionTranscriptionIds.contains(row.id))
+                    transcriptionRetryRunning: model.isTranscribingInterjection(row.interjection))
                 if repair != .none { repairs[row.id] = repair }
             }
             rowRepairs = repairs
