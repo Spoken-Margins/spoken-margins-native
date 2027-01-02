@@ -118,8 +118,9 @@ func NewRef() (string, error) {
 
 // Note returns the times of this handle's earlier reports that are still inside window, for
 // reportrules.Config.Intake, and records one at now, in one step, so reports sent at the same moment
-// cannot each see an empty history. Memory only.
-func (s *Store) Note(handle string, now time.Time, window time.Duration) []time.Time {
+// cannot each see an empty history. Only the newest keep times are held for a handle, which is all Intake
+// needs when keep is its ReasonFromNth. Memory only.
+func (s *Store) Note(handle string, now time.Time, window time.Duration, keep int) []time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var prior []time.Time
@@ -128,7 +129,8 @@ func (s *Store) Note(handle string, now time.Time, window time.Duration) []time.
 			prior = append(prior, t)
 		}
 	}
-	s.recent[handle] = append(append([]time.Time(nil), prior...), now)
+	times := append(append([]time.Time(nil), prior...), now)
+	s.recent[handle] = times[max(len(times)-max(keep, 1), 0):]
 	return prior
 }
 

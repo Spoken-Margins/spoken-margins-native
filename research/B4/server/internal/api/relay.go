@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"spokenmargins.dev/bridge/internal/config"
+	"spokenmargins.dev/bridge/internal/relay"
 )
 
 // PathRelay fetches one feed or page for the web app: GET ?url=…. The
@@ -39,9 +40,10 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 	}
 	// Per client per hour, keyed through the HMAC like linkWindow, so the
 	// address itself is never held.
-	if !s.relayWindow.hit(s.clientKey(r), s.Now(), s.RelayPerIPPerHour) {
+	from := s.client(r)
+	if !s.relayWindow.hitClient(from, s.Now(), s.RelayPerIPPerHour) {
 		fail(w, http.StatusTooManyRequests, "rate_limited")
 		return
 	}
-	s.Relay.ServeHTTP(w, r)
+	s.Relay.ServeHTTP(w, r.WithContext(relay.WithClient(r.Context(), from.slot(false))))
 }

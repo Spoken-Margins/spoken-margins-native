@@ -21,6 +21,7 @@ public enum GrownNotesPlan {
         public var part: Part
         /// For `.more`: 1, 2, …
         public var moreIndex: Int?
+        /// `GrownMargin.key` of the one Margin a Margin note is for. `holds` and `placeholders` are keys too.
         public var marginID: String?
         public var closed: Bool
         /// Margins whose words were in the last finished write.
@@ -56,7 +57,7 @@ public enum GrownNotesPlan {
     public static func plan(
         itemID: String, margins: [GrownMargin], records: [Record], shape: GrownNotesShape, linksNotes: Bool
     ) -> [Note] {
-        let present = Set(margins.map(\.id))
+        let present = Set(margins.map(\.key))
         // Who already holds each Margin. Closed notes first: a Margin whose words a closed note holds is never written again.
         var holder: [String: String] = [:]
         for record in records where record.closed {
@@ -70,13 +71,23 @@ public enum GrownNotesPlan {
         for record in records where record.closed {
             for id in record.placeholders where present.contains(id) && holder[id] == nil {
                 // So does one filed elsewhere in the vault: its words are in the project's note.
-                let margin = margins.first { $0.id == id }
+                let margin = margins.first { $0.key == id }
                 if margin?.usableWords == nil || margin?.filedIn.isEmpty == false { holder[id] = record.noteID }
             }
         }
 
-        let chain = records.filter { $0.part == .item || $0.part == .more }
-        let itemRecord = records.first { $0.part == .item }
+        // Only this item's own notes grow: a record claimed for a Margin it holds may be another item's (#7232).
+        let itemNote = GrownNote.itemNoteID(itemID)
+        let chain = records.filter {
+            ($0.part == .item && $0.noteID == itemNote) || ($0.part == .more && $0.noteID.hasPrefix(itemNote + ":more:"))
+        }
+        let itemRecord = chain.first { $0.part == .item }
+        // A Margin's notes are found by the Margin they hold: ones written before #7232 keep their old note ids.
+        func marginNoteID(_ key: String, later: Bool) -> String {
+            records.filter { $0.part == .margin && $0.marginID == key && $0.noteID.hasSuffix(":later") == later }
+                .map(\.noteID).min()
+                ?? (later ? GrownNote.laterMarginNoteID(key) : GrownNote.marginNoteID(key))
+        }
         var openChainID: String
         var openChainIndex: Int?
         if let open = chain.filter({ !$0.closed }).max(by: { ($0.moreIndex ?? 0) < ($1.moreIndex ?? 0) }) {
@@ -94,7 +105,7 @@ public enum GrownNotesPlan {
         let closedIDs0 = Set(records.filter(\.closed).map(\.noteID))
         var assigned: [String: [GrownMargin]] = [:]
         for margin in margins {
-            if let noteID = holder[margin.id] {
+            if let noteID = holder[margin.key] {
                 assigned[noteID, default: []].append(margin)
                 continue
             }
@@ -103,8 +114,8 @@ public enum GrownNotesPlan {
                 assigned[openChainID, default: []].append(margin)
             case .margin:
                 // Its own note closed while it still said "Hear this Margin": the words go to a second note (rule 6).
-                let own = GrownNote.marginNoteID(margin.id)
-                assigned[closedIDs0.contains(own) ? GrownNote.laterMarginNoteID(margin.id) : own, default: []].append(margin)
+                let own = marginNoteID(margin.key, later: false)
+                assigned[closedIDs0.contains(own) ? marginNoteID(margin.key, later: true) : own, default: []].append(margin)
             }
         }
 
@@ -121,7 +132,7 @@ public enum GrownNotesPlan {
                 // A note whose last Margin was deleted is left alone: nothing to write, no empty note made.
                 if !held.isEmpty { notes.append(Note(noteID: itemID0, part: .item, moreIndex: nil, marginID: nil, margins: held, asSource: false)) }
             case .margin:
-                let wroteMarginNotes = margins.contains { holder[$0.id] == nil } || records.contains { $0.part == .margin }
+                let wroteMarginNotes = margins.contains { holder[$0.key] == nil } || records.contains { $0.part == .margin }
                 if linksNotes, itemRecord != nil || wroteMarginNotes {
                     notes.append(Note(noteID: itemID0, part: .item, moreIndex: nil, marginID: nil, margins: held, asSource: true))
                 } else if !held.isEmpty {
@@ -139,9 +150,9 @@ public enum GrownNotesPlan {
         }
         // Margin notes, in listening order.
         for margin in margins {
-            for noteID in [GrownNote.marginNoteID(margin.id), GrownNote.laterMarginNoteID(margin.id)] {
+            for noteID in [marginNoteID(margin.key, later: false), marginNoteID(margin.key, later: true)] {
                 guard !closedIDs.contains(noteID), let held = assigned[noteID], !held.isEmpty else { continue }
-                notes.append(Note(noteID: noteID, part: .margin, moreIndex: nil, marginID: margin.id, margins: held, asSource: false))
+                notes.append(Note(noteID: noteID, part: .margin, moreIndex: nil, marginID: margin.key, margins: held, asSource: false))
             }
         }
         return notes

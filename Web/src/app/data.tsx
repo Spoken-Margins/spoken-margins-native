@@ -13,6 +13,7 @@ import { storeMirrorFirst } from './logic/search-episode.ts';
 import { broughtBackRow, dismissedRow, findStoredShow, followedAgainRecord, refollowWrites, refreshable, restoredDismissal, unfollowedRecord } from './logic/follow-state.ts';
 import { addedRow, inLibrary, isMigrated, membershipRow, prepareLibrary, removedRow, restoredRow, stillMovedOut } from './logic/library-membership.ts';
 import { mergeRefresh } from './logic/refresh.ts';
+import { withMissing } from './logic/backup.ts';
 import { isHolder, personIds, personInLine } from './logic/person-show.ts';
 import { keepingSharedAs, withSharedAs, type WrittenFacts } from './logic/shared-as.ts';
 import { keepingSentThrough, withSentThrough } from './logic/reply-send.ts';
@@ -64,6 +65,11 @@ export interface DataApi extends Snapshot {
    */
   storeSearchEpisode(show: Show | undefined, episode: Episode): Promise<void>;
   addMargin(margin: Margin): Promise<void>;
+  /**
+   * Reads the store again and returns what it holds now (#7240), adding to memory what another tab wrote since this one
+   * loaded. Rejects when the browser can't read its storage.
+   */
+  readStored(): Promise<Snapshot>;
   /**
    * Remembers, on each Margin a packet was just written from, the id that packet gives it (`sharedAs`, #4174). Built from
    * the Margins as stored now, so an edit made while the file was being written is kept and a Margin deleted meanwhile
@@ -456,6 +462,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [saveMargin],
   );
 
+  const readStored = useCallback(async () => {
+    const stored = await loadAll();
+    const next = (d: Snapshot): Snapshot => withMissing(d, stored);
+    setData(next);
+    dataRef.current = next(dataRef.current);
+    return stored;
+  }, []);
+
   const addSharedAs = useCallback(
     async (written: WrittenFacts) => {
       for (const margin of withSharedAs(written, dataRef.current.margins)) await saveMargin(margin);
@@ -603,8 +617,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const migrated = isMigrated(data.settings);
 
   const api = useMemo<DataApi>(
-    () => ({ ...data, margins: withPlacedTimes(data.margins, placed), ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, storeSearchEpisode, addMargin, addSharedAs, markSentThrough, markFromIntro, setStarred, setHeard, setLandmark, setPlacedTimes, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice }),
-    [data, placed, ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, storeSearchEpisode, addMargin, addSharedAs, markSentThrough, markFromIntro, setStarred, setHeard, setLandmark, setPlacedTimes, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice],
+    () => ({ ...data, margins: withPlacedTimes(data.margins, placed), ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, storeSearchEpisode, addMargin, readStored, addSharedAs, markSentThrough, markFromIntro, setStarred, setHeard, setLandmark, setPlacedTimes, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice }),
+    [data, placed, ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, storeSearchEpisode, addMargin, readStored, addSharedAs, markSentThrough, markFromIntro, setStarred, setHeard, setLandmark, setPlacedTimes, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice],
   );
   return <DataContext.Provider value={api}>{children}</DataContext.Provider>;
 }

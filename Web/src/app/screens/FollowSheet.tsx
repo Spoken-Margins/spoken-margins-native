@@ -11,9 +11,10 @@ import { plainError } from '../logic/messages.ts';
 import { searchEpisodeOpen, searchSections, type SearchSectionKey } from '../logic/search-results.ts';
 import type { EpisodeHit, ShowsAndEpisodes } from '../ports.ts';
 import { normalizeFeedUrl } from '../logic/suggestions.ts';
+import { KeepsRoom } from '../KeepsRoom.tsx';
 import { usePlayer } from '../player.tsx';
 import { services } from '../services.ts';
-import { Artwork, ProblemLine, SuggestedShows, useFollowFeed } from './FollowParts.tsx';
+import { Artwork, FloatingProblem, SuggestedShows, useFollowFeed } from './FollowParts.tsx';
 
 function looksLikeUrl(text: string): boolean {
   return /^https?:\/\//i.test(text) || /^[\w-]+(\.[\w-]+)+\/?\S*$/.test(text);
@@ -31,6 +32,7 @@ export function FollowSheetBody({ onClose, onPlay, initialQuery }: { onClose: ()
   const [searching, setSearching] = useState(false);
   const { busy: following, problem, setProblem, followFeed } = useFollowFeed(onClose);
   const busy = following || searching;
+  const submitRef = useRef<HTMLButtonElement>(null);
   const headings = useRef(new Map<SearchSectionKey, HTMLHeadingElement>());
   const [focusSection, setFocusSection] = useState<SearchSectionKey>();
   useEffect(() => {
@@ -120,12 +122,18 @@ export function FollowSheetBody({ onClose, onPlay, initialQuery }: { onClose: ()
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Hard Fork Jensen Huang"
           />
-          <button type="submit" className="button button-primary" disabled={busy}>
-            {busy ? 'Looking…' : looksLikeUrl(query.trim()) ? 'Follow' : 'Search'}
+          <button ref={submitRef} type="submit" className="button button-primary" disabled={busy}>
+            <KeepsRoom words={['Looking…', 'Follow', 'Search']}>{busy ? 'Looking…' : looksLikeUrl(query.trim()) ? 'Follow' : 'Search'}</KeepsRoom>
           </button>
         </div>
       </form>
-      {problem && <ProblemLine problem={problem} />}
+      {problem && <FloatingProblem
+          problem={problem}
+          onClose={() => {
+            setProblem(undefined);
+            submitRef.current?.focus();
+          }}
+        />}
       {sections.map((section) => {
         const label = section.key === 'shows' ? 'Shows' : 'Episodes';
         const animate = expanded.size === 0;

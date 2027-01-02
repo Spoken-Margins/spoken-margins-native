@@ -10,7 +10,7 @@
   },
   {
    "kind": "words",
-   "text": "(?i)(?:(?<![A-Za-z0-9])|(?<=\\\\[nrt]))(?:session-)?item-[\\p{L}\\p{N}_-]+",
+   "text": "(?i)(?:(?<![A-Za-z0-9])|(?<=\\\\[nrt]))(?:session-)?item-[\\p{L}\\p{N}\\p{M}_-]+",
    "count": 1,
    "reason": "A redaction regex that matches the internal id shape \"item-...\", never displayed."
   },

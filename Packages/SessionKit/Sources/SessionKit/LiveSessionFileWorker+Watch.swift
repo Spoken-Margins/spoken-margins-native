@@ -157,6 +157,7 @@ extension LiveSessionFileWorker {
         deletions.marginIds.insert(marginId)
         try? collection?.saveDeletions(deletions)
         guard var holder = all.values.first(where: { $0.savedItemId == nil && $0.margins.contains { $0.id == marginId } }) else { return }
+        scrub([marginId])
         holder.margins.removeAll { $0.id == marginId }
         noteUnseen(from: all[holder.id] ?? holder, to: holder)
         try? persist([holder])

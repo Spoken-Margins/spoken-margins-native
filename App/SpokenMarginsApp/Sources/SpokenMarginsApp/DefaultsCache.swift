@@ -69,6 +69,7 @@ final class DefaultsCache: NSObject, @unchecked Sendable {
         [
             Gate1AppModel.marginsAutoplayIncludesHeardKey, Gate1AppModel.firstRunEntryKey, FirstSession.eligibleKey,
             FootnoteMode.storageKey, CatalogDrawerModel.followedSourcesKey,
+            GettingStarted.heardPausesKey, ShareAutoCleanPreference.decisionRecordedKey,
         ]
     }
 

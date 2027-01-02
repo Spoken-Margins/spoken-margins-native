@@ -350,7 +350,10 @@ final class AppColorUsageGuardTests: XCTestCase {
         // softGreen inside the ring, never on the 1 pt stroke.
         "evergreen@0.35": .noText,
         // #6061: the filing chip (0.16) and file-all bar (0.12) on the listening surface (`tintedFillPairs`).
-        "listeningAccent@0.12": .audited, "listeningAccent@0.16": .audited
+        "listeningAccent@0.12": .audited, "listeningAccent@0.16": .audited,
+        // #7152: the pause comparison's tiles (`tintedFillPairs`), and its picture's bars, which carry no text.
+        "interjectText@0.07": .audited, "interjectText@0.16": .noText, "interjectText@0.42": .noText,
+        "captureOchreText@0.7": .noText, "captureOchreText@0.75": .noText
     ]
 
     func testEveryTintTheAppDrawsIsClassified() throws {
@@ -403,8 +406,8 @@ final class AppColorUsageGuardTests: XCTestCase {
         "watchDanger": .alwaysDark,
         // A `.borderedProminent` fill under `captureText`: the "capture action" pair.
         "captureBackground": .prominentFill,
-        // A spinner on an evergreen fill, and a progress bar: no words drawn in them.
-        "onEvergreen": .nonText, "ochreText": .nonText
+        // A spinner on an evergreen fill, one on the cream capture card, and a progress bar: no words drawn in them.
+        "onEvergreen": .nonText, "captureEvergreen": .nonText, "ochreText": .nonText
     ]
 
     private static let tintTokenPattern = try! NSRegularExpression(pattern: #"(?<![\w.])AppColors\.(\w+)"#)

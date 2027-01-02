@@ -8,7 +8,7 @@
 //    happens only after the listener turned transcription on. From then on they work offline, and a new
 //    version of the app fetches its own copies when it installs.
 // 2. Receives `.spokenmargins` files shared to the installed app on Android (the manifest's
-//    `share_target`), parks them in a cache, and opens the app, which imports them.
+//    `share_target`), parks them in a cache, and opens the app, which shows them and adds them only after a tap.
 // Feeds, audio and anything from another origin pass straight through: nothing a listener plays or
 // follows is stored here.
 
@@ -62,6 +62,12 @@ async function optInFile(request) {
   return response;
 }
 
+/** A file of the app shell. Only the shell's own cache is asked: a shared file waiting to be opened is never served. */
+async function fromShell(request, options) {
+  return (await caches.open(SHELL_CACHE)).match(request, options);
+}
+
+/** Parks the shared files as plain bytes, whatever type they came with, for the page to show and ask about. */
 async function receiveShare(request) {
   const form = await request.formData();
   const files = form.getAll('packet').filter((value) => typeof value !== 'string');
@@ -69,7 +75,7 @@ async function receiveShare(request) {
   let index = 0;
   for (const file of files) {
     const name = file.name || `shared-${index}.spokenmargins`;
-    await cache.put(new Request(`./shared/${Date.now()}-${index}`), new Response(file, { headers: { 'x-file-name': encodeURIComponent(name) } }));
+    await cache.put(new Request(`./shared/${Date.now()}-${index}`), new Response(file, { headers: { 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(name) } }));
     index += 1;
   }
   return Response.redirect(new URL('./?shared=1', self.registration.scope).href, 303);
@@ -88,7 +94,7 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(() => caches.match('./', { ignoreSearch: true }).then((cached) => cached || Response.error())),
+      fetch(request).catch(() => fromShell('./', { ignoreSearch: true }).then((cached) => cached || Response.error())),
     );
     return;
   }
@@ -100,5 +106,5 @@ self.addEventListener('fetch', (event) => {
 
   // ignoreVary: module scripts are requested with an Origin header that the shell's install requests
   // lacked, and a server that answers `Vary: Origin` would otherwise make every cached file miss offline.
-  event.respondWith(caches.match(request, { ignoreVary: true }).then((cached) => cached || fetch(request)));
+  event.respondWith(fromShell(request, { ignoreVary: true }).then((cached) => cached || fetch(request)));
 });

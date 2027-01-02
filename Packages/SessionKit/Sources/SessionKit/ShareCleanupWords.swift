@@ -6,6 +6,8 @@ import Foundation
 ///
 /// What cleanup does: removes um, uh, er and the like and an isolated "you know", and shortens long pauses. It trims quiet
 /// runs in a new audio file; the private recording is untouched. It never touches false starts, repeats or noise.
+/// It takes out only the ums the recogniser wrote down or that sit in a pause, so no sentence here says all of them go
+/// (#7152: 51 of 241 were caught mid-speech on meeting audio, #4779).
 public enum ShareCleanupWords {
     // MARK: Switch and alert
 
@@ -13,12 +15,12 @@ public enum ShareCleanupWords {
 
     public static func switchCaption(isOn: Bool) -> String {
         isOn
-            ? "On for this share and later ones. Removes filler words like um and uh, and shortens long pauses, in the Margins you pick. Turn it off to put them all back."
+            ? "On for this share and later ones. Shortens long pauses and takes out the ums it catches, in the Margins you pick. Some ums can stay. Turn it off to put them all back."
             : "Off. Your Margins go as you recorded them. You can still do this for one Margin below."
     }
 
     public static let alertTitle = "Remove ums and long pauses?"
-    public static let alertMessage = "Spoken Margins can remove filler words like um and uh, and shorten long pauses, in the Margins you share. Your recording on this iPhone stays as it is. You can hear and undo every change. To stop this later, turn off Remove ums and long pauses at the top of this screen."
+    public static let alertMessage = "Spoken Margins can shorten long pauses and take out the ums it catches, in the Margins you share. Some ums can stay. Your recording on this iPhone stays as it is. You can hear and undo every change. To stop this later, turn off Remove ums and long pauses at the top of this screen."
     public static let alertAccept = "Remove them"
     public static let alertDecline = "Not now"
 
@@ -51,9 +53,9 @@ public enum ShareCleanupWords {
     // MARK: Review card
 
     public static let cleanButton = "Remove ums and pauses"
-    public static let cleanButtonHint = "Removes filler words like um and uh and shortens long pauses. You can put any of it back."
+    public static let cleanButtonHint = "Shortens long pauses and takes out the ums it catches. You can put any of it back."
     public static let cleaning = "Removing ums and pauses…"
-    public static let cleaned = "Ums and long pauses removed. Tap a word or pause below to put it back."
+    public static let cleaned = "Long pauses shortened, and the ums it caught removed. Tap a word or pause below to put it back."
 
     /// What a Review card says about cleanup. A Margin with no word-level timing says nothing: the sender can do nothing
     /// about it, and the old line read as a fault (#3839).

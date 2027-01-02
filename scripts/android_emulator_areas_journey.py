@@ -323,6 +323,11 @@ class Screens:
             shell("svc", "data", "enable")
             shell("svc", "wifi", "disable")
             time.sleep(8)
+            if "Active default network: none" in shell("dumpsys", "connectivity"):
+                # Some boots never bring the emulator's mobile network up, and nothing can download without one.
+                self.j.say("Note: no mobile network on this emulator, so the download goes over Wi-Fi")
+                shell("svc", "wifi", "enable")
+                time.sleep(15)
             self.tap("Download")
             self.j.wait(r".*Downloaded.*", seconds=400)
         finally:
