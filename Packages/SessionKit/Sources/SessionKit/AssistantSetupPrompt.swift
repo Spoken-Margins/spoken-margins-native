@@ -79,9 +79,11 @@ public enum AssistantSetupPrompt {
         topic rawTopic: String, level: AIBriefJob.Level, pace: AIBriefJob.Pace, quickFolderName: String?, date: Date,
         locale: Locale, timeZone: TimeZone, offersStops: Bool
     ) -> String {
-        let topic = cleanedTopic(rawTopic)
+        // The prompt asks about the whole question; only the names that come back are shortened (#7207).
+        let topic = wholeQuestion(rawTopic)
+        let name = courseName(rawTopic)
         let daily = pace == .everyMorning
-        let title = daily ? "\(topic), \(dayName(date, locale: locale, timeZone: timeZone))" : "Crash course: \(topic)"
+        let title = daily ? "\(name), \(dayName(date, locale: locale, timeZone: timeZone))" : "Crash course: \(name)"
         var lines: [String] = []
         if daily {
             lines.append("\(firstSentence) Please help me learn about \"\(topic)\" with a daily crash course: a fresh 20 minutes of listening each day.")
@@ -112,7 +114,7 @@ public enum AssistantSetupPrompt {
         lines.append("")
         appendItemBlock(to: &lines, title: title, offersStops: true, research: true)
         lines.append("")
-        let titleRule = daily ? "Start \"title\" with \"\(topic)\" and end it with today's date, as in the example." : "Put \"\(title)\" exactly in \"title\"."
+        let titleRule = daily ? "Start \"title\" with \"\(name)\" and end it with today's date, as in the example." : "Put \"\(title)\" exactly in \"title\"."
         lines.append("Rules: every link starts with https://. At most \(LinkListFile.maxEntries) entries. \(titleRule) Entries play in the order you list them.")
         lines.append("")
         lines.append("How it gets to my phone: right after the block, add this line: \"\(handBackLine)\"")
@@ -126,7 +128,7 @@ public enum AssistantSetupPrompt {
     /// listener's own Library. Sending it to the friend isn't part of this.
     static func friend(name rawName: String, interests rawInterests: String, time: AIBriefJob.FriendTime, offersStops: Bool) -> String {
         let name = FollowListName.importedName(quoteSafe(rawName)).map { String($0.prefix(AIBriefJob.maxFriendNameCharacters)) }
-        let interests = cleanedTopic(rawInterests)
+        let interests = wholeQuestion(rawInterests)
         let who = name ?? "a friend"
         let title = "For \(who)"
         var lines: [String] = []
@@ -292,6 +294,30 @@ public enum AssistantSetupPrompt {
     /// backslash becomes `'` so the example block stays valid JSON. "Collection" when nothing is left.
     static func cleanedTopic(_ raw: String) -> String {
         FollowListName.importedName(quoteSafe(raw)) ?? "Collection"
+    }
+
+    /// A typed question or interest as it goes into the prompt's sentences (#7207): all of it, up to
+    /// `AIBriefJob.maxQuestionCharacters`, on one line and safe between double quotes. Commas stay. Not a name: what the
+    /// AI copies back is `courseName`. "Collection" when nothing is left.
+    static func wholeQuestion(_ raw: String) -> String {
+        let text = FollowListName.cleaned(FollowListName.visible(quoteSafe(raw)))
+        let cut = FollowListName.cleaned(String(text.prefix(AIBriefJob.maxQuestionCharacters)))
+        return cut.isEmpty ? "Collection" : cut
+    }
+
+    /// The Crash course's question as a collection's name: `cleanedTopic`, but a long one ends on a whole word, not
+    /// wherever the 40th character falls. Where that would keep under half the room (a long link or word), it is cut as
+    /// `cleanedTopic` cuts it.
+    static func courseName(_ raw: String) -> String {
+        let whole = FollowListName.cleaned(FollowListName.visible(quoteSafe(raw)).replacingOccurrences(of: ",", with: " "))
+        guard whole.count > FollowListName.maxLength else { return cleanedTopic(raw) }
+        // One character further, so a word that ends exactly at the limit is kept.
+        let head = whole.prefix(FollowListName.maxLength + 1)
+        guard let space = head.lastIndex(of: " ") else { return cleanedTopic(raw) }
+        var name = head[..<space]
+        while let last = name.last, " :;-–—(".contains(last) { name.removeLast() }
+        guard name.count >= FollowListName.maxLength / 2 else { return cleanedTopic(raw) }
+        return cleanedTopic(String(name))
     }
 
     /// - Parameters:
