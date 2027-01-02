@@ -42,6 +42,7 @@ import (
 	"time"
 
 	"spokenmargins.dev/bridge/internal/links"
+	"spokenmargins.dev/bridge/internal/settle"
 	"spokenmargins.dev/bridge/internal/sweep"
 )
 
@@ -180,7 +181,13 @@ func OpenStore(dir string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{dir: dir}
-	if _, err := os.ReadDir(dir); err != nil {
+	unlock, err := settle.Lock(dir)
+	if err != nil {
+		return nil, err
+	}
+	err = settle.Recover(dir)
+	unlock()
+	if err != nil {
 		return nil, err
 	}
 	s.recount()
@@ -650,6 +657,11 @@ func (s *Store) Item(id, readProof string, seq int, now time.Time) (*os.File, er
 func (s *Store) Disable(id string, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	unlock, err := settle.Lock(s.dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	m, err := s.readMeta(id)
 	if err != nil {
 		return err
@@ -667,6 +679,11 @@ func (s *Store) Disable(id string, now time.Time) error {
 func (s *Store) Takedown(id string, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	unlock, err := settle.Lock(s.dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	m, err := s.readMeta(id)
 	if err != nil {
 		return err
@@ -718,14 +735,63 @@ func (s *Store) removeContent(id string, now time.Time) error {
 // that is gone keeps its tombstone. A club it can't read or end is counted and skipped, never a reason to
 // stop. It returns how many clubs it ended and, when it skipped any, a *sweep.Error.
 func (s *Store) Sweep(now time.Time) (int, error) {
+	var skips sweep.Skips
+	// A record this run could not finish is already counted, and is not settled.
+	stuck := map[string]bool{}
+	n, err := s.sweepClubs(now, &skips, stuck)
+	if err != nil {
+		return 0, err
+	}
+	s.settleAll(now, &skips, stuck)
+	return n, skips.Err()
+}
+
+// settleAll takes the time of day off every box's files (#7208), one box at a time so requests wait for no
+// more than one.
+func (s *Store) settleAll(now time.Time, skips *sweep.Skips, stuck map[string]bool) {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		skips.Add(err)
+		return
+	}
+	for _, e := range entries {
+		if ValidID(e.Name()) && !stuck[e.Name()] {
+			skips.Add(s.settleOne(e.Name(), now))
+		}
+	}
+	skips.Add(settle.Prune(s.dir))
+}
+
+func (s *Store) settleOne(id string, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	unlock, err := settle.Lock(s.dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if _, err := os.Stat(s.path(id)); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return settle.Record(s.dir, id, now)
+}
+
+func (s *Store) sweepClubs(now time.Time, skips *sweep.Skips, stuck map[string]bool) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	unlock, err := settle.Lock(s.dir)
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
+	if err := settle.Recover(s.dir); err != nil {
+		return 0, err
+	}
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		return 0, err
 	}
 	n := 0
-	var skips sweep.Skips
 	for _, e := range entries {
 		skips.Saw()
 		if !ValidID(e.Name()) {
@@ -738,19 +804,25 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 			}
 			continue
 		}
+		fail := func(err error) {
+			if err != nil {
+				stuck[e.Name()] = true
+			}
+			skips.Add(err)
+		}
 		m, err := s.readMeta(e.Name())
 		if err != nil {
 			// Skipped before too, but in silence: count it, so the log says a club is stuck.
-			skips.Add(err)
+			fail(err)
 			continue
 		}
 		if m.State == stateGone {
 			// A takedown interrupted after its tombstone leaves content behind; finish it.
-			skips.Add(s.removeContent(e.Name(), now))
+			fail(s.removeContent(e.Name(), now))
 			// A box ended by an earlier build still says when its link ended.
 			if m.PostsUntil != "" {
 				m.PostsUntil = ""
-				skips.Add(s.writeMeta(e.Name(), m, dayOf(now)))
+				fail(s.writeMeta(e.Name(), m, dayOf(now)))
 			}
 			continue
 		}
@@ -758,17 +830,17 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 		// A reply box made before its link's expiry was rounded still says the instant (#7214).
 		if until := postsUntil(m); m.Kind == kindReply && !until.IsZero() && !until.Equal(until.Truncate(time.Hour)) {
 			m.PostsUntil = until.Truncate(time.Hour).Add(time.Hour).UTC().Format(time.RFC3339)
-			skips.Add(s.writeMeta(e.Name(), m, dayOf(now)))
+			fail(s.writeMeta(e.Name(), m, dayOf(now)))
 		}
 		end, err := s.endable(e.Name(), m, now)
 		if err != nil {
-			skips.Add(err)
+			fail(err)
 			continue
 		}
 		if end {
 			// One club that can't be ended must not keep every club that sorts after it.
 			if err := s.endLocked(e.Name(), m, now); err != nil {
-				skips.Add(err)
+				fail(err)
 				continue
 			}
 			n++
@@ -777,7 +849,7 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 	// A takedown from the command line is another process, so this one's counter does not see it. Count the
 	// folder again, once a day, so the cap follows the disk.
 	s.recount()
-	return n, skips.Err()
+	return n, nil
 }
 
 // recount sets the total from the disk.

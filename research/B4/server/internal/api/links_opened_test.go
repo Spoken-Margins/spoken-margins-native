@@ -99,8 +99,8 @@ func TestOpenedStoresOnlyTheMark(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !info.ModTime().Equal(made) {
-		t.Fatalf("meta.json modified %v, want the creation time %v", info.ModTime().UTC(), made)
+	if !info.ModTime().Equal(made.Truncate(24 * time.Hour)) {
+		t.Fatalf("meta.json modified %v, want the creation day %v", info.ModTime().UTC(), made)
 	}
 	// Nothing else under the server's state took the open: no file holds the token or the address.
 	filepath.WalkDir(filepath.Dir(s.PublicDir), func(path string, d os.DirEntry, err error) error {

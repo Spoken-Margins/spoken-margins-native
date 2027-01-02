@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"spokenmargins.dev/bridge/internal/links"
+	"spokenmargins.dev/bridge/internal/settle"
 	"spokenmargins.dev/bridge/internal/sweep"
 )
 
@@ -212,6 +213,11 @@ func (s *Store) hold(id, reportID string, fullLink []byte, now time.Time, public
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	unlock, err := settle.Lock(s.dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	m, err := s.readMeta(id)
 	if err != nil {
 		return err
