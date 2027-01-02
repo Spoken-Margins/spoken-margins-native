@@ -152,6 +152,14 @@ class SiriPhraseTests(unittest.TestCase):
             self.assertIsNone(UNPROVEN_ON_PHONE.search(phrase),
                               f"Help teaches {phrase!r}, a to/with form no phone check has cleared (#3893, #4814)")
 
+    def test_help_drops_the_phrases_where_the_build_carries_siri_tools(self):
+        # #6858: with a Siri tool in the app, iOS 27.3 takes none of the phrases, so that page must not teach them.
+        text = HELP.read_text()
+        gate = text[text.index("static var siriTakesPhrases"):]
+        gate = gate[:gate.index("\n    }")]
+        self.assertRegex(gate, r"#if SM_SIRI_TOOLS\s+if #available\(iOS 27\.3, \*\) \{ return false \}\s+#endif")
+        self.assertIn("($0 != .siri || siriTakesPhrases)", text)
+
     def test_help_says_siri_stays_open_after_the_margin_is_added(self):
         """The owner's phone showed Siri stays open after "Margin added" and nothing playing comes back by itself
         (#3894). Help must say so, and must not promise that Siri leaves or that listening comes back on its own: nobody

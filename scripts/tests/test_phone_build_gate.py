@@ -90,8 +90,9 @@ class PhoneBuildGateTests(unittest.TestCase):
         self.assertEqual(hosted, ([XCCONFIG], set()), 'the hosted archive must pass only -xcconfig ' + XCCONFIG)
         self.assertEqual(mac, hosted, 'the Mac and hosted phone builds pass different phone settings')
 
-    def test_the_siri_test_is_on_only_when_the_mac_build_is_asked_for_it(self):
-        """#4814: with it on, Siri stops taking every App Shortcut phrase, so no ordinary or uploaded build may carry it."""
+    def test_the_siri_tools_reach_only_the_owners_own_builds(self):
+        """#4814, #6858: with it on, Siri stops taking every App Shortcut phrase, and Apple gives tools to internal testers
+        only. So only the Mac's by-hand test and the owner's own TestFlight builds (a group of one) may carry it."""
         self.assertRegex(self.project, r'(?m)^    SM_SIRI_TOOLS: NO$')
         self.assertNotIn('SM_SIRI_TOOLS', (ROOT / XCCONFIG).read_text())
         pbxproj = (ROOT / 'SpokenMarginsNative.xcodeproj/project.pbxproj').read_text()
@@ -103,8 +104,11 @@ class PhoneBuildGateTests(unittest.TestCase):
                 if path.is_file() and '__pycache__' not in path.parts and not relative.startswith('scripts/tests/') and \
                         re.search(rb'SM_SIRI_TOOLS\s*[=:]\s*YES', path.read_bytes()):
                     turned_on.add(relative)
-        self.assertEqual(turned_on, {'scripts/phone-build'})
+        self.assertEqual(turned_on, {'scripts/phone-build', '.github/workflows/testflight-owner.yml'})
         self.assertIn('*(SIRI_TEST if siri_test else []),', (ROOT / 'scripts/phone-build').read_text())
+        owner = (ROOT / '.github/workflows/testflight-owner.yml').read_text()
+        self.assertEqual(hosted_archive_settings(owner), ([XCCONFIG], {'SM_SIRI_TOOLS=YES'}))
+        self.assertIn('DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer', owner)  # ToolIntent's SDK
 
     def test_the_drift_this_guards_against_is_caught(self):
         """The hosted archive as it was at 26f30d4a2, without the file, and a Mac build with an extra setting."""
