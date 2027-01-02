@@ -612,6 +612,39 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
         }
     }
 
+    /// The Footnote card scrolls its note with the same view (#7112). A long note let go at, or a little before, its end
+    /// rests at the end with its last line whole, the chevron goes, and the close button stays where it was.
+    func testALongFootnoteScrolledToItsEndShowsItsLastLineWholeAndNoChevron() async throws {
+        let note = FootnoteCard(
+            label: "1", body: String(repeating: "A long note about where the figure came from and who counted it. ", count: 8))
+        let line = UIFont.preferredFont(
+            forTextStyle: .footnote, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).lineHeight
+        for width in [343, 370] as [CGFloat] {
+            PlayerSplitRoomProbe.moreWordsBelow = true
+            let mounted = try mount(FootnoteCardBody(card: note, reading: true), size: .large, width: width)
+            defer { mounted.close() }
+            let close = try await mounted.waitForNode("\(width) pt wide: the close button") { $0.identifier == "footnoteCard.close" }.frame
+            let scroll = try XCTUnwrap(Self.scrollView(in: mounted.window), "\(width) pt wide: no scroll view")
+            let end = scroll.contentSize.height - scroll.bounds.height
+            XCTAssertGreaterThan(end, line, "\(width) pt wide: nothing to scroll")
+            XCTAssertGreaterThanOrEqual(scroll.bounds.height, line, "\(width) pt wide: no room for a whole line")
+            let delegate = try XCTUnwrap(scroll.delegate)
+            XCTAssertTrue(delegate.responds(to: #selector(UIScrollViewDelegate.scrollViewWillEndDragging(_:withVelocity:targetContentOffset:))),
+                          "the scroll's resting place can't be asked for")
+            for short in [0, 5] as [CGFloat] {
+                var rest = CGPoint(x: 0, y: end - short)
+                delegate.scrollViewWillEndDragging?(scroll, withVelocity: .zero, targetContentOffset: &rest)
+                XCTAssertEqual(rest.y, end, accuracy: 0.5, "\(width) pt wide, let go \(short) pt early: it rests \(end - rest.y) pt before its end")
+            }
+            scroll.setContentOffset(CGPoint(x: 0, y: end), animated: false)
+            let deadline = ContinuousClock.now + .seconds(10)
+            while PlayerSplitRoomProbe.moreWordsBelow, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(30)) }
+            XCTAssertFalse(PlayerSplitRoomProbe.moreWordsBelow, "\(width) pt wide: the chevron still says there is more")
+            let after = try XCTUnwrap(mounted.nodes().first { $0.identifier == "footnoteCard.close" }, "the close button went").frame
+            XCTAssertEqual(after.minY, close.minY, accuracy: 0.5, "\(width) pt wide: the close button moved")
+        }
+    }
+
     private static func scrollView(in view: UIView) -> UIScrollView? {
         if let scroll = view as? UIScrollView { return scroll }
         for child in view.subviews { if let found = scrollView(in: child) { return found } }
