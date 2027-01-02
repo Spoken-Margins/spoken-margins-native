@@ -445,6 +445,32 @@ test('the first play doesn’t wait for a slow reply fetch, and after 5 seconds 
   await context.close();
 });
 
+test('an answer sent from another tab is not posted again by the tab left open, and keeps its Sent mark (#7286)', async ({ browser }) => {
+  const context = await newContext(browser);
+  const page = await friendPage(context);
+  const before = (await postsIn(page, 'replyvoice01')).length;
+  const playing = await openAndAnswer(page, 'replyvoice01', 'Only once.');
+  const send = playing.getByRole('button', { name: `Send to ${SENDER}` });
+  await expect(send).toBeEnabled();
+
+  // The same link opened again in a second tab, and the answer sent from there.
+  const other = await friendPage(context);
+  await other.goto(linkTo('replyvoice01'));
+  await startFromBeginning(other);
+  const there = other.getByRole('dialog', { name: EPISODE });
+  // A Margin made before this tab opened starts unticked.
+  await there.locator('.reply-back li').filter({ hasText: 'Only once.' }).getByRole('checkbox').check();
+  await there.getByRole('button', { name: `Send to ${SENDER}` }).click();
+  await expect(there.getByRole('status').filter({ hasText: SENT }).first()).toBeVisible();
+
+  // The first tab still shows it ticked: a tap sends nothing, says so, and the row now reads Sent.
+  await send.click();
+  await expect(page.getByText('Your Margins changed in another tab, so nothing was sent.').first()).toBeVisible();
+  await expect(playing.locator('.reply-back li').filter({ hasText: 'Only once.' }).getByRole('checkbox')).not.toBeChecked();
+  expect(await postsIn(page, 'replyvoice01')).toHaveLength(before + 1);
+  await context.close();
+});
+
 test('Try again after a post the box took but the page never heard about sends the same bytes, so it is kept once (#6538, #7266)', async ({ browser }) => {
   const context = await newContext(browser);
   const page = await friendPage(context);

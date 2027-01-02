@@ -22,6 +22,11 @@ export interface SendTo {
   /** Whether this Margin can go through the link (a reply only to a Margin from the link's own packet). */
   fits(margin: Pick<Margin, 'replyToId'>): boolean;
   send(margin: Margin, name: string | undefined): Promise<AnswerSent>;
+  /**
+   * The Margin as the store holds it now, before it goes (#7286): another tab may have changed, sent or deleted it.
+   * `stale` says why it must not go. Absent where the answer is never stored (the listen-here card).
+   */
+  held?(margin: Margin, how: 'send' | 'file'): Promise<{ margin: Margin } | { stale: string }>;
   /** Called once an answer went: the Sent line, no more offers, then the app card. */
   onSent(margin: Margin): void;
   /** After a failed send: "Send as a file instead" (or this page's way to hand over a file), and what it does. */
@@ -55,7 +60,13 @@ export function useSendAnswer(sendTo: SendTo | undefined, typedName: string | un
     setFailure(undefined);
     try {
       const name = await keptName();
-      const result = await sendTo.send(margin, name);
+      const now = (await sendTo.held?.(margin, 'send')) ?? { margin };
+      // Deleted or already sent elsewhere: nothing goes, and the panel closes on what is true.
+      if ('stale' in now) {
+        toast(now.stale);
+        return true;
+      }
+      const result = await sendTo.send(now.margin, name);
       if (result.kind === 'failed') {
         setFailure(result.failure);
         return false;
@@ -77,7 +88,13 @@ export function useSendAnswer(sendTo: SendTo | undefined, typedName: string | un
     busy.current = true;
     setSending(true);
     try {
-      const outcome = await sendTo.asFile(margin, await keptName());
+      const name = await keptName();
+      const now = (await sendTo.held?.(margin, 'file')) ?? { margin };
+      if ('stale' in now) {
+        toast(now.stale);
+        return true;
+      }
+      const outcome = await sendTo.asFile(now.margin, name);
       if (outcome !== 'shared' && outcome !== 'saved') return false;
       sendTo.onFiled();
       return true;

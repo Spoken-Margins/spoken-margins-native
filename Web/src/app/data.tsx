@@ -14,17 +14,19 @@ import { broughtBackRow, dismissedRow, findStoredShow, followedAgainRecord, refo
 import { addedRow, inLibrary, isMigrated, membershipRow, prepareLibrary, removedRow, restoredRow, stillMovedOut } from './logic/library-membership.ts';
 import { mergeRefresh } from './logic/refresh.ts';
 import { withMissing } from './logic/backup.ts';
+import { withStoredEpisode } from './logic/stored-margins.ts';
 import { isHolder, personIds, personInLine } from './logic/person-show.ts';
 import { keepingSharedAs, withSharedAs, type WrittenFacts } from './logic/shared-as.ts';
 import { keepingSentThrough, withSentThrough } from './logic/reply-send.ts';
 import { keepingFromIntro, withFromIntro } from './logic/intro-link.ts';
 import { keepingHeard, keepingStar, withStar } from './logic/star.ts';
 import { keepingLandmark, withoutPlacement, withPlacedTimes } from './logic/landmark-place.ts';
+import { resumeReplying, stopReplying } from './logic/reply-choice.ts';
 import { FailureGate, isBackgroundWrite, isQuotaError, NotSavedError, notSavedMessage, shouldAskToPersist, type PersistState, type WriteKind } from './logic/storage.ts';
 import type { FeedRead } from './ports.ts';
 import { restoreReplyBoxes } from './reply-boxes.ts';
 import { restoreLinkNotes } from './quote-session.ts';
-import { DEFAULT_SETTINGS, loadAll, putMany, putMargin, putSetting, putShowWithEpisodes, remove, type Settings, type Snapshot } from './store/db.ts';
+import { DEFAULT_SETTINGS, changeMargin, episodeMargins, loadAll, putMany, putMarginKeeping, putSetting, putShowWithEpisodes, remove, type Settings, type Snapshot } from './store/db.ts';
 import { DISMISSED_PREFIX, type DismissedRow, type Membership } from './store/schema.ts';
 import { useUi } from './ui.tsx';
 
@@ -71,6 +73,11 @@ export interface DataApi extends Snapshot {
    */
   readStored(): Promise<Snapshot>;
   /**
+   * Reads this episode's Margins from the store again, makes memory match (another tab may have added, marked or deleted
+   * some, #7286) and returns them. Rejects when the browser can't read its storage.
+   */
+  readEpisodeMargins(episodeId: string): Promise<Margin[]>;
+  /**
    * Remembers, on each Margin a packet was just written from, the id that packet gives it (`sharedAs`, #4174). Built from
    * the Margins as stored now, so an edit made while the file was being written is kept and a Margin deleted meanwhile
    * stays deleted. Throws a `NotSavedError` when a write isn't kept.
@@ -89,6 +96,13 @@ export interface DataApi extends Snapshot {
   markFromIntro(marginIds: readonly string[]): Promise<void>;
   /** Stars or unstars the listener's own Margin for sharing (#4172). Throws a `NotSavedError` when it isn't kept. */
   setStarred(marginId: string, on: boolean): Promise<void>;
+  /**
+   * Changes a saved Margin (its words, its reply link), built from the stored record (#7286). False when it was deleted
+   * in another tab: nothing is written back. Throws a `NotSavedError` when it isn't kept.
+   */
+  changeSavedMargin(marginId: string, change: (margin: Margin) => Margin | undefined): Promise<boolean>;
+  /** "Stop replying" and "Reply to Cole" on a saved Margin (#4107). Throws a `NotSavedError` when it isn't kept. */
+  setReplying(marginId: string, on: boolean): Promise<void>;
   /** Marks a friend's Margin heard: the listener listened to some of it (part of #3216). Once heard, it stays heard. */
   setHeard(marginId: string): Promise<void>;
   /**
@@ -436,30 +450,52 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [run],
   );
 
-  /** Writes the Margin exactly as given. */
-  const saveMargin = useCallback(
+  const mirrorMargin = useCallback((margin: Margin) => {
+    const next = (d: Snapshot): Snapshot => ({ ...d, margins: upsert(d.margins, [margin], (m) => m.id) });
+    setData(next);
+    dataRef.current = next(dataRef.current);
+  }, []);
+
+  const marginNotSaved = (margin: Margin): string => {
+    const what = margin.voice ? 'voice Margin' : 'Margin';
+    return margin.author ? `A ${what} at ${formatClock(margin.atSeconds)} wasn’t saved.` : `Your ${what} at ${formatClock(margin.atSeconds)} wasn’t saved.`;
+  };
+
+  // The composer and an import write a whole Margin from a copy that may be older than a mark since put on it, here or
+  // in another tab, so the stored star, sent mark and the rest are kept (#4172, #7286).
+  const addMargin = useCallback(
     async (given: Margin) => {
       // A placed time belongs to this listen's copy only: the sender's time is what is kept (#6017).
       const margin = withoutPlacement(given);
-      const what = margin.voice ? 'voice Margin' : 'Margin';
-      const lead = margin.author ? `A ${what} at ${formatClock(margin.atSeconds)} wasn’t saved.` : `Your ${what} at ${formatClock(margin.atSeconds)} wasn’t saved.`;
-      const failed = await run('margin', lead, () => putMargin(margin));
+      const keep = (next: Margin, stored: Margin | undefined): Margin =>
+        keepingLandmark(keepingFromIntro(keepingSentThrough(keepingHeard(keepingSharedAs(keepingStar(next, stored), stored), stored), stored), stored), stored);
+      const failed = await run('margin', marginNotSaved(margin), () => putMarginKeeping(margin, keep));
       if (failed) throw failed;
-      setData((d) => ({ ...d, margins: upsert(d.margins, [margin], (m) => m.id) }));
-      dataRef.current = { ...dataRef.current, margins: upsert(dataRef.current.margins, [margin], (m) => m.id) };
+      mirrorMargin(keep(margin, dataRef.current.margins.find((m) => m.id === margin.id)));
       void askToPersist();
     },
-    [run, askToPersist],
+    [run, askToPersist, mirrorMargin],
   );
 
-  // A rewrite of a Margin (its words, its reply link) is built from a copy that may be older than the star the listener
-  // has since put on it, so the stored star is kept unless `setStarred` itself changes it (#4172).
-  const addMargin = useCallback(
-    (margin: Margin) => {
-      const stored = dataRef.current.margins.find((m) => m.id === margin.id);
-      return saveMargin(keepingLandmark(keepingFromIntro(keepingSentThrough(keepingHeard(keepingSharedAs(keepingStar(withoutPlacement(margin), stored), stored), stored), stored), stored), stored));
+  /**
+   * One small change to one Margin: made on the stored record, so what another tab saved on it stays (#7286), and the
+   * same change made in memory. A Margin deleted in another tab is not written back; it returns false.
+   */
+  const changeOne = useCallback(
+    async (marginId: string, change: (margin: Margin) => Margin | undefined): Promise<boolean> => {
+      const held = dataRef.current.margins.find((m) => m.id === marginId);
+      let found = true;
+      const failed = await run('margin', held ? marginNotSaved(held) : 'Your Margin wasn’t saved.', async () => {
+        found = await changeMargin(marginId, change);
+      });
+      if (failed) throw failed;
+      // Applied to memory as it is now: another change may have landed during the write.
+      const now = dataRef.current.margins.find((m) => m.id === marginId);
+      const changed = found && now ? change(now) : undefined;
+      if (changed) mirrorMargin(changed);
+      return found;
     },
-    [saveMargin],
+    [run, mirrorMargin],
   );
 
   const readStored = useCallback(async () => {
@@ -470,54 +506,71 @@ export function DataProvider({ children }: { children: ReactNode }) {
     return stored;
   }, []);
 
+  const readEpisodeMargins = useCallback(async (episodeId: string) => {
+    const stored = await episodeMargins(episodeId);
+    const next = (d: Snapshot): Snapshot => {
+      const margins = withStoredEpisode(d.margins, episodeId, stored);
+      return margins === d.margins ? d : { ...d, margins };
+    };
+    setData(next);
+    dataRef.current = next(dataRef.current);
+    return stored;
+  }, []);
+
   const addSharedAs = useCallback(
     async (written: WrittenFacts) => {
-      for (const margin of withSharedAs(written, dataRef.current.margins)) await saveMargin(margin);
+      for (const id of written.included) await changeOne(id, (m) => withSharedAs(written, [m])[0]);
     },
-    [saveMargin],
+    [changeOne],
   );
 
   const markSentThrough = useCallback(
     async (marginIds: readonly string[], linkId: string) => {
-      for (const margin of withSentThrough(marginIds, linkId, dataRef.current.margins)) await saveMargin(margin);
+      for (const id of new Set(marginIds)) await changeOne(id, (m) => withSentThrough([id], linkId, [m])[0]);
     },
-    [saveMargin],
+    [changeOne],
   );
 
   const markFromIntro = useCallback(
     async (marginIds: readonly string[]) => {
-      for (const margin of withFromIntro(marginIds, dataRef.current.margins)) await saveMargin(margin);
+      for (const id of new Set(marginIds)) await changeOne(id, (m) => withFromIntro([id], [m])[0]);
     },
-    [saveMargin],
+    [changeOne],
   );
 
   const setStarred = useCallback(
     async (marginId: string, on: boolean) => {
-      // Built from the Margin as stored now, so a star never undoes a reply change made a moment before.
-      const stored = dataRef.current.margins.find((m) => m.id === marginId);
       // Always written, even when the stored star already agrees: a quick second tap reaches here before the first write lands.
-      if (!stored) return;
-      await saveMargin(withStar(stored, on));
+      if (await changeOne(marginId, (m) => withStar(m, on))) return;
+      // Deleted in another tab: the row the listener tapped goes, rather than taking a star that can't be kept.
+      const next = (d: Snapshot): Snapshot => ({ ...d, margins: d.margins.filter((m) => m.id !== marginId) });
+      setData(next);
+      dataRef.current = next(dataRef.current);
     },
-    [saveMargin],
+    [changeOne],
+  );
+
+  const setReplying = useCallback(
+    async (marginId: string, on: boolean) => {
+      await changeOne(marginId, on ? resumeReplying : stopReplying);
+    },
+    [changeOne],
   );
 
   const setHeard = useCallback(
     async (marginId: string) => {
-      const stored = dataRef.current.margins.find((m) => m.id === marginId);
-      if (!stored || stored.heard === true || !stored.author) return;
-      await saveMargin({ ...stored, heard: true });
+      const held = dataRef.current.margins.find((m) => m.id === marginId);
+      if (!held || held.heard === true || !held.author) return;
+      await changeOne(marginId, (m) => (m.heard === true ? undefined : { ...m, heard: true }));
     },
-    [saveMargin],
+    [changeOne],
   );
 
   const setLandmark = useCallback(
     async (marginId: string, atSeconds: number, landmark: MarginLandmark) => {
-      const stored = dataRef.current.margins.find((m) => m.id === marginId);
-      if (!stored || stored.atSeconds !== atSeconds) return;
-      await saveMargin({ ...stored, landmark });
+      await changeOne(marginId, (m) => (m.atSeconds === atSeconds ? { ...m, landmark } : undefined));
     },
-    [saveMargin],
+    [changeOne],
   );
 
   const setPlacedTimes = useCallback((next: ReadonlyMap<string, number>) => {
@@ -617,8 +670,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const migrated = isMigrated(data.settings);
 
   const api = useMemo<DataApi>(
-    () => ({ ...data, margins: withPlacedTimes(data.margins, placed), ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, storeSearchEpisode, addMargin, readStored, addSharedAs, markSentThrough, markFromIntro, setStarred, setHeard, setLandmark, setPlacedTimes, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice }),
-    [data, placed, ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, storeSearchEpisode, addMargin, readStored, addSharedAs, markSentThrough, markFromIntro, setStarred, setHeard, setLandmark, setPlacedTimes, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice],
+    () => ({ ...data, margins: withPlacedTimes(data.margins, placed), ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, storeSearchEpisode, addMargin, readStored, readEpisodeMargins, addSharedAs, markSentThrough, markFromIntro, setStarred, changeSavedMargin: changeOne, setReplying, setHeard, setLandmark, setPlacedTimes, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice }),
+    [data, placed, ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, storeSearchEpisode, addMargin, readStored, readEpisodeMargins, addSharedAs, markSentThrough, markFromIntro, setStarred, setReplying, setHeard, setLandmark, setPlacedTimes, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice, changeOne],
   );
   return <DataContext.Provider value={api}>{children}</DataContext.Provider>;
 }

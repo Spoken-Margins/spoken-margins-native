@@ -1,6 +1,7 @@
 // The web app's own storage: IndexedDB in this browser, nothing on a server. Shows, episodes, Margins
 // (voice audio included, as bytes: see voice-rows.ts), resume positions and settings. Every write is a single put or delete,
-// so a closed tab never leaves half a change behind.
+// so a closed tab never leaves half a change behind. Another tab may have written since this one loaded, so
+// a change to a Margin is made on the stored record (`changeMargin`), never on a copy held in memory (#7286).
 import type { Episode, Margin, PlaybackPosition, Show } from '../../shared/model.ts';
 import { fromRow, toRow, type MarginRow } from './voice-rows.ts';
 import { DB_VERSION, upgrade, type SettingRow, type Settings, type Snapshot } from './schema.ts';
@@ -142,9 +143,63 @@ export async function putMany(store: StoreName, values: readonly object[]): Prom
   });
 }
 
-/** Saves a Margin. A voice Margin's audio goes in as bytes, since some browsers won't store a Blob (#3043). */
-export async function putMargin(margin: Margin): Promise<void> {
-  await putMany('margins', [await toRow(margin)]);
+/** An episode's Margins as the store holds them now. */
+export async function episodeMargins(episodeId: string): Promise<Margin[]> {
+  return withDb(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const request = db.transaction('margins').objectStore('margins').index('episodeId').getAll(episodeId);
+        request.onsuccess = () => resolve((request.result as MarginRow[]).map(fromRow));
+        request.onerror = () => reject(request.error);
+      }),
+  );
+}
+
+/**
+ * Reads one Margin's row and writes it back in one transaction (#7286), so what another tab saved on it stays. `next`
+ * gets the stored row (undefined when there is none) and returns the row to store, or undefined to write nothing. It
+ * runs inside the transaction, so it can't await, and it leaves the voice's stored bytes as they are.
+ */
+async function rewriteMargin(id: string, next: (stored: MarginRow | undefined) => MarginRow | undefined): Promise<void> {
+  await withDb(async (db) => {
+    const tx = db.transaction('margins', 'readwrite');
+    const os = tx.objectStore('margins');
+    const stored = os.get(id);
+    let failed: unknown;
+    stored.onsuccess = () => {
+      try {
+        const row = next(stored.result as MarginRow | undefined);
+        if (row) os.put(row);
+      } catch (error) {
+        failed = error;
+        tx.abort();
+      }
+    };
+    await done(tx).catch((error: unknown) => {
+      throw failed ?? error;
+    });
+  });
+}
+
+/**
+ * Changes a stored Margin (a star, a sent mark), built from the stored record and never from a tab's memory. A Margin
+ * the store no longer has (deleted in another tab) is not written back. Returns false for one.
+ */
+export async function changeMargin(id: string, change: (stored: Margin) => Margin | undefined): Promise<boolean> {
+  let found = false;
+  await rewriteMargin(id, (row) => {
+    found = row !== undefined;
+    if (!row) return undefined;
+    const changed = change(row as unknown as Margin);
+    return changed && (changed as unknown as MarginRow);
+  });
+  return found;
+}
+
+/** Saves a whole Margin, first letting `keep` carry over what the stored record has that this copy may not (#7286). */
+export async function putMarginKeeping(margin: Margin, keep: (next: Margin, stored: Margin | undefined) => Margin): Promise<void> {
+  const row = await toRow(margin);
+  await rewriteMargin(margin.id, (stored) => keep(row as unknown as Margin, stored as unknown as Margin | undefined) as unknown as MarginRow);
 }
 
 export async function remove(store: StoreName, key: string): Promise<void> {
