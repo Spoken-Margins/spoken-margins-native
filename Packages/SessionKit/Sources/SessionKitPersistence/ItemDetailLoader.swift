@@ -189,6 +189,12 @@ public struct ItemDetailLoader {
         detail.chapterSummariesMediaCanDownload = ChapterSummaryDownload.canDownload(mediaURL: item.media?.url)
         detail.chapterSummaries = isNativeAudio
             ? ChapterFollowingMap.summaries(proposal: localProposal, publisherChapters: mediaChapters) : [:]
+        detail.mediaAddress = item.media?.url // #7285
+        if let recording = try? store.loadPublisherAudio(itemId: item.id), PublisherAudioPlayback.playsRecording(
+            summary: LibraryItemSummary(item), record: recording,
+            choice: try? store.loadPublisherAudioChoice(itemId: item.id)) {
+            detail.mediaAddress = recording.audioURL
+        }
         detail.startsOnMedia = startsOnMedia(LibraryItemSummary(item), store: store)
         detail.drafts = DraftDetailLoader.load(item: item, ownMargins: itemOwnMargins, store: store) // #5523
         detail.feedbackPaper = item.feedbackPaper == true // #5603

@@ -422,6 +422,18 @@ final class ItemDetailLoaderTests: XCTestCase {
         }
     }
 
+    /// The item screen names the audio's host from the detail (#7285).
+    func testTheDetailCarriesTheItemsAudioAddress() throws {
+        try withFixture { fixture, store, _ in
+            try seedSessions(store)
+            XCTAssertNil(try fixture.load("A", store).mediaAddress)
+            var item = try XCTUnwrap(store.loadItem(id: "A"))
+            item.media = ItemMedia(sourceType: .remoteStream, url: "https://media.example.com/1.mp3", durationMs: 60_000)
+            try store.saveItem(item)
+            XCTAssertEqual(try fixture.load("A", store).mediaAddress, "https://media.example.com/1.mp3")
+        }
+    }
+
     /// #1167: the Item screen's "Open Original Source" shows for an item added by link and not for one
     /// imported from a file, a feed link that may hold a secret, or an item with no address.
     func testOriginalSourceIsOfferedOnlyForAPublicWebAddress() throws {
@@ -745,6 +757,9 @@ final class ItemDetailLoaderTests: XCTestCase {
             for (id, startsOnMedia) in expected {
                 XCTAssertEqual(try fixture.load(id, store).startsOnMedia, startsOnMedia, id)
             }
+            // #7285: the host line names the recording's host while the article plays it, and none for the app's voice.
+            XCTAssertEqual(try fixture.load("publisher", store).mediaAddress, "https://example.com/publisher.mp3")
+            XCTAssertNil(try fixture.load("app-voice", store).mediaAddress)
         }
     }
 
