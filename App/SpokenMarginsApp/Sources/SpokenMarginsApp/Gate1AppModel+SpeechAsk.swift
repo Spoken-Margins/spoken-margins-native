@@ -25,7 +25,7 @@ extension Gate1AppModel {
             }
             guard let due, let self else { return false }
             hangTelemetry.labels.scoped("speechAskRetryWaiting") {
-                for current in due where retryingInterjectionTranscriptionIds.insert(Self.marginIdentity(current)).inserted { scheduleRetriedTranscription(for: current) }
+                for current in due where !isTranscribingInterjection(current) && retryingInterjectionTranscriptionIds.insert(Self.marginIdentity(current)).inserted { scheduleRetriedTranscription(for: current) }
             }
             return true
         }

@@ -402,7 +402,13 @@ extension Gate1AppModel {
             await MainActor.run { self?.diagnostics[audioEvidenceKey] = evidence }
         }
         diagnostics[Self.marginDiagnosticKey("interjectionTranscription", interjection)] = "scheduled"
+        let store = try? requireStore()
+        runningTranscriptions.started(Self.marginIdentity(interjection))
         Task {
+            // The words as stored when the job starts: an answer that lands after they change is dropped (#7241).
+            let basis = MarginWordsBasis((try? await Self.offMain {
+                try store?.loadInterjection(id: interjection.id, sessionId: interjection.sessionId)
+            }) ?? interjection)
             do {
                 let alignedTranscript = try await alignedInterjectionTranscriptionHandler?(audioPath)
                 // Only a Margin the spoken phrase ended loses it from its audio and words (#3940, PR 4). The cut copy is
@@ -421,6 +427,7 @@ extension Gate1AppModel {
                     transcript = try await interjectionTranscriptionHandler(audioPath)
                 }
                 await MainActor.run {
+                    defer { runningTranscriptions.ended(Self.marginIdentity(interjection)) }
                     // A moved Margin whose move was undone meanwhile has no row any more (#4233 Design 2.9.2): the job
                     // ends quietly, with no failure and no write.
                     if LiveMarginMoving.wasTakenBack(interjection.id) {
@@ -428,19 +435,31 @@ extension Gate1AppModel {
                         retryingInterjectionTranscriptionIds.remove(Self.marginIdentity(interjection))
                         return
                     }
+                    var isLate = false
                     let wordsSaved = run { engine in
                         if let savedTranscript {
                             snapshot = try engine.transcriptionCompleted(
                                 interjectionId: interjection.id,
                                 sessionId: interjection.sessionId,
-                                alignedTranscript: savedTranscript
+                                alignedTranscript: savedTranscript,
+                                basedOn: basis
                             )
                         } else {
                             snapshot = try engine.transcriptionCompleted(
                                 interjectionId: interjection.id,
                                 sessionId: interjection.sessionId,
-                                transcript: transcript
+                                transcript: transcript,
+                                basedOn: basis
                             )
+                        }
+                        isLate = engine.lastTranscriptionWasLate
+                        if isLate {
+                            diagnostics[Self.marginDiagnosticKey("interjectionTranscription", interjection)] = "dropped:words_changed"
+                            withdrawRetryOffer(Self.transcriptionRetryKey(interjection))
+                            if feedbackEvent?.answersRetryTap == true, feedbackEvent?.message == TranscriptionFailureWording.retranscribing {
+                                reportConfirmation(TranscriptionFailureWording.keptYourWords, answersRetryTap: true)
+                            }
+                            return
                         }
                         refreshSelectedItemInBackground()
                         refreshMarginRow(sessionId: interjection.sessionId, interjectionId: interjection.id)
@@ -453,13 +472,14 @@ extension Gate1AppModel {
                             reportSuccess(TranscriptionFailureWording.retranscribed)
                         }
                     }
-                    MarginEndPhraseSaving.finish(endPhraseCut, wordsSaved: wordsSaved)
-                    if wordsSaved, let savedTranscript { offerPauseComparison(after: interjection, words: savedTranscript) } // #7152
+                    MarginEndPhraseSaving.finish(endPhraseCut, wordsSaved: wordsSaved && !isLate)
+                    if wordsSaved, !isLate, let savedTranscript { offerPauseComparison(after: interjection, words: savedTranscript) } // #7152
                     retryingInterjectionTranscriptionIds.remove(Self.marginIdentity(interjection))
                     scheduleSourceWindowContextIfNeeded(for: interjection)
                 }
             } catch {
                 await MainActor.run {
+                    defer { runningTranscriptions.ended(Self.marginIdentity(interjection)) }
                     guard !LiveMarginMoving.wasTakenBack(interjection.id) else {
                         retryingInterjectionTranscriptionIds.remove(Self.marginIdentity(interjection))
                         return
@@ -471,7 +491,7 @@ extension Gate1AppModel {
                     if wasRetry {
                         recordFailedRetry(of: interjection, failure: failure, diagnostic: diagnostic)
                         presentTranscriptionFailure(TranscriptionFailureWording.notice(error: failure, isRetry: true), for: interjection)
-                    } else {
+                    } else if !hasTranscript(interjection) { // another job's words landed first: nothing failed for the listener
                         run { engine in
                             snapshot = try engine.transcriptionFailed(interjectionId: interjection.id, sessionId: interjection.sessionId, error: diagnostic)
                             refreshSelectedItemInBackground()

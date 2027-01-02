@@ -45,6 +45,15 @@ extension Gate1AppModel {
         retryingInterjectionTranscriptionIds.contains(Self.marginIdentity(interjection))
     }
 
+    /// Any transcription of this Margin, the first one included, so Retry waits for it (#7241).
+    func isTranscribingInterjection(_ interjection: Interjection) -> Bool {
+        runningTranscriptions.isRunning(Self.marginIdentity(interjection)) || isRetryingInterjectionTranscription(interjection)
+    }
+
+    func hasTranscript(_ interjection: Interjection) -> Bool {
+        ["transcribed", "complete"].contains(currentMargin(matching: interjection).margin?.transcriptionStatus ?? "")
+    }
+
     func isRetryingAnchorContext(_ interjection: Interjection) -> Bool {
         pendingSourceContextInterjectionIds.contains(Self.marginIdentity(interjection))
     }
@@ -81,7 +90,8 @@ extension Gate1AppModel {
             reportFailure("The saved Margin audio is unavailable.")
             return
         }
-        guard retryingInterjectionTranscriptionIds.insert(Self.marginIdentity(current)).inserted else { return }
+        guard !isTranscribingInterjection(current) else { return }
+        retryingInterjectionTranscriptionIds.insert(Self.marginIdentity(current))
         scheduleRetriedTranscription(for: current)
         reportConfirmation(TranscriptionFailureWording.retranscribing, answersRetryTap: true)
     }

@@ -36,6 +36,8 @@ public enum TranscriptionFailureWording {
     /// same retry, posts nothing per Margin.
     public static let retranscribing = "Retranscribing the saved Margin audio."
     public static let retranscribed = "Transcribed Margin."
+    /// Answers a Retry whose result was dropped because the words changed while it ran (#7241).
+    public static let keptYourWords = "Kept your words."
 
     /// The error the transcription clients throw while the listener has not been asked yet (#4715): the app holds iOS's
     /// prompt until its own card has asked. A Margin that meets it is waiting, not failed.

@@ -86,7 +86,7 @@ final class SharedMarginAudioGuardTests: XCTestCase {
                    reason: "the listener's own Margin a friend's reply answers (`parent` is an Interjection)"),
             Excuse(file: app + "Gate1RootView.swift", line: ".disabled(current.audioPath == nil)",
                    reason: "the controls on the listener's own Margin"),
-            Excuse(file: app + "Gate1RootView.swift", line: ".disabled(current.audioPath == nil || model.isRetryingInterjectionTranscription(current))",
+            Excuse(file: app + "Gate1RootView.swift", line: ".disabled(current.audioPath == nil || model.isTranscribingInterjection(current))",
                    reason: "the controls on the listener's own Margin"),
             Excuse(file: app + "LiveSessionSpokenMargins.swift", line: "sessionId: sessionId, marginId: marginId, audioPath: recording.audioPath, markedAt: placedAt ?? recording.startedAt,",
                    reason: "the listener's own live-session recordings (with and without a photo, #2708)", count: 2),

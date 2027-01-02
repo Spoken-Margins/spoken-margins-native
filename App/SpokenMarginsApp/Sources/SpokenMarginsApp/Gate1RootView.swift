@@ -362,7 +362,7 @@ struct InterjectionDetailView: View {
                             Label("Transcribe again", systemImage: "waveform")
                         }
                     }
-                    .disabled(current.audioPath == nil || model.isRetryingInterjectionTranscription(current))
+                    .disabled(current.audioPath == nil || model.isTranscribingInterjection(current))
                     .accessibilityIdentifier("interjection.detail.retryTranscription")
                     Button("Delete Transcript") {
                         pendingDeletion = .transcript

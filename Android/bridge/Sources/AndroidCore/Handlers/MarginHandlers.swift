@@ -62,6 +62,15 @@ enum MarginHandlers {
     struct Pending: Encodable { let id: String; let audioPath: String }
     struct NamesAudio: Decodable { let audioPath: String }
 
+    /// The words each Retry started from (#7241). A job with none recorded is a Margin's first, which started with no
+    /// words. In memory only: no job outlives the process.
+    private static let retryLock = NSLock()
+    nonisolated(unsafe) private static var retryBases: [String: MarginWordsBasis] = [:]
+
+    private static func jobBasis(_ id: String) -> MarginWordsBasis {
+        retryLock.withLock { retryBases[id] ?? .untranscribed }
+    }
+
     static let table: [String: CoreHandler] = [
         "margins.list": method { (input: ListInput) in try rows(itemId: input.itemId) },
         "margins.addWritten": method { (input: AddWritten) in
@@ -172,6 +181,8 @@ enum MarginHandlers {
             }
             let margin = try ownMargin(input.id)
             guard let path = margin.audioPath else { throw CoreFailure("no_recording", "This Margin has no recording.") }
+            let basis = MarginWordsBasis(margin)
+            retryLock.withLock { retryBases[input.id] = basis }
             return Pending(id: input.id, audioPath: try resolve(path).path)
         },
         // Call once at launch: words an earlier run was still waiting for now read as failed, with Retry (#942).
@@ -414,21 +425,24 @@ enum MarginHandlers {
                 cutAtMs = cut.cutAtMs
             }
         }
+        let basis = jobBasis(input.id)
+        let engine = try engine()
         if text.isEmpty {
-            try engine().transcriptionFailed(interjectionId: margin, sessionId: session, error: "no_words")
+            try engine.transcriptionFailed(interjectionId: margin, sessionId: session, error: "no_words")
         } else {
             let segments = words.enumerated().map { index, word in
                 AlignedTranscriptSegment(id: "segment-\(index + 1)", text: word.text, startMs: word.startMs, endMs: word.endMs)
             }
             if segments.isEmpty {
-                try engine().transcriptionCompleted(interjectionId: margin, sessionId: session, transcript: text)
+                try engine.transcriptionCompleted(interjectionId: margin, sessionId: session, transcript: text, basedOn: basis)
             } else {
-                try engine().transcriptionCompleted(
+                try engine.transcriptionCompleted(
                     interjectionId: margin, sessionId: session,
-                    alignedTranscript: AlignedInterjectionTranscript(text: text, localeIdentifier: input.locale, segments: segments))
+                    alignedTranscript: AlignedInterjectionTranscript(text: text, localeIdentifier: input.locale, segments: segments),
+                    basedOn: basis)
             }
         }
-        return TranscribedReply(cutAtMs: cutAtMs)
+        return TranscribedReply(cutAtMs: engine.lastTranscriptionWasLate ? nil : cutAtMs)
     }
 
     // MARK: - Keys and files

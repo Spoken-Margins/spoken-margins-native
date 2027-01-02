@@ -3592,10 +3592,19 @@ public final class SessionEngine {
         return snapshot
     }
 
+    /// Whether the last `transcriptionCompleted` dropped its answer because the words had changed (#7241).
+    public private(set) var lastTranscriptionWasLate = false
+
+    /// `basedOn` is the Margin's words when the job started; an answer for words that have changed since is dropped.
     @discardableResult
-    public func transcriptionCompleted(interjectionId: String, sessionId: String? = nil, transcript: String) throws -> SessionSnapshot {
+    public func transcriptionCompleted(
+        interjectionId: String, sessionId: String? = nil, transcript: String, basedOn: MarginWordsBasis? = nil
+    ) throws -> SessionSnapshot {
+        lastTranscriptionWasLate = false
         guard !transcriptWasDeleted(interjectionId, sessionId) else { return snapshot }
         try updateInterjection(interjectionId, sessionId: sessionId) { interjection in
+            lastTranscriptionWasLate = MarginWordsBasis.isStale(basedOn, for: interjection)
+            guard !lastTranscriptionWasLate else { return Self.settleKeptWords(&interjection) }
             interjection.transcript = transcript
             interjection.alignedTranscript = nil
             interjection.transcriptionStatus = "transcribed"
@@ -3611,10 +3620,14 @@ public final class SessionEngine {
     public func transcriptionCompleted(
         interjectionId: String,
         sessionId: String? = nil,
-        alignedTranscript: AlignedInterjectionTranscript
+        alignedTranscript: AlignedInterjectionTranscript,
+        basedOn: MarginWordsBasis? = nil
     ) throws -> SessionSnapshot {
+        lastTranscriptionWasLate = false
         guard !transcriptWasDeleted(interjectionId, sessionId) else { return snapshot }
         try updateInterjection(interjectionId, sessionId: sessionId) { interjection in
+            lastTranscriptionWasLate = MarginWordsBasis.isStale(basedOn, for: interjection)
+            guard !lastTranscriptionWasLate else { return Self.settleKeptWords(&interjection) }
             interjection.transcript = alignedTranscript.text
             interjection.alignedTranscript = alignedTranscript
             interjection.transcriptionStatus = "transcribed"
@@ -3662,11 +3675,20 @@ public final class SessionEngine {
         try updateInterjection(interjectionId, sessionId: sessionId) { interjection in
             // The status says the transcript failed. displayText is the listener's
             // own words, so it stays as it was: nil for a new Margin, or the text a
-            // Margin already had when a retry fails (#304).
+            // Margin already had when a retry fails (#304). A failure that lands after another job's words leaves
+            // them "transcribed" (#7241).
+            guard !["transcribed", "complete"].contains(interjection.transcriptionStatus) else { return }
             interjection.transcriptionStatus = "failed"
         }
         snapshot.lastFailure = "transcription_failed:\(error)"
         return snapshot
+    }
+
+    /// A Retry that marked the Margin "pending" (Android's does) still ends when its answer is dropped.
+    private static func settleKeptWords(_ interjection: inout Interjection) {
+        if interjection.transcriptionStatus == "pending", interjection.displayText != nil {
+            interjection.transcriptionStatus = "transcribed"
+        }
     }
 
     /// Transcription of this Margin was asked for again (Retry), so a transcript the listener deleted earlier may be

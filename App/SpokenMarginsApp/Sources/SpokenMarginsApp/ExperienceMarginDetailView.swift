@@ -330,7 +330,7 @@ struct ExperienceMarginDetailView: View {
                         Button(model.isRetryingInterjectionTranscription(current.interjection) ? "Transcribing…" : "Retry Transcription", systemImage: "arrow.clockwise") {
                             model.retryInterjectionTranscription(current.interjection)
                         }
-                        .disabled(model.isRetryingInterjectionTranscription(current.interjection))
+                        .disabled(model.isTranscribingInterjection(current.interjection))
                     }
                     if current.transcriptWaitsForSpeechRecognition {
                         Button("Open Settings", systemImage: "gearshape") {

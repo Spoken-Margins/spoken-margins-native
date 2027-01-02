@@ -197,6 +197,7 @@ final class Gate1AppModel: ObservableObject {
     @Published var isPreparingBatchShare = false
     var batchExportPrepare: (id: UUID, task: Task<Void, Never>)?
     @Published var retryingInterjectionTranscriptionIds: Set<String> = []
+    @Published var runningTranscriptions = RunningMarginTranscriptions()
     var libraryPresentationRevision = 0
     var navigationRefreshTask: Task<Void, Never>?
     var navigationLibraryRead: @Sendable (SQLiteSessionStore, HiddenSenders) async throws -> LibraryReadSnapshot = { store, hidden in
@@ -652,9 +653,9 @@ final class Gate1AppModel: ObservableObject {
             self.interjectionTranscriptionHandler = { audioPath in
                 try await transcriptionClient.transcribe(audioPath: audioPath, for: .playerMargin)
             }
-            self.alignedInterjectionTranscriptionHandler = alignedInterjectionTranscriptionHandler ?? UITestingHooks.heardWords { audioPath in
+            self.alignedInterjectionTranscriptionHandler = alignedInterjectionTranscriptionHandler ?? UITestingHooks.lateTranscript(UITestingHooks.heardWords { audioPath in
                 try await transcriptionClient.transcribeAligned(audioPath: audioPath, for: .playerMargin)
-            }
+            })
         }
         self.preparedTextAudioPrewarmHandler = preparedTextAudioPrewarmHandler
         self.shareMarginSilenceAnalysisHandler = shareMarginSilenceAnalysisHandler ?? UITestingHooks.pauseAnalysis { sourceURL, aligned in
