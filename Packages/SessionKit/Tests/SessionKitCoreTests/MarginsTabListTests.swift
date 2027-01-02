@@ -170,19 +170,63 @@ final class LinkNoteScrollTargetTests: XCTestCase {
     }
 
     func testTheRequestedNoteIsFoundBeforeAndAfterKeep() {
-        let threads = [thread("stop-a", atMs: 60_000), thread("stop-b", atMs: 1_865_000)]
-        func target(_ requested: QuoteLinkNotes.Requested?) -> String? {
+        let threads = [thread("link:stop-1", atMs: 60_000), thread("link:stop-2", atMs: 1_865_000)]
+        func target(_ requested: QuoteLinkNotes.Requested?) -> QuoteLinkNotes.ScrollTarget? {
             QuoteLinkNotes.scrollTarget(arriving: [], threads: threads, requested: requested)
         }
-        XCTAssertEqual(target(.init(id: "stop-b", atMs: 1_865_000)), "imported-stop-b", "a kept note by its id")
-        XCTAssertEqual(target(.init(id: QuoteLinkNotes.arrivingId(2), atMs: 1_865_000)), "imported-stop-b",
+        let second = QuoteLinkNotes.ScrollTarget(scrollID: "imported-link:stop-2", rowID: "imported-link:stop-2")
+        XCTAssertEqual(target(.init(id: "link:stop-2", atMs: 1_865_000)), second, "a kept note by its id")
+        XCTAssertEqual(target(.init(id: QuoteLinkNotes.arrivingId(2), atMs: 1_865_000)), second,
                        "asked for before Keep, scrolled to after it")
-        XCTAssertEqual(target(nil), "imported-stop-a", "the card's More line: the first link note")
+        XCTAssertEqual(target(.init(id: QuoteLinkNotes.arrivingId(2), atMs: nil)), second, "a note with no time")
+        XCTAssertEqual(target(nil), .init(scrollID: "imported-link:stop-1"), "no note named: the first, not washed")
 
         let arriving = [QuoteLinkNotes.Note(
             id: QuoteLinkNotes.arrivingId(2), number: 2, note: "The counterpoint", quote: nil, timeMs: 1_865_000, heard: false)]
-        XCTAssertEqual(QuoteLinkNotes.scrollTarget(
-            arriving: arriving, threads: threads, requested: .init(id: QuoteLinkNotes.arrivingId(2), atMs: 1_865_000)),
-            QuoteLinkNotes.arrivingId(2), "still arriving: its own row")
+        XCTAssertEqual(
+            QuoteLinkNotes.scrollTarget(
+                arriving: arriving, threads: threads, requested: .init(id: QuoteLinkNotes.arrivingId(2), atMs: 1_865_000)),
+            .init(scrollID: QuoteLinkNotes.arrivingId(2), rowID: QuoteLinkNotes.arrivingId(2)), "still arriving: its own row")
+    }
+
+    /// #7101: two links kept on one episode both have a second stop.
+    func testTheStopNumberPicksTheNoteAtItsPlaceAndThenTheNewestLink() {
+        func target(_ threads: [MarginsTabList.Thread], atMs: Int?) -> String? {
+            QuoteLinkNotes.scrollTarget(
+                arriving: [], threads: threads, requested: .init(id: QuoteLinkNotes.arrivingId(2), atMs: atMs),
+                linkLayers: ["newer", "older"])?.rowID
+        }
+        let apart = [thread("older:stop-2", atMs: 60_000), thread("newer:stop-2", atMs: 1_865_000)]
+        XCTAssertEqual(target(apart, atMs: 60_000), "imported-older:stop-2", "the one at the asked place")
+        XCTAssertEqual(target(apart, atMs: nil), "imported-newer:stop-2", "no time: the newest link")
+        let together = [thread("older:stop-2", atMs: 60_000), thread("newer:stop-2", atMs: 60_000)]
+        XCTAssertEqual(target(together, atMs: 60_000), "imported-newer:stop-2", "the same place: the newest link")
+    }
+
+    /// #7101: notes removed before the tap. Another link's note is never shown in their place.
+    func testAnAskedNoteThatIsGoneGivesNothing() {
+        let threads = [thread("other:stop-1", atMs: 60_000), thread("other:stop-3", atMs: 1_865_000)]
+        XCTAssertNil(QuoteLinkNotes.scrollTarget(
+            arriving: [], threads: threads, requested: .init(id: "gone:stop-2", atMs: 1_865_000)))
+        // Another link's second stop at the same place, and with no time.
+        for atMs in [1_865_000, nil] as [Int?] {
+            XCTAssertNil(QuoteLinkNotes.scrollTarget(
+                arriving: [], threads: [thread("other:stop-2", atMs: 1_865_000)],
+                requested: .init(id: "gone:stop-2", atMs: atMs)), "asked at \(String(describing: atMs))")
+        }
+    }
+
+    func testMoreAsksForTheFirstNoteAfterTheCueByName() throws {
+        func first(_ fragment: String) throws -> QuoteLinkNotes.Requested? {
+            guard case .success(let link) = QuoteLink.parse(
+                fragment: "episode=https%3A%2F%2Fa.example%2Fep.mp3&by=Claude&" + fragment)
+            else { throw CancellationError() }
+            return QuoteLinkNotes.firstMore(link: link)
+        }
+        XCTAssertEqual(try first("at=00:30&note=Opening&at2=10:00&at3=20:00&note3=Third"),
+                       .init(id: QuoteLinkNotes.arrivingId(3), atMs: 1_200_000), "a stop with no note is passed over")
+        XCTAssertNil(try first("at=00:30&note=Opening"), "no other note")
+        XCTAssertEqual(try first("at=00:30&note=Opening&q2=these+words&note2=Second"),
+                       .init(id: QuoteLinkNotes.arrivingId(2), atMs: nil), "no time")
     }
 }

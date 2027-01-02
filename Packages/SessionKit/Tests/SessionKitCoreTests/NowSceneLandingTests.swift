@@ -68,4 +68,21 @@ final class NowSceneLandingTests: XCTestCase {
         }
         return nil
     }
+
+    /// #7101: the note a Margins tap asked for must rest at the top, or as near as the list's end lets it.
+    func testAtTopLandsOnlyAtTheTopOrAtTheListsEnd() {
+        func step(top: Double, bottom: Double, isAtEnd: Bool = false) -> NowSceneLanding.Step {
+            var landing = NowSceneLanding(goal: .atTop)
+            let reading = NowSceneLanding.Reading(
+                isMoving: false, onScreen: [], row: .init(top: top, bottom: bottom), pageHeight: 300, isAtEnd: isAtEnd)
+            _ = landing.next(reading)
+            return landing.next(reading)
+        }
+        XCTAssertEqual(step(top: 1, bottom: 90), .done)
+        XCTAssertEqual(step(top: 120, bottom: 210), .scrollAgain, "mid-list, though in view")
+        XCTAssertEqual(step(top: -30, bottom: 60), .scrollAgain, "its top is cut")
+        XCTAssertEqual(step(top: 0, bottom: 800), .done, "taller than the page")
+        XCTAssertEqual(step(top: 200, bottom: 290, isAtEnd: true), .done, "the list's end")
+        XCTAssertEqual(step(top: -30, bottom: 60, isAtEnd: true), .scrollAgain, "cut even at the end")
+    }
 }

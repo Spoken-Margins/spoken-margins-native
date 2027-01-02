@@ -65,26 +65,63 @@ public enum QuoteLinkNotes {
         }
     }
 
-    /// Where the Margins tab scrolls for a link-note request. A requested note: itself while it is still arriving, else
-    /// its kept row's thread, else (Keep gave it a new id) the link note nearest its time. Without one, for the card's
-    /// "More" line (#6505): the first of the card's notes after the cue, else its first note, else the first kept link
-    /// note's thread.
-    public static func scrollTarget(arriving: [Note], threads: [MarginsTabList.Thread], requested: Requested? = nil) -> String? {
-        if let requested {
-            if arriving.contains(where: { $0.id == requested.id }) { return requested.id }
-            if let own = threads.first(where: { $0.entries.contains { $0.row.id == "imported-\(requested.id)" } }) {
-                return own.id
-            }
-            func distance(_ thread: MarginsTabList.Thread) -> Int {
-                guard let at = requested.atMs, let time = thread.root.row.timeMs else { return .max }
-                return abs(time - at)
-            }
-            if let nearest = threads.filter({ $0.root.row.isLinkNote }).min(by: { distance($0) < distance($1) }) {
-                return nearest.id
-            }
+    /// Where the Margins tab goes for a link-note request (#7101).
+    public struct ScrollTarget: Equatable, Sendable {
+        /// The list's id to scroll to: an arriving note's, or the thread holding a kept one.
+        public let scrollID: String
+        /// The asked note's own row, which opens whole and is washed; nil when no note was asked for by name.
+        public let rowID: String?
+
+        public init(scrollID: String, rowID: String? = nil) {
+            self.scrollID = scrollID
+            self.rowID = rowID
         }
-        if let note = arriving.first(where: { !$0.isCue }) ?? arriving.first { return note.id }
-        return threads.first { $0.root.row.isLinkNote }?.id
+    }
+
+    /// Where the Margins tab scrolls for a link-note request. A requested note: itself while it is still arriving, else
+    /// its kept row, else (Keep gave it a new id) the kept link note with the same stop number within
+    /// `QuoteHeardMatch.samePlaceMs` of its time, or with either time missing, the one from the newest kept link
+    /// (`linkLayers`, newest first). A requested note that is gone is never swapped for another: nil.
+    /// Without one, for the card's "More" line with no other note (#6505): the first of the card's notes after the cue,
+    /// else its first note, else the first kept link note's thread.
+    public static func scrollTarget(
+        arriving: [Note], threads: [MarginsTabList.Thread], requested: Requested? = nil, linkLayers: [String] = []
+    ) -> ScrollTarget? {
+        guard let requested else {
+            if let note = arriving.first(where: { !$0.isCue }) ?? arriving.first { return ScrollTarget(scrollID: note.id) }
+            return threads.first { $0.root.row.isLinkNote }.map { ScrollTarget(scrollID: $0.id) }
+        }
+        if arriving.contains(where: { $0.id == requested.id }) {
+            return ScrollTarget(scrollID: requested.id, rowID: requested.id)
+        }
+        let rows = threads.flatMap { thread in thread.entries.map { (thread: thread.id, row: $0.row) } }
+        if let own = rows.first(where: { $0.row.id == "imported-\(requested.id)" }) {
+            return ScrollTarget(scrollID: own.thread, rowID: own.row.id)
+        }
+        // Only an id from before Keep can have become another: a kept id that is gone was removed.
+        guard isArrivingId(requested.id), let number = stopNumber(of: requested.id) else { return nil }
+        func age(_ row: MarginsControlCenter.Row) -> Int {
+            linkLayers.firstIndex { row.id.hasPrefix("imported-\($0):") } ?? linkLayers.count
+        }
+        let same = rows.filter { entry in
+            guard entry.row.isLinkNote, stopNumber(of: entry.row.id) == number else { return false }
+            guard let asked = requested.atMs, let time = entry.row.timeMs else { return true }
+            return abs(time - asked) < QuoteHeardMatch.samePlaceMs
+        }
+        return same.min { age($0.row) < age($1.row) }.map { ScrollTarget(scrollID: $0.thread, rowID: $0.row.id) }
+    }
+
+    /// The stop number an id ends with, before Keep ("quote-link-note-2") or after ("…:stop-2").
+    private static func stopNumber(of id: String) -> Int? {
+        if isArrivingId(id) { return Int(id.dropFirst(arrivingIdPrefix.count)) }
+        guard let marker = id.range(of: "stop-", options: .backwards) else { return nil }
+        return Int(id[marker.upperBound...])
+    }
+
+    /// The note the card's "More" line asks for (#7101): the first stop after the cue that has a note, by name, so it is
+    /// found before Keep and after it. Nil when the link has no other note.
+    public static func firstMore(link: QuoteLink) -> Requested? {
+        link.stops.dropFirst().first { $0.note != nil }.map { Requested(id: arrivingId($0.number), atMs: $0.atMs) }
     }
 
     /// The id a note of the card's link carries before Keep. Never a stored Margin's id.

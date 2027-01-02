@@ -33,6 +33,10 @@ struct MarginsTabRowView: View {
     /// A live session's photo beside the words (#4180), on your own rows.
     var thumbnail: AnyView? = nil
     let jump: () -> Void
+    /// The link note a tap asked for (#7101): all its words, washed for a moment, and where VoiceOver goes.
+    var isAsked = false
+    var isWashed = false
+    var focusRequest = 0
 
     @State private var isExpanded = false
     @State private var isTruncated = false
@@ -50,7 +54,9 @@ struct MarginsTabRowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            MarginControlsInHeader { inset in detailsButton(headerInset: inset) } controls: {
+            MarginControlsInHeader { inset in
+                detailsButton(headerInset: inset).modifier(LinkNoteFocus(request: focusRequest, isAsked: isAsked))
+            } controls: {
                 if let star {
                     MarginShareStarButton(
                         isStarred: star.isStarred, title: spokenWords, identifier: "\(identifier).star", action: star.action)
@@ -58,7 +64,7 @@ struct MarginsTabRowView: View {
                 startButton
             }
             .buttonStyle(.plain)
-            if case .text = row.words, isTruncated || isExpanded {
+            if case .text = row.words, isTruncated {
                 Button(isExpanded ? "See less" : "See more") { isExpanded.toggle() }
                     .font(.subheadline)
                     .buttonStyle(.plain)
@@ -92,7 +98,18 @@ struct MarginsTabRowView: View {
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(AppColors.listeningAccent))
             }
         }
+        .background {
+            if isWashed, !isPlaying {
+                RoundedRectangle(cornerRadius: 10).fill(LinkNoteVisit.washColor)
+                    .padding(.horizontal, -8)
+                    .accessibilityHidden(true)
+            }
+        }
         .foregroundStyle(.white)
+        // Open while asked for, and closed again once the ask is forgotten.
+        .onChange(of: isAsked, initial: true) { wasAsked, asked in
+            if asked { isExpanded = true } else if wasAsked { isExpanded = false }
+        }
     }
 
     private func detailsButton(headerInset: CGFloat) -> some View {
@@ -191,15 +208,23 @@ struct MarginsTabRowView: View {
                             }
                         }
                 }
-                .overlay {
-                    GeometryReader { shown in
-                        Color.clear.preference(key: ShownHeightKey.self, value: shown.size.height)
-                    }
+                .background {
+                    // And with two lines, unseen too: an open row is taller than that, and still shows "See less".
+                    Text(text)
+                        .font(wordsFont)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .hidden()
+                        .overlay {
+                            GeometryReader { two in
+                                Color.clear.preference(key: TwoLineHeightKey.self, value: two.size.height)
+                            }
+                        }
                 }
                 .onPreferenceChange(FullHeightKey.self) { fullHeight = $0 }
-                .onPreferenceChange(ShownHeightKey.self) { shownHeight = $0 }
+                .onPreferenceChange(TwoLineHeightKey.self) { twoLineHeight = $0 }
                 .onChange(of: fullHeight) { updateTruncation() }
-                .onChange(of: shownHeight) { updateTruncation() }
+                .onChange(of: twoLineHeight) { updateTruncation() }
         case .coming:
             // Honest about words that aren't here: never the placeholder as if the friend had said it (#3025).
             Text(attention ?? "No transcript yet.")
@@ -229,10 +254,9 @@ struct MarginsTabRowView: View {
     }
 
     @State private var fullHeight: CGFloat = 0
-    @State private var shownHeight: CGFloat = 0
+    @State private var twoLineHeight: CGFloat = 0
     private func updateTruncation() {
-        guard !isExpanded else { return }
-        isTruncated = fullHeight > shownHeight + 1
+        isTruncated = fullHeight > twoLineHeight + 1
     }
 
     /// The words VoiceOver reads after "Star for sharing:".
@@ -300,7 +324,7 @@ private struct FullHeightKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
-private struct ShownHeightKey: PreferenceKey {
+private struct TwoLineHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }

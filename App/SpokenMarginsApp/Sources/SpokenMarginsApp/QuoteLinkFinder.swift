@@ -19,9 +19,17 @@ final class QuoteLinkArrival: ObservableObject {
     @Published private(set) var card: Card?
     /// The stretch being listened to while the card says "Finding these words…": a soft band on the bar (#6505).
     @Published private(set) var hearing: Hearing?
-    /// Bumped by a tap on the card's "More" line: the player opens its Margins tab at the first link note (#6505).
-    @Published private(set) var linkNotesRequests = 0
-    /// The last request the Margins tab scrolled for, so a tab opened later scrolls once and a redraw never again.
+    /// One tap on a "Link note" button or the card's "More" line: the player opens its Margins tab at the note (#6505).
+    /// One value, so a tab already on screen gets the note with the tap and never an older one (#7101).
+    struct LinkNotesRequest: Equatable {
+        let number: Int
+        /// The note asked for; nil for "More" on a link with no other note.
+        let note: QuoteLinkNotes.Requested?
+    }
+
+    /// Never set back to nil: the player opens Margins on every value.
+    @Published private(set) var linkNotesRequest: LinkNotesRequest?
+    /// The last request the Margins tab answered, so a tab opened later scrolls once and a redraw never again.
     private(set) var linkNotesRequestsHandled = 0
     private var listening: Task<Void, Never>?
 
@@ -33,7 +41,7 @@ final class QuoteLinkArrival: ObservableObject {
     /// For views that draw the card's notes without observing this object (`onReceive`).
     var cardUpdates: Published<Card?>.Publisher { $card }
     var hearingUpdates: Published<Hearing?>.Publisher { $hearing }
-    var linkNotesRequestUpdates: Published<Int>.Publisher { $linkNotesRequests }
+    var linkNotesRequestUpdates: Published<LinkNotesRequest?>.Publisher { $linkNotesRequest }
 
     /// The card's link notes for `itemId` before Keep (`QuoteLinkNotes.arriving`): none for another item or no card.
     static func notes(_ card: Card?, itemId: String) -> [QuoteLinkNotes.Note] {
@@ -42,20 +50,21 @@ final class QuoteLinkArrival: ObservableObject {
             link: card.link, finding: card.state.finding, estimateMs: card.estimateMs, isKept: card.state.isKept)
     }
 
-    /// The note the last request asked for (the due one, #6962); nil for the card's "More" line.
-    private(set) var requested: QuoteLinkNotes.Requested?
-
-    /// The Margins tab opens at `note`, or without one at the first link note (the card's "More" line).
+    /// The Margins tab opens at `note`, or without one at the first link note.
     func showLinkNotes(_ note: QuoteLinkNotes.Requested? = nil) {
-        requested = note
-        linkNotesRequests &+= 1
+        linkNotesRequest = LinkNotesRequest(number: (linkNotesRequest?.number ?? 0) &+ 1, note: note)
     }
 
-    /// Whether the Margins tab still owes a scroll to the link notes; true once per request.
-    func takeLinkNotesRequest() -> Bool {
-        guard linkNotesRequestsHandled != linkNotesRequests else { return false }
-        linkNotesRequestsHandled = linkNotesRequests
+    /// Whether the Margins tab still owes request `number` its scroll; true once per request.
+    func takeLinkNotesRequest(_ number: Int) -> Bool {
+        guard linkNotesRequestsHandled != number else { return false }
+        linkNotesRequestsHandled = number
         return true
+    }
+
+    /// The listener left the tab or changed what it lists: an unanswered request is forgotten.
+    func dropLinkNotesRequest() {
+        linkNotesRequestsHandled = linkNotesRequest?.number ?? 0
     }
 
     /// The finder is listening to `window` of `itemId` (nil: between windows, or done).
