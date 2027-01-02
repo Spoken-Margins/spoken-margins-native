@@ -898,13 +898,16 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         return found
     }
 
+    /// One layer's Margins, which came in one packet, in that packet's record order (#7242). Every reader that sorts by
+    /// place or time and keeps ties as given (the Club, Android's player) then has them the same way on every phone.
     public func loadImportedCommentaryInterjections(layerId: String) throws -> [ImportedCommentaryInterjection] {
         // Filter before decoding: opening one layer must not materialize every
         // imported recording, transcript and anchor in the Library.
-        try query(
+        let records: [ImportedCommentaryInterjection] = try query(
             "SELECT kind, id, payload FROM records WHERE kind = ? AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.layerId') = ? ELSE 1 END ORDER BY updated_at ASC, id ASC;",
             ["imported_commentary_interjection", layerId]
         )
+        return records.sorted(by: SharedMarginPacketOrder.precedes)
     }
 
     public func saveImportedCommentaryLayer(_ layer: ImportedCommentaryLayer) throws {

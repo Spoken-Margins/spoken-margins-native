@@ -283,7 +283,14 @@ enum MarginHandlers {
                 readAloud: margin.readAloudChoice,
                 context: evidence.exactText)
         }
-        return rows.sorted { ($0.createdAt, $0.id) > ($1.createdAt, $1.id) }
+        // Newest first. One layer's Margins stamped the same second keep the order the store read them in, their packet's
+        // (#7242): the player sorts these rows by place and time and keeps ties as given.
+        return rows.enumerated().sorted { a, b in
+            let (x, y) = (a.element, b.element)
+            if x.createdAt != y.createdAt { return x.createdAt > y.createdAt }
+            let (left, right) = (x.layerId ?? x.id, y.layerId ?? y.id)
+            return left == right ? a.offset < b.offset : left > right
+        }.map(\.element)
     }
 
     static func row(id: String) throws -> Row {

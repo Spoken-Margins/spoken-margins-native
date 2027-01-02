@@ -230,8 +230,9 @@ final class SharedMarginReviewTests: XCTestCase {
                 XCTAssertEqual(play(records, shuffledLayers), reference)
             }
         }
-        // Same place and the same label up to case: the exact label ("Sam" before "sam"), then when it was made, then its id.
-        XCTAssertEqual(reference, ["a2", "c1", "a1", "b1"])
+        // Same place and the same label up to case: the exact label ("Sam" before "sam"), then when each packet's Margins
+        // were stamped; one packet's own (a1, a2) keep its record order within the places they hold (#7242).
+        XCTAssertEqual(reference, ["a1", "c1", "a2", "b1"])
     }
 
     func testEntriesCarryTheIdentityTheTimelineUses() throws {

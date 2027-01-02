@@ -23,6 +23,7 @@ extension PlaybackNowMargins.Margin {
         guard layer.itemId == itemID, layer.deletedAt == nil, interjection.layerId == layer.id, clock.countsMilliseconds,
               let place = SharedMarginSessionPlace(interjection, clock: clock) else { return nil }
         self.init(id: "shared::\(layer.id)::\(interjection.id)", position: Double(place.position) / 1_000,
-                  origin: .shared, isApproximate: place.isApproximate)
+                  origin: .shared, isApproximate: place.isApproximate,
+                  packetPlace: (layer.id, interjection.packageScopedId))
     }
 }

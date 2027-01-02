@@ -112,15 +112,16 @@ final class SharedMarginPromptsTests: XCTestCase {
         }
     }
 
-    func testEqualPositionsKeepInputOrderInSelectionAndCrossing() {
+    /// Whatever order the records are handed over in, one packet's Margins at one place keep its record order (#7242).
+    func testEqualPositionsPlayInPacketRecordOrderInSelectionAndCrossing() {
         let records = [record("z", media: 100), record("a", text: 100), record("m", media: 100)]
         let selected = SharedMarginPrompts.prompts(layers: [layer()], recordsByLayerID: ["layer": records],
                                                  announcedIDs: [], includeAnnounced: false)
-        XCTAssertEqual(selected.map(\.id), ["z", "a", "m"])
+        XCTAssertEqual(selected.map(\.id), ["a", "m", "z"])
         XCTAssertEqual(selected.map(\.index), [1, 2, 3])
         let crossed = SharedMarginPrompts.crossed(prompts: selected, previous: snapshot(media: 90, text: 90),
                                                 current: snapshot(media: 110, text: 110))
-        XCTAssertEqual(crossed.map(\.id), ["z", "a", "m"])
+        XCTAssertEqual(crossed.map(\.id), ["a", "m", "z"])
     }
 
     /// A friend who presses play before the episode has downloaded hears each Margin at the sender's time (#3059).

@@ -119,6 +119,13 @@ public enum MarginThreadPresentation {
             return x.sortKey < y.sortKey
         }
 
+        // A friend's Margins at one place list in the order they play, their packet's (#7242).
+        func inPacketOrder(_ sorted: [MarginReference]) -> [MarginReference] {
+            SharedMarginPacketOrder.settling(
+                sorted, tied: { nodes[$0]?.timeMs == nodes[$1]?.timeMs && nodes[$0]?.textOffset == nodes[$1]?.textOffset },
+                record: { nodes[$0]?.record })
+        }
+
         var rows: [Row] = []
         var visited = Set<MarginReference>()
         func walk(_ reference: MarginReference, depth: Int) {
@@ -131,9 +138,9 @@ public enum MarginThreadPresentation {
                 reference: reference, depth: depth, senderLabel: node.senderLabel, text: node.text,
                 createdAt: node.createdAt, timeMs: node.timeMs, note: note, isFork: isFork, textPlace: node.textPlace
             ))
-            for child in (children[reference] ?? []).sorted(by: byCreation) { walk(child, depth: depth + 1) }
+            for child in inPacketOrder((children[reference] ?? []).sorted(by: byCreation)) { walk(child, depth: depth + 1) }
         }
-        for root in roots.sorted(by: before) { walk(root, depth: 0) }
+        for root in inPacketOrder(roots.sorted(by: before)) { walk(root, depth: 0) }
         // A cycle (two packets each naming the other as parent) has no root; show those on their own.
         for reference in nodes.keys.sorted(by: before) where !visited.contains(reference) { walk(reference, depth: 0) }
         return rows
@@ -194,6 +201,8 @@ public enum MarginThreadPresentation {
         /// Where the Margin starts in the listener's text, timed or not, for the Margin clock on text read aloud (#6775).
         /// Not the sort key above, which is set for untimed Margins only.
         var textPlace: Int? = nil
+        /// A friend's record, for its place in its packet (#7242); nil for your own Margin.
+        var record: ImportedCommentaryInterjection? = nil
         var sortKey: String {
             switch reference {
             case .local(let id): return "local-\(id)"
@@ -246,7 +255,8 @@ public enum MarginThreadPresentation {
                 timeMs: timeMs,
                 place: importedPlace(of: margin),
                 textOffset: timeMs == nil ? SharedMarginSessionPlace.localText(margin)?.offset : nil,
-                textPlace: textPlace
+                textPlace: textPlace,
+                record: margin
             )
         }
         return result
