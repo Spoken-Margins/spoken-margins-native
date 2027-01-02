@@ -320,6 +320,7 @@ public actor LiveSessionFileWorker {
     public func discard(sessionId: String, generation: Int, now: Date = Date()) {
         guard let collection, generation > writtenGeneration[sessionId, default: 0] else { return }
         writtenGeneration[sessionId] = generation
+        if let session = sessions()[sessionId] { scrub(Set(session.margins.map(\.id)), keeping: sessionId) }
         var all = sessions()
         if let session = all[sessionId] {
             deletions.sessions.append(.init(id: sessionId, startedAt: session.startedAt, endedAt: session.endedAt ?? now))
@@ -343,7 +344,23 @@ public actor LiveSessionFileWorker {
         sessions()
         deletions.marginIds.insert(id)
         try? collection.saveDeletions(deletions)
+        scrub([id])
         for sessionId in unseenMargins.keys { unseenMargins[sessionId]?[id] = nil }
+    }
+
+    /// Takes deleted Margins out of every unsaved session's file, the second copy a stopped `tidy` can leave there
+    /// included (#7238): that copy is hidden while its quick session holds the Margin, and would come back once the
+    /// quick copy is deleted. `keeping` names a session about to be removed whole.
+    func scrub(_ ids: Set<String>, keeping: String? = nil) {
+        guard let collection else { return }
+        for var session in collection.loadAll() where session.id != keeping && session.savedItemId == nil
+            && session.margins.contains(where: { ids.contains($0.id) }) {
+            session.margins.removeAll { ids.contains($0.id) }
+            try? collection.save(session)
+        }
+        for (key, before) in cache ?? [:] where key != keeping && before.savedItemId == nil {
+            cache?[key]?.margins.removeAll { ids.contains($0.id) }
+        }
     }
 
     /// The session became a Library item. It stays in the store, takes no new Margins and leaves `current.json`.
@@ -952,9 +969,15 @@ public actor LiveSessionFileWorker {
         let changed = kept.filter { byId[$0.id] != $0 }
         guard !changed.isEmpty || !removed.isEmpty else { return }
         // `changed` keeps `tidy`'s order, named sessions first, so a Margin is written where it went before the quick
-        // session it came from is rewritten without it.
-        do { try saveFiles(changed) } catch { return }
-        for session in changed { if let before = byId[session.id] { noteUnseen(from: before, to: session) } }
+        // session it came from is rewritten without it. One at a time: whatever was written is told to the screen even
+        // when a later write fails, or its next save would write the session back without what it just took.
+        for session in changed {
+            do { try saveFiles([session]) } catch {
+                cache = LiveSessionFiling.undoingHalfTidy(storedSessions())
+                return
+            }
+            if let before = byId[session.id] { noteUnseen(from: before, to: session) }
+        }
         for id in removed {
             cache?[id] = nil
             collection.remove(id: id)

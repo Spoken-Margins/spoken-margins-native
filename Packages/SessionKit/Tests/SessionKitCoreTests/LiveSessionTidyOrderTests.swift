@@ -95,6 +95,61 @@ final class LiveSessionTidyOrderTests: XCTestCase {
         XCTAssertEqual(ids(collection.loadAll()), ["a1", "a2", "b1"])
     }
 
+    func testAStaleScreenSaveAfterALaterWriteFailedKeepsWhatAnEarlierSessionTook() async throws {
+        let first = LiveSession(id: "n1", startedAt: t0, endedAt: t0.addingTimeInterval(50))
+        try collection.save(first)
+        try collection.save(LiveSession(id: "n2", startedAt: t0.addingTimeInterval(2_000), endedAt: t0.addingTimeInterval(2_050)))
+        try collection.save(quick("a", [margin("a-in", 10), margin("a-out", 900)]))
+        try collection.save(quick("b", [margin("b-in", 2_010), margin("b-out", 2_900)]))
+        let worker = worker()
+        _ = await worker.allSessions()
+        let unblock = try block("b")
+        _ = await worker.fileWatchInbox(now: t0.addingTimeInterval(3_000))
+        try unblock()
+        _ = try await worker.save(first, generation: 1)
+        let here = await worker.allSessions()
+        XCTAssertEqual(ids(here), ["a-in", "a-out", "b-in", "b-out"], "same process")
+        let relaunched = await self.worker().allSessions()
+        XCTAssertEqual(ids(relaunched), ["a-in", "a-out", "b-in", "b-out"], "after a relaunch")
+    }
+
+    func testAMarginDeletedAfterAHalfDoneTidyStaysDeleted() async throws {
+        try await assertStaysGone { worker in await worker.forgetMargin(id: "watch-in") }
+    }
+
+    func testDiscardingTheQuickSessionAfterAHalfDoneTidyTakesTheOtherCopyToo() async throws {
+        try await assertStaysGone { worker in await worker.discard(sessionId: "quick", generation: 1) }
+    }
+
+    func testAWatchDeleteAfterAHalfDoneTidyStaysDeleted() async throws {
+        try await assertStaysGone { worker in
+            _ = await worker.applyWatch(WatchEnvelope(seq: 1, sentAt: Date(), clock: nil, message: .withdraw(id: "in")))
+        }
+    }
+
+    /// A screen save skips a quick session with nothing left, so the delete itself has to reach the file.
+    func testDeletingTheOnlyMarginOfAQuickSessionStaysDeleted() async throws {
+        try collection.save(quick("quick", [margin("only", 10)]))
+        await worker().forgetMargin(id: "only")
+        let relaunched = await worker().allSessions()
+        XCTAssertEqual(ids(relaunched), [])
+    }
+
+    /// The named session is written, the quick one is not; then `delete` runs and the app is launched again.
+    private func assertStaysGone(_ delete: (LiveSessionFileWorker) async -> Void) async throws {
+        try collection.save(LiveSession(id: "named", startedAt: t0, endedAt: t0.addingTimeInterval(50)))
+        try collection.save(quick("quick", [margin("watch-in", 10), margin("out", 900)]))
+        let worker = worker()
+        _ = await worker.allSessions()
+        let unblock = try block("quick")
+        _ = await worker.fileWatchInbox(now: t0.addingTimeInterval(1_000))
+        try unblock()
+        // `unblock` put the old quick file back, as a failed atomic write would have left it.
+        await delete(worker)
+        let relaunched = await self.worker().allSessions()
+        XCTAssertFalse(ids(relaunched).contains("watch-in"))
+    }
+
     /// The app ended after the session that took the Margin was saved and before the quick session was removed.
     func testARelaunchBetweenSaveAndRemoveShowsTheMarginOnce() async throws {
         var named = LiveSession(id: "named", startedAt: t0)
