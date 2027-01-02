@@ -91,8 +91,9 @@ struct MarginRecordingScreen: View {
                     // status line is cut through its digits (#7255), so it goes first there. The two and the top edge
                     // sit close, so the status words are whole under it too.
                     VStack(alignment: .leading, spacing: 8) {
-                        if timerGoesFirst { timerSlot }
+                        if timerGoesFirst, state.phase == .recording { elapsedTime }
                         status
+                        if timerGoesFirst, state.phase != .recording, hasControlUnderTimer { elapsedTime.hidden() }
                     }
                     if let lead, !showsMicrophonePrimer { lead }
                     replyCaption
@@ -205,25 +206,11 @@ struct MarginRecordingScreen: View {
 
     private var timerGoesFirst: Bool { dynamicTypeSize.isAccessibilitySize && !showsMicrophonePrimer }
 
-    /// The timer's place at the top. With a control under it (a live session's photo, the reply choice) its room is kept
-    /// while there is no time to show, so the control doesn't move when recording starts (#6478); a shape holds it, never
-    /// blank. With nothing to move, there is no room, so the status words are not pushed under the dock.
-    @ViewBuilder
-    private var timerSlot: some View {
-        if state.phase == .recording {
-            elapsedTime
-        } else if lead != nil || state.reply != nil {
-            // Laid over the hidden time, not beside it: the shape is a little taller than the digits (#7255).
-            elapsedTime
-                .hidden()
-                .overlay(alignment: .leading) {
-                    Image(systemName: statusIcon)
-                        .font(.largeTitle)
-                        .foregroundStyle(AppColors.listeningAccent)
-                        .accessibilityHidden(true)
-                }
-        }
-    }
+    /// A live session's photo or Paste, or the reply choice. With one of these, the timer's room is kept under the
+    /// status words until there is a time to show, so the control doesn't move when recording starts (#6478). Under the
+    /// words, not over them: "Starting microphone" takes three lines and needs the top (#7255). Playback always passes a
+    /// reply choice, and it draws nothing without a caption.
+    private var hasControlUnderTimer: Bool { lead != nil || state.reply?.caption != nil }
 
     private var elapsedTime: some View {
         TimelineView(.periodic(from: state.startedAt, by: 1)) { timeline in

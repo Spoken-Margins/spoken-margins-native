@@ -137,18 +137,31 @@ final class RecordingStopMarginChipLayoutTests: XCTestCase {
         XCTAssertLessThanOrEqual(status.minY, 20 + 8 + 0.5, "something holds room above the status \(status)")
     }
 
-    /// The timer's room is kept above a live session's photo button, so the timer appearing moves nothing (#6478).
-    /// The status words themselves can wrap to more lines in one phase than another, as before; so this compares where
-    /// the status starts, which only the timer's room decides.
+    /// "Starting microphone" takes three lines here. It stays whole with a control under it, the case that keeps room
+    /// for the timer (#7255).
+    func testStartingWordsAreWholeOnASmallPhoneAtTheLargestTextSize() async throws {
+        let shown = try await show(.none, style: .light, size: .accessibility5, name: "small-ax5-starting",
+                                   windowSize: CGSize(width: 375, height: 667), topInset: 20, phase: .starting,
+                                   lead: AnyView(Button("Photo") {}.accessibilityIdentifier("test.lead")))
+        defer { shown.close() }
+        let status = shown.frame(of: try XCTUnwrap(shown.element("recording.status.label"), "no status"))
+        let dockTop = shown.frame(of: try XCTUnwrap(shown.element(Self.writeInstead))).minY - 12
+        XCTAssertLessThanOrEqual(status.maxY, dockTop + 0.5, "the dock from \(dockTop) cuts the status \(status)")
+    }
+
+    /// The timer's room is kept while there is no time to show, so the timer appearing moves no control (#6478). The
+    /// status words can wrap to more lines in one phase than another, as before, so their height is taken out.
     func testTheTimersRoomIsKeptAboveAControlWhenRecordingStarts() async throws {
         var tops: [CGFloat] = []
         for phase in [MarginRecordingScreenState.Phase.starting, .recording] {
             let shown = try await show(.none, style: .light, size: .accessibility5, name: "lead-\(phase)", phase: phase,
                                        lead: AnyView(Button("Photo") {}.accessibilityIdentifier("test.lead")))
             defer { shown.close() }
-            tops.append(shown.frame(of: try XCTUnwrap(shown.element("recording.status.label"), "no status")).minY)
+            let lead = shown.frame(of: try XCTUnwrap(shown.element("test.lead"), "no lead"))
+            let status = shown.frame(of: try XCTUnwrap(shown.element("recording.status.label"), "no status"))
+            tops.append(lead.minY - status.height)
         }
-        XCTAssertEqual(tops[0], tops[1], accuracy: 0.5, "the status, and what is under it, moved: \(tops)")
+        XCTAssertEqual(tops[0], tops[1], accuracy: 0.5, "the timer's room changed: \(tops)")
     }
 
     // MARK: - Placement
