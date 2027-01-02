@@ -1266,6 +1266,7 @@ final class Gate1AppModel: ObservableObject {
         do {
             if hasActiveSession || (!opensItem && !handoff.requestedContinuation.startSession) {
                 let (itemId, outcome) = try importBrowserTextInBackgroundWithOutcome(handoff) // .alreadyHere is said (#5876)
+                PageOnlyPaperAdds.note(itemId, text: handoff.text) // #7201
                 if opensItem { openItem(id: itemId) } // #1437: a share shows its item whatever is in Now Playing; playback is untouched
                 reportAddedToLibrary(title: handoff.source.title, itemId: itemId, alreadyHere: outcome == .alreadyHere)
                 return itemId

@@ -395,13 +395,22 @@ extension Gate1AppModel {
                         firstRunArrivalSink?.arrivalFailed(
                             arrivalId, reason: ListenerErrorText.message(for: message), refusal: transcriptRefusalBannerText([message]))
                     case .ordinary:
-                        // The item write keeps its label; the Library read after it runs off the main thread (#2256).
-                        let imported = try hangTelemetry.labels.scoped("pendingBrowserTextImport") {
-                            try browserTextImportEngine().importBrowserTextInBackgroundWithOutcome(Self.sanitizedBrowserTextHandoff(handoff))
+                        let addedId: String
+                        let outcome: ImportOutcome
+                        switch await paperInstead(of: handoff) { // a paper's page shared from Safari (#7201)
+                        case .paper(let itemId, let found):
+                            (addedId, outcome) = (itemId, found)
+                        case .page(let page):
+                            // The item write keeps its label; the Library read after it runs off the main thread (#2256).
+                            let imported = try hangTelemetry.labels.scoped("pendingBrowserTextImport") {
+                                try browserTextImportEngine().importBrowserTextInBackgroundWithOutcome(Self.sanitizedBrowserTextHandoff(page))
+                            }
+                            addedId = try await finishBackgroundBrowserTextImportOffMain(imported.item, handoff: page)
+                            outcome = imported.outcome
+                            PageOnlyPaperAdds.note(addedId, text: page.text)
                         }
-                        let addedId = try await finishBackgroundBrowserTextImportOffMain(imported.item, handoff: handoff)
                         // The same file shared twice in one drain was added by its first share: the second is not "already here".
-                        if imported.outcome != .added, !addedItemIds.contains(addedId) { importOutcomes[addedId] = imported.outcome }
+                        if outcome != .added, !addedItemIds.contains(addedId) { importOutcomes[addedId] = outcome }
                         addedItemIds.append(addedId)
                         firstRunArrivalSink?.arrivalAdded(arrivalId, itemId: addedId)
                         await removeFailedSharesAnswered(byPageAt: handoff.source.url)

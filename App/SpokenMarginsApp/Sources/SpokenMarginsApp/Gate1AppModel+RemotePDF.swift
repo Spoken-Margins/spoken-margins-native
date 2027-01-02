@@ -1,6 +1,28 @@
 import Foundation
 import SessionKit
 
+/// What a paper page's add turned into (#7201).
+enum PaperPageImport {
+    case paper(itemId: String, outcome: ImportOutcome)
+    case page(BrowserTextHandoff)
+}
+
+/// The items just added as a paper's page without its paper, until their banner says it. Noted where the page's text is
+/// in hand, so the banner never reads the item back on the main thread.
+@MainActor
+enum PageOnlyPaperAdds {
+    private static var itemIds: Set<String> = []
+
+    static func note(_ itemId: String, text: String) {
+        if PaperPagePDF.isPageOnly(text) { itemIds.insert(itemId) }
+    }
+
+    static func take(_ itemId: String) -> Bool { itemIds.remove(itemId) != nil }
+}
+
+/// The named PDF is no longer than the page: a summary sheet, or the page already has the whole article.
+private struct PaperPagePDFNotThePaper: Error {}
+
 /// Web PDFs: a PDF shared from Safari or the share sheet, and a PDF link typed or pasted into Link or Podcast whose
 /// address has no .pdf ending, such as arXiv's `/pdf/<id>` (#758). The resolver spots those by their `%PDF-` header.
 extension Gate1AppModel {
@@ -40,6 +62,40 @@ extension Gate1AppModel {
         #endif
     }
 
+    /// #7201: a paper's page usually gives only its abstract and names the open PDF. The listener's own add of such a
+    /// page asks for that PDF, with no cookies and no sign-in, and saves the paper with the page as its source. When
+    /// the PDF can't be read the page is saved, saying so where it ends.
+    func paperInstead(of handoff: BrowserTextHandoff) async -> PaperPageImport {
+        guard let address = PaperPagePDF.candidate(for: handoff), let page = URL(string: handoff.source.url) else {
+            return .page(handoff)
+        }
+        do {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.httpShouldSetCookies = false
+            configuration.httpCookieStorage = nil
+            let session = URLSession(configuration: configuration)
+            defer { session.finishTasksAndInvalidate() }
+            var request = URLRequest(url: address)
+            request.timeoutInterval = 30
+            let (data, response) = try await session.data(for: request)
+            guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
+                throw SourceFileImportError.remotePDFInvalidResponse
+            }
+            var outcome = ImportOutcome.added
+            let itemId = try await importDownloadedPDF(
+                data, sourceURL: page, title: handoff.source.title, onboardingSteps: [.addedOwnSource],
+                accepts: { PaperPagePDF.isThePaper(pdfText: $0, pageText: handoff.text) }, onOutcome: { outcome = $0 })
+            diagnostics["lastPaperPagePDF"] = "paper"
+            return .paper(itemId: itemId, outcome: outcome)
+        } catch is PaperPagePDFNotThePaper {
+            diagnostics["lastPaperPagePDF"] = "page_is_as_long"
+            return .page(handoff)
+        } catch {
+            diagnostics["lastPaperPagePDF"] = "unreadable:\(SafeErrorText.describe(error))"
+            return .page(PaperPagePDF.pageOnly(handoff))
+        }
+    }
+
     /// A PDF's bytes, already fetched: checked to be a PDF (a login page is refused), extracted off the main thread, and
     /// added as an item. `bibliography` may fill the citation the extractor found (#4341: a paper source's metadata
     /// fills it when the PDF names no DOI). `fallbackTitle` names the item when the PDF has no title of its own, in
@@ -49,8 +105,10 @@ extension Gate1AppModel {
         _ data: Data,
         sourceURL url: URL,
         fallbackTitle: String? = nil,
+        title: String? = nil,
         onboardingSteps: Set<OnboardingStep> = [.addedOwnSource, .addedFromSafari],
         bibliography: @escaping @Sendable (PDFBibliography?) -> PDFBibliography? = { $0 },
+        accepts: (String) -> Bool = { _ in true },
         onOutcome: ((ImportOutcome) -> Void)? = nil
     ) async throws -> String {
         #if canImport(PDFKit)
@@ -64,6 +122,7 @@ extension Gate1AppModel {
         let extracted = try await Task.detached(priority: .userInitiated) {
             try NativePDFDocumentExtractor.extractStructured(from: data)
         }.value
+        guard accepts(extracted.document.text) else { throw PaperPagePDFNotThePaper() }
         var documentStructure = extracted.documentStructure
         documentStructure.bibliography = bibliography(documentStructure.bibliography)
         let decodedName = url.deletingPathExtension().lastPathComponent.removingPercentEncoding
@@ -73,7 +132,7 @@ extension Gate1AppModel {
             captureMode: .markdownFile,
             source: BrowserTextSource(
                 url: url.absoluteString,
-                title: extracted.title ?? fallbackTitle ?? (fileTitle.isEmpty ? "Shared PDF" : fileTitle)
+                title: title ?? extracted.title ?? fallbackTitle ?? (fileTitle.isEmpty ? "Shared PDF" : fileTitle)
             ),
             text: extracted.document.text,
             contentFormat: .plainText,

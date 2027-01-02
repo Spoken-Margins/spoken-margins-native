@@ -131,8 +131,19 @@ extension Gate1AppModel {
         )
         guard case .podcast(let result) = resolution else {
             if case .article(let article) = resolution {
-                let itemId = try await importBrowserTextInBackgroundReloadingOffMain(article, listenerAdded: listenerAdded)
-                rememberSharedLinkVoiceover(sharedURL: url, article: article, itemId: itemId, fetched: fetched)
+                var page = article
+                if listenerAdded { // a paper's PDF is only ever asked for on the listener's own add (#7201)
+                    switch await paperInstead(of: article) {
+                    case .paper(let itemId, let outcome):
+                        onOutcome?(outcome)
+                        return itemId
+                    case .page(let kept):
+                        page = kept
+                    }
+                }
+                let itemId = try await importBrowserTextInBackgroundReloadingOffMain(page, listenerAdded: listenerAdded)
+                PageOnlyPaperAdds.note(itemId, text: page.text)
+                rememberSharedLinkVoiceover(sharedURL: url, article: page, itemId: itemId, fetched: fetched)
                 return itemId
             }
             return nil

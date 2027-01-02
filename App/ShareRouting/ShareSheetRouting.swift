@@ -62,6 +62,8 @@ struct ShareSheetRouting: Sendable {
         var source: Source
         var text: String
         var requestedContinuation = Continuation()
+        /// The page's `citation_pdf_url`, from the preprocessor (#7201).
+        var paperPDF: String?
         var createdAt = ISO8601DateFormatter().string(from: Date())
     }
 
@@ -825,7 +827,8 @@ struct ShareSheetRouting: Sendable {
                 author: results["author"] as? String,
                 publishedAt: results["publishedAt"] as? String
             ),
-            text: content
+            text: content,
+            paperPDF: results["paperPDF"] as? String
         )
     }
 

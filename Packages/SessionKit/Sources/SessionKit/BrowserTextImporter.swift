@@ -259,6 +259,15 @@ struct BrowserTextImporter: Sendable {
         guard let hash = document.extraction.sourceSHA256, let store = repository as? any StructuredDocumentRepository else { return nil }
         var candidates = try itemsImported(from: address).filter { $0.id.hasPrefix("item-browser-") && $0.id != slugId }
         if let slug = try existingItem(id: slugId) { candidates.append(slug) }
+        // The same paper added by its web page and by its PDF link has two addresses (#7201): the same words from the
+        // same file are the same item.
+        if URL(string: address)?.scheme?.lowercased().hasPrefix("http") == true {
+            let found = Set(candidates.map(\.id) + [slugId])
+            candidates += try repository.listItems(includeDeleted: true).filter { other in
+                other.mediaType == "pdf" && other.id.hasPrefix("item-browser-") && other.text == document.text
+                    && !found.contains(other.id)
+            }
+        }
         // A copy in the Library before one in Recently Deleted, then the title's own item, then one with this very text.
         func rank(_ item: Item) -> Int {
             (item.deletedAt == nil ? 0 : 4) + (item.id == slugId ? 0 : 2) + (item.text == document.text ? 0 : 1)

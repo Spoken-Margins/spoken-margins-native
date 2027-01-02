@@ -357,7 +357,8 @@ final class AppOwnedReadablePageExtractor: NSObject, WKNavigationDelegate, Reada
             ),
             text: text,
             contentFormat: .markdown,
-            requestedContinuation: BrowserTextContinuation(startSession: false, preferredPlaybackOwner: "app")
+            requestedContinuation: BrowserTextContinuation(startSession: false, preferredPlaybackOwner: "app"),
+            paperPDF: payload["paperPDF"] as? String // #7201
         )
     }
 
