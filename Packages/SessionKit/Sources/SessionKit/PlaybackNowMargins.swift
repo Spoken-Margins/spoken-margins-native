@@ -24,31 +24,15 @@ public enum PlaybackNowMargins {
         public let origin: Origin
         /// The position is a rough match (ads can differ between copies), not a verified one.
         public let isApproximate: Bool
-        /// A friend's Margin's `packageScopedId`: Margins of one layer at one position list in this order, the one they
-        /// play in (#7242). Nil for your own.
-        let packetPlace: (layerId: String, scopedId: String)?
+        /// Breaks a tie on position: the id, or for a friend's Margin its packet's record order (#7242).
+        let order: String
 
-        public static func == (lhs: Margin, rhs: Margin) -> Bool {
-            lhs.id == rhs.id && lhs.position == rhs.position && lhs.origin == rhs.origin && lhs.isApproximate == rhs.isApproximate
-                && lhs.packetPlace?.scopedId == rhs.packetPlace?.scopedId && lhs.packetPlace?.layerId == rhs.packetPlace?.layerId
-        }
-
-        /// How two Margins at the same distance and position list.
-        func precedes(_ other: Margin) -> Bool {
-            let group = packetPlace.map { "shared::\($0.layerId)::" } ?? id
-            let otherGroup = other.packetPlace.map { "shared::\($0.layerId)::" } ?? other.id
-            guard group == otherGroup, let mine = packetPlace, let theirs = other.packetPlace,
-                  mine.scopedId != theirs.scopedId else { return group == otherGroup ? id < other.id : group < otherGroup }
-            return mine.scopedId.compare(theirs.scopedId, options: .numeric) == .orderedAscending
-        }
-
-        public init(id: String, position: Double, origin: Origin, isApproximate: Bool = false,
-                    packetPlace: (layerId: String, scopedId: String)? = nil) {
-            self.packetPlace = packetPlace
+        public init(id: String, position: Double, origin: Origin, isApproximate: Bool = false, order: String? = nil) {
             self.id = id
             self.position = position
             self.origin = origin
             self.isApproximate = isApproximate
+            self.order = order ?? id
         }
     }
 
@@ -86,15 +70,15 @@ public enum PlaybackNowMargins {
             if lhsDistance != rhsDistance { return lhsDistance < rhsDistance }
             // Equally close: the one ahead first, as it is the one still to come.
             if (lhs.position > playhead) != (rhs.position > playhead) { return lhs.position > playhead }
-            return lhs.precedes(rhs)
+            return lhs.order < rhs.order
         }
 
-        let upNext = usable.filter { $0.position == nextPosition }.sorted { $0.precedes($1) }
+        let upNext = usable.filter { $0.position == nextPosition }.sorted { $0.order < $1.order }
         let others = usable.filter { $0.position != nextPosition }.sorted(by: nearer)
         let chosen = (upNext + others).prefix(limit)
 
         return chosen
-            .sorted { $0.position == $1.position ? $0.precedes($1) : $0.position < $1.position }
+            .sorted { $0.position == $1.position ? $0.order < $1.order : $0.position < $1.position }
             .map { margin in
                 let countdown = margin.position == nextPosition
                     ? countdownText(secondsAhead: margin.position - playhead, isApproximate: margin.isApproximate)

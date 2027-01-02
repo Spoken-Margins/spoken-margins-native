@@ -8,14 +8,26 @@ import Foundation
 /// Record order is the sender's draft order, not always the order they were recorded in. Margins from different packets
 /// are never reordered by this.
 public enum SharedMarginPacketOrder {
-    /// Whether `lhs` comes before `rhs` in their packet. Only means something for two Margins of one layer, which is one
-    /// packet's. Numbers compare as numbers, so a writer that doesn't pad them still reads "margin-2" before "margin-10".
-    public static func precedes(_ lhs: ImportedCommentaryInterjection, _ rhs: ImportedCommentaryInterjection) -> Bool {
-        switch lhs.packageScopedId.compare(rhs.packageScopedId, options: .numeric) {
-        case .orderedAscending: true
-        case .orderedDescending: false
-        case .orderedSame: lhs.packageScopedId == rhs.packageScopedId ? lhs.id < rhs.id : lhs.packageScopedId < rhs.packageScopedId
+    /// A string that sorts one layer's (so one packet's) Margins in its record order, for a list that breaks a tie on
+    /// place by id. Every run of digits is padded, so a writer that doesn't pad still reads "margin-2" before
+    /// "margin-10". Across layers it sorts by layer id.
+    public static func tieKey(_ record: ImportedCommentaryInterjection) -> String {
+        var number = "", key = "\(record.layerId)::"
+        func flush() {
+            guard !number.isEmpty else { return }
+            key += String(repeating: "0", count: max(0, 20 - number.count)) + number
+            number = ""
         }
+        for character in record.packageScopedId {
+            if character.isASCII, character.isNumber { number.append(character) } else { flush(); key.append(character) }
+        }
+        flush()
+        return key + "::\(record.id)"
+    }
+
+    /// Whether `lhs` comes before `rhs` in their packet. Only means something for two Margins of one layer.
+    public static func precedes(_ lhs: ImportedCommentaryInterjection, _ rhs: ImportedCommentaryInterjection) -> Bool {
+        tieKey(lhs) < tieKey(rhs)
     }
 
     /// `sorted` with each run of ties put in packet order, layer by layer. A layer keeps the slots it held in the run and

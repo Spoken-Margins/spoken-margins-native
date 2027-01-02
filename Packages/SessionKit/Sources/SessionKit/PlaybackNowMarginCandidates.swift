@@ -24,6 +24,6 @@ extension PlaybackNowMargins.Margin {
               let place = SharedMarginSessionPlace(interjection, clock: clock) else { return nil }
         self.init(id: "shared::\(layer.id)::\(interjection.id)", position: Double(place.position) / 1_000,
                   origin: .shared, isApproximate: place.isApproximate,
-                  packetPlace: (layer.id, interjection.packageScopedId))
+                  order: "shared::" + SharedMarginPacketOrder.tieKey(interjection))
     }
 }

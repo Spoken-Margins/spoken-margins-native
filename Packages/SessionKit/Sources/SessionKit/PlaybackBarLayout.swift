@@ -60,7 +60,15 @@ public enum PlaybackBarLayout {
         public let position: Double
         public let kind: MarkKind
 
-        public init(id: String, position: Double, kind: MarkKind) {
+        /// Breaks a tie on position: the id, or for a friend's Margin its packet's record order (#7242).
+        let order: String
+
+        public static func == (lhs: Mark, rhs: Mark) -> Bool {
+            lhs.id == rhs.id && lhs.position == rhs.position && lhs.kind == rhs.kind
+        }
+
+        public init(id: String, position: Double, kind: MarkKind, order: String? = nil) {
+            self.order = order ?? id
             self.id = id
             self.position = position
             self.kind = kind
@@ -171,7 +179,7 @@ public enum PlaybackBarLayout {
         }
         let placed = marks
             .filter { $0.position.isFinite }
-            .sorted { x($0) == x($1) ? $0.id < $1.id : x($0) < x($1) }
+            .sorted { x($0) == x($1) ? $0.order < $1.order : x($0) < x($1) }
         var stacks: [Stack] = []
         for mark in placed {
             let markX = x(mark)
@@ -208,7 +216,8 @@ extension PlaybackBarLayout.Mark {
         } else {
             return nil
         }
-        return Self(id: interjection.id, position: seconds, kind: .shared)
+        return Self(id: interjection.id, position: seconds, kind: .shared,
+                    order: "imported-" + SharedMarginPacketOrder.tieKey(interjection))
     }
 
     /// The listener's own Margin on a text bar measured in characters.
@@ -220,6 +229,7 @@ extension PlaybackBarLayout.Mark {
     /// A shared Margin on a text bar measured in characters, where the Timeline lists it: the sender's rough percent.
     public static func text(_ interjection: ImportedCommentaryInterjection, textLength: Int) -> Self? {
         guard let percent = interjection.anchorEvidence.roughPercent else { return nil }
-        return Self(id: interjection.id, position: Double(percent) / 100 * Double(textLength), kind: .shared)
+        return Self(id: interjection.id, position: Double(percent) / 100 * Double(textLength), kind: .shared,
+                    order: "imported-" + SharedMarginPacketOrder.tieKey(interjection))
     }
 }

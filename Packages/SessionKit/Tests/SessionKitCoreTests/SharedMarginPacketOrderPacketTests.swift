@@ -41,6 +41,50 @@ final class SharedMarginPacketOrderPacketTests: XCTestCase {
         }
     }
 
+    /// Readers that break a tie on place by id: Skim, the playback bar's stacked marks and the passage's diamond.
+    func testIdTieBreaksFollowThePacketsRecordOrder() throws {
+        let words = (1...6).map { "part \($0) of 6" }
+        let packet = try self.packet("ties", words.map { Spec($0, atMs: 600_000) })
+        for _ in 0..<6 {
+            let store = try library()
+            try send(packet, into: store)
+            let layers = try store.loadImportedCommentaryLayers(itemId: "episode")
+            let records = try layers.flatMap { try store.loadImportedCommentaryInterjections(layerId: $0.id) }
+            let shuffled = records.shuffled()
+            let byId = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0.approvedTranscript) })
+
+            let skim = SkimStops(chapters: [], margins: shuffled.compactMap { SkimStop.margin($0, unit: .milliseconds) })
+            XCTAssertEqual(skim.stops.compactMap { byId[$0.id] }, words, "Skim")
+
+            // Margins with no voice tie into one silent stop: the packet's first.
+            let silenced = SkimStopRouting.stops(
+                textChapters: [], mediaChapters: [], ownMargins: [], sharedMargins: [],
+                silentSharedMargins: shuffled.map { record in
+                    var quiet = record
+                    quiet.listenerReadAloud = false
+                    return quiet
+                }, unit: .milliseconds)
+            XCTAssertEqual(silenced.stops.compactMap { byId[$0.id] }, ["part 1 of 6"], "the silent stop")
+
+            let marks = shuffled.compactMap { record in
+                var placed = record
+                placed.resolution = ImportedAnchorResolution(evidenceClass: .exactEdition, localMediaTimeMs: 600_000)
+                return PlaybackBarLayout.Mark.media(placed, durationSeconds: 1_200)
+            }
+            let stack = PlaybackBarLayout.stacks(marks: marks, length: 1_200, width: 300)
+            XCTAssertEqual(stack.flatMap(\.members).compactMap { byId[$0.id] }, words, "the playback bar")
+
+            let prompts = SharedMarginPrompts.prompts(
+                layers: layers, recordsByLayerID: Dictionary(grouping: shuffled, by: \.layerId), announcedIDs: [],
+                includeAnnounced: true)
+            let starts = PodcastTranscriptFollow.SegmentStarts(characters: [0], milliseconds: [0])
+            let margins = prompts.shuffled().compactMap { PlaybackLivePassage.Margin(prompt: $0, itemID: "episode", starts: starts) }
+            let diamond = try XCTUnwrap(PlaybackLivePassage.diamonds(for: margins).first)
+            XCTAssertEqual(diamond.count, 6)
+            XCTAssertEqual(diamond.announcementIDs.compactMap { byId[$0] }, words, "the passage's diamond")
+        }
+    }
+
     /// The export stamps each record as it goes, so a packet can straddle a second; record order still holds.
     func testRecordOrderHoldsOverTheRecordsWholeSecondStamps() throws {
         let store = try library()

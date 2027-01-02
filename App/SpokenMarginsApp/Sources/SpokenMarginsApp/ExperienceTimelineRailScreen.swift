@@ -550,7 +550,7 @@ struct ExperienceTimelineRailScreen: View {
                     sourceLength: sourceLength
                 )
                 let position = place.position
-                result.append(TimelineRailEntry(
+                var entry = TimelineRailEntry(
                     id: "shared.\(row.id)", position: position, rank: 1,
                     provenance: .sharedMargin,
                     title: TimelineTextPresentation.excerpt(margin.shownTranscript, characterLimit: TimelineTextPresentation.marginCharacterLimit),
@@ -561,7 +561,9 @@ struct ExperienceTimelineRailScreen: View {
                     reference: .imported(margin.id),
                     // Only a Margin placed at a time shows one; a rough percent stays a percent (#3862).
                     positionLabel: TimelinePositionLabel.label(kind: kind, startMs: margin.resolution.localMediaTimeMs, percent: position)
-                ))
+                )
+                entry.tieKey = "shared." + SharedMarginPacketOrder.tieKey(margin)
+                result.append(entry)
             }
         }
 
@@ -1109,6 +1111,8 @@ struct TimelineRailEntry: Identifiable, Equatable {
     /// False for a Margin whose reply is gone: its place pointed inside that reply, so a number would read as a place in
     /// the item. Such a row has no corner, no marker and no spoken place.
     var showsCorner = true
+    /// Breaks a tie on place in place of `id`: a friend's Margin sorts by its packet's record order (#7242).
+    var tieKey: String? = nil
 
     init(id: String, position: Int, rank: Int, provenance: TimelineProvenance, title: String, detail: String, action: Action,
          isNew: Bool = false, precisePosition: Double? = nil, reference: MarginReference? = nil,
@@ -1134,7 +1138,7 @@ struct TimelineRailEntry: Identifiable, Equatable {
     var spokenPosition: String { positionLabel?.spoken ?? PlaybackPositionText.spoken(percent: position) }
 
     var sortKey: TimelineRailSortKey {
-        TimelineRailSortKey(position: position, rank: rank, threadOrder: threadOrder, id: id, precisePosition: precisePosition)
+        TimelineRailSortKey(position: position, rank: rank, threadOrder: threadOrder, id: tieKey ?? id, precisePosition: precisePosition)
     }
 
     /// The row's kind, said once (#5624): "Footnote 3", "Table 2", "AI Response 2", "My Margin".
