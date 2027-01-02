@@ -4,7 +4,8 @@
 Share a short text in, press Play, see the player reach PLAYING and its position move, record and save a Margin,
 close the app, reopen it, and see that the place and the Margin are still there. Then use the home screen widget and
 the two Quick Settings tiles, also with the app killed. Then each area's screens are
-tried (android_emulator_areas_journey.py and android_emulator_more_journey.py), and two listeners share a book club (android_emulator_club_journey.py). Needs `adb` on PATH, one booted
+tried (android_emulator_areas_journey.py,
+android_emulator_more_journey.py and android_emulator_third_journey.py), and two listeners share a book club (android_emulator_club_journey.py). Needs `adb` on PATH, one booted
 emulator and the debug APK installed with its permissions granted. Screenshots, screen dumps and the log go to --out,
 pass or fail. Usage: android_emulator_journey.py --out DIR
 """
@@ -410,8 +411,10 @@ def main():
         from android_emulator_areas_journey import areas_journey
         from android_emulator_club_journey import club_journey
         from android_emulator_more_journey import more_journey
+        from android_emulator_third_journey import third_journey
         failed = areas_journey(journey)
         failed += more_journey(journey)
+        failed += third_journey(journey)
         # The club journey starts from an app with no Library of its own to collide with.
         shell("pm", "clear", PACKAGE)
         for permission in ("RECORD_AUDIO", "POST_NOTIFICATIONS"):
