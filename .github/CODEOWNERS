@@ -38,6 +38,8 @@
 /scripts/deploy_check.py        @uncomposed
 /scripts/freeze-shipped-reader.sh @uncomposed
 /scripts/hosted_t3_check.py     @uncomposed
+/scripts/journeys_gate.py       @uncomposed
+/scripts/journeys_promotion_pr.py @uncomposed
 /scripts/linux_core_tests.py    @uncomposed
 /scripts/main_slow.py           @uncomposed
 /scripts/main_t3.py             @uncomposed

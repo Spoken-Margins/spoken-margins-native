@@ -109,6 +109,11 @@ def go_suite(root, go=None):
         elif action == 'fail' and not test:
             failed_packages.append(package)
     if done.returncode == 0 and passed:
+        # `go test` runs only some of vet's checks, and the deploy's full `go vet` comes after the merge (#7267).
+        vet = run([go, 'vet', './...'], root / 'research/B4/server')
+        if vet.returncode:
+            return Result(label, tests=passed,
+                          error=f'go vet exited {vet.returncode} after {passed} tests passed\n' + tail(vet.stdout + vet.stderr))
         return Result(label, tests=passed)
     detail = [f'go test exited {done.returncode} with {passed} tests passed']
     for package, test in failed_tests[:10]:

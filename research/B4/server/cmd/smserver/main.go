@@ -375,33 +375,10 @@ func serve(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	sweepTranscripts := func() {
-		sweepLog("maps: swept %d old transcripts", "maps: transcript sweep")(mapStore.Sweep(time.Now(), maps.TranscriptMaxAge))
-	}
-	sweepTranscripts()
-	if storyStore != nil {
-		// Story items last 24 hours (story-protocol.md section 5): sweep every hour, not with the daily purge.
-		go func() {
-			ticker := time.NewTicker(time.Hour)
-			defer ticker.Stop()
-			for {
-				if err := storyStore.Sweep(); err != nil {
-					log.Print("stories: hourly sweep failed")
-				}
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-				}
-			}
-		}()
-	}
+	// Every sweep, prune and hourly write (cleanup.go).
+	cleanupsFor(srv, *stateDir, *idleDays).start(ctx, realTicker)
 	if mapService != nil {
 		go mapService.Run(ctx)
-	}
-	if feedRelay != nil {
-		// Forgets idle feeds on time even when nobody asks again (#6458).
-		go feedRelay.Cache.Run(ctx)
 	}
 	if *relayWarm {
 		_, standing := relay.StandingFeeds()
@@ -411,61 +388,6 @@ func serve(args []string) error {
 		}}
 		go warmer.Run(ctx)
 	}
-	go func() {
-		purgeOnce := func() {
-			if linkStore != nil {
-				sweepLog("links: swept %d expired packets", "links: daily sweep")(linkStore.Sweep(time.Now()))
-				sweepLog("links: deleted %d held links at one year", "links: held-link sweep")(linkStore.SweepHeld(time.Now()))
-			}
-			if clubStore != nil {
-				sweepLog("clubs: ended %d expired clubs", "clubs: daily sweep")(clubStore.Sweep(time.Now()))
-				sweepLog("clubs: deleted %d held clubs at one year", "clubs: held-club sweep")(clubStore.SweepHeld(time.Now()))
-			}
-			if reportStore != nil {
-				cfg := reportrules.DefaultConfig()
-				sweepLog("reports: deleted %d records past 90 days", "reports: daily sweep")(reportStore.Sweep(time.Now(), cfg.ReasonWindow, cfg.StrikeWindow))
-			}
-			if senderStore != nil {
-				sweepLog("senders: deleted %d expired ties and settled senders", "senders: daily sweep")(senderStore.Sweep(reportrules.DefaultConfig(), time.Now()))
-			}
-			sweepLog("purged %d idle install records", "purge")(st.Purge(time.Now(), *idleDays))
-			if issuer != nil {
-				sweepLog("tokens: pruned %d expired key months", "tokens: prune")(issuer.Prune(time.Now()))
-			}
-			if _, err := store.PruneHourLog(filepath.Join(*stateDir, "abuse.log"), time.Now(), abuseLogDays); err != nil {
-				log.Printf("abuse log prune failed: %v", err)
-			}
-		}
-		purgeOnce()
-		t := time.NewTicker(24 * time.Hour)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				purgeOnce()
-			}
-		}
-	}()
-	go func() {
-		// Logs and install records are written once an hour, never per request.
-		t := time.NewTicker(time.Hour)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				if err := srv.Flush(); err != nil {
-					log.Printf("hourly flush failed: %v", err)
-				}
-				srv.ForgetEndedAudienceReporters(time.Now())
-				// Hourly, with a 23-hour limit, so no transcript outlives a day.
-				sweepTranscripts()
-			}
-		}
-	}()
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
