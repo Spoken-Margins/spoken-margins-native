@@ -209,7 +209,10 @@ struct BrowserTextImporter: Sendable {
             text: text,
             externalReference: source,
             status: deterministicMap == nil ? "needs_listening_map" : "ready",
-            externalReferenceType: handoff.captureMode == .markdownFile || handoff.captureMode == .plainTextFile ? "file" : "url",
+            // A paper's PDF brought in from its web page was added by that page (#7201): filed as "url", like the page,
+            // so the Item screen opens it. `paperPDF` is set only there and on the page that names the PDF.
+            externalReferenceType: handoff.paperPDF == nil
+                && (handoff.captureMode == .markdownFile || handoff.captureMode == .plainTextFile) ? "file" : "url",
             createdAt: Date(),
             documentStructure: handoff.documentStructure
         )

@@ -100,4 +100,20 @@ final class PaperPagePDFTests: XCTestCase {
                           into: engine)
         XCTAssertEqual(try store.listItems().count, 2)
     }
+
+    func testAPaperFromItsPageOpensThatPageAndAPDFLinkStaysAFile() throws {
+        let engine = SessionEngine(profile: .init(id: "p", displayName: "P", capabilities: ["sync": ["canonical_persistence"]]),
+                                   repository: InMemorySessionRepository())
+        let fromPage = try engine.importBrowserTextInBackground(
+            .init(captureMode: .markdownFile, source: .init(url: "https://example.org/abs/1", title: "A Paper"),
+                  text: "The whole paper.", contentFormat: .plainText, paperPDF: "https://example.org/pdf/1.pdf"),
+            structuredDocument: document("The whole paper.", sha: "aaa"))
+        XCTAssertEqual(fromPage.mediaType, "pdf")
+        XCTAssertEqual(OriginalSourceLink.url(externalReference: fromPage.externalReference,
+                                              externalReferenceType: fromPage.externalReferenceType)?.absoluteString,
+                       "https://example.org/abs/1")
+        let fromLink = try importPDF(document("Another paper.", sha: "bbb"), from: "https://example.org/pdf/2.pdf",
+                                     title: "B", into: engine)
+        XCTAssertEqual(fromLink.externalReferenceType, "file")
+    }
 }

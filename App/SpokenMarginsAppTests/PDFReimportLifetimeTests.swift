@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import UIKit
 import XCTest
 import SessionKit
 import SessionKitPersistence
@@ -17,6 +18,27 @@ private actor PlanningSuspension {
 }
 
 final class PDFReimportLifetimeTests: XCTestCase {
+    /// The app's half of Open Original Source on a paper from its web page (#7201): the PDF import keeps the page as the
+    /// source and files it as a web item.
+    @MainActor
+    func testAPaperImportedForItsWebPageOpensThatPage() async throws {
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+        model.resetAndSeed()
+        let data = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792)).pdfData { context in
+            context.beginPage()
+            ("We measured sleep in adults. The effect held across cohorts." as NSString)
+                .draw(in: CGRect(x: 72, y: 72, width: 468, height: 600),
+                      withAttributes: [.font: UIFont.systemFont(ofSize: 14)])
+        }
+        let page = try XCTUnwrap(URL(string: "https://example.org/abs/7201"))
+        let itemId = try await model.importDownloadedPDF(
+            data, sourceURL: page, title: "A Paper", paperPDF: "https://example.org/pdf/7201")
+        let item = try model.requireStore().loadItem(id: itemId)
+        XCTAssertEqual(item.mediaType, "pdf")
+        XCTAssertEqual(OriginalSourceLink.url(externalReference: item.externalReference,
+                                              externalReferenceType: item.externalReferenceType), page)
+    }
+
     private weak var lastExerciseStore: SQLiteSessionStore?
     enum Mode: String, Sendable { case noUpgrade, staleAfterUpgrade, staleAfterCleanup }
     struct Evidence {

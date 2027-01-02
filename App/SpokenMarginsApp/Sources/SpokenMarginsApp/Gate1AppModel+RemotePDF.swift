@@ -87,7 +87,7 @@ extension Gate1AppModel {
             var outcome = ImportOutcome.added
             let pageText = handoff.text
             let itemId = try await importDownloadedPDF(
-                data, sourceURL: page, title: handoff.source.title, onboardingSteps: [.addedOwnSource],
+                data, sourceURL: page, title: handoff.source.title, paperPDF: address.absoluteString, onboardingSteps: [.addedOwnSource],
                 accepts: Self.paperCheck(pageText: pageText, senderSHA256: onlyTextSHA256),
                 onOutcome: { outcome = $0 })
             diagnostics["lastPaperPagePDF"] = "paper"
@@ -119,6 +119,7 @@ extension Gate1AppModel {
         sourceURL url: URL,
         fallbackTitle: String? = nil,
         title: String? = nil,
+        paperPDF: String? = nil, // set when `url` is the paper's web page and not the file (#7201)
         onboardingSteps: Set<OnboardingStep> = [.addedOwnSource, .addedFromSafari],
         bibliography: @escaping @Sendable (PDFBibliography?) -> PDFBibliography? = { $0 },
         accepts: @escaping @Sendable (String) -> Bool = { _ in true },
@@ -150,7 +151,8 @@ extension Gate1AppModel {
             ),
             text: extracted.document.text,
             contentFormat: .plainText,
-            documentStructure: documentStructure
+            documentStructure: documentStructure,
+            paperPDF: paperPDF
         )
         let itemId = try await importBrowserTextInBackgroundOffMain(
             handoff, structuredDocument: extracted.document, onOutcome: onOutcome)
