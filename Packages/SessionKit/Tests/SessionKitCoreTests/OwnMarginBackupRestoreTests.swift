@@ -126,7 +126,7 @@ final class OwnMarginBackupRestoreTests: XCTestCase {
     }
 
     /// The case a restore on a new iPhone meets: an episode just fetched, with audio and no session.
-    func testAnEpisodeNeverPlayedRestsAtTheStartWithItsMarginsInPlace() throws {
+    func testAnEpisodeNeverPlayedHoldsItsMarginsInASessionContinueNeverPicks() throws {
         try store.saveItem(Item(
             id: "episode-2", title: "Episode 2", mediaType: "transcript_backed_media", text: "", externalReference: nil,
             status: "ready", media: ItemMedia(sourceType: .remoteStream, url: "https://example.com/2.mp3", durationMs: 1_200_000)))
@@ -136,7 +136,8 @@ final class OwnMarginBackupRestoreTests: XCTestCase {
         }
         let session = try XCTUnwrap(store.loadSessions(itemId: "episode-2").first)
         XCTAssertEqual(session.currentTargetType, .transcriptBackedMedia)
-        XCTAssertEqual(session.position.mediaTimeMs, 0)
+        // Restoring never changes what the listener comes back to.
+        XCTAssertNil(SessionContinuation.preferredContinuationSession(in: [session]))
         XCTAssertEqual(try store.loadInterjections(sessionId: session.id).count, 3)
     }
 

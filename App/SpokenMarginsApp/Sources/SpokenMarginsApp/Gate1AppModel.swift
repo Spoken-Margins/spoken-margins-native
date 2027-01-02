@@ -326,7 +326,6 @@ final class Gate1AppModel: ObservableObject {
     let libraryCollections = LibraryCollectionModel() // the Library's collection chips; relayed in init (#4343)
     let linkListArrival = LinkListArrivalState() // Paste & go's wait on a pasted link list and the Quick Folder's retries (#4683)
     let aiFollowSuggestionsModel = AIFollowSuggestionsModel() // shows the listener's AI suggested following (#4683)
-    let marginsBackupAsk = MarginsBackupOwnerAsk() // "Are these your Margins?" for an opened backup (#7233)
     let goodParts = GoodPartsModel() // the "Find the good parts" sheet, observed by the sheet alone (#5475)
     let quoteLink = QuoteLinkArrival() // a quote link's card on the player, observed by the card alone (#6376)
     let aiFollowListsModel = AIFollowListsModel() // named collections the listener's AI made, waiting on Following (#5474)

@@ -51,9 +51,9 @@ extension Gate1AppModel {
             var forReview: [URL] = []
             var owner: MarginsBackupOwner? // asked once for the whole backup, and only if a packet names nobody
             for packet in backup.packets {
-                let outcome = await packageImport.stageFromBackup(from: packet.url, name: packet.name) { [marginsBackupAsk] in
+                let outcome = await packageImport.stageFromBackup(from: packet.url, name: packet.name) {
                     if let owner { return owner }
-                    let answer = await marginsBackupAsk.ask()
+                    let answer = await MarginsBackupOwnerAsk.ask()
                     owner = answer
                     return answer
                 }

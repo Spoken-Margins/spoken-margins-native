@@ -70,7 +70,7 @@ public enum OwnMarginBackupRestore {
                     let start = places?.anchorsByPackageScopedId[record.packageScopedId]?.localStartChar
                         ?? record.anchor.startChar ?? 0
                     if session == nil {
-                        let made = newSession(for: item, charOffset: start, createdAt: record.createdAt)
+                        let made = newSession(for: item, createdAt: record.createdAt)
                         try repository.saveSession(made)
                         session = made
                     }
@@ -152,18 +152,18 @@ public enum OwnMarginBackupRestore {
             == representation.approvedTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// An item the listener has never played has no session to hold a Margin. This one rests at the Margin's place, dated
-    /// with the Margin, so it never moves ahead of what the listener was listening to.
-    private static func newSession(for item: Item, charOffset: Int, createdAt: Date) -> Session {
-        if var media = SessionEngine.pausedMediaSession(for: item, atMediaTimeMs: 0, now: createdAt) {
-            media.updatedAt = createdAt
-            return media
-        }
-        return Session(
+    /// An item the listener has never played has no session to hold a Margin. This one only holds them: it is set aside
+    /// (`abandoned`), so neither Continue nor the next launch picks it over what the listener was listening to, and
+    /// playing the item starts as it would have.
+    private static func newSession(for item: Item, createdAt: Date) -> Session {
+        var session = SessionEngine.pausedMediaSession(for: item, atMediaTimeMs: 0, now: createdAt) ?? Session(
             id: "session-\(item.id)-\(UUID().uuidString)", itemId: item.id, createdAt: createdAt, updatedAt: createdAt,
             completedAt: nil, status: "in_progress", phase: .itemPlayback, currentTargetType: .itemTextTTS,
-            currentTargetId: item.id, position: Position(charOffset: max(0, charOffset), mediaTimeMs: nil, chapterId: nil),
+            currentTargetId: item.id, position: Position(charOffset: 0, mediaTimeMs: nil, chapterId: nil),
             completionPercent: 0, playbackRate: 1
         )
+        session.phase = .abandoned
+        session.updatedAt = createdAt
+        return session
     }
 }

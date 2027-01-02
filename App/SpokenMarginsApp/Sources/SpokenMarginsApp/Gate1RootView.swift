@@ -82,7 +82,6 @@ struct Gate1RootView: View {
         }
         .background(AppColors.background.ignoresSafeArea())
         .modifier(AppFeedbackPresentation())
-        .modifier(MarginsBackupOwnerAskPresentation(ask: model.marginsBackupAsk)) // #7233
         .modifier(MarginWayTipLeaves(model: model)) // #6809
         .onAppear {
             LaunchRecorder.shared?.markRootAppeared()
