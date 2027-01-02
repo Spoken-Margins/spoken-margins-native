@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decodeHashes, hashes, makeClip } from './fingerprint.ts';
 import { parseLayout, secondsAtByte } from './mp3-layout.ts';
-import { placeMargins, type PlacementRequest } from './placer.ts';
+import { newProgress, placeMargins, type PlacementRequest } from './placer.ts';
 import { lcgTones } from './synthetic.ts';
 import { fakeDecode, fakeMP3, FRAME_BYTES, rangeFetch, SAMPLES_PER_FRAME_8K } from './test-mp3.ts';
 
@@ -128,15 +128,16 @@ test('a file whose bitrate changes partway is not scanned at all', async () => {
 
 test('the scan stops at the byte budget and leaves the rest at the sender time', async () => {
   const requests = [request('a', 30), request('b', 500)];
+  const file = fakeMP3([{ source: EPISODE, firstFrame: 0, frames: episodeFrames }]);
   const report = await placeMargins(requests, {
-    totalBytes: listenerFile.length,
-    fetch: rangeFetch(listenerFile),
+    totalBytes: file.length,
+    fetch: rangeFetch(file),
     decode: fakeDecode(sources),
-    byteBudget: 4_000_000,
+    byteBudget: 1_200_000,
   });
   assert.equal(report.outcomes.get('a')!.kind, 'placed');
   assert.deepEqual(report.outcomes.get('b'), { kind: 'notPlaced', reason: 'byte_budget' });
-  assert.ok(report.bytesFetched <= 4_000_000);
+  assert.ok(report.bytesFetched <= 1_200_000);
 });
 
 test('a file that is not MP3, or a host that refuses ranges, places nothing', async () => {
@@ -152,4 +153,112 @@ test('a file that is not MP3, or a host that refuses ranges, places nothing', as
   });
   assert.deepEqual(refused.outcomes.get('a'), { kind: 'notPlaced', reason: 'fetch_failed' });
   void hashes;
+});
+
+// #7283: two Margins that aren't in this copy, ahead of five that are. Each absent one read every window, about 12 MB,
+// and the present ones were never looked for.
+test('Margins absent from this copy do not use up the search of later ones', async () => {
+  const file = fakeMP3([
+    { source: AD_A, firstFrame: 0, frames: frames(45) },
+    { source: EPISODE, firstFrame: 0, frames: episodeFrames },
+  ]);
+  const ad = makeClip(sources.get(AD_B)!.subarray(0, 8 * 8000), 0)!;
+  const absent = (id: string, at: number): PlacementRequest => ({ ...request(id, at), hashes: decodeHashes(ad.hashes)! });
+  const present = [400, 450, 500, 550, 580];
+  const report = await placeMargins([absent('x', 300), absent('y', 310), ...present.map((s) => request(`m${s}`, s))], {
+    totalBytes: file.length,
+    fetch: rangeFetch(file),
+    decode: fakeDecode(sources),
+  });
+  for (const s of present) assert.equal(report.outcomes.get(`m${s}`)!.kind, 'placed', `m${s}`);
+  assert.equal(report.outcomes.get('x')!.kind, 'notPlaced');
+  assert.equal(report.outcomes.get('y')!.kind, 'notPlaced');
+  assert.ok(report.bytesFetched <= 24 * 1024 * 1024);
+});
+
+test('a scan cut short goes on without reading the same bytes again', async () => {
+  const file = fakeMP3([{ source: EPISODE, firstFrame: 0, frames: episodeFrames }]);
+  const requests = [30, 200, 400].map((s) => request(`m${s}`, s));
+  const progress = newProgress();
+  let log: string[] = [];
+  const seen: string[] = [];
+  const options = {
+    totalBytes: file.length,
+    fetch: (start: number, end: number) => {
+      log.push(`${start}-${end}`);
+      return rangeFetch(file)(start, end);
+    },
+    decode: fakeDecode(sources),
+    progress,
+  };
+  const first = await placeMargins(requests, { ...options, byteBudget: 2_200_000 });
+  assert.equal(first.stopReason, 'byte_budget');
+  assert.deepEqual([...progress.found.keys()].sort(), ['m200', 'm30']);
+  const earlier = new Set(log);
+  log = [];
+
+  const second = await placeMargins(requests, { ...options, byteBudget: 2_200_000, onPlaced: (id) => seen.push(id) });
+  assert.equal(second.stopReason, null);
+  assert.deepEqual(seen, ['m400']);
+  assert.equal([...second.outcomes.values()].filter((o) => o.kind === 'placed').length, 3);
+  assert.deepEqual(log.filter((r) => earlier.has(r)), []);
+
+  const third = await placeMargins(requests, options);
+  assert.equal(third.bytesFetched, 0);
+  assert.deepEqual(third.outcomes, second.outcomes);
+});
+
+test('a shift wider than the middle window is still learned with many Margins', async () => {
+  const file = fakeMP3([
+    { source: AD_A, firstFrame: 0, frames: frames(120) },
+    { source: AD_A, firstFrame: 0, frames: frames(80) },
+    { source: EPISODE, firstFrame: 0, frames: episodeFrames },
+  ]);
+  const report = await placeMargins([30, 80, 130, 180, 230, 280, 330, 380, 430, 480].map((s) => request(`m${s}`, s)), {
+    totalBytes: file.length,
+    fetch: rangeFetch(file),
+    decode: fakeDecode(sources),
+  });
+  assert.ok([...report.outcomes.values()].some((o) => o.kind === 'placed'));
+  assert.ok(report.bytesFetched <= 24 * 1024 * 1024);
+});
+
+// A mid-episode advert between two of many Margins: the ones after it must not be lost to searches at the old place.
+test('Margins after a mid-episode advert still place when there are many', async () => {
+  const at = frames(250);
+  const file = fakeMP3([
+    { source: EPISODE, firstFrame: 0, frames: at },
+    { source: AD_A, firstFrame: 0, frames: frames(60) },
+    { source: EPISODE, firstFrame: at, frames: episodeFrames - at },
+  ]);
+  const times = Array.from({ length: 20 }, (_, i) => 30 + i * 27);
+  const report = await placeMargins(times.map((s) => request(`m${String(s).padStart(3, '0')}`, s)), {
+    totalBytes: file.length,
+    fetch: rangeFetch(file),
+    decode: fakeDecode(sources),
+  });
+  assert.equal([...report.outcomes.values()].filter((o) => o.kind === 'placed').length, times.length);
+});
+
+test('a Margin placed by a cancelled scan while this one ran is still handed over', async () => {
+  const progress = newProgress();
+  const seen: string[] = [];
+  const file = fakeMP3([{ source: EPISODE, firstFrame: 0, frames: episodeFrames }]);
+  let planted = false;
+  const report = await placeMargins([request('a', 30), request('b', 200)], {
+    totalBytes: file.length,
+    fetch: rangeFetch(file),
+    progress,
+    onPlaced: (id) => seen.push(id),
+    decode: async (bytes) => {
+      if (!planted) {
+        planted = true;
+        progress.found.set('b', { listenerMediaTimeMs: 200_000, votes: 20, rivalVotes: 1, shiftSeconds: 0 });
+        progress.searched.set('b', [[0, file.length]]);
+      }
+      return fakeDecode(sources)(bytes);
+    },
+  });
+  assert.equal(report.outcomes.get('b')!.kind, 'placed');
+  assert.deepEqual(seen.sort(), ['a', 'b']);
 });

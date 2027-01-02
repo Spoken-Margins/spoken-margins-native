@@ -26,9 +26,15 @@ Both sides must produce the same hashes from the same samples. Change any number
 
 1. **Pin the copy.** The listener's side fetches byte 0 with a Range request, without cookies, and keeps the address it resolved to and the total length. Playback swaps to that address so the bytes scanned are the bytes heard. If it fails, playback falls back to the original address once; a later resume pins again. The pinned address stays in memory: never in a packet, a log or a share link.
 2. **Map time to bytes.** Only constant-bitrate MP3 is scanned (`MP3StreamLayout`): the ID3 tag is skipped, Xing/VBRI headers mean variable bitrate and stop the scan, and every fetched range is checked frame by frame.
-3. **Search outward.** Margins are placed first to last. Each search starts at the sender's time plus the shift the previous Margin found, in windows of 20, 90 and 240 seconds either side.
+3. **Search outward.** Each search is centred on the sender's time plus the shift of the nearest placed Margin (the one before it, else the one after), in windows of 20, 90 and 240 seconds either side. A window already searched for that Margin is not read again.
 4. **Agree before trusting.** A `clip` match must be confident, and when an `after` clip exists it must agree on the shift within 0.25 seconds; otherwise the next window is tried. Ads repeat across an episode, so one clip alone can match the wrong break.
-5. **Budget.** At most 24 MB of range reads per item (64 KB prefix included). No scan on Low Data Mode or the web's Save-Data. Downloaded episodes keep today's placement and are not scanned.
+5. **Budget.** At most 24 MB of range reads per item in one scan (64 KB prefix included), shared so that a Margin that can't be found doesn't use up the others' search (#7283):
+   - First, each Margin in order gets the 20 second window and, on a miss, the 90 second one.
+   - The 240 second window follows at once only for a Margin right after a placed one (an advert probably came between them) and only while it leaves room for the 20 second search of every Margin not searched yet, or for the latest of three misses in a row. So a Margin that isn't in this copy costs the 20 and 90 second windows (about 4 MB at 128 kbit/s), not all three (about 12 MB).
+   - Then what is left goes to the windows held back: every narrower one before any wider one, first to last. A placement moves the later Margins' windows, so they get their 20 second search again at the new place.
+6. **Go on, don't start over.** What a scan placed and searched is kept in memory for that copy (the same pinned address and length), also when the scan is cut short. The next session on that copy writes the placements at once and searches only what is left, with a budget of its own. Nothing is kept across an app restart or a page reload.
+
+No scan on Low Data Mode or the web's Save-Data. Downloaded episodes keep today's placement and are not scanned.
 
 ## What the listener sees
 
