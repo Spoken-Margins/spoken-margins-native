@@ -167,8 +167,9 @@ struct MarginRecordingScreen: View {
 
     private var statusIcon: String { currentStatus.icon }
 
-    /// Whether a control sits under the status words: a live session's photo or Paste, or the reply choice.
-    private var hasControlUnderStatus: Bool { (lead != nil && !showsMicrophonePrimer) || state.reply != nil }
+    /// Whether a control sits under the status words: a live session's photo or Paste, or the reply choice. Playback
+    /// passes a choice to every recording, and its row is drawn only when there is something to answer.
+    private var hasControlUnderStatus: Bool { (lead != nil && !showsMicrophonePrimer) || state.reply?.canToggle == true }
 
     /// At large text the statuses wrap to different numbers of lines. With a control under the words, the tallest
     /// status's room is kept from the first frame, so the control doesn't move when recording starts (#7309, #6478).
