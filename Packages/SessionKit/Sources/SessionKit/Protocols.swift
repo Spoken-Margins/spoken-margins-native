@@ -269,6 +269,10 @@ public protocol AudioPlaybackClient {
     /// Opt-in attenuation of other apps, effective only during mixed playback.
     func setLowersBackgroundAudio(_ enabled: Bool) throws
     func setPlaybackVolume(_ volume: Float) throws
+    /// Nil when what is playing changes volume smoothly, which is every player but the system voice: it can only
+    /// change volume by starting its words again (#7107). For that voice, how many sentences it has spoken to their
+    /// end, a number that only grows; the sleep timer stops at the next one instead of fading.
+    func spokenSentenceEndsWhereVolumeCannotFade() -> Int?
     func currentPlaybackPosition() -> PlaybackPosition?
     func currentCharOffset() -> Int?
     func currentRecoveryCharOffset() -> Int?
@@ -433,6 +437,10 @@ public extension AudioPlaybackClient {
     func setLowersBackgroundAudio(_ enabled: Bool) throws {}
 
     func setPlaybackVolume(_ volume: Float) throws {}
+
+    func spokenSentenceEndsWhereVolumeCannotFade() -> Int? {
+        nil
+    }
 
     @discardableResult
     func armPostResumeAudioSample(_ request: PostResumeAudioSampleRequest) -> Bool {

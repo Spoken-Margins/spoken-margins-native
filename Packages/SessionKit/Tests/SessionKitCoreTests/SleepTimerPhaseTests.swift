@@ -109,4 +109,58 @@ final class SleepTimerPhaseTests: XCTestCase {
         XCTAssertEqual(tracker.reset(), [])
         XCTAssertEqual(tracker.apply(.warning(secondsLeft: 60)), [.playWarningCue], "a new timer warns again")
     }
+
+    // MARK: A voice that can't fade (#7107)
+
+    func testAVoiceThatCannotFadeKeepsItsVolumeAndStopsAtTheNextSentenceEnd() {
+        var tracker = SleepTimerFadeTracker()
+        XCTAssertEqual(tracker.apply(.warning(secondsLeft: 11), sentenceEnds: 3), [.playWarningCue])
+        XCTAssertFalse(tracker.isAwaitingSentenceEnd)
+        XCTAssertEqual(tracker.apply(.fading(volumeFactor: 0.9), sentenceEnds: 4), [], "ended before the fade's seconds")
+        XCTAssertTrue(tracker.isAwaitingSentenceEnd)
+        XCTAssertFalse(tracker.isFading)
+        XCTAssertEqual(tracker.apply(.fading(volumeFactor: 0.5), sentenceEnds: 4), [])
+        XCTAssertEqual(tracker.apply(.fading(volumeFactor: 0.4), sentenceEnds: 5), [.stopAtSentenceEnd])
+        XCTAssertEqual(tracker.reset(), [], "no volume to restore")
+        XCTAssertFalse(tracker.isAwaitingSentenceEnd)
+    }
+
+    func testAnExtensionForgetsTheSentenceTheTimerWasWaitingFor() {
+        var tracker = SleepTimerFadeTracker()
+        _ = tracker.apply(.fading(volumeFactor: 0.5), sentenceEnds: 1)
+        XCTAssertEqual(tracker.apply(.running, sentenceEnds: 2), [])
+        XCTAssertEqual(tracker.apply(.fading(volumeFactor: 0.9), sentenceEnds: 7), [], "a new wait starts from here")
+    }
+
+    func testAFadeBegunOnAudioThatCanIsUndoneForAVoiceThatCannot() {
+        var tracker = SleepTimerFadeTracker()
+        _ = tracker.apply(.fading(volumeFactor: 0.8))
+        XCTAssertEqual(tracker.apply(.fading(volumeFactor: 0.6), sentenceEnds: 0), [.restoreVolume])
+        XCTAssertEqual(tracker.apply(.fading(volumeFactor: 0.4), sentenceEnds: 0), [])
+    }
+
+    func testOnlyTheVoiceCarryingOnIntoTheNextSentenceCounts() {
+        var ends = SpokenSentenceEnds()
+        ends.prepare("One two. Three four. Five six.") // sentences start at 0, 9 and 21
+        ends.spoke(at: 0)
+        XCTAssertEqual(ends.count(), 0)
+        ends.spoke(at: 4)
+        XCTAssertEqual(ends.count(), 0, "still inside the first sentence")
+        ends.spoke(at: 9)
+        XCTAssertEqual(ends.count(), 1)
+        ends.started() // a restart or a move
+        ends.spoke(at: 21)
+        XCTAssertEqual(ends.count(), 1, "starting somewhere else ends no sentence")
+        ends.spoke(at: 15)
+        XCTAssertEqual(ends.count(), 1, "going back ends none")
+    }
+
+    func testTheSentenceBeingSpokenWhenCountingStartsIsCountedWhenItEnds() {
+        var ends = SpokenSentenceEnds()
+        ends.prepare("One two. Three four.")
+        ends.spoke(at: 4)
+        XCTAssertEqual(ends.count(), 0)
+        ends.spoke(at: 9)
+        XCTAssertEqual(ends.count(), 1)
+    }
 }
