@@ -220,12 +220,7 @@ final class NowCardRoomLayoutTests: XCTestCase {
     private func assertATagAlreadyUpCoversNoButton(size: DynamicTypeSize) async throws {
         for window in Self.windows {
             let model = try makePodcast(withFriend: true)
-            model.screen = .playback
-            model.snapshot.sessionId = "tag-session"
-            model.feedbackEvent = UserFeedbackEvent(
-                kind: .error, message: "The summary failed.", retry: .init(key: "test", action: {}),
-                origin: FeedbackOrigin(itemId: model.selectedItem.id, sessionId: "tag-session", work: .summary))
-            XCTAssertNotNil(model.playbackFeedbackTag, "no tag, so this proves nothing")
+            failSummary(on: model)
             let mounted = try mount(model, size: window.size, textSize: size)
             defer { mounted.close() }
             let opened = "\(window.name), \(size), the player opening"
@@ -242,6 +237,59 @@ final class NowCardRoomLayoutTests: XCTestCase {
             _ = try await steady(mounted, back + ", his Margin waiting") { $0["importedCommentary.listen"] != nil }
             try await checkTag(in: mounted, place: back + ", his Margin waiting")
         }
+    }
+
+    /// The case the three phones don't hit: the friend's card fits above Next Margin's place, but not with the tag between
+    /// them. The window is sized until that is so. Chosen before the card was measured, the tag's place was under the card,
+    /// which then ran into it.
+    func testAFeedbackTagAlreadyUpGoesOverTheHeadlineWhereTheCardLeavesItNoRoom() async throws {
+        for size in [DynamicTypeSize.large, .accessibility5] {
+            var height: CGFloat = 667
+            var left: CGFloat = .infinity // between the countdown card's room and the tall pill's place
+            for _ in 0..<6 {
+                let mounted = try mount(try makePodcast(withFriend: true), size: CGSize(width: 375, height: height), textSize: size)
+                defer { mounted.close() }
+                try await showNow(mounted, "\(size), \(height) pt tall")
+                _ = try await steady(mounted, "\(size), \(height) pt tall") { $0["marginCard"] != nil }
+                left = try probe("tall top") - probe("slot top") - probe("open card's")
+                if (4...20).contains(left) { break }
+                height -= left - 12
+            }
+            XCTAssertTrue((4...20).contains(left), "\(size): no window leaves the tag too little room, so this proves nothing; \(left) pt at \(height)")
+
+            let model = try makePodcast(withFriend: true)
+            failSummary(on: model)
+            let mounted = try mount(model, size: CGSize(width: 375, height: height), textSize: size)
+            defer { mounted.close() }
+            for place in ["\(size), the player opening", "\(size), back from Timeline"] {
+                if place.hasSuffix("Timeline") {
+                    XCTAssertTrue(mounted.activate { $0.identifier == "playback.timeline.button" }, "\(place): no Timeline button")
+                    _ = try await steady(mounted, place + ", on Timeline") { _ in self.headline(mounted) == nil }
+                }
+                try await showNow(mounted, place)
+                try await checkTag(in: mounted, place: place)
+                let frames = try await steady(mounted, place) { $0["playback.feedbackTag.dismiss"] != nil && $0["marginCard"] != nil }
+                let card = try XCTUnwrap(frames["marginCard"]), tag = try XCTUnwrap(frames["playback.feedbackTag.dismiss"])
+                XCTAssertLessThan(tag.midY, card.midY, "\(place): the tag at \(tag) isn't over the headline of the card at \(card); \(PlayerSplitRoomProbe.line)")
+            }
+        }
+    }
+
+    /// A number from the player's own measure line, by the words before it.
+    private func probe(_ name: String) throws -> CGFloat {
+        let line = PlayerSplitRoomProbe.room
+        let after = try XCTUnwrap(line.range(of: name + " "), "no \(name) in \(line)").upperBound
+        let number = line[after...].prefix { $0.isNumber || $0 == "." || $0 == "-" }
+        return CGFloat(try XCTUnwrap(Double(number), "\(name) isn't a number in \(line)"))
+    }
+
+    private func failSummary(on model: Gate1AppModel) {
+        model.screen = .playback
+        model.snapshot.sessionId = "tag-session"
+        model.feedbackEvent = UserFeedbackEvent(
+            kind: .error, message: "The summary failed.", retry: .init(key: "test", action: {}),
+            origin: FeedbackOrigin(itemId: model.selectedItem.id, sessionId: "tag-session", work: .summary))
+        XCTAssertNotNil(model.playbackFeedbackTag, "no tag, so this proves nothing")
     }
 
     private func checkTag(in mounted: MountedTree, place: String) async throws {
