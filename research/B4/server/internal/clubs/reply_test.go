@@ -18,8 +18,8 @@ import (
 
 const replyLink = "0123456789abcdef0123456789abcdef"
 
-// linkEnds is when the test box's link expires: thirty days after t0, as a share link does.
-var linkEnds = t0.Add(links.Lifetime)
+// linkEnds is when the test box's link expires: thirty days after t0, rounded up to the hour as a share link's is.
+var linkEnds = t0.Add(links.Lifetime).Truncate(time.Hour).Add(time.Hour)
 
 func madeReply(t *testing.T, s *Store, c club) {
 	t.Helper()
@@ -176,6 +176,21 @@ func TestPostsStopWithTheLinkAndReadsGoOnSevenDays(t *testing.T) {
 	}
 	if info := s.Box(c.id); info.LinkID != "" {
 		t.Fatal("an ended box still names its link")
+	}
+	if m, err := s.readMeta(c.id); err != nil || m.PostsUntil != "" {
+		t.Fatalf("an ended box still says when its link ended: %q %v", m.PostsUntil, err)
+	}
+	// A box an earlier build ended kept that date; the next sweep drops it.
+	m, _ := s.readMeta(c.id)
+	m.PostsUntil = linkEnds.Format(time.RFC3339)
+	if err := s.writeMeta(c.id, m, dayOf(reads)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Sweep(reads); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := s.readMeta(c.id); m.PostsUntil != "" {
+		t.Fatal("the sweep left an old box's date")
 	}
 }
 
@@ -436,5 +451,20 @@ func TestClubsAndReplyBoxesHaveSeparatePools(t *testing.T) {
 	again, err := OpenStore(s.dir)
 	if err != nil || again.Total() != s.Total() || again.ReplyTotal() != s.ReplyTotal() || again.ReplyTotal() != 100 {
 		t.Fatalf("after a restart: clubs %d, replies %d (%v), want %d and %d", again.Total(), again.ReplyTotal(), err, s.Total(), s.ReplyTotal())
+	}
+}
+
+// A box made by an earlier build takes answers until an instant that dates its link; the sweep rounds it (#7214).
+func TestTheSweepRoundsAnOldBoxsLinkEnd(t *testing.T) {
+	s, c := open(t), newClub(12)
+	exact := time.Date(2026, 12, 12, 13, 14, 15, 0, time.UTC)
+	if err := s.CreateReply(c.id, c.readHash, c.postHash, replyLink, exact, t0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Sweep(t0); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := s.readMeta(c.id); err != nil || m.PostsUntil != "2026-12-12T14:00:00Z" {
+		t.Fatalf("postsUntil %q %v", m.PostsUntil, err)
 	}
 }
