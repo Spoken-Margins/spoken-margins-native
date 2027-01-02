@@ -32,6 +32,11 @@ public enum PlaybackLivePassage {
         /// Breaks a tie on place: the id, or for a friend's Margin its packet's record order (#7242).
         let order: String
 
+        public static func == (lhs: Margin, rhs: Margin) -> Bool {
+            lhs.id == rhs.id && lhs.offset == rhs.offset && lhs.origin == rhs.origin && lhs.isApproximate == rhs.isApproximate
+                && lhs.mediaTimeMs == rhs.mediaTimeMs && lhs.announcementID == rhs.announcementID
+        }
+
         public init(id: String, offset: Int, origin: PlaybackNowMargins.Origin, isApproximate: Bool = false,
                     mediaTimeMs: Int? = nil, announcementID: String? = nil, order: String? = nil) {
             self.order = order ?? id
