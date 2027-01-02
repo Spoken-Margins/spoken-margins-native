@@ -90,7 +90,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             return frames
         }
 
-        var playing = mounted.model.snapshot
+        var playing = model.snapshot
         playing.status = .playing
         var waiting = playing
         waiting.audioWait = .shown
@@ -98,7 +98,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         gaveUp.status = .paused
         gaveUp.lastFailure = "playback_waited_out:\(kind == "article" ? "voice" : "stream")"
 
-        mounted.model.snapshot = playing
+        model.snapshot = playing
         var before: [String: CGRect] = [:]
         try await pollUntil {
             let now = controls()
@@ -106,7 +106,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             return now.count == 4 && now == before
         }
         for (snapshot, id) in [(waiting, "playback.starting.label"), (gaveUp, "playback.startGaveUp.label")] {
-            mounted.model.snapshot = snapshot
+            model.snapshot = snapshot
             var problem = "no words"
             let deadline = SuspendingClock.now + Self.stateCeiling
             repeat {
