@@ -3,7 +3,7 @@
 
 Share a short text in, press Play, see the player reach PLAYING and its position move, record and save a Margin,
 close the app, reopen it, and see that the place and the Margin are still there. Then use the home screen widget and
-the two Quick Settings tiles, also with the app killed. Then each area's screens are
+the two Quick Settings tiles, also with the app killed, and open a friend's file. Then each area's screens are
 tried (android_emulator_areas_journey.py
 and android_emulator_more_journey.py; SETS can name android_emulator_third_journey.py instead), and two listeners share a book club (android_emulator_club_journey.py). Needs `adb` on PATH, one booted
 emulator and the debug APK installed with its permissions granted. Screenshots, screen dumps and the log go to --out,
@@ -32,6 +32,8 @@ TEXT = " ".join(
 STATES = {0: "NONE", 1: "STOPPED", 2: "PAUSED", 3: "PLAYING", 6: "BUFFERING", 7: "ERROR", 8: "CONNECTING"}
 # Where playback must get to before the app is closed, so a restart from the beginning cannot pass for the saved place.
 PLACE_MS = 20_000
+# A friend's packet that comes without its source, so opening it needs no network. Read from the branch under test.
+FRIENDS_FILE = Path("Contracts/fixtures/web-packets/app-parent.spokenmargins")
 # Which sets of areas a run covers. The job stops at 120 minutes and all three take about that, so a run covers the
 # first two; for the third ("third"), change this on a branch and dispatch the workflow from that branch.
 SETS = ("areas", "more")
@@ -251,6 +253,21 @@ class Journey:
         self.moves()
         self.widget()
         self.tiles()
+        self.friends_file()
+
+    def friends_file(self):
+        """A friend's file handed over as Android does it, with the app not running (#7259)."""
+        self.say("12. Open a friend's file with the app killed")
+        self.home()
+        self.kill()
+        staged = "/data/local/tmp/friend.spokenmargins"
+        adb("push", str(FRIENDS_FILE), staged)
+        # Into the app's own folder, which it may read; the shell's it may not.
+        adb("shell", f"cat {staged} | run-as {PACKAGE} sh -c 'cat > files/friend.spokenmargins'")
+        shell("am", "start", "-W", "-n", MAIN, "-a", "android.intent.action.VIEW",
+              "-d", f"file:///data/data/{PACKAGE}/files/friend.spokenmargins")
+        self.wait("Add it to your Library")  # the arrival screen, asking for the listener's own copy
+        self.shot("friends-file")
 
     # The home screen widget and the two Quick Settings tiles (#6949). "Killed" is the app's process ended from outside,
     # as Android ends it for memory: a force stop would also cancel the widget's taps, which a phone does not do.
