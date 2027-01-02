@@ -791,7 +791,8 @@ final class Gate1AppModel: ObservableObject {
         UserDefaults.standard.removeObject(forKey: Self.supertonicVoicePendingTermsKey)
         saveSpeechSettings()
         if let engine {
-            snapshot = (try? engine.stopPlayback()) ?? snapshot
+            _ = try? engine.stopPlayback()
+            if engine.snapshot.status == .paused { snapshot = engine.snapshot } // stopped even if its save failed (#7198)
             refreshSelectedItemInBackground() // only chapter lists are read below, and a stop doesn't change them
         }
         _ = rebuildEngineForCurrentSettings()
@@ -940,6 +941,7 @@ final class Gate1AppModel: ObservableObject {
     }
 
     func syncPlaybackProgressForLifecycle(refreshingItem: Bool = true) {
+        do { try engine?.saveHeldPlace() } catch { diagnostics["playbackLifecycleSyncError"] = SafeErrorText.describe(error) } // #7198
         guard snapshot.status.isPlaybackActive, let engine else { return }
         do {
             synchronizeStreamingSpeechAnchorIfNeeded()
@@ -1383,8 +1385,14 @@ final class Gate1AppModel: ObservableObject {
         }
         synchronizeStreamingSpeechAnchorIfNeeded()
         run { engine in
+            // Even when the save then fails: the sound has stopped, and no queued speech may start it again (#7198).
+            defer {
+                if engine.snapshot.status == .paused {
+                    snapshot = engine.snapshot
+                    streamingSpeechQueue.relinquishToCanonicalPlayback()
+                }
+            }
             snapshot = try engine.pause()
-            streamingSpeechQueue.relinquishToCanonicalPlayback()
             refreshSelectedItemInBackground()
             reportSuccess("Paused.")
         }
