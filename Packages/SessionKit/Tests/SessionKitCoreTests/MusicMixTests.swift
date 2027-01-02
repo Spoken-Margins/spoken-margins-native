@@ -108,19 +108,48 @@ final class MusicMixPreferencesTests: XCTestCase {
     }
 }
 
-/// #6326: opening the app with an item paused while Spotify plays must not stop Spotify.
+/// #6326: opening the app with an item paused while Spotify plays must not stop Spotify. #7225: a just-paused article
+/// must not ask for the audio session back.
 final class PausedItemRoutePolicyTests: XCTestCase {
+    private func may(playing: Bool = false, played: Bool = false, background: Bool = false, other: Bool = false) -> Bool {
+        PausedItemRoutePolicy.mayTakeRoute(
+            itemIsPlaying: playing, itemHasPlayed: played, appIsInBackground: background, otherAudioIsPlaying: other
+        )
+    }
+
     func testAPausedItemLeavesAnotherAppsAudioAlone() {
-        XCTAssertFalse(PausedItemRoutePolicy.mayTakeRoute(itemIsPlaying: false, otherAudioIsPlaying: true))
+        XCTAssertFalse(may(other: true))
     }
 
-    func testAPausedItemMayTakeTheRouteWhenNothingElseIsPlaying() {
-        XCTAssertTrue(PausedItemRoutePolicy.mayTakeRoute(itemIsPlaying: false, otherAudioIsPlaying: false))
+    func testAPausedItemRestoredWithTheAppInFrontMayTakeTheRoute() {
+        XCTAssertTrue(may())
     }
 
-    func testAPlayingItemKeepsTheRouteWhateverElseIsPlaying() {
-        XCTAssertTrue(PausedItemRoutePolicy.mayTakeRoute(itemIsPlaying: true, otherAudioIsPlaying: true))
-        XCTAssertTrue(PausedItemRoutePolicy.mayTakeRoute(itemIsPlaying: true, otherAudioIsPlaying: false))
+    func testAnItemPausedAfterPlayingNeverTakesTheRoute() {
+        XCTAssertFalse(may(played: true))
+        XCTAssertFalse(may(played: true, other: true))
+        XCTAssertFalse(may(played: true, background: true))
+    }
+
+    func testNoPausedItemTakesTheRouteFromTheBackground() {
+        XCTAssertFalse(may(background: true))
+        XCTAssertFalse(may(background: true, other: true))
+    }
+
+    func testAPlayingItemKeepsTheRouteWhateverElseIsTrue() {
+        XCTAssertTrue(may(playing: true, played: true, other: true))
+        XCTAssertTrue(may(playing: true, played: true, background: true))
+    }
+
+    func testHistoryRemembersAnItemAfterItPauses() {
+        var history = PlayedItemHistory()
+        XCTAssertFalse(history.hasPlayed(itemId: "a", isPlaying: false))
+        XCTAssertTrue(history.hasPlayed(itemId: "a", isPlaying: true))
+        XCTAssertTrue(history.hasPlayed(itemId: "a", isPlaying: false))
+        XCTAssertFalse(history.hasPlayed(itemId: "b", isPlaying: false))
+        XCTAssertTrue(history.hasPlayed(itemId: "a", isPlaying: false), "showing another item forgets nothing")
+        XCTAssertFalse(history.hasPlayed(itemId: nil, isPlaying: false))
+        XCTAssertTrue(history.hasPlayed(itemId: nil, isPlaying: true))
     }
 }
 
