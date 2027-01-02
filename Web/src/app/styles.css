@@ -1203,33 +1203,60 @@ button:disabled {
 .tick {
   position: absolute;
   bottom: 0;
-  width: 44px;
   /* Still a 44 px target: it reaches up over the space above the track, never down over the scrubber. */
   height: 44px;
-  transform: translateX(-50%);
   border-radius: 6px;
 }
 
-.tick::before {
-  content: '';
+/* A Margin's own mark. The marks and counts are drawn over the targets and take no taps. */
+.tick-mark,
+.tick-count {
   position: absolute;
-  left: 50%;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.tick-mark {
   bottom: 0;
   width: 4px;
   height: 24px;
-  margin-left: -2px;
   border-radius: 2px;
   background: var(--orange-mark);
 }
 
-/* A post shared by Margins at nearly the same moment is drawn double, so it reads as more than one. */
-.tick-shared::before {
-  width: 9px;
-  margin-left: -4.5px;
-  background: linear-gradient(to right, var(--orange-mark) 0 3px, transparent 3px 6px, var(--orange-mark) 6px);
+/* Margins too close for a target each share one: their marks are shorter, under the number of them (#4094). */
+.tick-mark-grouped {
+  width: 2px;
+  height: 11px;
 }
 
-/* The Margin playing now: a filled dot at the top of its post, inside the post's own box, so nothing moves (#6682). */
+.tick-span {
+  position: absolute;
+  bottom: 9px;
+  height: 2px;
+  background: var(--orange-mark);
+  pointer-events: none;
+}
+
+.tick-count {
+  top: 0;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border: 1px solid var(--orange-mark);
+  border-radius: 9px;
+  background: var(--orange-soft);
+  color: var(--orange-ink);
+  /* Grows a little with the listener's text size; the row and the groups' spacing do not, so it stops at 14 px. */
+  font-size: min(0.75rem, 14px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* The Margin playing now: a filled dot at the top of its mark, inside the row, so nothing moves (#6682). */
 .tick-playing::after {
   content: '';
   position: absolute;
@@ -1243,16 +1270,28 @@ button:disabled {
   box-shadow: 0 0 0 4px rgb(184 110 0 / 0.25);
 }
 
+/* Under a count there is no room for the dot: the number fills, and the mark playing stands out dark. */
+.tick-count-playing {
+  background: var(--orange-ink);
+  border-color: var(--orange-ink);
+  color: var(--page);
+}
+
+.tick-mark-grouped.tick-playing {
+  z-index: 1;
+  width: 4px;
+  height: 14px;
+  background: var(--ink);
+}
+
+.tick-mark-grouped.tick-playing::after {
+  content: none;
+}
+
 @media (prefers-color-scheme: dark) {
   .tick-playing::after {
     box-shadow: 0 0 0 4px rgb(240 184 82 / 0.4);
   }
-}
-
-.tick:hover::before,
-.tick:focus-visible::before {
-  width: 6px;
-  margin-left: -3px;
 }
 
 .scrubber {
@@ -2152,7 +2191,8 @@ body:has(.now-playing) .toast > span:not(.toast-mark) {
 
   .switch::after,
   .switch:checked,
-  .tick::before,
+  .tick-mark,
+  .tick-span,
   .progress > span,
   .mini-progress > span,
   .rec-dot {
@@ -2162,6 +2202,10 @@ body:has(.now-playing) .toast > span:not(.toast-mark) {
 
   .switch:checked::after {
     background: Canvas;
+  }
+
+  .tick-count-playing {
+    border: 3px solid CanvasText;
   }
 
   .scrubber {
