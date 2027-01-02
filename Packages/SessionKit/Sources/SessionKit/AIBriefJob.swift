@@ -91,6 +91,9 @@ public enum AIBriefJob {
     public static let topicPlaceholder = "Space news"
     /// The most characters of a topic; a collection's name holds `FollowListName.maxLength`.
     public static let maxTopicCharacters = FollowListName.maxLength
+    /// The most characters of a Crash course question or a friend's interests, which are sentences in the prompt and
+    /// not a collection's name (#7207).
+    public static let maxQuestionCharacters = 300
     public static let topicExamples = ["Space news", "Climate science", "Basketball", "Food history", "Startups", "Birds"]
 
     public static let kindsQuestion = "What kind of shows?"
@@ -304,8 +307,8 @@ public enum AIBriefJob {
         case .newShows: answers.trimmedTopic
         case .crashCourse:
             answers.pace == .everyMorning
-                ? "\(answers.trimmedCourseTopic) · \(shortDay(date, locale: locale, timeZone: timeZone))"
-                : "Crash course: \(answers.trimmedCourseTopic)"
+                ? "\(AssistantSetupPrompt.courseName(answers.courseTopic)) · \(shortDay(date, locale: locale, timeZone: timeZone))"
+                : "Crash course: \(AssistantSetupPrompt.courseName(answers.courseTopic))"
         case .friend: "For \(answers.friendDisplayName)"
         case .tidy: answers.trimmedTheme
         }
@@ -505,9 +508,14 @@ public struct AIBriefAnswers: Codable, Equatable, Sendable {
 
     public var questions: [Step] { Self.questions(for: tile) }
 
-    /// The topic as the field may hold it: at most `AIBriefJob.maxTopicCharacters`. Crash course and Tidy use it too.
+    /// A topic that names a collection, as the field may hold it (New shows, Tidy): at most `maxTopicCharacters`.
     public static func limitedTopic(_ text: String) -> String {
         String(text.prefix(AIBriefJob.maxTopicCharacters))
+    }
+
+    /// A Crash course question or a friend's interests, as the field may hold it: at most `maxQuestionCharacters`.
+    public static func limitedQuestion(_ text: String) -> String {
+        String(text.prefix(AIBriefJob.maxQuestionCharacters))
     }
 
     /// A friend's name as the field may hold it: at most `AIBriefJob.maxFriendNameCharacters`.
@@ -600,7 +608,7 @@ public struct AIBriefAnswers: Codable, Equatable, Sendable {
     public static func courseTopicFromOldNotes(_ notes: String?, alreadyUsed: Bool, currentTopic: String) -> String? {
         guard !alreadyUsed, currentTopic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let notes = AssistantSetupPrompt.cleanedNotes(notes) else { return nil }
-        return limitedTopic(notes)
+        return limitedQuestion(notes)
     }
 
     /// The answers as one string, for `@SceneStorage`.

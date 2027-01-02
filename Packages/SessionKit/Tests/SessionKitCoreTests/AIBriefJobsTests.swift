@@ -234,10 +234,55 @@ final class AIBriefJobsTests: XCTestCase {
     func testOldNotesPrefillTheCourseTopicOnce() {
         XCTAssertEqual(AIBriefAnswers.courseTopicFromOldNotes("Soil\nchapter 4 of Dirt", alreadyUsed: false, currentTopic: ""),
                        "Soil chapter 4 of Dirt")
-        XCTAssertEqual(AIBriefAnswers.courseTopicFromOldNotes(String(repeating: "a", count: 90), alreadyUsed: false, currentTopic: "")?.count, 40)
+        XCTAssertEqual(AIBriefAnswers.courseTopicFromOldNotes(String(repeating: "a", count: 400), alreadyUsed: false, currentTopic: "")?.count, 300)
         XCTAssertNil(AIBriefAnswers.courseTopicFromOldNotes("Soil", alreadyUsed: true, currentTopic: ""))
         XCTAssertNil(AIBriefAnswers.courseTopicFromOldNotes("Soil", alreadyUsed: false, currentTopic: "Bees"))
         XCTAssertNil(AIBriefAnswers.courseTopicFromOldNotes("   ", alreadyUsed: false, currentTopic: ""))
         XCTAssertNil(AIBriefAnswers.courseTopicFromOldNotes(nil, alreadyUsed: false, currentTopic: ""))
+    }
+
+    // #7207: the prompt asks about the whole question; the names that come back end on a word and survive the round trip.
+    func testCrashCourseAsksTheWholeQuestionAndShortensOnlyTheName() throws {
+        let long = String(repeating: "why ", count: 75) // 300 characters
+        // (typed, question in the prompt, collection name)
+        let table: [(String, String, String)] = [
+            (String(repeating: "a", count: 39), String(repeating: "a", count: 39), String(repeating: "a", count: 39)),
+            ("How do trees talk to each other under it", "How do trees talk to each other under it",
+             "How do trees talk to each other under it"), // 40
+            ("How do trees talk to each other under us?", "How do trees talk to each other under us?",
+             "How do trees talk to each other under"), // 41
+            ("Do you learn as much by listening as by reading?", "Do you learn as much by listening as by reading?",
+             "Do you learn as much by listening as by"),
+            (long, String(long.dropLast()), String(repeating: "why ", count: 9) + "why"),
+            (long + "and then some", String(long.dropLast()), String(repeating: "why ", count: 9) + "why"),
+            ("Is \"slow\" reading, really, better than fast reading?", "Is 'slow' reading, really, better than fast reading?",
+             "Is 'slow' reading really better than"),
+            ("What made the French Revolution\nturn violent?", "What made the French Revolution turn violent?",
+             "What made the French Revolution turn"),
+            ("How did the idea of zero travel west \u{1F9EE}\u{1F30D} slowly?",
+             "How did the idea of zero travel west \u{1F9EE}\u{1F30D} slowly?",
+             "How did the idea of zero travel west \u{1F9EE}\u{1F30D}"),
+            (String(repeating: "x", count: 39) + "\u{1F30D}yz", String(repeating: "x", count: 39) + "\u{1F30D}yz",
+             String(repeating: "x", count: 39) + "\u{1F30D}"),
+        ]
+        for (typed, question, name) in table {
+            let once = prompt(.crashCourse(topic: typed, level: .basics, pace: .allAtOnce, quickFolderName: nil))
+            XCTAssertTrue(once.contains("crash course on \"\(question)\": "), typed.debugDescription)
+            XCTAssertEqual(list(once)?.title, "Crash course: \(name)", typed.debugDescription)
+            XCTAssertLessThanOrEqual(name.count, FollowListName.maxLength)
+            XCTAssertEqual(FollowListName.importedName(name), name, typed.debugDescription)
+            let daily = prompt(.crashCourse(topic: typed, level: .basics, pace: .everyMorning, quickFolderName: nil))
+            XCTAssertTrue(daily.contains("learn about \"\(question)\" with"), typed.debugDescription)
+            XCTAssertTrue(daily.contains("Start \"title\" with \"\(name)\" and"), typed.debugDescription)
+            let answers = AIBriefAnswers(tile: .crashCourse, courseTopic: typed, level: .basics)
+            XCTAssertEqual(AIBriefJob.briefTitle(answers, date: noon, locale: english, timeZone: utc), "Crash course: \(name)")
+        }
+    }
+
+    func testAFriendsInterestsGoIntoThePromptWhole() {
+        let interests = "old maps, how bridges are built, and anything about octopuses"
+        let text = prompt(.friend(name: "Sam", interests: interests, time: .commute))
+        XCTAssertTrue(text.contains("What they're into: \(interests). "))
+        XCTAssertEqual(AIBriefAnswers.limitedQuestion(String(repeating: "x", count: 301)).count, 300)
     }
 }
