@@ -1028,12 +1028,13 @@ def tally_counts(comments: list[dict], now: dt.datetime, closed: Optional[dict] 
     return flake_tally.tally_counts(comments, now, trust=flake_tally.bot_only, closed=closed)
 
 
-def flake_issue_text(test: str, runs: list[str]) -> tuple[str, str]:
-    return flake_tally.flake_issue_text(test, runs, REPO, 'hosted integration runs')
+def flake_issue_text(test: str, runs: list[str], where: str = 'hosted integration runs') -> tuple[str, str]:
+    return flake_tally.flake_issue_text(test, runs, REPO, where)
 
 
-def record_flakes(ops, flaky: list[str], sha: str, run_id: str, said: dict | None = None) -> list[str]:
-    """Hosted trunk runs only: one comment per retry-pass on #2176, then open an issue for any test over the
+def record_flakes(ops, flaky: list[str], sha: str, run_id: str, said: dict | None = None,
+                  where: str = 'hosted integration runs') -> list[str]:
+    """Hosted trunk runs and journeys runs only: one comment per retry-pass on #2176, then open an issue for any test over the
     threshold. Never raises: the report is already out. Returns the issue lines opened."""
     opened = []
     try:
@@ -1044,7 +1045,7 @@ def record_flakes(ops, flaky: list[str], sha: str, run_id: str, said: dict | Non
         counts = tally_counts(ops.tally_comments(), now, ops.closed_flake_markers())
         for test in tests_due_an_issue(counts, ops.open_flake_markers()):
             if test in flaky:
-                title, body = flake_issue_text(test, counts[test])
+                title, body = flake_issue_text(test, counts[test], where)
                 opened.append(ops.open_flake_issue(title, body))
     except Exception as error:  # noqa: BLE001
         ops.log('flake tally failed: ' + str(error)[:300])
@@ -2096,6 +2097,11 @@ def hosted_journeys_run(ops: Ops, sha: str, why: str, *, post: bool = True, agai
         return result['verdict']
     report = ops.post_report(body, evidence)
     ops.log(f"{result['verdict']} {sha[:7]}: {report}")
+    # Journeys that passed only on a retry are tallied as the other suites' are (#2176, #7264).
+    if result.get('flaky') and os.environ.get('GITHUB_RUN_ID'):
+        for line in record_flakes(ops, result['flaky'], sha, os.environ['GITHUB_RUN_ID'], result.get('retry_failures'),
+                                  'scripted journeys runs'):
+            ops.log('flaky-test issue: ' + line)
     if result['verdict'] == 'FAIL':
         filed = ops.file_failures(journey_fail_groups(result['gating_failed'], suspects, previous,
                                                       result.get('retry_failures')),

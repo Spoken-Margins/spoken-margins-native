@@ -107,6 +107,7 @@ NOT_HELD = {
     'scripts/flake_tally_report.py': REPORT,
     'scripts/interaction_limit_watch.py': REPORT,
     'scripts/linux_core_tally.py': REPORT,
+    'scripts/web_retry_tally.py': REPORT,
     'scripts/merge_stall_watch.py': REPORT,
     'scripts/package_watch.py': REPORT,
     'scripts/pipeline_dashboard.py': REPORT,

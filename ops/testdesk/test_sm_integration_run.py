@@ -1931,6 +1931,61 @@ class HostedOps(CulpritOps):
         return super().test_plan(wt, output, plan, fds, only)
 
 
+class JourneyRetryTallyTests(unittest.TestCase):
+    """#7264: a journey that passes only on its retry is tallied on #2176, and three in a week file one issue."""
+    RETRIED = JOURNEY + '/testOpen'
+
+    class Tally(HostedOps):
+        comments, issues, opened = None, None, None
+
+        def post_tally(self, body):
+            self.comments.append({'body': body, 'user': {'login': 'github-actions[bot]'}})
+
+        def tally_comments(self):
+            return list(self.comments)
+
+        def open_flake_markers(self):
+            return run.flake_markers(self.issues)
+
+        def closed_flake_markers(self):
+            return {}
+
+        def open_flake_issue(self, title, body):
+            self.opened.append(title)
+            self.issues.append({'body': body, 'user': {'login': 'github-actions[bot]'}})
+            return 'url'
+
+    def hosted(self, run_id, comments, issues, opened, sha=SHA, **kw):
+        journeys = ScriptedJourneyOutcomeTests.journeys(ScriptedJourneyOutcomeTests(), 'passed', 'passed')
+        journeys['steps'][0]['passed_on_retry'] = [self.RETRIED]
+        with tempfile.TemporaryDirectory() as tmp:
+            ops = self.Tally(tmp, [journeys], bodies=[], listing=ScriptedJourneyOutcomeTests.LISTING)
+            ops.comments, ops.issues, ops.opened = comments, issues, opened
+            (ops.repo_root / 'TestPlans').mkdir(parents=True)
+            (ops.repo_root / 'TestPlans' / 'scripted-journeys.json').write_text(json.dumps(ScriptedJourneyOutcomeTests.LISTING))
+            with recording_slot(ops.events), patch.dict(run.os.environ, {'GITHUB_RUN_ID': run_id}):
+                self.assertEqual(run.hosted_journeys_run(ops, sha, 'a build', **kw), 'PASS')
+
+    def test_a_retry_pass_is_tallied_and_the_run_stays_a_pass(self):
+        comments, issues, opened = [], [], []
+        self.hosted('1', comments, issues, opened)
+        [line] = [c['body'].splitlines()[0] for c in comments]
+        self.assertRegex(line, rf'^flake-tally: {self.RETRIED} {SHA[:7]} 1 \d{{4}}-\d\d-\d\dT\d\d:\d\d:\d\dZ$')
+        self.assertEqual(opened, [])
+
+    def test_the_third_in_a_week_files_one_issue_and_the_fourth_none(self):
+        comments, issues, opened = [], [], []
+        for run_id in '1234':
+            self.hosted(run_id, comments, issues, opened, again=True)
+        self.assertEqual(len(comments), 4)
+        self.assertEqual(opened, ['Flaky: testOpen'])
+
+    def test_a_branch_proof_run_tallies_nothing(self):
+        comments = []
+        self.hosted('1', comments, [], [], post=False)
+        self.assertEqual(comments, [])
+
+
 class MustEndIssueTests(unittest.TestCase):
     """A journey on the report's "must end" list gets one open issue (#7165): four sat red at ten cuts under PASS
     because nothing read that line (#7164). The GitHub boundary is faked at `gh`, so the real dedupe runs."""

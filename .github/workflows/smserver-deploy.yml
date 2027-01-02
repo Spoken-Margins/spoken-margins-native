@@ -290,3 +290,10 @@ jobs:
             else echo "::error::$url does not report ${SHA:0:7} (last: ${commit:-no answer})"; rc=1; fi
           done
           exit ${rc:-0}
+      # The health page touches no link route (#7264): ask each host for a link that cannot exist and check that the
+      # link routes answer. Only GETs; a red check here rolls nothing back, like the one above.
+      - name: Check that share links are still routed
+        if: env.BUILD == 'true'
+        run: >-
+          python3 ops/server-deploy/live_link_probe.py --server https://spokenmargins.com
+          --server https://spokenmargins.proximitytoprogress.com

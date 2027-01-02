@@ -34,9 +34,11 @@ on:
     branches: [next, main]  # either trunk (#1492); the checks read the PR's own base
     # No paths filter: a required check must report on every PR and merge group, and a workflow a paths filter skips
     # leaves its check pending, which would block the merge queue (#4693). The `changes` job below (hosted Linux,
-    # seconds) decides instead: the web app, the share-link page its specs drive on the real server (#3355), and this
-    # file, so a change to the job proves itself. With none of them changed, `web` is skipped, and a
-    # skipped job reports success.
+    # seconds) decides instead. It says yes for everything the web build and the browser tests read (#7264): Web/; the
+    # whole link server, which the specs build; its contract fixtures; the web host's Caddy file (the tests' security
+    # policy); Contracts/fixtures/; Design/ink-journeys/; docs/sharing-test-kit/packets/; ops/server-deploy/live_link_probe.py; .nvmrc; and this file, so a change to
+    # the job proves itself. scripts/tests/test_hosted_web_paths.py reads Web/ for outside paths and fails on one the
+    # filter misses. With none of them changed, `web` is skipped, and a skipped job reports success.
   # GitHub's merge queue (#4693): harmless until the "protect main" ruleset requires the queue.
   merge_group:
     types: [checks_requested]
@@ -83,7 +85,7 @@ jobs:
           fi
           if [ ! -f "$list" ]; then
             echo "web=true" | tee -a "$GITHUB_OUTPUT"
-          elif grep -qE '^(Web/|research/B4/server/internal/links/|\.github/workflows/hosted-web\.yml$)' "$list"; then
+          elif grep -qE '^(Web/|research/B4/server/|research/B4/contracts/|research/B4/deploy/caddy-web\.caddy$|Contracts/fixtures/|Design/ink-journeys/|docs/sharing-test-kit/packets/|ops/server-deploy/live_link_probe\.py$|\.nvmrc$|\.github/workflows/hosted-web\.yml$)' "$list"; then
             echo "web=true" | tee -a "$GITHUB_OUTPUT"
           else
             echo "web=false" | tee -a "$GITHUB_OUTPUT"
@@ -205,8 +207,8 @@ jobs:
           # No test may fall between the two parts (#6840). Once is enough, so the Linux part lists them.
           if [ "$SM_E2E_SIDE" = linux ]; then node e2e/sides-check.ts; fi
           npx playwright test -c "$config" --retries=1 --global-timeout=1500000 --reporter=list,json,html
-      # A test that failed and then passed is a pass, but each one is evidence (#2176 tallies them, and three in a
-      # week get an issue). The JSON reporter marks them `flaky`.
+      # A test that failed and then passed is a pass, but each one is evidence: the web-retry-tally job below posts
+      # them on #2176, and three in a week get an issue. The JSON reporter marks them `flaky`.
       - name: List tests that passed on retry
         if: always() && steps.present.outputs.present == 'true'
         run: |
@@ -216,7 +218,7 @@ jobs:
             exit 0
           fi
           node --input-type=module - "$report" <<'JS'
-          import { readFileSync, appendFileSync } from 'node:fs';
+          import { readFileSync, appendFileSync, writeFileSync } from 'node:fs';
           const report = JSON.parse(readFileSync(process.argv[2], 'utf8'));
           const flaky = [];
           const walk = (suite, trail) => {
@@ -233,9 +235,20 @@ jobs:
           const lines = [`Playwright: ${stats.expected ?? 0} passed, ${stats.flaky ?? 0} passed on retry, ${stats.unexpected ?? 0} failed, ${stats.skipped ?? 0} skipped.`];
           lines.push(flaky.length ? `Passed on retry: ${flaky.join('; ')}` : 'Passed on retry: none');
           for (const test of flaky) console.log(`::warning title=passed on retry::${test}`);
+          if (flaky.length) writeFileSync('artifacts/web-retries.txt', `${flaky.join('\n')}\n`);
           console.log(lines.join('\n'));
           appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join('\n\n')}\n`);
           JS
+      - name: Hand the retry-passes to web-retry-tally
+        if: always() && steps.present.outputs.present == 'true'
+        continue-on-error: true  # it has a file only after a retry-pass: a failed upload must not turn that red (#7268)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web-retries-${{ matrix.side }}
+          path: artifacts/web-retries.txt
+          if-no-files-found: ignore
+          retention-days: 1
+          overwrite: true
       # The machine is gone after the job: keep the HTML report and the failure traces so a red run is readable.
       - name: Keep the Playwright report
         if: failure()
@@ -258,6 +271,52 @@ jobs:
         run: |
           seconds=$(( $(date +%s) - STARTED ))
           echo "hosted web on ${SIDE} took ${seconds}s on ${ImageOS:-$RUNNER_OS}." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  web-retry-tally:
+    # #7264: tallies on #2176 the tests either half passed only on retry. Apart from `web`, so nothing here can turn the
+    # required check red. The script comes from the PR's base (the trunk in the queue or on a dispatch) with no
+    # credentials kept, never from the PR, and keeps only test names. Its token may write issues and nothing else. A
+    # fork has no such token and is skipped. Cost and catch: scripts/web_retry_tally.py.
+    name: 'hosted web: tally retry-passes'
+    needs: web-shard
+    if: >-
+      always() && needs.web-shard.result != 'skipped' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # A count, not a test result: a failed download or checkout here must not turn the run red (#7264).
+    continue-on-error: true
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: web-retries-*
+          path: ${{ runner.temp }}/web-retries
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha || 'main' }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/web_retry_tally.py
+            scripts/linux_core_tally.py
+            scripts/flake_tally.py
+            scripts/flake_tally_report.py
+            scripts/comment_trust.py
+          sparse-checkout-cone-mode: false
+      - name: Tally the web retry-passes on #2176
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ ! -f scripts/web_retry_tally.py ] || [ ! -d "$RUNNER_TEMP/web-retries" ]; then
+            echo "No retry-pass to tally (or the base has no scripts/web_retry_tally.py yet)."
+            exit 0
+          fi
+          python3 scripts/web_retry_tally.py "$RUNNER_TEMP/web-retries"
 
   web:
     # The required check (#3535, #4693): "hosted web: build and Playwright" is green only when both halves (Linux and
