@@ -23,12 +23,13 @@
 				# A listening-map path names an episode (#551), a /l/ path
 				# names a share link (as does /api/v1/links/<id>/withdraw,
 				# #6274), a club path (the API's, and the /c/
-				# landing page's) names a club (#1799), and a query can hold anything: the
+				# landing page's) names a club (#1799), a story path names a
+				# story (#7209), and a query can hold anything: the
 				# relay's is the fetched URL, maybe with a private feed's
 				# token (#2988). Log those paths as their route and drop
 				# every query, even on proxy failures. One filter per field,
 				# so it is one regexp; Caddy replaces every match.
-				request>uri regexp (^/api/v1/maps/|^/api/v1/clubs/|^/api/v1/links/|^/l/|^/c/|[?]).* $1*
+				request>uri regexp (^/api/v1/maps/|^/api/v1/clubs/|^/api/v1/links/|^/api/v1/stories/|^/l/|^/c/|[?]).* $1*
 			}
 		}
 	}

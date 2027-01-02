@@ -33,7 +33,7 @@ func (s *Server) storiesUp() bool {
 	return err == nil && doc.Enabled(config.ServiceStories) && s.Stories != nil
 }
 
-func (s *Server) storyRoutes(mux *http.ServeMux) {
+func (s *Server) storyRoutes(mux router) {
 	mux.HandleFunc("POST "+PathStories, s.storyHandler(maxStoryBody, s.createStory))
 	mux.HandleFunc("POST "+PathStories+"/appstore", s.storyHandler(maxStoryBody, s.storyNotification))
 	for route, h := range map[string]func(http.ResponseWriter, *http.Request, string){

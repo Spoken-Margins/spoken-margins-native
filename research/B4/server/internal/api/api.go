@@ -314,6 +314,18 @@ func (w *window) refund(key string) {
 func (s *Server) Handler() http.Handler {
 	s.init()
 	mux := http.NewServeMux()
+	s.routes(mux)
+	return s.logRequests(mux)
+}
+
+// router is what routes registers on: the mux, or a test's list of patterns.
+type router interface {
+	HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request))
+}
+
+// routes registers every route. A path with an {id} or {key} also needs its
+// prefix in the log filter of deploy/caddy-global.caddy; a test checks that.
+func (s *Server) routes(mux router) {
 	mux.HandleFunc("GET /api/v1/health", s.health)
 	mux.HandleFunc("GET "+PathConfig, s.public(PathConfig))
 	mux.HandleFunc("GET "+PathManifest, s.public(PathManifest))
@@ -360,7 +372,6 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("OPTIONS /l/{id}/reply", s.linkPreflight)
 		mux.HandleFunc("OPTIONS "+PathClubs+"/{id}/posts", s.replyPreflight)
 	}
-	return s.logRequests(mux)
 }
 
 // Routes the request log may name. Anything else is logged as "other", so a
