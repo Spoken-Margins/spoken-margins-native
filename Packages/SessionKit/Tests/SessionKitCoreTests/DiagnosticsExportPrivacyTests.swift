@@ -201,6 +201,129 @@ final class DiagnosticsExportPrivacyTests: XCTestCase {
         }
     }
 
+    /// A web import's id is made from the title, and `CharacterSet.alphanumerics` keeps combining marks, so a
+    /// title in Hindi, Thai or decomposed accents must leave whole (#7212).
+    func testAnItemIdWithCombiningMarksLeavesWhole() {
+        for id in ["item-browser-\u{939}\u{93F}\u{928}\u{94D}\u{926}\u{940}-secret", "item-browser-cafe\u{301}-secret",
+                   "session-item-browser-\u{E01}\u{E34}\u{E19}-secret-gate1-001"] {
+            XCTAssertEqual(
+                DiagnosticsExport.redactedValue("a \(id) b", salt: Self.salt),
+                "a <id:\(DiagnosticsExport.token(id, salt: Self.salt))> b", id
+            )
+        }
+    }
+
+    func testFreeTextFromASourceLeavesOnlyInItsExpectedShape() {
+        for type in ["text/vtt", "application/srt", "application/x-subrip", "application/ld+json"] {
+            XCTAssertEqual(DiagnosticsExport.mediaType(type), type)
+        }
+        for other in ["", "vtt", "My Secret Show", "text/vtt; title=secret", "a/b/c", "text/" + String(repeating: "a", count: 100)] {
+            XCTAssertEqual(DiagnosticsExport.mediaType(other), "other", other)
+        }
+        XCTAssertEqual(DiagnosticsExport.footnoteLabel("12"), "12")
+        for label in ["", "smith", "1a", "1234567"] {
+            XCTAssertEqual(DiagnosticsExport.footnoteLabel(label), DiagnosticsExport.token(label), label)
+        }
+    }
+
+    func testAFailureSentenceDoesNotReachTheLockScreenReportOrTheSummaryLine() {
+        let report = LockedMarginIntentReport(
+            action: .begin, appState: "active", protectedDataAvailable: true, liveActivitiesBefore: 0, liveActivitiesAfter: 0,
+            audioCategoryBefore: "c", microphonePermission: "granted", wasRecording: false, isRecording: false,
+            failure: "Could not open Secret Plans"
+        )
+        XCTAssertFalse(report.summary.contains("Secret"))
+        XCTAssertEqual(report.fields["failure"], "reported")
+        XCTAssertEqual(TextSceneSummaryOutcome.failed("Secret Plans.pdf").diagnostic, "failed")
+    }
+
+    // MARK: Addresses
+
+    /// Neighbouring inputs for the address rules (#7212): case, schemes, bare hosts, whitespace, Unicode,
+    /// punctuation, empty, very long, and lookalikes that are not addresses.
+    private static let addresses: [(String, String)] = [
+        ("HTTPS://Example.com/Secret", "<redacted-url>"),
+        ("HtTp://example.com/secret next", "<redacted-url> next"),
+        ("feed://example.com/secret", "<redacted-url>"),
+        ("ftp://user:pw@example.com/secret", "<redacted-url>"),
+        ("spokenmargins://browser-text?id=secret", "<redacted-url>"),
+        ("x-apple.systempreferences://secret", "<redacted-url>"),
+        ("https%3A%2F%2Fexample.com%2Fsecret", "<redacted-url>"),
+        ("open?u=https%3a%2f%2fexample.com", "open?u=<redacted-url>"),
+        ("mailto:secret@example.com", "<redacted-url>"),
+        ("data:text/html,secret", "<redacted-url>"),
+        ("tel:+15551234567", "<redacted-url>"),
+        ("example.com/secret", "<redacted-url>"),
+        ("Example.CO.UK:8080/a?b=c#d", "<redacted-url>"),
+        ("sub-domain.my_site.example.org/", "<redacted-url>"),
+        ("b\u{FC}cher.de/geheim", "<redacted-url>"),
+        ("bu\u{308}cher.de/geheim", "<redacted-url>"),
+        ("\u{4F8B}\u{3048}.\u{30C6}\u{30B9}\u{30C8}/x", "<redacted-url>"),
+        ("xn--bcher-kva.xn--p1ai/x", "<redacted-url>"),
+        ("192.168.1.20/secret", "<redacted-url>"),
+        ("localhost:8787/s/secret", "<redacted-url>"),
+        ("www.example.com", "<redacted-url>"),
+        ("//cdn.example.com/a/secret.mp3", "<redacted-url>"),
+        ("see //example.com/secret", "see <redacted-url>"),
+        ("user:pw@example.com/x", "<redacted-url>"),
+        ("example.com?q=secret", "<redacted-url>"),
+        ("example.com#secret", "<redacted-url>"),
+        ("secret@example.com", "<redacted-url>"),
+        ("from secret.name+x@mail.example.org.", "from <redacted-url>."),
+        ("1https://example.com/secret", "<redacted-url>"),
+        ("-[NSURLSession connection:data:] + 4", "-[NSURLSession connection:data:] + 4"),
+        ("is it done?", "is it done?"),
+        ("resume_failed:com.apple.coreaudio.avfaudio#561015905", "resume_failed:com.apple.coreaudio.avfaudio#561015905"),
+        ("failed:SessionKit.SomeError#1:invalidManifest < NSPOSIXErrorDomain#2", "failed:SessionKit.SomeError#1:invalidManifest < NSPOSIXErrorDomain#2"),
+        ("AVFoundationErrorDomain#-11800 < NSOSStatusErrorDomain#-12842", "AVFoundationErrorDomain#-11800 < NSOSStatusErrorDomain#-12842"),
+        ("com.apple.speech.localspeechrecognition#201", "com.apple.speech.localspeechrecognition#201"),
+        ("(com.apple.x.y#7), com.apple.x.y#7:name.", "(com.apple.x.y#7), com.apple.x.y#7:name."),
+        (#"{\"cut\":\"https:\/\/example.com\/secret"#, #"{\"cut\":\"<redacted-url>"#),
+        (String(repeating: "a", count: 80_000), String(repeating: "a", count: 80_000)),
+        ("(example.com/secret)", "(<redacted-url>"),
+        ("failed:\texample.com/a\nexample.org/b", "failed:\t<redacted-url>\n<redacted-url>"),
+        ("url=example.com/a", "url=<redacted-url>"),
+        ("example.com/" + String(repeating: "a", count: 20_000), "<redacted-url>"),
+        ("", ""),
+        ("main.stuck", "main.stuck"),
+        ("playback.markComplete.hidden", "playback.markComplete.hidden"),
+        ("audio/mpeg", "audio/mpeg"),
+        ("SpokenMarginsApp/Gate1RootView.swift:12", "SpokenMarginsApp/Gate1RootView.swift:12"),
+        ("#3 SpokenMarginsApp 0x1a2b + 40 | #4 SwiftUI + 8", "#3 SpokenMarginsApp 0x1a2b + 40 | #4 SwiftUI + 8"),
+        ("12.5/30 MB", "12.5/30 MB"),
+        ("and/or", "and/or"),
+        ("0.1 (36) abc1234", "0.1 (36) abc1234"),
+        ("metadata: 3", "metadata: 3"),
+        ("data: none", "data: none"),
+    ]
+
+    func testAddressesAreRedactedInAnyCaseAndForm() {
+        for (input, expected) in Self.addresses {
+            XCTAssertEqual(DiagnosticsExport.redactedValue(input, salt: Self.salt), expected, String(input.prefix(60)))
+        }
+    }
+
+    func testTheEventLogsAreRedactedLikeEveryOtherValueAndStayJSON() throws {
+        let fields: [String: Any] = [
+            "url": "https://example.com/secret", "bare": "example.com/secret", "path": "/var/mobile/Family Taxes/secret.pdf",
+            "error": "The file \"secret plans.pdf\" couldn't be opened", "kept": "main.stuck", "n": 3,
+        ]
+        // The default writer escapes every slash, as the recorder's does.
+        let log = String(decoding: try JSONSerialization.data(withJSONObject: ["events": [fields]]), as: UTF8.self)
+        let entries = DiagnosticsExport.entries(
+            live: ["liveJSON": log], stored: ["voiceDownloads": log],
+            fixed: fixed(playbackEvents: log, developerRecording: log), salt: Self.salt
+        )
+        for key in ["playbackEvents", "developerRecording", "voiceDownloads", "liveJSON"] {
+            let text = try XCTUnwrap(entries[key])
+            let parsed = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any], key)
+            let event = try XCTUnwrap((parsed["events"] as? [[String: Any]])?.first)
+            XCTAssertFalse(event.values.contains { "\($0)".contains("secret") }, key)
+            XCTAssertEqual(event["kept"] as? String, "main.stuck", key)
+            XCTAssertEqual(event["n"] as? Int, 3, key)
+        }
+    }
+
     // MARK: Guard: the app's real keys
 
     /// Reads the app's own `diagnostics["…"]` key names from its sources, so a key added later is covered by the

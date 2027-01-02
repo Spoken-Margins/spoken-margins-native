@@ -1,7 +1,7 @@
 import Foundation
 
 /// Where a Lock Screen Mark waits for the live session screen (#2481). Each Mark is its own key, so writing a
-/// Mark and reading the waiting ones never race: `drain` removes only the keys it read, and a Mark written
+/// Mark and reading the waiting ones never race: `remove` takes only the keys it is given, and a Mark written
 /// meanwhile, from this process or another, waits for the next read (#2485 audit).
 ///
 /// Foundation only: the app and the widget extension compile this file directly, as the widget doesn't link
@@ -51,15 +51,20 @@ public struct LiveSessionMarkInbox {
         store.setMarkTime(date.timeIntervalSince1970, forKey: Self.keyPrefix + id.uuidString)
     }
 
-    /// Returns the waiting Marks, oldest first, and removes exactly those.
-    public func drain() -> [Date] {
-        var times: [Double] = []
+    /// The waiting Marks by key. Reading removes nothing: a Mark leaves the queue only through `remove`, once it is
+    /// saved or the filing rule has refused it (#7237). It holds nothing else, so a Mark taken out before its save is
+    /// lost when the save fails or the app is ended first.
+    public func waiting() -> [String: Date] {
+        var marks: [String: Date] = [:]
         for key in store.markKeys(prefix: Self.keyPrefix) {
             guard let time = store.markTime(forKey: key) else { continue }
-            times.append(time)
-            store.removeMark(forKey: key)
+            marks[key] = Date(timeIntervalSince1970: time)
         }
-        return times.sorted().map { Date(timeIntervalSince1970: $0) }
+        return marks
+    }
+
+    public func remove(_ keys: [String]) {
+        for key in keys { store.removeMark(forKey: key) }
     }
 }
 

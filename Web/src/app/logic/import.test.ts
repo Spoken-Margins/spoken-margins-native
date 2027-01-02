@@ -153,7 +153,7 @@ test('opened from a link, a Margin with no sender name is still a friend’s: it
   assert.deepEqual(placeImport(read({ title: 'T', guid: 'g-1' }), [show], [mine]).margins.map((m) => m.author), [undefined, undefined]);
 });
 
-test('a sender-less packet opened as a file is a friend’s; one out of a backup zip stays unsigned (#4226)', () => {
+test('a sender-less packet opened as a file is a friend’s; one from Restore a backup stays unsigned (#4226)', () => {
   assert.equal(unnamedAuthorFor('file'), 'Your friend');
   assert.equal(unnamedAuthorFor('link'), 'Your friend');
   assert.equal(unnamedAuthorFor('backup'), undefined);

@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.spokenmargins.design.OneLineName
 import com.spokenmargins.contracts.LibraryListing
 import com.spokenmargins.contracts.LibraryQuery
 import com.spokenmargins.contracts.LibraryRepository
@@ -216,7 +217,7 @@ private fun LibraryList(
                                 selected = byCollection == value,
                                 onClick = { byCollection = value; QueryStore.setByCollection(context, value) },
                                 shape = SegmentedButtonDefaults.itemShape(index, 2),
-                            ) { Text(label) }
+                            ) { OneLineName(label) }
                         }
                     }
                     if (hasChosenFilters(query)) Row(verticalAlignment = Alignment.CenterVertically) {

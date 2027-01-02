@@ -372,6 +372,27 @@ public enum LiveSessionFiling {
         }
         return (named + merged, removed)
     }
+
+    /// What a tidy that stopped between its saves and its removals left on disk (#7238): a Margin both in the quick
+    /// session it came from and in the session that took it. Read as not yet moved: the quick session's copy stays and
+    /// the other is left out, so the Margin shows once and the next `tidy` moves it again. The quick copy is the one
+    /// kept because it is the only one the app can have changed since. Nothing is written here.
+    /// A Margin whose other holder was saved as notes, or that no quick session holds, is left as it is.
+    public static func undoingHalfTidy(_ sessions: [String: LiveSession]) -> [String: LiveSession] {
+        // In `tidy`'s order: named sessions, then quick ones by start. A Margin only ever moves to an earlier one.
+        let open = sessions.values.filter { $0.savedItemId == nil }.sorted {
+            ($0.isQuick == true ? 1 : 0, $0.startedAt, $0.id) < ($1.isQuick == true ? 1 : 0, $1.startedAt, $1.id)
+        }
+        var source: [String: String] = [:]
+        for session in open where session.isQuick == true {
+            for margin in session.margins { source[margin.id] = session.id }
+        }
+        var result = sessions
+        for session in open {
+            result[session.id]?.margins.removeAll { source[$0.id].map { $0 != session.id } ?? false }
+        }
+        return result
+    }
 }
 
 extension LiveSession {

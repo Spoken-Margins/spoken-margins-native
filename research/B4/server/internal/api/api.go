@@ -40,6 +40,7 @@ import (
 	"spokenmargins.dev/bridge/internal/audience"
 	"spokenmargins.dev/bridge/internal/clubs"
 	"spokenmargins.dev/bridge/internal/config"
+	"spokenmargins.dev/bridge/internal/fairslots"
 	"spokenmargins.dev/bridge/internal/links"
 	"spokenmargins.dev/bridge/internal/maps"
 	"spokenmargins.dev/bridge/internal/quote"
@@ -78,6 +79,8 @@ const (
 	// maxConcurrentUploads keeps a burst of 2 MB transcript uploads inside
 	// the service's 128 MB memory limit.
 	maxConcurrentUploads = 4
+	// maxUploadsPerNetwork is how many of those one client network may hold.
+	maxUploadsPerNetwork = 2
 
 	// Public paths, relative to both the URL root and PublicDir.
 	PathConfig   = "/api/v1/config.json"
@@ -191,6 +194,9 @@ type Server struct {
 	// network cannot fill the clubs folder in less than a day. Reads are not counted, as link reads are not.
 	ClubWritesPerIPPerHour int
 	ClubBytesPerIPPerHour  int64
+	// ShareBytesPerNetworkPerDay caps the bytes of share links, and of answers to them, per client network
+	// and UTC day (client_limits.go). Zero means 300 MB each.
+	ShareBytesPerNetworkPerDay int
 	// StoryWritesPerIPPerHour caps story requests per client network and hour, zero meaning 60.
 	StoryWritesPerIPPerHour int
 
@@ -230,8 +236,10 @@ type Server struct {
 	clubBytes          byteWindow
 	linkSlots          chan struct{}
 	linkReports        map[linkReportKey]int
-	uploadSlots        chan struct{}
-	spoolSlots         chan struct{}
+	uploadSlots        fairslots.Pool
+	spoolSlots         fairslots.Pool
+	shareBytes         dayQuota
+	nearlyFull         dayNotes
 	keyWindow          window
 	logMu              sync.Mutex
 	tokenQuota         dayQuota
@@ -268,9 +276,10 @@ func (s *Server) init() {
 		if s.RelayPerIPPerHour == 0 {
 			s.RelayPerIPPerHour = 120
 		}
-		s.uploadSlots = make(chan struct{}, maxConcurrentUploads)
+		s.uploadSlots.Total, s.uploadSlots.PerKey = maxConcurrentUploads, maxUploadsPerNetwork
 		s.linkSlots = make(chan struct{}, 1)
-		s.spoolSlots = make(chan struct{}, spoolSlotCount)
+		s.spoolSlots.Total, s.spoolSlots.Reserve = spoolSlotCount, spoolSlotsKnown
+		s.spoolSlots.PerKey, s.spoolSlots.PerWide = spoolSlotsPerNetwork, spoolSlotsPerWide
 	})
 }
 
@@ -290,6 +299,16 @@ func (w *window) hit(key string, now time.Time, limit int) bool {
 	}
 	w.counts[key]++
 	return w.counts[key] <= limit
+}
+
+// refund gives back one hit, for a request the server itself could not take. When the
+// hour has turned since, it gives back one of the new hour's, if there is one.
+func (w *window) refund(key string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.counts[key] > 0 {
+		w.counts[key]--
+	}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -449,6 +468,7 @@ func (s *Server) Flush() error {
 	for k, n := range reports {
 		s.writeLine(s.AbuseLog, map[string]any{"hour": k.hour, "id": k.id, "reason": k.reason, "count": n})
 	}
+	s.noteStorage(s.Now())
 	return s.Store.Flush()
 }
 
@@ -800,7 +820,8 @@ func (s *Server) uploadTranscript(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusServiceUnavailable, "disabled")
 		return
 	}
-	if !s.mapWindow.hit(s.clientKey(r), s.Now(), s.MapUploadsPerIPPerHour) {
+	from := s.client(r)
+	if !s.mapWindow.hitClient(from, s.Now(), s.MapUploadsPerIPPerHour) {
 		fail(w, http.StatusTooManyRequests, "rate_limited")
 		return
 	}
@@ -814,13 +835,13 @@ func (s *Server) uploadTranscript(w http.ResponseWriter, r *http.Request) {
 		}
 		spend = func() error { return s.Tokens.Redeem(s.Now(), token, TokenPurposeMaps) }
 	}
-	select {
-	case s.uploadSlots <- struct{}{}:
-		defer func() { <-s.uploadSlots }()
-	default:
+	release, ok := s.uploadSlots.Try(from.slot(false))
+	if !ok {
+		s.mapWindow.refundClient(from)
 		fail(w, http.StatusServiceUnavailable, "busy")
 		return
 	}
+	defer release()
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maps.MaxTranscriptBytes))
 	if err != nil {
 		fail(w, http.StatusBadRequest, "too_large")

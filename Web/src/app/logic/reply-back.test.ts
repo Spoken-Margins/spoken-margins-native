@@ -8,7 +8,7 @@ import type { Margin } from '../../shared/model.ts';
 import { cueFor } from './arrival.ts';
 import {
   allPicked, candidateLabel, currentPicks, friendNames, nothingPickedReason, pickAll, pickedFromList, pickedMargins, preselected, replyBackOffer, nowCard,
-  savedFileNextStep, savedMarginCard, shareCaption, INTRO_SHARE_TITLE, selectAllLabel, selectAllTap, starredPicks, starredShareList, tooManyReason, whyNotShared,
+  deliveryLine, savedFileNextStep, savedMarginCard, shareCaption, INTRO_SHARE_TITLE, selectAllLabel, selectAllTap, starredPicks, starredShareList, tooManyReason, whyNotShared,
 } from './reply-back.ts';
 import { senderNameHint, sendRefusedNextStep } from './share-send.ts';
 import { shownStar, starTapWrites, withStar } from './star.ts';
@@ -232,6 +232,32 @@ test('#3784: after saving the file, the listener is told to send it, naming the 
   // A friend with no name is "your friend", never an empty hole in the sentence.
   const unnamed = replyBackOffer([{ ...friend(1), author: ' ' }, own('mine', '2026-11-02T10:00:00Z')]);
   assert.equal(savedFileNextStep(unnamed), 'Send this file to your friend in a message.');
+});
+
+test('#3902: a file holding an answer says how the friend can tell the listener it arrived, and never that silence means failure', () => {
+  const answer = (id: string, parent: Margin): Margin => own(id, '2026-11-02T10:00:00Z', { replyToId: parent.id });
+  const one = [friend(1), answer('r', friend(1))];
+  assert.equal(deliveryLine(one, ['r']), 'Spoken Margins can’t see when Ana opens it. Newer versions of the app give Ana a button to tell you it arrived.');
+
+  // Only the friends the written file answers are named: a friend it doesn't answer gets no button on their phone.
+  const two = [friend(1), friend(2, D2, 'Ben'), answer('r', friend(1)), answer('s', friend(2, D2, 'Ben'))];
+  assert.equal(deliveryLine(two, ['r']), 'Spoken Margins can’t see when Ana opens it. Newer versions of the app give Ana a button to tell you it arrived.');
+  assert.equal(deliveryLine(two, ['r', 's']), 'Spoken Margins can’t see when Ana and Ben open it. Newer versions of the app give them a button to tell you it arrived.');
+
+  const unnamed = [{ ...friend(1), author: ' ' }, answer('r', friend(1))];
+  assert.equal(deliveryLine(unnamed, ['r']), 'Spoken Margins can’t see when your friend opens it. Newer versions of the app give your friend a button to tell you it arrived.');
+});
+
+test('#3902: no line when the file answers nobody the app would offer the button to', () => {
+  const independent = own('o', '2026-11-02T10:00:00Z');
+  const reply = own('r', '2026-11-02T10:00:00Z', { replyToId: friend(1).id });
+  assert.equal(deliveryLine([friend(1), independent, reply], ['o']), undefined, 'the reply was left unticked');
+  assert.equal(deliveryLine([friend(1), independent], ['o']), undefined, 'no reply at all');
+  assert.equal(deliveryLine([friend(1), reply], []), undefined, 'nothing written');
+  assert.equal(deliveryLine([independent], ['o']), undefined, 'no friend');
+  assert.equal(deliveryLine([friend(1), own('x', '2026-11-02T10:00:00Z', { replyToId: packetMarginId(D2, 'zz') })], ['x']), undefined, 'the answered packet is not here');
+  assert.equal(deliveryLine([{ ...friend(1), fromIntro: true }, reply], ['r']), undefined, 'an introduction link names no one (#4784)');
+  assert.equal(deliveryLine([friend(1), reply], ['r'], true), undefined, 'a creator\'s audience link (#6012)');
 });
 
 test('#3784: a voice Margin row never reads "0:00"', () => {

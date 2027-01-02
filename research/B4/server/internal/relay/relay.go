@@ -11,7 +11,7 @@
 //     public feeds (not pages) for up to half an hour, dropped 15 minutes
 //     after the last ask by a sweep that runs every minute (the standing
 //     list's are the warmer's to keep), never a private-looking link, plus, for a host that answered 429 or 503 with
-//     Retry-After, the time it may be asked again (at most an hour). No cookie jar, and no header from the
+//     Retry-After, the time it may be asked again (at most 10 minutes). No cookie jar, and no header from the
 //     listener's request reaches the publisher: the outgoing request carries
 //     only a fixed User-Agent and Accept (and, from the cache, the
 //     publisher's own ETag and Last-Modified back). Only the content type
@@ -23,10 +23,12 @@
 //     socket's Control hook checks the address again just before connect.
 //     Every redirect hop goes through the same dialer, and there are at most
 //     five.
-//   - Abuse: 10 s for the whole fetch, 5 MB of body, feed and HTML content
-//     types only, and a cap on fetches in flight; a fetch that finds the cap
-//     full waits a few seconds for a slot before it answers busy. The per-client hourly
-//     limit is the API's (api.relayWindow).
+//   - Abuse: 10 s for the whole fetch, a floor on how slowly a body may
+//     arrive, 5 MB of body, feed and HTML content types only, and a cap on
+//     fetches in flight, shared fairly between client networks; a fetch that
+//     finds no slot waits a few seconds before it answers busy, and one whose
+//     callers have all gone is stopped. The per-client hourly limit is the
+//     API's (api.relayWindow).
 package relay
 
 import (
@@ -45,18 +47,29 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"spokenmargins.dev/bridge/internal/fairslots"
 )
 
 const (
 	DefaultTimeout       = 10 * time.Second
 	DefaultMaxBytes      = 5 << 20
 	DefaultMaxRedirects  = 5
-	DefaultMaxConcurrent = 4
+	DefaultMaxConcurrent = 12
+	// DefaultMaxPerClient is how many requests one client network may have
+	// in hand: two listeners behind one address, each refreshing three feeds
+	// at once. DefaultMaxPerWide is the same for an IPv6 /48.
+	DefaultMaxPerClient = 6
+	DefaultMaxPerWide   = 8
+	// A body still arriving after DefaultBodyGrace must have averaged
+	// DefaultBodyFloor bytes a second, or the fetch ends as a timeout.
+	DefaultBodyGrace = 5 * time.Second
+	DefaultBodyFloor = 4 << 10
 	// DefaultSlotWait is how long a fetch waits for one of the
 	// MaxConcurrent slots before it answers busy (#6541). One listener's
 	// refresh reads up to three feeds at once (Web refresh.ts), so two
 	// listeners refreshing together, or a link open during someone's
-	// refresh, would otherwise find the four slots full and fail at once.
+	// refresh, would otherwise find the slots full and fail at once.
 	// A feed read usually takes about a second, so a few seconds clears the
 	// overlap. The wait plus DefaultTimeout (13 s) leaves the web app's
 	// 15 s feed timeout (Web sources/apple.ts FEED_TIMEOUT_MS) about two
@@ -137,10 +150,22 @@ type Relay struct {
 	// SlotWait is how long a fetch waits for a free slot before ErrBusy
 	// (DefaultSlotWait when zero). A negative value never waits.
 	SlotWait time.Duration
+	// MaxPerClient, MaxPerWide, BodyGrace and BodyFloor are the defaults
+	// above when zero.
+	MaxPerClient int
+	MaxPerWide   int
+	BodyGrace    time.Duration
+	BodyFloor    int64
 
 	once   sync.Once
 	client *http.Client
-	slots  chan struct{}
+	// seats is every request in hand, per client network; slots is the
+	// fetches out at publishers. A request takes a seat before the cache is
+	// looked at, so whether a network has used up its share says nothing
+	// about what is stored; only a request that goes to a publisher needs a
+	// slot.
+	seats fairslots.Pool
+	slots fairslots.Pool
 
 	// The quote finder's range reads (audio.go): the same transport and
 	// redirect check with a timeout of their own.
@@ -173,7 +198,26 @@ func (r *Relay) init() {
 				return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 			}
 		}
-		r.slots = make(chan struct{}, r.MaxConcurrent)
+		if r.MaxPerClient == 0 {
+			r.MaxPerClient = DefaultMaxPerClient
+		}
+		if r.MaxPerWide == 0 {
+			r.MaxPerWide = DefaultMaxPerWide
+		}
+		if r.BodyGrace == 0 {
+			r.BodyGrace = DefaultBodyGrace
+		}
+		if r.BodyFloor == 0 {
+			r.BodyFloor = DefaultBodyFloor
+		}
+		r.slots.Total = r.MaxConcurrent
+		// Which network may go on is settled by its seat, so a slot is refused
+		// only when every one is taken.
+		r.slots.Crowded = func() bool { return false }
+		r.seats.PerKey, r.seats.PerWide = r.MaxPerClient, r.MaxPerWide
+		// Crowded at three quarters, which is more than one network or one /48
+		// may hold: one busy network alone never limits the others to one each.
+		r.seats.Crowded = func() bool { return r.slots.Used()*4 >= r.slots.Total*3 }
 		transport := &http.Transport{
 			// Never an environment proxy: it would dial for us, past the checks.
 			Proxy:               nil,
@@ -470,13 +514,22 @@ func (r *Relay) Fetch(ctx context.Context, raw string) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := r.takeSlot(ctx); err != nil {
+	leave, ok := r.seats.Take(ctx, clientOf(ctx), r.SlotWait)
+	if !ok {
+		return nil, ErrBusy
+	}
+	defer leave()
+	// Counted from here: others may join this fetch, and they should not get
+	// what is left of a wait for a seat.
+	giveUp := time.Now().Add(r.SlotWait)
+	if r.Cache != nil && Cacheable(raw) && Cacheable(u.String()) {
+		return r.Cache.fetch(ctx, r, u, giveUp)
+	}
+	free, err := r.takeSlot(ctx, giveUp)
+	if err != nil {
 		return nil, err
 	}
-	defer func() { <-r.slots }()
-	if r.Cache != nil && Cacheable(raw) && Cacheable(u.String()) {
-		return r.Cache.fetch(ctx, r, u)
-	}
+	defer free()
 	up, err := r.upstream(ctx, u, nil)
 	if err != nil {
 		return nil, err
@@ -495,8 +548,8 @@ type upstreamAnswer struct {
 	result *Result
 	// privateHop is true when any redirect hop was a private-looking link.
 	privateHop bool
-	// host answered: the last redirect hop's, which a Retry-After is about.
-	host string
+	// final answered: the last redirect hop, which a Retry-After is about.
+	final *url.URL
 }
 
 type privateHopKey struct{}
@@ -527,9 +580,9 @@ func (r *Relay) upstream(ctx context.Context, u *url.URL, cond *validators) (*up
 		return nil, classify(ctx, err)
 	}
 	defer resp.Body.Close()
-	ans := &upstreamAnswer{status: resp.StatusCode, header: resp.Header, host: u.Hostname()}
+	ans := &upstreamAnswer{status: resp.StatusCode, header: resp.Header, final: u}
 	if resp.Request != nil && resp.Request.URL != nil {
-		ans.host = resp.Request.URL.Hostname()
+		ans.final = resp.Request.URL
 	}
 	switch {
 	case resp.StatusCode == http.StatusNotModified && cond != nil,
@@ -546,7 +599,7 @@ func (r *Relay) upstream(ctx context.Context, u *url.URL, cond *validators) (*up
 	if resp.ContentLength > r.MaxBytes {
 		return nil, ErrTooLarge
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, r.MaxBytes+1))
+	body, err := r.readBody(resp.Body, cancel)
 	if err != nil {
 		return nil, classify(ctx, err)
 	}
@@ -566,29 +619,71 @@ func (r *Relay) upstream(ctx context.Context, u *url.URL, cond *validators) (*up
 	return ans, nil
 }
 
-// takeSlot waits up to SlotWait for one of the MaxConcurrent slots. Waiting
-// callers hold no slot and no connection, only a goroutine, and the API's
-// per-client limit bounds how many can wait. A caller that goes away while
-// waiting stops waiting.
-func (r *Relay) takeSlot(ctx context.Context) error {
-	select {
-	case r.slots <- struct{}{}:
-		return nil
-	default:
+type clientKey struct{}
+
+// WithClient marks a request with the client network it came from, as keyed
+// hashes, so the fetches in flight are shared fairly. A request without one
+// is not counted against any network.
+func WithClient(ctx context.Context, c fairslots.Client) context.Context {
+	return context.WithValue(ctx, clientKey{}, c)
+}
+
+func clientOf(ctx context.Context) fairslots.Client {
+	c, _ := ctx.Value(clientKey{}).(fairslots.Client)
+	return c
+}
+
+// takeSlot waits until giveUp for one of the MaxConcurrent slots. Waiting
+// callers hold no slot and no connection, only a goroutine and their seat,
+// so a network can't have more than MaxPerClient of them. A caller that goes
+// away while waiting stops waiting.
+func (r *Relay) takeSlot(ctx context.Context, giveUp time.Time) (free func(), err error) {
+	release, ok := r.slots.Take(ctx, fairslots.Client{}, time.Until(giveUp))
+	if !ok {
+		return nil, ErrBusy
 	}
-	if r.SlotWait < 0 {
-		return ErrBusy
-	}
-	timer := time.NewTimer(r.SlotWait)
-	defer timer.Stop()
-	select {
-	case r.slots <- struct{}{}:
-		return nil
-	case <-timer.C:
-		return ErrBusy
-	case <-ctx.Done():
-		return ErrBusy
-	}
+	return func() {
+		release()
+		// A network waiting for a seat may have been waiting for this.
+		r.seats.Wake()
+	}, nil
+}
+
+// readBody reads at most MaxBytes+1 bytes, and calls stop on a body that is
+// still arriving after BodyGrace at under BodyFloor bytes a second.
+func (r *Relay) readBody(body io.Reader, stop func()) ([]byte, error) {
+	counted := &countingReader{r: io.LimitReader(body, r.MaxBytes+1)}
+	start := time.Now()
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		t := time.NewTimer(r.BodyGrace)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+			}
+			if float64(counted.n.Load()) < float64(r.BodyFloor)*time.Since(start).Seconds() {
+				stop()
+				return
+			}
+			t.Reset(r.BodyGrace / 10)
+		}
+	}()
+	return io.ReadAll(counted)
+}
+
+type countingReader struct {
+	r io.Reader
+	n atomic.Int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n.Add(int64(n))
+	return n, err
 }
 
 func classify(ctx context.Context, err error) error {

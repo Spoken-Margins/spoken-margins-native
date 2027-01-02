@@ -169,7 +169,8 @@ final class DiagnosticsExportTests: XCTestCase {
             salt: Self.salt
         )
         let key = "sourceEntryImport:\(DiagnosticsExport.token("https://example.com/feed/1", salt: Self.salt))"
-        XCTAssertEqual(entries[key], "item:\(DiagnosticsExport.token(item, salt: Self.salt)),subscription:sub-1")
+        // The subscription id is a hash of the feed's address, so it is salted too (#7212).
+        XCTAssertEqual(entries[key], "item:\(DiagnosticsExport.token(item, salt: Self.salt)),subscription:\(DiagnosticsExport.token("sub-1", salt: Self.salt))")
     }
 
     func testKeysWithoutAnIdAndPerMarginKeysAreLeftAlone() {

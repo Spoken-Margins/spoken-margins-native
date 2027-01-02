@@ -322,6 +322,7 @@ final class Gate2CompactControlController {
     /// The playing item mixes with other apps' audio, on the listener's per-item choice (#6454).
     private var mixesWithOtherAudio = false
     private var lastPublishedSnapshot: CompactControlSnapshot?
+    private var playedItems = PlayedItemHistory()
     private var latestAppSnapshot: SessionSnapshot?
     /// Where the model's Skim plans land (#115), carried to the Lock Screen with the snapshot.
     private var latestSkimDestinations: (forward: Int?, backward: Int?) = (nil, nil)
@@ -659,8 +660,10 @@ final class Gate2CompactControlController {
             return
         }
         lastPublishedSnapshot = snapshot
+        // Noted for every publish: a mixing item keeps Now Playing off, and can be paused before Mix goes off (#7225).
+        let itemHasPlayed = playedItems.hasPlayed(itemId: snapshot.itemId, isPlaying: snapshot.status.isPlaybackActive)
         if nowPlayingEnabled {
-            liveSpeechNowPlaying.publish(snapshot)
+            liveSpeechNowPlaying.publish(snapshot, itemHasPlayed: itemHasPlayed, appIsInBackground: isAppInBackground())
         } else {
             liveSpeechNowPlaying.end()
         }
@@ -934,7 +937,10 @@ final class Gate2LiveActivityController: Gate2LiveActivityControlling {
         }
         let state = Gate2LiveActivityAttributes.ContentState(
             title: snapshot.title ?? "Spoken Margins",
-            chapterTitle: snapshot.chapterTitle ?? "Session",
+            // A repeat of the title is left blank, not removed: the line keeps its height, so no button moves when
+            // the paused prompt takes it (#7146, #6478).
+            chapterTitle: PlaybackSourceLabels.repeatsTitle(snapshot.chapterTitle, title: snapshot.title)
+                ? "\u{00A0}" : snapshot.chapterTitle ?? "Session",
             nextChapterTitle: nextNavigation?.title,
             nextChapterId: nextNavigation?.targetID,
             nextNavigationKind: nextNavigation?.kind,
@@ -1241,7 +1247,7 @@ private final class Gate2LiveSpeechNowPlayingController {
     private var remoteCommandTargets: [(command: MPRemoteCommand, target: Any)] = []
     #endif
 
-    func publish(_ snapshot: CompactControlSnapshot) {
+    func publish(_ snapshot: CompactControlSnapshot, itemHasPlayed: Bool, appIsInBackground: Bool) {
         #if canImport(MediaPlayer)
         let publishesLiveSpeech = Gate2LiveSpeechNowPlayingPolicy.isLiveSpeech(snapshot)
         let publishesNativeMediaMetadata = Gate2NativeMediaNowPlayingPolicy.shouldPublish(snapshot)
@@ -1271,7 +1277,7 @@ private final class Gate2LiveSpeechNowPlayingController {
         }
         if publishesLiveSpeech {
             MainThreadOperationLabels.shared.scoped("nowPlaying.installCommands") { installRemoteCommandHandlersIfNeeded() }
-            activatePlaybackAudioSessionIfNeeded(for: snapshot)
+            activatePlaybackAudioSessionIfNeeded(for: snapshot, itemHasPlayed: itemHasPlayed, appIsInBackground: appIsInBackground)
         } else {
             // The native AVPlayer route remains the transport-command owner. This
             // controller republishes metadata so its system Now Playing card does
@@ -1291,11 +1297,13 @@ private final class Gate2LiveSpeechNowPlayingController {
         )
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: snapshot.title ?? "Spoken Margins",
-            MPMediaItemPropertyAlbumTitle: snapshot.chapterTitle ?? "Session",
             MPMediaItemPropertyArtist: presentation.loadingLine ?? "Spoken Margins",
             MPNowPlayingInfoPropertyPlaybackRate: presentation.playbackRate,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue
         ]
+        if !PlaybackSourceLabels.repeatsTitle(snapshot.chapterTitle, title: snapshot.title) {
+            info[MPMediaItemPropertyAlbumTitle] = snapshot.chapterTitle ?? "Session"
+        }
         if let elapsedSeconds = timeline.elapsedSeconds,
            let durationSeconds = timeline.durationSeconds {
             info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsedSeconds
@@ -1403,7 +1411,9 @@ private final class Gate2LiveSpeechNowPlayingController {
     /// Takes the playback route for live speech. `setActive(true)` waits on the audio daemon, and a play tap's status
     /// changes asked for it several times on the main thread: one tap froze the app for 4.3 s (#2967). It now runs on
     /// its own queue. A newer request replaces one still waiting, and a pause or end drops it.
-    private func activatePlaybackAudioSessionIfNeeded(for snapshot: CompactControlSnapshot) {
+    private func activatePlaybackAudioSessionIfNeeded(
+        for snapshot: CompactControlSnapshot, itemHasPlayed: Bool, appIsInBackground: Bool
+    ) {
         #if canImport(AVFoundation) && os(iOS)
         guard snapshot.status.isPlaybackActive || snapshot.status == .paused else {
             audioSessionActivation.cancelPending()
@@ -1420,8 +1430,12 @@ private final class Gate2LiveSpeechNowPlayingController {
                 )
                 guard !current.isCapturing else { return }
                 // A paused item doesn't take the route from another app: coming back to the app with Spotify playing
-                // used to stop Spotify here (#6326). The listener's Play takes it, with the mixing they chose.
-                guard PausedItemRoutePolicy.mayTakeRoute(itemIsPlaying: itemIsPlaying, otherAudioIsPlaying: session.isOtherAudioPlaying) else { return }
+                // used to stop Spotify here (#6326), and a just-paused article asked for the session back while the
+                // app that interrupted it was still silent (#7225). The listener's Play takes it.
+                guard PausedItemRoutePolicy.mayTakeRoute(
+                    itemIsPlaying: itemIsPlaying, itemHasPlayed: itemHasPlayed,
+                    appIsInBackground: appIsInBackground, otherAudioIsPlaying: session.isOtherAudioPlaying
+                ) else { return }
                 try PlaybackAudioSessionPolicy.ensurePlaybackCategory(options: [], session: session)
                 try session.setActive(true)
                 failure = nil

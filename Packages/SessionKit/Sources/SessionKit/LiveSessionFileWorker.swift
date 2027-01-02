@@ -65,6 +65,8 @@ public actor LiveSessionFileWorker {
         public var filed: [FiledMargin] = []
         public var placements: [PlayerPlacement] = []
         public var answers: [WatchMarginAnswer] = []
+        /// Lock Screen Marks whose save failed, by Margin id: they must stay queued (#7237).
+        public var unsavedMarkIds: Set<String> = []
         /// True when a stored session changed.
         public var changed = false
 
@@ -214,7 +216,8 @@ public actor LiveSessionFileWorker {
         guard let collection else { return [:] }
         try? collection.migrateLegacyCurrent()
         deletions = collection.loadDeletions()
-        let loaded = Dictionary(collection.loadAll().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let loaded = LiveSessionFiling.undoingHalfTidy(
+            Dictionary(collection.loadAll().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }))
         cache = loaded
         return loaded
     }
@@ -319,6 +322,7 @@ public actor LiveSessionFileWorker {
     public func discard(sessionId: String, generation: Int, now: Date = Date()) {
         guard let collection, generation > writtenGeneration[sessionId, default: 0] else { return }
         writtenGeneration[sessionId] = generation
+        if let session = sessions()[sessionId] { scrub(Set(session.margins.map(\.id)), keeping: sessionId) }
         var all = sessions()
         if let session = all[sessionId] {
             deletions.sessions.append(.init(id: sessionId, startedAt: session.startedAt, endedAt: session.endedAt ?? now))
@@ -342,7 +346,23 @@ public actor LiveSessionFileWorker {
         sessions()
         deletions.marginIds.insert(id)
         try? collection.saveDeletions(deletions)
+        scrub([id])
         for sessionId in unseenMargins.keys { unseenMargins[sessionId]?[id] = nil }
+    }
+
+    /// Takes deleted Margins out of every unsaved session's file, the second copy a stopped `tidy` can leave there
+    /// included (#7238): that copy is hidden while its quick session holds the Margin, and would come back once the
+    /// quick copy is deleted. `keeping` names a session about to be removed whole.
+    func scrub(_ ids: Set<String>, keeping: String? = nil) {
+        guard let collection else { return }
+        for var session in collection.loadAll() where session.id != keeping && session.savedItemId == nil
+            && session.margins.contains(where: { ids.contains($0.id) }) {
+            session.margins.removeAll { ids.contains($0.id) }
+            try? collection.save(session)
+        }
+        for (key, before) in cache ?? [:] where key != keeping && before.savedItemId == nil {
+            cache?[key]?.margins.removeAll { ids.contains($0.id) }
+        }
     }
 
     /// The session became a Library item. It stays in the store, takes no new Margins and leaves `current.json`.
@@ -630,10 +650,13 @@ public actor LiveSessionFileWorker {
         now: Date = Date()
     ) -> Pass {
         var pass = Pass()
-        guard collection != nil else { return pass }
+        guard collection != nil else {
+            pass.unsavedMarkIds = Set(times.map(Self.markId))
+            return pass
+        }
         sessions()
         for time in times {
-            let id = "mark-\(Int((time.timeIntervalSince1970 * 1_000).rounded()))"
+            let id = Self.markId(time)
             let margin = LiveSessionMargin(id: id, text: "", markedAt: time, isBlindMark: true)
             let incoming = LiveSessionFiling.Incoming(marginId: id, markedAt: time)
             let decision = LiveSessionFiling.decide(incoming, sessions: candidates(), deletions: deletions, playerRuns: playerRuns, now: now)
@@ -645,10 +668,19 @@ public actor LiveSessionFileWorker {
                 ))
                 continue
             }
-            if (try? place(margin, by: decision, playingThen: hint)) != nil { pass.changed = true }
+            do {
+                if try place(margin, by: decision, playingThen: hint) != nil { pass.changed = true }
+            } catch {
+                pass.unsavedMarkIds.insert(id)
+            }
         }
         tidy(now: now, pass: &pass)
         return pass
+    }
+
+    /// A Lock Screen Mark's Margin id, from its tap time, so a Mark read again is the same Margin.
+    static func markId(_ time: Date) -> String {
+        "mark-\(Int((time.timeIntervalSince1970 * 1_000).rounded()))"
     }
 
     /// Files a Mark tapped on the Watch (#6527): a blind Margin with no words and no recording, by the rule for a Watch
@@ -941,20 +973,32 @@ public actor LiveSessionFileWorker {
         return target
     }
 
+    /// Saves first and removes after (#7238): a quick session's file goes only once every session that took its Margins
+    /// is on disk. A save that fails removes nothing, and a later pass tidies again.
     private func tidy(now: Date, pass: inout Pass) {
+        guard let collection else { return }
         let all = Array(sessions().values)
         let (kept, removed) = LiveSessionFiling.tidy(all, now: now)
         let byId = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let changed = kept.filter { byId[$0.id] != $0 }
         guard !changed.isEmpty || !removed.isEmpty else { return }
-        for session in changed { if let before = byId[session.id] { noteUnseen(from: before, to: session) } }
+        // `changed` keeps `tidy`'s order, named sessions first, so a Margin is written where it went before the quick
+        // session it came from is rewritten without it. One at a time: whatever was written is told to the screen even
+        // when a later write fails, or its next save would write the session back without what it just took.
+        for session in changed {
+            do { try saveFiles([session]) } catch {
+                cache = LiveSessionFiling.undoingHalfTidy(storedSessions())
+                return
+            }
+            if let before = byId[session.id] { noteUnseen(from: before, to: session) }
+        }
         for id in removed {
             cache?[id] = nil
-            collection?.remove(id: id)
+            collection.remove(id: id)
             unseenMargins[id] = nil
             unseenTranscripts[id] = nil
         }
-        try? persist(changed)
+        try? collection.writeLegacyMirror(Array(sessions().values))
         pass.changed = true
     }
 
@@ -1112,6 +1156,13 @@ public actor LiveSessionFileWorker {
 
     func persist(_ changed: [LiveSession]) throws {
         guard let collection else { return }
+        try saveFiles(changed)
+        try collection.writeLegacyMirror(Array(storedSessions().values))
+    }
+
+    /// The session files and the cache, without `current.json`. Writes in the order given and stops at the first failure.
+    private func saveFiles(_ changed: [LiveSession]) throws {
+        guard let collection else { return }
         var all = storedSessions()
         for var session in changed {
             // A Margin filed late into a session that ended itself moves its end, whichever path filed it (#5628).
@@ -1120,7 +1171,6 @@ public actor LiveSessionFileWorker {
             all[session.id] = session
         }
         cache = all
-        try collection.writeLegacyMirror(Array(all.values))
     }
 
     // MARK: Margins the screen hasn't seen

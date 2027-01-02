@@ -15,8 +15,12 @@ final class MarginWayTipController: ObservableObject {
     static let storageKey = "marginWayTipsV1"
 
     /// A save is waiting for a calm Now pane. Not stored: an unshown tip is forgotten at the next launch.
-    @Published private(set) var isArmed = false
+    var isArmed: Bool { wayIsArmed || pausesWaiting != nil }
+    @Published private var wayIsArmed = false
     @Published private(set) var current: MarginWayTip?
+    /// A saved Margin with pauses to take out, waiting for its card (#7152), then the one the card is about.
+    @Published private var pausesWaiting: PauseComparisonMargin?
+    private(set) var pausesMargin: PauseComparisonMargin?
 
     private let defaults: UserDefaults
     private let day: () -> String
@@ -43,15 +47,32 @@ final class MarginWayTipController: ObservableObject {
 
     /// A Margin was saved. The first one never earns a tip: it has its own play-back and questions (#4713).
     func marginSaved(hadSavedBefore: Bool) {
-        if hadSavedBefore { isArmed = true }
+        if hadSavedBefore { wayIsArmed = true }
+    }
+
+    var mayStillOfferPauses: Bool { !history.isRetired(.hearPauses) }
+
+    /// The words of a just-saved Margin arrived, and a share would take pauses out of it (#7152). The first Margin may
+    /// earn this one: the slot already waits for that Margin's own play-back and questions.
+    func offerPauses(_ comparison: MarginPauseComparison, in margin: PauseComparisonMargin, hasAnsweredShareQuestion: Bool) {
+        guard history.offersPauses(comparison, hasAnsweredShareQuestion: hasAnsweredShareQuestion) else { return }
+        pausesWaiting = margin
+    }
+
+    /// The first-share question was answered, here or on the share screen: nothing is left to offer.
+    func shareQuestionAnswered() {
+        pausesWaiting = nil
+        used(.hearPauses)
     }
 
     /// The Now pane is calm and on screen.
     func present(in context: MarginWayTipContext) {
         guard isArmed, current == nil else { return }
-        isArmed = false
+        wayIsArmed = false
         let today = day()
-        guard let tip = history.next(in: context, day: today) else { return }
+        pausesMargin = pausesWaiting
+        pausesWaiting = nil
+        guard let tip = pausesMargin == nil ? history.next(in: context, day: today) : .hearPauses else { return }
         history.shown(tip, day: today)
         current = tip
         announced = false
@@ -71,6 +92,7 @@ final class MarginWayTipController: ObservableObject {
 
     /// A recording or another item took over: the card leaves, and may come back another day.
     func leave() {
+        pausesWaiting = nil // it was about the Margin just left
         current = nil
     }
 
@@ -92,6 +114,7 @@ struct MarginWayTipSlot: View {
     @ObservedObject private var controller = MarginWayTipController.shared
     @ObservedObject private var speechAsk = SpeechAskController.shared
     @State private var sheet: MarginWayTip?
+    @State private var pauses: PauseComparisonRequest?
     @State private var playbackTick = 0
 
     private var isCalm: Bool {
@@ -110,7 +133,7 @@ struct MarginWayTipSlot: View {
         let calm = (controller.isArmed || controller.current != nil) && isCalm
         VStack(spacing: 0) {
             if calm, let tip = controller.current {
-                MarginWayTipCard(tip: tip, open: { sheet = tip; controller.dismiss() }, dismiss: controller.dismiss)
+                MarginWayTipCard(tip: tip, open: { openTip(tip) }, dismiss: controller.dismiss)
                     .onAppear {
                         if controller.shouldAnnounce() { AccessibilityNotification.Announcement(tip.words).post() }
                     }
@@ -130,7 +153,8 @@ struct MarginWayTipSlot: View {
             }
         }
         // A moment of quiet first, so a tip never flashes ahead of the save's own play-back or cards.
-        .task(id: calm && controller.isArmed) {
+        // `current`: an offer that came while another tip showed takes its turn once that one is gone.
+        .task(id: calm && controller.isArmed && controller.current == nil) {
             guard calm, controller.isArmed else { return }
             try? await Task.sleep(for: .seconds(1.5))
             guard !Task.isCancelled else { return }
@@ -154,6 +178,16 @@ struct MarginWayTipSlot: View {
                 }
             }
         }
+        .pauseComparisonSheet($pauses, services: { model.pauseComparisonServices })
+    }
+
+    private func openTip(_ tip: MarginWayTip) {
+        if tip == .hearPauses {
+            pauses = controller.pausesMargin.map { PauseComparisonRequest(source: .margin($0)) }
+        } else {
+            sheet = tip
+        }
+        controller.dismiss()
     }
 
     static func context() -> MarginWayTipContext {
@@ -203,7 +237,7 @@ struct MarginWayTipCard: View {
         HStack(spacing: 12) {
             // At accessibility sizes the words need the room.
             if !dynamicTypeSize.isAccessibilitySize {
-                picture
+                if tip == .hearPauses { PauseTipPicture() } else { picture }
             }
             VStack(alignment: .leading, spacing: 0) {
                 Text(tip.words)
@@ -256,6 +290,7 @@ struct MarginWayTipCard: View {
         case .headphones: ("airpods", "2.circle")
         case .backTap: ("iphone.radiowaves.left.and.right", "mic.fill")
         case .watch: ("applewatch", "mic.fill")
+        case .hearPauses: ("waveform", "scissors") // drawn by PauseTipPicture
         }
     }
 

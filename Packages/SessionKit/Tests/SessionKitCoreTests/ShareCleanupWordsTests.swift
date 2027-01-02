@@ -30,7 +30,7 @@ final class ShareCleanupWordsTests: XCTestCase {
         XCTAssertNil(ShareCleanupWords.cardLine(.cannotClean))
         XCTAssertNil(ShareCleanupWords.cardLine(.canClean))
         XCTAssertEqual(ShareCleanupWords.cardLine(.cleaning), "Removing ums and pauses…")
-        XCTAssertEqual(ShareCleanupWords.cardLine(.cleaned), "Ums and long pauses removed. Tap a word or pause below to put it back.")
+        XCTAssertEqual(ShareCleanupWords.cardLine(.cleaned), "Long pauses shortened, and the ums it caught removed. Tap a word or pause below to put it back.")
         XCTAssertFalse((ShareCleanupWords.cardLine(.cannotClean) ?? "").contains("word-level timing"))
     }
 
@@ -69,5 +69,19 @@ final class ShareCleanupWordsTests: XCTestCase {
         XCTAssertEqual(ShareCleanupWords.alertDecline, "Not now")
         XCTAssertTrue(ShareCleanupWords.alertMessage.contains("Your recording on this iPhone stays as it is."))
         XCTAssertTrue(ShareCleanupWords.alertMessage.contains("turn off Remove ums and long pauses at the top of this screen"))
+    }
+
+    /// Speech recognition misses many ums, so no sentence may say they all go (#7152).
+    func testNoSentencePromisesEveryUmGoes() {
+        let sentences = [
+            ShareCleanupWords.switchCaption(isOn: true), ShareCleanupWords.alertMessage, ShareCleanupWords.cleanButtonHint,
+            ShareCleanupWords.cleaned, ShareReviewCardWords.captionWithoutUms,
+            SpokenNoteCleanWords.caption(.untilPlayed, version: .withoutUms).line,
+            SpokenNoteCleanWords.caption(.ready(recordedMs: 60_000, versionMs: 50_000), version: .withoutUms).line
+        ]
+        for sentence in sentences {
+            XCTAssertTrue(sentence.contains("ums it catches") || sentence.contains("ums it caught"), sentence)
+            XCTAssertFalse(sentence.lowercased().contains("filler"), sentence)
+        }
     }
 }

@@ -904,6 +904,17 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
     private var unspokenUtterances: [(utterance: AVSpeechUtterance, isNarration: Bool)] = []
     /// Counts handovers; a warm-up that answers after a newer start or a stop finds a different number.
     private var handOverGeneration = 0
+    /// Whether the current synthesizer was ever given anything to say. Until it has, it can't be speaking.
+    private var handedToSynthesizer = false
+    /// Asks a synthesizer whether it is speaking. Tests count the questions.
+    var readIsSpeaking: (AVSpeechSynthesizer) -> Bool = { $0.isSpeaking }
+
+    /// `isSpeaking` waits on the speech service: 10 to 50 ms a time on the main thread, several times in one press of
+    /// Play (#5741). So nothing here asks it directly: this skips the question when the answer can only be no.
+    private var synthesizerIsSpeaking: Bool { handedToSynthesizer && readIsSpeaking(synthesizer) }
+
+    /// Narration still queued or being spoken, or a preview being spoken. The queue answers first, for free.
+    private var hasSpeechQueuedOrSpeaking: Bool { !chunksByUtteranceId.isEmpty || synthesizerIsSpeaking }
     #endif
 
     public override init() {
@@ -986,8 +997,8 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
         speechRate = updatedRate
         #if canImport(AVFoundation)
         // A start still waiting for the engine (#5620) is rebuilt too, so it speaks with the new setting.
-        guard synthesizer.isSpeaking || unspokenUtterances.contains(where: \.isNarration),
-              !paused,
+        guard !paused,
+              unspokenUtterances.contains(where: \.isNarration) || synthesizerIsSpeaking,
               let targetId = lastTargetId else { return }
         let restartOffset = currentOffset ?? lastStartOffset
         try play(targetId: targetId, from: restartOffset)
@@ -1008,7 +1019,7 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
         guard chunks.allSatisfy({ SpeechTextNormalizer.isSystemSpeechSafe($0.spokenText) }) else {
             throw SessionKitError.invalidCommandForState("system_speech_projection_unsafe")
         }
-        if synthesizer.isSpeaking || paused || !chunksByUtteranceId.isEmpty {
+        if paused || hasSpeechQueuedOrSpeaking {
             replaceSynthesizer()
         }
         #if os(iOS)
@@ -1057,7 +1068,7 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
             return .pending
         }
         #if canImport(AVFoundation)
-        if synthesizer.isSpeaking, lastTargetId == targetId {
+        if lastTargetId == targetId, synthesizerIsSpeaking {
             return .confirmed
         }
         #endif
@@ -1070,7 +1081,7 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
         guard !textToSpeak.isEmpty else {
             throw SessionKitError.invalidCommandForState("preview_text_empty")
         }
-        if synthesizer.isSpeaking || !chunksByUtteranceId.isEmpty { replaceSynthesizer() }
+        if hasSpeechQueuedOrSpeaking { replaceSynthesizer() }
         resetPlaybackStateForPreview()
         #if os(iOS)
         try PlaybackAudioSessionPolicy.ensurePlaybackCategory(options: [.duckOthers])
@@ -1098,7 +1109,7 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
 
     public func pause() throws {
         #if canImport(AVFoundation)
-        if synthesizer.isSpeaking || !chunksByUtteranceId.isEmpty || !unspokenUtterances.isEmpty {
+        if !unspokenUtterances.isEmpty || hasSpeechQueuedOrSpeaking {
             paused = true
             replaceSynthesizer()
             #if os(iOS)
@@ -1111,7 +1122,7 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
     public func setMixesWithOtherAudio(_ enabled: Bool) throws {
         mixesWithOtherAudio = enabled
         #if canImport(AVFoundation) && os(iOS)
-        guard !paused, synthesizer.isSpeaking || !chunksByUtteranceId.isEmpty else { return }
+        guard !paused, hasSpeechQueuedOrSpeaking else { return }
         try PlaybackAudioSessionPolicy.ensurePlaybackCategory(
             options: PlaybackAudioSessionPolicy.options(mixes: enabled, lowersBackground: lowersBackgroundAudio)
         )
@@ -1130,8 +1141,8 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
         playbackVolume = clamped
         #if canImport(AVFoundation)
         // A start still waiting for the engine (#5620) is rebuilt too, so it speaks with the new setting.
-        guard synthesizer.isSpeaking || unspokenUtterances.contains(where: \.isNarration),
-              !paused,
+        guard !paused,
+              unspokenUtterances.contains(where: \.isNarration) || synthesizerIsSpeaking,
               let targetId = lastTargetId else { return }
         let restartOffset = currentOffset ?? lastStartOffset
         try play(targetId: targetId, from: restartOffset)
@@ -1144,7 +1155,7 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
     public var diagnosticIntent: String {
         if paused { return "paused" }
         #if canImport(AVFoundation)
-        if synthesizer.isSpeaking || !chunksByUtteranceId.isEmpty { return "playing" }
+        if hasSpeechQueuedOrSpeaking { return "playing" }
         #endif
         return "stopped"
     }
@@ -1246,6 +1257,7 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
             }
             return
         }
+        handedToSynthesizer = true
         for entry in utterances {
             if entry.isNarration {
                 speakNarration(synthesizer, entry.utterance)
@@ -1262,6 +1274,7 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
         synthesizer.delegate = nil
         synthesizer.stopSpeaking(at: .immediate)
         synthesizer = AVSpeechSynthesizer()
+        handedToSynthesizer = false
         handOverGeneration &+= 1
         unspokenUtterances.removeAll()
         activeUtterance = nil
