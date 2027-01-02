@@ -403,59 +403,6 @@ def main():
     out = parser.parse_args().out
     out.mkdir(parents=True, exist_ok=True)
     journey = Journey(out)
-    if True:  # TEMPORARY (#7188): only the tab bar at 200% text, then stop.
-        shell("settings", "put", "system", "font_scale", "2.0")
-        time.sleep(5)
-        journey.open_app()
-        bad = []
-        try:
-            for attempt in range(3):
-                if find(journey.screen(), "Settings"):
-                    break
-                journey.tap("Skip the guide", "Skip")
-            for tab in ("Library", "Following", "Margins", "Settings"):
-                journey.tap(tab)
-                time.sleep(3)
-                xml = journey.dump()
-                journey.last = xml
-                journey.shot(f"tab-{tab}")
-                # The tab's own name is the lowest node with that text.
-                boxes = {}
-                for node in ET.fromstring(xml).iter("node"):
-                    if node.get("text") in ("Library", "Following", "Margins", "Settings"):
-                        left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
-                        name = node.get("text")
-                        if name not in boxes or top > boxes[name][1]:
-                            boxes[name] = (left, top, right, bottom)
-                sizes = {n: (r - l, b - t) for n, (l, t, r, b) in boxes.items()}
-                journey.say(f"{tab}: tab names (width, height) {sizes}")
-                if len(sizes) != 4 or max(h for _, h in sizes.values()) > 1.5 * min(h for _, h in sizes.values()):
-                    bad.append(tab)
-            # The player's own tabs, with something shared to play.
-            shell("am", "start", "-W", "-n", SHARE, "-a", "android.intent.action.SEND", "-t", "text/plain",
-                  "--es", "android.intent.extra.SUBJECT", TITLE, "--es", "android.intent.extra.TEXT", TEXT)
-            journey.wait("Added to Library")
-            journey.tap("Done")
-            journey.open_app()
-            journey.tap("Library")
-            journey.tap(re.escape(f"Play {TITLE}"), re.escape(TITLE) + r".*")
-            journey.tap("Start listening")
-            time.sleep(5)
-            if not find(journey.screen(), "Timeline"):
-                journey.tap(re.escape(TITLE) + r".*")  # the mini player
-            journey.wait("Timeline")
-            time.sleep(5)
-            xml = journey.dump() or journey.last
-            journey.last = xml
-            journey.shot("player-tabs")
-            journey.say("PASS" if not bad else f"FAIL: {bad}")
-            return 1 if bad else 0
-        except Failed as error:
-            journey.say(f"FAIL: {error}")
-            journey.shot("failed")
-            return 1
-        finally:
-            (out / "logcat.txt").write_bytes(adb("logcat", "-d", binary=True, check=False))
     try:
         adb("logcat", "-c", check=False)
         journey.run()
