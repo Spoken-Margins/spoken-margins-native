@@ -1,0 +1,111 @@
+# Put merged web server rules live after the owner's Approve, with no sudo at a terminal (#7025).
+#
+# Until now the Caddy blocks in research/B4/deploy/ reached the server only when someone ran deploy.sh with the sudo
+# password, so merged rules sat: a blank quote link page (#7025), the Content-Security-Policy (#6272) and HSTS (#6194).
+# Now a merge that touches them starts this run:
+#   1. `preview` (environment `server-deploy`, the tools key, no reviewer): `caddy <sha> --dry-run` on the box, which
+#      validates the new Caddyfile and prints the changed lines to the run page.
+#   2. `deploy` (environment `smserver-deploy`: the owner is the required reviewer, main only) waits for his Approve,
+#      checks the environment really gates it (ops/server-deploy/smserver_gate.py), then sends `caddy <sha>` over the
+#      server key. The box backs the Caddyfile up, reloads Caddy, and puts the old one back if a site answers
+#      differently. ops/server-deploy/README.md has the rest.
+#
+# Trust: the same as smserver-deploy.yml. Only main deploys; no pull_request, issue_comment or workflow_run trigger,
+# ever. No agent approves a run here (OWNER.md, and the hook in .claude/settings.json).
+#
+# Cost and catch: per merge that touches a Caddy file (a few a month), about a minute of free hosted Linux and one
+# owner tap. It catches web server rules that merge and never go live, as three have. Waste signal: a month with no run.
+name: caddy-deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'research/B4/deploy/caddy-global.caddy'
+      - 'research/B4/deploy/caddy-site.caddy'
+      - 'research/B4/deploy/caddy-legacy-site.caddy'
+      - 'research/B4/deploy/caddy-www.caddy'
+      - 'research/B4/deploy/caddy-legacy-web.caddy'
+      - 'research/B4/deploy/caddy-web.caddy'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Preview only; never asks for an Approve'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: caddy-deploy${{ inputs.dry_run && '-dry-run' || '' }}
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: github.repository == 'Spoken-Margins/spoken-margins-native' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: server-deploy
+    timeout-minutes: 8
+    steps:
+      - name: Check the ref
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::main only"; exit 1; }'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: ops/server-deploy
+      - name: Dry run on the box (tools key; changes nothing)
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          trap 'rm -f ~/.ssh/deploy_key' EXIT
+          ops/server-deploy/wait-for-server.sh "$DEPLOY_HOST"
+          rc=0
+          ssh -i ~/.ssh/deploy_key -o ConnectTimeout=20 -o ConnectionAttempts=3 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            "smci@${DEPLOY_HOST}" "caddy $GITHUB_SHA --dry-run" > "$RUNNER_TEMP/box.txt" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/box.txt"
+          { echo "## Web server rules preview"; echo; echo '```'; sed -n '1,300p' "$RUNNER_TEMP/box.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          [ "$rc" = 0 ] || { echo "::error::the box's dry run failed"; exit 1; }
+
+  deploy:
+    needs: preview
+    if: github.ref == 'refs/heads/main' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    environment: smserver-deploy
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read  # this run's approvals, for the gate check
+    steps:
+      - name: Check the ref
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::main only"; exit 1; }'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: ops/server-deploy
+      # GitHub creates a missing environment with no rules on first use, so this job running proves nothing.
+      - name: Check that the owner approved this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        run: python3 ops/server-deploy/smserver_gate.py --run-id "$RUN_ID"
+      - name: Deploy on the box (server key)
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          trap 'rm -f ~/.ssh/deploy_key' EXIT
+          ops/server-deploy/wait-for-server.sh "$DEPLOY_HOST"
+          ssh -i ~/.ssh/deploy_key -o ConnectTimeout=20 -o ConnectionAttempts=3 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            "smci@${DEPLOY_HOST}" "caddy $GITHUB_SHA"

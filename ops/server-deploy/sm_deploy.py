@@ -9,9 +9,9 @@ It accepts exactly one of two argument shapes:
     sm-deploy --key <class> <target> <sha>
     sm-deploy --key <class> <target> <sha> --dry-run
 
-`<class>` is `tools` (the tools key, no approval: the four VPS tools, and `smserver` only with --dry-run) or
-`server` (the server key, released by the `smserver-deploy` environment only after the owner's Approve: `smserver`
-and the switches in SWITCHES). `<sha>` is 40 hex. Anything else is refused: no other flag, no second --key, no
+`<class>` is `tools` (the tools key, no approval: the four VPS tools, and `smserver` and `caddy` only with
+--dry-run) or `server` (the server key, released by the `smserver-deploy` environment only after the owner's
+Approve: `smserver`, `caddy` and the switches in SWITCHES). `<sha>` is 40 hex. Anything else is refused: no other flag, no second --key, no
 other order.
 
 It refuses any sha that is not already an ancestor of main (or main itself). For a tool it fetches only the files
@@ -20,10 +20,16 @@ timer that is off. For `smserver` it fetches the server source and two unit file
 binary on this box as the no-login `smbuild` user with no network, keeps the running binary, unit and journald conf
 as `.previous`, installs, restarts and health-checks on loopback, and puts the previous files back on failure. A
 switch target runs exactly `smserver switch -public <root> <name> on|off` as `smserver`. It never touches a secret
-under /etc/sm-* or /etc/smserver, nor Caddy. So a stolen key can only re-install code that already merged into main,
+under /etc/sm-* or /etc/smserver.
+
+For `caddy` (#7025) it takes only the caddy-*.caddy blocks from that commit, as data: the script that splices them
+into the live Caddyfile, edit-caddyfile.sh, is the copy installed beside this tool, so no merged code runs here. It
+validates the result as the `caddy` user, backs the Caddyfile up, installs it, reloads (never restarts) Caddy, and
+puts the old one back if a site answers differently. So a stolen key can only re-install code that already merged into main,
 onto the fixed targets its class allows, or flip a listed switch.
 
---dry-run fetches (and for smserver, builds in a temporary folder), prints what would change, and changes nothing.
+--dry-run fetches (and for smserver, builds in a temporary folder; for caddy, writes and validates a candidate
+there), prints what would change, and changes nothing.
 
     sm_deploy.py --targets-for   reads changed file paths on stdin and prints the targets they affect
 """
@@ -105,8 +111,24 @@ TARGETS = {
         'render': {'@PORT@': '8795', '@SERVER_ROOT@': '/srv/www/spokenmargins-server'},
         'service': 'smserver',
     },
+    # The web server's site blocks (#7025). edit-caddyfile.sh rewrites only ours in the live Caddyfile.
+    'caddy': {
+        'files': [],
+        'trees': [],
+        'timers': [],
+        'caddy': {
+            'folder': 'research/B4/deploy',
+            # Each file and the one block it may hold.
+            'names': {'caddy-global.caddy': '{', 'caddy-site.caddy': 'spokenmargins.com {',
+                      'caddy-legacy-site.caddy': 'spokenmargins.proximitytoprogress.com {',
+                      'caddy-www.caddy': 'www.spokenmargins.com {',
+                      'caddy-legacy-web.caddy': 'app.spokenmargins.proximitytoprogress.com {',
+                      'caddy-web.caddy': 'app.spokenmargins.com {'},
+            'dest': '/etc/caddy/Caddyfile',
+        },
+    },
 }
-TOOLS = [name for name, spec in TARGETS.items() if 'build' not in spec]
+TOOLS = [name for name, spec in TARGETS.items() if 'build' not in spec and 'caddy' not in spec]
 
 # Switches a key may flip (#5403). Each new name needs the owner's yes and a sudo install of this file;
 # `links` waits for the lawyer. A test keeps the smserver-deploy workflow's choices equal to this list.
@@ -115,8 +137,8 @@ SWITCH_TARGETS = [f'switch:{name}:{state}' for name in SWITCHES for state in ('o
 
 # Which targets each key class may ask for; `dry_only` ones only with --dry-run.
 CLASSES = {
-    'tools': {'targets': TOOLS, 'dry_only': ['smserver']},
-    'server': {'targets': ['smserver', *SWITCH_TARGETS], 'dry_only': []},
+    'tools': {'targets': TOOLS, 'dry_only': ['smserver', 'caddy']},
+    'server': {'targets': ['smserver', 'caddy', *SWITCH_TARGETS], 'dry_only': []},
 }
 
 SERVER_PORT = TARGETS['smserver']['render']['@PORT@']
@@ -128,6 +150,30 @@ BUILD_USER = 'smbuild'
 BUILD_HOME = '/var/lib/smbuild'
 BUILD_TIMEOUT = 300
 RUNUSER = '/usr/sbin/runuser'
+CADDY = '/usr/bin/caddy'
+CADDY_USER = 'caddy'
+# Installed with this tool by bootstrap-root.sh. It comes from the repository but never from a deploy.
+EDIT_CADDYFILE = '/usr/local/lib/sm-deploy/edit-caddyfile.sh'
+# The blocks edit-caddyfile.sh writes; '{' is the global options block. Only their lines are ever printed.
+CADDY_BLOCKS = ['{', 'spokenmargins.proximitytoprogress.com {', 'spokenmargins.com {', 'www.spokenmargins.com {',
+                'app.spokenmargins.com {', 'app.spokenmargins.proximitytoprogress.com {']
+# What must answer the same after a Caddy reload as before it, asked on this box. The last two are the old host's API,
+# which shipped builds call.
+CADDY_CHECKS = [
+    'https://proximitytoprogress.com/',
+    'https://spokenmargins.com/',
+    'https://spokenmargins.com/api/v1/health',
+    'https://app.spokenmargins.com/',
+    'https://spokenmargins.proximitytoprogress.com/api/v1/health',
+    'https://spokenmargins.proximitytoprogress.com/api/v1/config.json',
+]
+# Nothing that could be a credential leaves the box: the dry run's output lands in a public run log. The same three
+# patterns as research/B4/deploy/remote-install.sh.
+REDACT = [
+    (re.compile(r'\$2[aby]?\$[0-9]{2}\$[./A-Za-z0-9]{53,}'), '[redacted hash]'),
+    (re.compile(r'\$argon2[a-z]*\$\S+'), '[redacted hash]'),
+    (re.compile(r'[A-Za-z0-9+=_-]{40,}'), '[redacted]'),
+]
 PLACEHOLDER = re.compile(r'@[A-Z_]+@')
 # ExecStart flags whose change the preview names in words, before any diff (#5403).
 FLAG_WORDS = [
@@ -182,6 +228,34 @@ def flag_changes(old_unit, new_unit):
     return lines
 
 
+def redact(text):
+    for pattern, word in REDACT:
+        text = pattern.sub(word, text)
+    return text
+
+
+def caddy_blocks(text):
+    """{opening line: the block's lines} for CADDY_BLOCKS, each closed by '}' at column 0."""
+    out, current = {}, None
+    for line in text.splitlines():
+        if current is None and line in CADDY_BLOCKS and line not in out:
+            current = line
+            out[current] = []
+        if current is not None:
+            out[current].append(line)
+            if line == '}':
+                current = None
+    return out
+
+
+def require_one_block(name, text, opening):
+    """Refuses a block file that holds anything but its own block: the script copies each file whole, and only the
+    block's lines are previewed."""
+    lines = [l for l in text.splitlines() if l.strip() and not l.strip().startswith('#')]
+    if not lines or lines[0] != opening or '}' not in lines or lines.index('}') != len(lines) - 1:
+        raise Refused(f'{name} must hold its one block, from {opening!r} to a closing brace at column 0, and nothing else')
+
+
 def render(text, values):
     for name, value in values.items():
         text = text.replace(name, value)
@@ -200,6 +274,8 @@ def targets_for(paths):
         trees = [src for src, _dest in spec['trees']]
         if 'build' in spec:
             trees.append(spec['build']['tree'])
+        if 'caddy' in spec:
+            sources += [f'{spec["caddy"]["folder"]}/{n}' for n in spec['caddy']['names']]
         if any(p in sources or any(p.startswith(t + '/') for t in trees) for p in paths):
             found.append(name)
     return found
@@ -216,6 +292,11 @@ def http_get(url, limit=MAX_FILE):
 
 def log(message):
     print(message, flush=True)
+    log_on_box(message)
+
+
+def log_on_box(message):
+    """To the log file on this box only: never to the caller, whose output is a public run log."""
     try:
         with open(LOG, 'a') as handle:
             handle.write(message + '\n')
@@ -279,9 +360,17 @@ class Deployer:
         temp = dest + '.sm-deploy-new'
         with open(temp, 'wb') as handle:
             handle.write(data)
+        # A replaced file keeps its owner: the Caddyfile may be readable only through its group.
+        if os.path.exists(dest):
+            self.keep_owner(dest, temp)
         os.chmod(temp, mode)
         os.replace(temp, dest)
         return True
+
+    @staticmethod
+    def keep_owner(source, target):
+        stat = os.stat(source)
+        os.chown(target, stat.st_uid, stat.st_gid)
 
     def tree_differs(self, files, dest):
         dest = self.dest(dest)
@@ -333,6 +422,8 @@ class Deployer:
             return self.switch(target, sha, dry_run)
         if 'build' in TARGETS[target]:
             return self.deploy_smserver(target, sha, dry_run)
+        if 'caddy' in TARGETS[target]:
+            return self.deploy_caddy(target, sha, dry_run)
         spec = TARGETS[target]
         self.require_on_main(sha)
         fetched = [(dest, self.raw(sha, src), mode) for src, dest, mode in spec['files']]
@@ -516,6 +607,134 @@ class Deployer:
         self.systemctl('try-restart', 'systemd-journald@smserver.service')
         self.systemctl('restart', 'smserver')
         return self.wait_healthy()
+
+    # --- caddy (#7025) ---
+
+    def statuses(self):
+        """The HTTP status of each of CADDY_CHECKS, asked of this box's Caddy."""
+        out = {}
+        for url in CADDY_CHECKS:
+            host = urllib.parse.urlsplit(url).hostname
+            done = self.run(['/usr/bin/curl', '-s', '--noproxy', '*', '-o', '/dev/null', '-w', '%{http_code}',
+                             '--max-time', '15', '--resolve', f'{host}:443:127.0.0.1', url],
+                            capture_output=True, text=True)
+            out[url] = (done.stdout or '').strip() or '000'
+        return out
+
+    def work_folder(self, parent, user, mode):
+        os.makedirs(self.dest(parent), mode=mode, exist_ok=True)
+        return tempfile.mkdtemp(prefix='caddy.', dir=self.dest(parent))
+
+    def candidate_caddyfile(self, sha, live):
+        """The live Caddyfile with our blocks as the commit writes them, spliced by the installed script."""
+        spec = TARGETS['caddy']['caddy']
+        script = self.read(EDIT_CADDYFILE)
+        if script is None:
+            raise Refused(f'{EDIT_CADDYFILE} is not installed; run ops/server-deploy/install-on-server.sh once')
+        files = {name: self.raw(sha, f'{spec["folder"]}/{name}') for name in spec['names']}
+        for name, opening in spec['names'].items():
+            require_one_block(name, files[name].decode(errors='replace'), opening)
+        files.update({'live': live, 'edit-caddyfile.sh': script})
+        work = self.work_folder(f'{BUILD_HOME}/work', BUILD_USER, 0o700)
+        try:
+            for name, data in files.items():
+                with open(os.path.join(work, name), 'wb') as handle:
+                    handle.write(data)
+            owner = f'{BUILD_USER}:{BUILD_USER}'
+            self.run(['/usr/bin/chown', owner, os.path.dirname(work)], check=True)
+            self.run(['/usr/bin/chown', '-R', owner, work], check=True)
+            out = os.path.join(work, 'candidate')
+            result = self.run([RUNUSER, '-u', BUILD_USER, '--', '/usr/bin/env', '-i', 'PATH=/usr/bin:/bin',
+                               '/bin/bash', os.path.join(work, 'edit-caddyfile.sh'), os.path.join(work, 'live'), out,
+                               SERVER_PORT, SERVER_ROOT], cwd=work, capture_output=True, text=True, timeout=60)
+            if result.returncode != 0:
+                # Its refusals name a block, never a line of the file.
+                raise Refused('edit-caddyfile.sh would not edit the live Caddyfile: '
+                              + redact((result.stderr or result.stdout).strip()[-500:]))
+            with open(out, 'rb') as handle:
+                return handle.read()
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    def validate_caddyfile(self, data):
+        """`caddy validate` as the caddy user, so nothing it reads or loads is read as root."""
+        work = self.work_folder('/tmp', CADDY_USER, 0o1777)
+        try:
+            path = os.path.join(work, 'Caddyfile')
+            with open(path, 'wb') as handle:
+                handle.write(data)
+            self.run(['/usr/bin/chown', '-R', f'{CADDY_USER}:{CADDY_USER}', work], check=True)
+            result = self.run([RUNUSER, '-u', CADDY_USER, '--', '/usr/bin/env', '-i', 'HOME=/var/lib/caddy',
+                               CADDY, 'validate', '--adapter', 'caddyfile', '--config', path],
+                              capture_output=True, text=True, timeout=60)
+            if result.returncode != 0:
+                # caddy quotes the file it rejects, neighbours' lines included, so its words stay on the box.
+                log_on_box(redact((result.stderr or result.stdout).strip()[-4000:]))
+                raise Refused(f'caddy validate rejected the new Caddyfile; nothing changed. Its reason is in {LOG}')
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    def reload_caddy(self):
+        return (self.systemctl('reload', 'caddy').returncode == 0
+                and self.systemctl('is-active', 'caddy').stdout.strip() == 'active')
+
+    def changed_answers(self, before):
+        """The checks that answer differently than before the reload, tried for HEALTH_SECONDS."""
+        for attempt in range(HEALTH_SECONDS + 1):
+            if attempt:
+                self.sleep(1)
+            now = self.statuses()
+            # One that didn't answer before (a host this deploy adds) may answer anything below 500.
+            changed = [f'{url} answered {now[url]}, was {before[url]}' for url in CADDY_CHECKS
+                       if now[url] != before[url] and not (before[url] == '000' and now[url] < '500')]
+            if not changed:
+                return []
+        return changed
+
+    def deploy_caddy(self, target, sha, dry_run):
+        dest = TARGETS[target]['caddy']['dest']
+        self.require_on_main(sha)
+        live = self.read(dest)
+        if live is None:
+            raise Refused(f'there is no {dest} here; set the web server up once with research/B4/deploy/deploy.sh')
+        candidate = self.candidate_caddyfile(sha, live)
+        if candidate == live:
+            log(f'{dest} already matches {sha[:7]}, nothing to do')
+            return
+        self.validate_caddyfile(candidate)
+        log(f'would change {dest}:')
+        # Block by block, so no neighbouring site's line can reach the output.
+        old, new = caddy_blocks(live.decode(errors='replace')), caddy_blocks(candidate.decode(errors='replace'))
+        for opening in CADDY_BLOCKS:
+            name = 'global options' if opening == '{' else opening[:-2]
+            for line in difflib.unified_diff(old.get(opening, []), new.get(opening, []), f'{name} (now)',
+                                             f'{name} (after)', n=0, lineterm=''):
+                log(redact(line))
+        if dry_run:
+            log(f'dry run of caddy at {sha[:7]}: validated; nothing was changed')
+            return
+        before = self.statuses()
+        mode = os.stat(self.dest(dest)).st_mode & 0o777
+        backup = f'{dest}.before-sm-deploy.{self.now().strftime("%Y%m%dT%H%M%SZ")}'
+        shutil.copy2(self.dest(dest), self.dest(backup))
+        self.keep_owner(self.dest(dest), self.dest(backup))
+        log(f'kept the old Caddyfile as {backup}')
+        try:
+            self.write(dest, candidate, mode)
+            if not self.reload_caddy():
+                reason = 'caddy would not reload'
+            else:
+                changed = self.changed_answers(before)
+                if not changed:
+                    log(f'deployed caddy at {sha[:7]}; reloaded, and every checked address answers as before')
+                    return
+                reason = '; '.join(changed)
+        except Exception as error:
+            reason = f'the deploy failed part way ({error!r})'
+        self.write(dest, live, mode)
+        back = self.reload_caddy()
+        raise RuntimeError(f'{reason}; the old Caddyfile is back'
+                           + ('' if back else ', but Caddy would not reload it; check it now'))
 
     def switch(self, target, sha, dry_run):
         _, name, state = target.split(':')
