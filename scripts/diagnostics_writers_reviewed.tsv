@@ -297,6 +297,8 @@ App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+SharedMarginSkipDiag
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+SharedMarginSkipDiagnostic.swift	recordDeveloperDiagnostic("margin.shared_offer_skipped")	fields	1	bools, count, fg/bg literal, SharedMarginOfferSkip.swift:45
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+SkimBridge.swift	recordDeveloperDiagnostic("skim.press")	fields	1	skim press fields: enum words, counts; the stop id is a token
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+SleepTimer.swift	["sleepTimer.warningCue"]	sleepTimerFade.playWarningCue()	1	literals or SafeErrorText, +SleepTimer.swift:207-219
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+SleepTimer.swift	["sleepTimer.ended"]	moment	1	one of two fixed words, set_time or sentence_end
+App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+SleepTimer.swift	["sleepTimer.ended"]	sleepTimerRemainingSeconds ?? 0	1	a count of seconds
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+SourceLinkBackground.swift	["articleFeedAudio"]	itemId	1	item or session id: the export tokenises it by shape, combining marks included
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+SourceLinkBackground.swift	["articleFeedAudio"]	value	1	item or session id: the export tokenises it by shape, combining marks included
 App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+SourceLinkBackground.swift	["lastBackgroundSourceLinkImport"]	item.id	2	key in keysHoldingAnItemId, whole value tokenised
